@@ -19,6 +19,7 @@ const state = vi.hoisted(() => ({
   sdk: {
     list: vi.fn(),
     getSummary: vi.fn(),
+    getDuplicateReviewSummary: vi.fn(() => Promise.resolve({ same: { groups: 1 }, alike: { groups: 2 } })),
     dismiss: vi.fn(),
     reopen: vi.fn(),
     relinkMissing: vi.fn(),
@@ -77,7 +78,7 @@ const summary = (overrides: Partial<MediaHealthSummaryResponseDto> = {}): MediaH
       damagedConfirmed: 0,
       damagedSuspected: 0,
       unsupportedRaw: 0,
-      duplicates: 3,
+      duplicates: 9,
       importReview: 2,
       enrichmentPending: 40,
     },
@@ -132,7 +133,7 @@ describe('Library care health tool (FL-69)', () => {
   it('shows the other queues with their tools', async () => {
     renderPage();
     const queues = screen.getByRole('region', { name: 'Other queues' });
-    expect(queues).toHaveTextContent('3 groups waiting for review');
+    await waitFor(() => expect(queues).toHaveTextContent('3 groups waiting for review'));
     expect(queues).toHaveTextContent('2 items need review');
     expect(queues).toHaveTextContent('40 items waiting');
     await userEvent.click(within(queues).getAllByRole('button', { name: 'Review' })[0]);

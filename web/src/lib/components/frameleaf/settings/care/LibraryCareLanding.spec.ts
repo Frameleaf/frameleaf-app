@@ -4,6 +4,7 @@ import {
   getAnalyticsReport,
   getAssetStatistics,
   getDateDoctorFindings,
+  getDuplicateReviewSummary,
   getIdenticalFilesStatus,
   getQueue,
   getIntegrityCheckRuns,
@@ -43,6 +44,7 @@ vi.mock('@frameleaf/sdk', async (original) => ({
   getIntegrityCheckRuns: vi.fn(),
   getIntegrityOverview: vi.fn(),
   getServerStatistics: vi.fn(),
+  getDuplicateReviewSummary: vi.fn(),
   getSummary: vi.fn(),
   getAnalyticsReport: vi.fn(),
   getIdenticalFilesStatus: vi.fn(),
@@ -140,7 +142,9 @@ describe('Library care landing (FL-366)', () => {
     user.isAdmin = true;
     vi.mocked(getServerStatistics).mockResolvedValue({ photos: 900, videos: 100 } as never);
     vi.mocked(getAssetStatistics).mockResolvedValue({ images: 40, videos: 2, total: 42 });
-    vi.mocked(getIdenticalFilesStatus).mockResolvedValue(importCheck({ trigger: 'manual', status: 'completed' }));
+    vi.mocked(getIdenticalFilesStatus).mockResolvedValue(
+      importCheck({ trigger: 'manual', status: 'completed', finishedAt: new Date().toISOString() }),
+    );
     vi.mocked(getQueue).mockResolvedValue({ isPaused: false } as never);
     vi.mocked(getDateDoctorFindings).mockResolvedValue({ groups: [] } as never);
     vi.mocked(getAnalyticsReport).mockResolvedValue({ summary: { savedBytes: 3_200_000_000 } } as never);
@@ -388,6 +392,19 @@ describe('Library care landing (FL-366)', () => {
     expect(await hero().findByText(en.frameleaf_carehome_hero_ok)).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: en.frameleaf_import_check_title })).toBeNull();
     expect(await screen.findByText('Identical files stored once · 3.2 GB saved')).toBeInTheDocument();
+  });
+
+  it('makes no claim about identical files before a check, and counts the groups the review lists (FL-2130)', async () => {
+    vi.mocked(getSummary).mockResolvedValue(summary());
+    vi.mocked(getIntegrityOverview).mockResolvedValue(reports() as never);
+    vi.mocked(getIntegrityCheckRuns).mockResolvedValue(runs(new Date().toISOString()) as never);
+    vi.mocked(getIdenticalFilesStatus).mockResolvedValue(importCheck({ status: 'never-run' }));
+    vi.mocked(getDuplicateReviewSummary).mockResolvedValue({ same: { groups: 1 }, alike: { groups: 1 } } as never);
+    render(LibraryCareLanding);
+
+    expect(await screen.findByText(en.frameleaf_dupes_not_checked)).toBeInTheDocument();
+    expect(await screen.findByText('2 look-alike groups to review')).toBeInTheDocument();
+    expect(screen.queryByText(/Identical files stored once/)).not.toBeInTheDocument();
   });
 
   it('offers Nothing lost to everyone, and says when something can’t be accounted for (FL-940)', async () => {

@@ -65,7 +65,7 @@
     mdiUndo,
   } from '@mdi/js';
   import { onDestroy, onMount } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t, type Translations } from 'svelte-i18n';
 
   /**
    * The Magic Albums review (FL-1300, prototype `AlbumCleanupReview`): what the scan found, the rules that read it,
@@ -259,6 +259,7 @@
   );
 
   const summary = $derived(plan?.summary);
+  const operations = $derived(plan ? operationsFor(plan) : []);
   const needle = $derived(search.trim().toLowerCase());
   const searching = $derived(needle.length > 0);
   const number = (value: number) => formatCount(value, $locale);
@@ -274,6 +275,8 @@
       const children = matchTree(node.children, query);
       return children.length > 0 ? [{ ...node, children }] : [];
     });
+  /** An empty list: "no … match" while a search narrows it, else there is simply nothing there to tidy. */
+  const noneFound = (noMatch: Translations) => $t(searching ? noMatch : 'frameleaf_album_cleanup_nothing_to_tidy');
   const matches = (text: string) => !searching || text.toLowerCase().includes(needle);
 
   const visibleStructure = $derived(plan ? (searching ? matchTree(plan.structure, needle) : plan.structure) : []);
@@ -405,15 +408,10 @@
   };
 
   const apply = async () => {
-    if (!plan) {
+    if (operations.length === 0) {
       return;
     }
     dismissedBefore = authManager.preferences.albums.cleanupBannerDismissed;
-    const operations = operationsFor(plan);
-    if (operations.length === 0) {
-      toastManager.primary($t('frameleaf_album_cleanup_nothing_to_apply'));
-      return;
-    }
     phase = 'applying';
     progress = { done: 0, total: operations.length };
     try {
@@ -937,7 +935,7 @@
           <ul class="ac-tree">
             {@render rows(visibleStructure, 0, TREE_LIMIT)}
             {#if visibleStructure.length === 0}
-              <li class="ac-empty"><EmptyRow title={$t('frameleaf_album_cleanup_no_groups')} /></li>
+              <li class="ac-empty"><EmptyRow title={noneFound('frameleaf_album_cleanup_no_groups')} /></li>
             {/if}
             {@render moreNote(TREE_LIMIT, visibleStructure.length, $t('frameleaf_album_cleanup_noun_album'))}
           </ul>
@@ -980,7 +978,7 @@
                 </ol>
               </li>
             {:else}
-              <li class="ac-empty"><EmptyRow title={$t('frameleaf_album_cleanup_no_duplicates')} /></li>
+              <li class="ac-empty"><EmptyRow title={noneFound('frameleaf_album_cleanup_no_duplicates')} /></li>
             {/each}
             {@render moreNote(LIST_LIMIT, plan.duplicates.length, $t('frameleaf_album_cleanup_noun_album'))}
           </ul>
@@ -1004,7 +1002,7 @@
                 }),
               )}
             {:else}
-              <li class="ac-empty"><EmptyRow title={$t('frameleaf_album_cleanup_no_albums')} /></li>
+              <li class="ac-empty"><EmptyRow title={noneFound('frameleaf_album_cleanup_no_albums')} /></li>
             {/each}
           </ul>
         {:else if tab === 'merge' && activeSub === 'trip'}
@@ -1021,7 +1019,7 @@
               <li class="ac-empty">
                 <EmptyRow
                   title={usePhotoData
-                    ? $t('frameleaf_album_cleanup_no_albums')
+                    ? noneFound('frameleaf_album_cleanup_no_albums')
                     : $t('frameleaf_album_cleanup_turn_on_photo_data')}
                 />
               </li>
@@ -1063,7 +1061,7 @@
               <li class="ac-empty">
                 <EmptyRow
                   title={usePhotoData
-                    ? $t('frameleaf_album_cleanup_no_trips')
+                    ? noneFound('frameleaf_album_cleanup_no_trips')
                     : $t('frameleaf_album_cleanup_turn_on_photo_data')}
                 />
               </li>
@@ -1099,7 +1097,7 @@
                 </ol>
               </li>
             {:else}
-              <li class="ac-empty"><EmptyRow title={$t('frameleaf_album_cleanup_no_days')} /></li>
+              <li class="ac-empty"><EmptyRow title={noneFound('frameleaf_album_cleanup_no_days')} /></li>
             {/each}
             {@render moreNote(LIST_LIMIT, plan.dayRuns.length, $t('frameleaf_album_cleanup_noun_place'))}
           </ul>
@@ -1127,7 +1125,7 @@
               <li class="ac-empty">
                 <EmptyRow
                   title={usePhotoData
-                    ? $t('frameleaf_album_cleanup_no_albums')
+                    ? noneFound('frameleaf_album_cleanup_no_albums')
                     : $t('frameleaf_album_cleanup_turn_on_photo_data')}
                 />
               </li>
@@ -1205,7 +1203,7 @@
                 </ul>
               </li>
             {:else}
-              <li class="ac-empty"><EmptyRow title={$t('frameleaf_album_cleanup_no_lost')} /></li>
+              <li class="ac-empty"><EmptyRow title={noneFound('frameleaf_album_cleanup_no_lost')} /></li>
             {/each}
             {@render moreNote(LOST_LIMIT, plan.lostDates.length, $t('frameleaf_album_cleanup_noun_album'))}
           </ul>
@@ -1236,7 +1234,7 @@
               <li class="ac-empty">
                 <EmptyRow
                   title={usePhotoData
-                    ? $t('frameleaf_album_cleanup_no_albums')
+                    ? noneFound('frameleaf_album_cleanup_no_albums')
                     : $t('frameleaf_album_cleanup_turn_on_photo_data')}
                 />
               </li>
@@ -1255,7 +1253,11 @@
                 </span>
               </li>
             {:else}
-              <li class="ac-empty"><EmptyRow title={$t('frameleaf_album_cleanup_no_albums')} /></li>
+              <li class="ac-empty">
+                <EmptyRow
+                  title={$t(searching ? 'frameleaf_album_cleanup_no_albums' : 'frameleaf_album_cleanup_none_untouched')}
+                />
+              </li>
             {/each}
             {@render moreNote(TREE_LIMIT, plan.untouched.length, $t('frameleaf_album_cleanup_noun_album'))}
           </ul>
@@ -1270,19 +1272,25 @@
           <i style={`width: ${progress.total > 0 ? (progress.done / progress.total) * 100 : 0}%`}></i>
         </span>
       {:else}
-        <p>
-          {$t('frameleaf_album_cleanup_footer', {
-            values: {
-              collections: summary.collections,
-              moved: summary.albumsMoved,
-              combined: number(summary.albumsCombined),
-            },
-          })}{summary.datesHealed > 0
-            ? $t('frameleaf_album_cleanup_footer_healed', { values: { healed: number(summary.datesHealed) } })
-            : ''}{$t('frameleaf_album_cleanup_footer_undo')}
-        </p>
+        {#if operations.length === 0}
+          <p>{$t('frameleaf_album_cleanup_nothing_to_apply')}</p>
+        {:else}
+          <p>
+            {$t('frameleaf_album_cleanup_footer', {
+              values: {
+                collections: summary.collections,
+                moved: summary.albumsMoved,
+                combined: number(summary.albumsCombined),
+              },
+            })}{summary.datesHealed > 0
+              ? $t('frameleaf_album_cleanup_footer_healed', { values: { healed: number(summary.datesHealed) } })
+              : ''}{$t('frameleaf_album_cleanup_footer_undo')}
+          </p>
+        {/if}
         <Button onclick={() => goto(Route.albums())}>{$t('cancel')}</Button>
-        <Button variant="primary" onclick={apply}>{$t('frameleaf_album_cleanup_apply')}</Button>
+        <Button variant="primary" disabled={operations.length === 0} onclick={apply}
+          >{$t('frameleaf_album_cleanup_apply')}</Button
+        >
       {/if}
     </footer>
     {#if moving}

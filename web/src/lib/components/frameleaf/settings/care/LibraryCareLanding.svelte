@@ -27,6 +27,7 @@
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
   import { backupWhen } from '$lib/frameleaf/backup-overview';
   import { wrongDatesCount } from '$lib/frameleaf/date-doctor';
+  import { reviewGroupCount } from '$lib/frameleaf/duplicate-group-count';
   import { processingFailureCounts } from '$lib/frameleaf/processing-failures';
   import { fileProblemCounts } from '$lib/frameleaf/library-care';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
@@ -48,6 +49,7 @@
     undoLatestAlbumChangeRun,
     getAnalyticsReport,
     getAssetStatistics,
+    getDuplicateReviewSummary,
     getIdenticalFilesStatus,
     getIntegrityCheckRuns,
     getIntegrityOverview,
@@ -101,6 +103,7 @@
   const isAdmin = $derived(authManager.user.isAdmin);
 
   let summary = $state<MediaHealthSummaryResponseDto>();
+  let reviewGroups = $state<number>();
   let integrity = $state<IntegrityOverviewResponseDto>();
   let runs = $state<IntegrityCheckRunsResponseDto>();
   let total = $state<number>();
@@ -182,6 +185,16 @@
       return undefined;
     }
   };
+
+  $effect(() => {
+    void (async () => {
+      try {
+        reviewGroups = reviewGroupCount(await getDuplicateReviewSummary());
+      } catch {
+        // the row says nothing about look-alikes
+      }
+    })();
+  });
 
   $effect(() => {
     const admin = isAdmin;
@@ -307,7 +320,35 @@
       careAttention.set(attention);
     }
   });
-  const lookAlikes = $derived(queues?.duplicates ?? 0);
+  /** FL-2130: the groups the review lists; the care summary also counts photos already stacked. */
+  const lookAlikes = $derived(
+    reviewGroups === undefined
+      ? undefined
+      : reviewGroups > 0
+        ? $t('frameleaf_carehome_row_dupes_groups', { values: { count: reviewGroups } })
+        : $t('frameleaf_carehome_row_dupes_none'),
+  );
+  /** "Stored once" only after a finished check; a member can't read the check, so their row is about look-alikes. */
+  const duplicatesRow = $derived.by((): { tone: KitTone; status?: string; note?: string } => {
+    if (!isAdmin || !identical) {
+      return { tone: reviewGroups === 0 ? 'good' : 'off', status: lookAlikes };
+    }
+    if (!identical.finishedAt) {
+      return {
+        tone: 'off',
+        status: $t(identical.status === 'running' ? 'frameleaf_dupes_checking_now' : 'frameleaf_dupes_not_checked'),
+        note: lookAlikes,
+      };
+    }
+    return {
+      tone: 'good',
+      status:
+        savedBytes === undefined
+          ? $t('frameleaf_carehome_row_dupes_status')
+          : $t('frameleaf_carehome_row_dupes_status_saved', { values: { size: formatBytes(savedBytes, $locale) } }),
+      note: lookAlikes,
+    };
+  });
   const waiting = $derived(queues?.enrichmentPending ?? 0);
 
   /** When the files were last checked: the newest finished check this reader can see. */
@@ -782,15 +823,9 @@
         icon={mdiContentCopy}
         name={$t('frameleaf_carehome_row_dupes')}
         detail={$t('frameleaf_carehome_row_dupes_detail')}
-        tone="good"
-        status={isAdmin && savedBytes !== undefined
-          ? $t('frameleaf_carehome_row_dupes_status_saved', { values: { size: formatBytes(savedBytes, $locale) } })
-          : $t('frameleaf_carehome_row_dupes_status')}
-        note={loaded
-          ? lookAlikes > 0
-            ? $t('frameleaf_carehome_row_dupes_groups', { values: { count: lookAlikes } })
-            : $t('frameleaf_carehome_row_dupes_none')
-          : undefined}
+        tone={duplicatesRow.tone}
+        status={duplicatesRow.status}
+        note={duplicatesRow.note}
       >
         {#snippet action()}
           <!-- A member has no duplicate settings: their row opens the review of their own look-alikes. -->
