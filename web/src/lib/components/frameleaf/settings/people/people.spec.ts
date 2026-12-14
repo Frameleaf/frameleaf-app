@@ -4,13 +4,7 @@ import { addMessages } from 'svelte-i18n';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import AddPerson from '$lib/components/frameleaf/settings/people/AddPerson.svelte';
 import PersonPage from '$lib/components/frameleaf/settings/people/PersonPage.svelte';
-import {
-  bytesOfGb,
-  gbOfBytes,
-  gibWords,
-  spaceChoiceOf,
-  spaceWords,
-} from '$lib/components/frameleaf/settings/people/space';
+import { bytesOfGb, gbOfBytes, spaceChoiceOf, spaceWords } from '$lib/components/frameleaf/settings/people/space';
 import en from '../../../../../../../i18n/en.json';
 
 vi.mock('$lib/managers/auth-manager.svelte', () => ({ authManager: { authenticated: true, user: { id: 'admin-1' } } }));
@@ -58,13 +52,12 @@ describe('Users as People (FL-516)', () => {
     expect(bytesOfGb(1000)).toBe(1_000_000_000_000);
     expect(spaceWords(1000)).toBe('1 TB');
     expect(spaceWords(192.4)).toBe('192 GB');
-    // older accounts set in whole GiB are said in GiB; anything else in GB (D5)
-    expect(gibWords(500 * 1024 ** 3)).toBe('500 GiB');
-    expect(gibWords(1024 ** 4)).toBe('1 TiB');
-    expect(gibWords(500_000_000_000)).toBeUndefined();
+    // decimal units only (D5), as in the Users list
+    expect(spaceWords(0.063)).toBe('63 MB');
+    expect(spaceWords(1.5)).toBe('1.5 GB');
   });
 
-  it('keeps an older 500 GiB quota as "500 GiB", not "Other… 537", and saves nothing until changed', async () => {
+  it('says an older 500 GiB quota in GB like every other size, and saves nothing until changed (FL-2122)', async () => {
     render(PersonPage, {
       user: user({ quotaSizeInBytes: 500 * 1024 ** 3 }),
       preferences,
@@ -73,11 +66,10 @@ describe('Users as People (FL-516)', () => {
       loadPreferences: vi.fn(),
     });
 
-    const picker = screen.getByRole('combobox', { name: 'Space for Emma' });
-    expect(picker).toHaveValue('kept');
-    expect(screen.getByRole('option', { name: '500 GiB' })).toBeInTheDocument();
-    expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();
-    expect(screen.getByText(/of 500 GiB\./)).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Space for Emma' })).toHaveValue('other');
+    expect(screen.getByRole('spinbutton')).toHaveValue(537);
+    expect(screen.getByText(/of 537 GB\./)).toBeInTheDocument();
+    expect(screen.queryByText(/GiB/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
   });
 
@@ -94,7 +86,7 @@ describe('Users as People (FL-516)', () => {
     expect(screen.getByRole('heading', { name: 'About' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Sign-in & security' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'What they’ve turned on' })).toBeInTheDocument();
-    expect(screen.getByText('Emma has used 192 GB of 200 GB. 8 GB is free.')).toBeInTheDocument();
+    expect(screen.getByText('Emma has used 192 GB of 200 GB. 7.6 GB is free.')).toBeInTheDocument();
     expect(screen.getByText('Folders, Ratings')).toBeInTheDocument();
     expect(screen.getByText('Album invites')).toBeInTheDocument();
 
@@ -142,7 +134,42 @@ describe('Users as People (FL-516)', () => {
         password: expect.stringMatching(/^[A-Za-z2-9]{14}$/),
       }),
     });
-    expect(await screen.findByText('Their temporary password')).toBeInTheDocument();
+    expect(await screen.findByText('Their sign-in details')).toBeInTheDocument();
+  });
+
+  it('sends the username as typed, then shows and copies it with the password (FL-2122)', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    sdkMock.getConfig.mockResolvedValue({ user: { newUserStorageQuota: null } } as never);
+    sdkMock.createUserAdmin.mockResolvedValue(user({ name: 'Sam Test', email: '', username: 'bad name!' }));
+    render(AddPerson, { onDone: vi.fn() });
+
+    await fireEvent.input(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'Sam Test' } });
+    const box = screen.getByRole('textbox', { name: 'Username' });
+    await fireEvent.input(box, { target: { value: 'bad name!' } });
+    expect(box).toHaveValue('bad name!');
+    await fireEvent.click(screen.getByRole('button', { name: 'Add person' }));
+
+    const sent = sdkMock.createUserAdmin.mock.calls[0][0].userAdminCreateDto;
+    expect(sent.username).toBe('bad name!');
+    expect(await screen.findByText('bad name!')).toBeInTheDocument();
+    expect(screen.getByText(sent.password)).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    expect(writeText).toHaveBeenCalledWith(`Username: bad name!\nTemporary password: ${sent.password}`);
+    vi.unstubAllGlobals();
+  });
+
+  it('refuses a username the server refuses, with the reason (FL-2122)', async () => {
+    sdkMock.getConfig.mockResolvedValue({ user: { newUserStorageQuota: null } } as never);
+    render(AddPerson, { onDone: vi.fn() });
+
+    await fireEvent.input(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'Sam' } });
+    const box = screen.getByRole('textbox', { name: 'Username' });
+    for (const value of ['sam@home', 'a'.repeat(65)]) {
+      await fireEvent.input(box, { target: { value } });
+      expect(screen.getByRole('alert')).toHaveTextContent('Use up to 64 characters without @.');
+      expect(screen.getByRole('button', { name: 'Add person' })).toBeDisabled();
+    }
   });
 
   it('labels the space for this person and keeps naming the server default after Other…', async () => {
@@ -229,7 +256,7 @@ describe('Users as People (FL-516)', () => {
     expect(
       await screen.findByText('An email with a link to choose a password is on its way to alex@example.test.'),
     ).toBeInTheDocument();
-    expect(screen.queryByText('Their temporary password')).not.toBeInTheDocument();
+    expect(screen.queryByText('Temporary password')).not.toBeInTheDocument();
   });
 
   it('adds a username-only child account with a guardian and temporary password (FL-790, FL-814)', async () => {

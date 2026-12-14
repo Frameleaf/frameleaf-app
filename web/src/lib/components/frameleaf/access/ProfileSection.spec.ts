@@ -6,6 +6,15 @@ import { authManager } from '$lib/managers/auth-manager.svelte';
 import { renderWithTooltips } from '$tests/helpers';
 import { userAdminFactory } from '@test-data/factories/user-factory';
 
+const navigation = vi.hoisted(() => ({ guard: undefined as ((event: unknown) => void) | undefined, goto: vi.fn() }));
+vi.mock('$app/navigation', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('$app/navigation')>()),
+  beforeNavigate: (guard: (event: unknown) => void) => (navigation.guard = guard),
+  goto: navigation.goto,
+}));
+const confirmFrameleaf = vi.hoisted(() => vi.fn());
+vi.mock('$lib/frameleaf/confirm', () => ({ confirmFrameleaf, confirm: confirmFrameleaf }));
+
 const choose = async (file: File) => {
   const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
   Object.defineProperty(input, 'files', { value: [file], configurable: true });
@@ -101,6 +110,46 @@ describe('ProfileSection avatar (FL-67)', () => {
         userUpdateMeDto: { name: 'Morgan', email: 'taylor@example.com' },
       }),
     );
+  });
+
+  it('says beside the box that an email is taken, until it is changed (FL-2122)', async () => {
+    sdkMock.isHttpError.mockReturnValue(true);
+    sdkMock.updateMyUser.mockRejectedValue({ status: 400, data: { message: 'Email is not available' } });
+    renderWithTooltips(ProfileSection, {});
+
+    const email = screen.getByRole('textbox', { name: 'frameleaf_prefs_profile_email' });
+    await fireEvent.input(email, { target: { value: 'emma@example.com' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'save' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('frameleaf_userpage_email_taken');
+    expect(email).toHaveAttribute('aria-invalid', 'true');
+    expect(email).toHaveValue('emma@example.com');
+    await fireEvent.input(email, { target: { value: 'morgan@example.com' } });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('asks before an unsaved name is left behind (FL-2122)', async () => {
+    renderWithTooltips(ProfileSection, {});
+    const name = screen.getByRole('textbox', { name: 'frameleaf_prefs_profile_name' });
+    const from = { url: new URL('http://localhost/user-settings?area=preferences&section=account') };
+    const to = { url: new URL('http://localhost/photos') };
+    const cancel = vi.fn();
+
+    navigation.guard!({ cancel, from, to, type: 'link' });
+    expect(cancel).not.toHaveBeenCalled();
+
+    await fireEvent.input(name, { target: { value: 'Morgan' } });
+    confirmFrameleaf.mockResolvedValueOnce(false);
+    navigation.guard!({ cancel, from, to, type: 'link' });
+    expect(cancel).toHaveBeenCalledOnce();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(name).toHaveValue('Morgan');
+    expect(navigation.goto).not.toHaveBeenCalled();
+
+    confirmFrameleaf.mockResolvedValueOnce(true);
+    navigation.guard!({ cancel, from, to, type: 'link' });
+    await waitFor(() => expect(navigation.goto).toHaveBeenCalledWith(to.url));
+    expect(name).toHaveValue('Taylor');
   });
 
   it('does not show a previous account upload failure', async () => {

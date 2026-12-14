@@ -657,6 +657,14 @@ export const resolveSettingsArea = (params: {
 };
 
 /** The section a Command Center address opens inside `area`: `section`, else the first matching `isOpen` key. */
+/** The settings page an address shows; a change of anything else keeps a form on it on screen. */
+export const settingsPageOf = (url: URL) => {
+  const isOpen = url.searchParams.get('isOpen');
+  const area = resolveSettingsArea({ area: url.searchParams.get('area'), isOpen });
+  const section = resolveSettingsSection(area, { section: url.searchParams.get('section'), isOpen });
+  return [url.pathname, area, section].join('|');
+};
+
 export const resolveSettingsSection = (
   area: SettingsAreaId,
   params: { section?: string | null; isOpen?: string | null },

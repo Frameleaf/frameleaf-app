@@ -29,7 +29,7 @@
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
   import Switch from '$lib/components/frameleaf/settings/kit/Switch.svelte';
   import SpacePicker from '$lib/components/frameleaf/settings/people/SpacePicker.svelte';
-  import { bytesOfGb, gbOfBytes, gibWords, spaceWords } from '$lib/components/frameleaf/settings/people/space';
+  import { bytesOfGb, gbOfBytes, spaceWords } from '$lib/components/frameleaf/settings/people/space';
   import { accountLifecycle, canChangeRole } from '$lib/frameleaf/accounts';
   import { goto } from '$app/navigation';
   import { authManager } from '$lib/managers/auth-manager.svelte';
@@ -248,18 +248,13 @@
 
   // Unrounded, so a small library reads "45 MB" here as it does in the list, not "50 MB".
   const usedGb = $derived((user.quotaUsageInBytes ?? 0) / 1e9);
-  /** An older account's whole-GiB quota, kept as its own choice until it is changed. */
-  const kept = $derived.by(() => {
-    const label = user.quotaSizeInBytes ? gibWords(user.quotaSizeInBytes) : undefined;
-    return label ? { gb: gbOfBytes(user.quotaSizeInBytes)!, label } : undefined;
-  });
   const spaceHelp = $derived.by(() => {
     const limit = gbOfBytes(user.quotaSizeInBytes);
     const used = spaceWords(usedGb);
     if (limit === null) {
       return $t('frameleaf_userpage_space_help_none', { values: { name: user.name, used } });
     }
-    const limitWords = kept?.label ?? spaceWords(limit);
+    const limitWords = spaceWords(limit);
     return limit > usedGb
       ? $t('frameleaf_userpage_space_help', {
           values: { name: user.name, used, limit: limitWords, free: spaceWords(limit - usedGb) },
@@ -445,7 +440,6 @@
       <SpacePicker
         label={$t('frameleaf_userpage_space_for', { values: { name: user.name } })}
         value={space}
-        {kept}
         disabled={!live}
         onChange={(value) => (space = value)}
       />

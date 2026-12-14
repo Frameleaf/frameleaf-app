@@ -79,7 +79,10 @@ export const getUserAdminActions = ($t: MessageFormatter, user: UserAdminRespons
     title: $t('restore'),
     color: 'primary',
     data: {
-      title: $t('admin.user_restore_scheduled_removal', { values: { date: getDeleteDate(user.deletedAt!) } }),
+      // an account nobody removed has no date to name
+      title: user.deletedAt
+        ? $t('admin.user_restore_scheduled_removal', { values: { date: getDeleteDate(user.deletedAt) } })
+        : undefined,
     },
     $if: () => !!user.deletedAt && user.status === UserStatus.Deleted,
     onAction: () => modalManager.show(AccountRestoreDialog, { user }),
@@ -115,7 +118,7 @@ export const handleCreateUserAdmin = async (
   try {
     const response = await createUserAdmin({ userAdminCreateDto: dto });
     eventManager.emit('UserAdminCreate', response);
-    toastManager.primary();
+    toastManager.primary($t('frameleaf_userpage_added', { values: { name: response.name } }));
     return response;
   } catch (error) {
     if (isEmailTaken(error)) {

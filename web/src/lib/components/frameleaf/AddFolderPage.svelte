@@ -36,6 +36,7 @@
   } from '$lib/frameleaf/libraries';
   import { formatCount } from '$lib/frameleaf/number-format';
   import { libraryFolderReader, pathTrail } from '$lib/frameleaf/folder-readers';
+  import { authManager } from '$lib/managers/auth-manager.svelte';
   import { locale } from '$lib/stores/preferences.store';
   import { getServerErrorMessage } from '$lib/utils/handle-error';
   import {
@@ -53,19 +54,20 @@
 
   type Props = {
     owners: UserAdminResponseDto[];
-    ownerId?: string;
     onAdded: (library: LibraryResponseDto, scanning: boolean) => void;
     onCancel: () => void;
     onOpenChecks: () => void;
   };
-  let { owners, ownerId, onAdded, onCancel, onOpenChecks }: Props = $props();
+  let { owners, onAdded, onCancel, onOpenChecks }: Props = $props();
 
   /** Hidden and system files: macOS's own files (as on the edit form). */
   const HIDDEN_PATTERNS = ['**/.DS_Store', '**/._*'];
 
   let folder = $state('');
   let typed = $state('');
-  let owner = $state(ownerId ?? owners[0]?.id ?? '');
+  // FL-2122: your own library first, not whoever heads the list.
+  const me = authManager.authenticated ? authManager.user.id : undefined;
+  let owner = $state((owners.find(({ id }) => id === me) ?? owners[0])?.id ?? '');
   let name = $state('');
   let nasPatterns = $state<string[]>(
     DEFAULT_EXCLUSION_PATTERNS.filter((pattern) => !HIDDEN_PATTERNS.includes(pattern)),
