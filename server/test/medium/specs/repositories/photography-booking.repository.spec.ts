@@ -78,7 +78,11 @@ describe(PhotographyBookingRepository.name, () => {
       status: 'confirmed',
       depositStatus: 'paid',
     });
-    // Deleting a type keeps its bookings.
+    // A type with open bookings can't be deleted (FL-2115); once they are closed it can, and the bookings stay.
+    expect(await sut.deleteType(mini.id, user.id)).toBe(false);
+    await sut.setStatus(booking.id, user.id, 'cancelled');
+    expect(await sut.deleteType(mini.id, user.id)).toBe(false);
+    await sut.setStatus(other.booking.id, user.id, 'declined');
     expect(await sut.deleteType(mini.id, user.id)).toBe(true);
     expect((await sut.bookings(user.id)).every((b) => b.bookingTypeId === null && b.typeName === 'Mini')).toBe(true);
   });

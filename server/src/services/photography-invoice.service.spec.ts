@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
+import PDFDocument from 'pdfkit';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PhotographyInvoiceService } from 'src/services/photography-invoice.service.js';
 import { factory } from 'test/small.factory.js';
@@ -181,8 +182,7 @@ describe(PhotographyInvoiceService.name, () => {
     invoices.send.mockResolvedValue(true);
     await sut.remind();
     expect(invoices.claimReminder).toHaveBeenCalledExactlyOnceWith('due', expect.any(String));
-    // FL-1769: a reminder keeps the invoice's sent date
-    expect(invoices.send).toHaveBeenCalledWith(invoice.ownerId, 'due', expect.any(String), { reminder: true });
+    expect(invoices.send).toHaveBeenCalledWith(invoice.ownerId, 'due', expect.any(String));
     expect(mocks.email.sendEmail).toHaveBeenCalledOnce();
     expect(mocks.email.sendEmail.mock.calls[0][0].html).toMatch(/photography\/invoice\/[a-f\d]{64}/);
   });
@@ -192,5 +192,29 @@ describe(PhotographyInvoiceService.name, () => {
     const { name, buffer } = await sut.pdf(auth, 'invoice');
     expect(name).toBe('CL-0042.pdf');
     expect(buffer.subarray(0, 5).toString()).toBe('%PDF-');
+  });
+
+  it('prints the issue date once issued, and VOID on each page of a voided one (FL-2115)', async () => {
+    const text = vi.spyOn(PDFDocument.prototype, 'text');
+    const printed = async (row: Partial<Omit<typeof invoice, 'sentAt'>> & { sentAt: Date | null }) => {
+      text.mockClear();
+      invoices.get.mockResolvedValue({ ...invoice, ...row });
+      await sut.pdf(auth, 'invoice');
+      return text.mock.calls.map(([value]) => value);
+    };
+    const createdAt = new Date('2027-03-01T12:00:00Z');
+    const live = await printed({ createdAt, sentAt: new Date('2027-03-04T12:00:00Z') });
+    expect(live).toContain('Issued March 4, 2027');
+    expect(live).not.toContain('VOID');
+    const draft = await printed({ createdAt, sentAt: null, status: 'draft' });
+    expect(draft.filter((value) => String(value).startsWith('Issued'))).toEqual([]);
+    const voided = await printed({
+      createdAt,
+      sentAt: null,
+      status: 'void',
+      lines: Array.from({ length: 20 }, () => invoice.lines[0]),
+    });
+    expect(voided).toContain('Issued March 1, 2027');
+    expect(voided.filter((value) => value === 'VOID')).toHaveLength(2);
   });
 });

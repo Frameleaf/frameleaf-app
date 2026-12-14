@@ -36,7 +36,7 @@ const eventKey = {
 } as const;
 
 /** A PDF/A-3b document with the bundled fonts registered as `serif`, `sans` and `script`, and its finished bytes. */
-export function createClientsPdf(locale: string, info: PDFKit.DocumentInfo) {
+export function createClientsPdf(locale: string, info: PDFKit.DocumentInfo, bufferPages = false) {
   const doc = new PDFDocument({
     pdfVersion: '1.7',
     subset: 'PDF/A-3b',
@@ -46,6 +46,7 @@ export function createClientsPdf(locale: string, info: PDFKit.DocumentInfo) {
     lang: locale,
     displayTitle: true,
     info,
+    bufferPages,
   });
   const chunks: Buffer[] = [];
   doc.on('data', (chunk: Buffer) => {

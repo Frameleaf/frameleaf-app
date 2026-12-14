@@ -103,15 +103,15 @@ export class PhotographyInvoiceRepository {
     return numUpdatedRows > 0n;
   }
   /**
-   * Adds an emailed link; links sent earlier keep working. A reminder (FL-1769) keeps the date the
-   * invoice was sent.
+   * Adds an emailed link; links sent earlier keep working. `sentAt` is the issue date printed on the invoice
+   * (FL-2115), so a resend or a reminder keeps the first one.
    */
-  async send(ownerId: string, id: string, tokenHash: string, { reminder = false }: { reminder?: boolean } = {}) {
+  async send(ownerId: string, id: string, tokenHash: string) {
     const { numUpdatedRows } = await this.db
       .updateTable('photography_invoice')
       .set({
         tokenHashes: sql`array_append("tokenHashes", ${tokenHash})`,
-        sentAt: reminder ? sql`coalesce("sentAt", now())` : new Date(),
+        sentAt: sql`coalesce("sentAt", now())`,
         status: sql`CASE WHEN status='draft' THEN 'sent' ELSE status END`,
       })
       .where('ownerId', '=', ownerId)

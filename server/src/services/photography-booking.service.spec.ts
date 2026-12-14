@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
@@ -20,6 +20,13 @@ const setup = (ready = true) => {
       const row = { ...input, id: randomUUID(), ownerId: owner, createdAt: new Date() };
       types.push(row);
       return Promise.resolve(row);
+    }),
+    deleteType: vi.fn((id: string, owner: string) => {
+      const index = types.findIndex((t) => t.id === id && t.ownerId === owner);
+      const open = bookings.some((b) => b.bookingTypeId === id && ['requested', 'confirmed'].includes(b.status));
+      if (index === -1 || open) return Promise.resolve(false);
+      types.splice(index, 1);
+      return Promise.resolve(true);
     }),
     findOrCreateRequest: vi.fn((b: Omit<BookingRow, 'id' | 'status' | 'requestedAt' | 'depositPaymentId'>) => {
       const same = bookings.find(
@@ -268,6 +275,18 @@ describe(PhotographyBookingService.name, () => {
     expect((await s.service.publicTypes('cedar')).types.map((t) => t.name)).toEqual(['Mini session']);
     expect((await s.service.types(auth)).types).toHaveLength(2);
     await expect(s.service.types({ ...auth, sharedLink: {} } as never)).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('refuses to delete a session with open bookings, and only its owner can delete one (FL-2115)', async () => {
+    const s = setup();
+    const type = await s.service.createType(auth, mini);
+    await s.service.request('cedar', request(type.id), 'https://photos.example');
+    await expect(s.service.deleteType(auth, type.id)).rejects.toBeInstanceOf(ConflictException);
+    s.bookings[0].status = 'declined';
+    const other = { ...auth, user: { id: randomUUID() } } as unknown as AuthDto;
+    await expect(s.service.deleteType(other, type.id)).rejects.toBeInstanceOf(NotFoundException);
+    await s.service.deleteType(auth, type.id);
+    await expect(s.service.deleteType(auth, type.id)).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it('takes the booking even when checkout or the lead fails, and a resend resumes the same booking and deposit', async () => {
