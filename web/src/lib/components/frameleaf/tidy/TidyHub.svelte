@@ -6,7 +6,7 @@
    */
   import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
   import TidyFailed from '$lib/components/frameleaf/tidy/TidyFailed.svelte';
-  import { reviewGroupCount } from '$lib/frameleaf/duplicate-review';
+  import { reviewGroupCount } from '$lib/frameleaf/duplicate-group-count';
   import {
     isTidyLane,
     localDate,

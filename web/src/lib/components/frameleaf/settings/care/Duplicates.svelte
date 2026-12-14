@@ -59,7 +59,7 @@
   import KeepRules from '$lib/components/frameleaf/settings/care/KeepRules.svelte';
   import { identicalProblems, PROBLEM_COPY } from '$lib/components/frameleaf/settings/care/identical-files';
   import { backupWhen } from '$lib/frameleaf/backup-overview';
-  import { reviewGroupCount } from '$lib/frameleaf/duplicate-review';
+  import { reviewGroupCount } from '$lib/frameleaf/duplicate-group-count';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { unusedFilesAccess } from '$lib/frameleaf/unused-files.svelte';
   import { locale } from '$lib/stores/preferences.store';

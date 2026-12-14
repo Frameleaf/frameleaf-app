@@ -29,7 +29,7 @@
   import TextLink from '$lib/components/frameleaf/settings/kit/TextLink.svelte';
   import { wrongDatesCount } from '$lib/frameleaf/date-doctor';
   import { fileProblemCounts } from '$lib/frameleaf/library-care';
-  import { reviewGroupCount } from '$lib/frameleaf/duplicate-review';
+  import { reviewGroupCount } from '$lib/frameleaf/duplicate-group-count';
   import { processingFailureCounts } from '$lib/frameleaf/processing-failures';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { getSystemConfigDraft } from '$lib/frameleaf/system-config-draft.svelte';

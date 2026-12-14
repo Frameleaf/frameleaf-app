@@ -93,9 +93,6 @@ export const canSuggest = (group: ReviewGroup, progress?: GroupProgress): boolea
  */
 export type ReviewFigures = DuplicateReviewSummaryDto;
 
-/** FL-2130: how many groups the review lists, which every page that counts duplicates says. */
-export const reviewGroupCount = ({ same, alike }: Pick<ReviewFigures, 'same' | 'alike'>) => same.groups + alike.groups;
-
 export const noReviewFigures = (): ReviewFigures => ({
   same: { groups: 0, editable: 0 },
   alike: { groups: 0, editable: 0 },

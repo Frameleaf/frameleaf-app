@@ -27,7 +27,7 @@
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
   import { backupWhen } from '$lib/frameleaf/backup-overview';
   import { wrongDatesCount } from '$lib/frameleaf/date-doctor';
-  import { reviewGroupCount } from '$lib/frameleaf/duplicate-review';
+  import { reviewGroupCount } from '$lib/frameleaf/duplicate-group-count';
   import { processingFailureCounts } from '$lib/frameleaf/processing-failures';
   import { fileProblemCounts } from '$lib/frameleaf/library-care';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';

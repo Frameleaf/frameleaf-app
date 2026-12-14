@@ -57,7 +57,7 @@
     type LibraryCareRow,
     libraryCareActivityKey,
   } from '$lib/frameleaf/library-care';
-  import { reviewGroupCount } from '$lib/frameleaf/duplicate-review';
+  import { reviewGroupCount } from '$lib/frameleaf/duplicate-group-count';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { Route } from '$lib/route';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
