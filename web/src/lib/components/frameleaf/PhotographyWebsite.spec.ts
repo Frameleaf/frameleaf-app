@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest';
-import { beforeNavigate, goto } from '$app/navigation';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
+import { beforeNavigate, goto } from '$app/navigation';
 import en from '$i18n/en.json';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { confirmFrameleaf } from '$lib/frameleaf/confirm';

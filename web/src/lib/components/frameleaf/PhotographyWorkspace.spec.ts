@@ -3,7 +3,14 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/sve
 import { addMessages } from 'svelte-i18n';
 import en from '$i18n/en.json';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
-import { loadPhotos, loadWorkspace, ratePhoto, saveWorkspace, type Photo, type Shoot } from '$lib/frameleaf/photography/api';
+import {
+  loadPhotos,
+  loadWorkspace,
+  ratePhoto,
+  saveWorkspace,
+  type Photo,
+  type Shoot,
+} from '$lib/frameleaf/photography/api';
 import { loadWorkflowSummaries, siteRequest } from '$lib/frameleaf/photography/workflow-api';
 import PhotographyWorkspace from './PhotographyWorkspace.svelte';
 

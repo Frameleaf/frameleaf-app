@@ -492,18 +492,18 @@
                   : section === 'inquiries'
                     ? $t('frameleaf_studio_site_inquiries')
                     : section === 'settings'
-                    ? $t('settings')
-                    : section === 'branding'
-                      ? $t('frameleaf_photography_branding')
-                      : section === 'watermarks'
-                        ? $t('frameleaf_photography_watermarks')
-                        : section === 'website'
-                          ? $t('frameleaf_photography_website')
-                          : section === 'publishing'
-                            ? $t('frameleaf_photography_publishing')
-                            : isShootSection(section)
-                              ? $t(shootSectionKeys[section])
-                              : (active?.name ?? $t('frameleaf_photography_shoots')),
+                      ? $t('settings')
+                      : section === 'branding'
+                        ? $t('frameleaf_photography_branding')
+                        : section === 'watermarks'
+                          ? $t('frameleaf_photography_watermarks')
+                          : section === 'website'
+                            ? $t('frameleaf_photography_website')
+                            : section === 'publishing'
+                              ? $t('frameleaf_photography_publishing')
+                              : isShootSection(section)
+                                ? $t(shootSectionKeys[section])
+                                : (active?.name ?? $t('frameleaf_photography_shoots')),
   );
   const subtitle = $derived(
     (['settings', 'campaigns', 'payments', 'contracts', 'invoices', 'payment-links'] as Section[]).includes(section)
@@ -511,22 +511,22 @@
       : section === 'booking-types'
         ? $t('frameleaf_clients_bookings_lead')
         : section === 'inquiries'
-        ? $t('frameleaf_clients_inquiries_lead')
-        : section === 'print-store'
-          ? $t('frameleaf_clients_print_store_lead')
-          : section === 'branding'
-            ? $t('frameleaf_photography_branding_lead')
-            : section === 'watermarks'
-              ? $t('frameleaf_photography_watermarks_lead')
-              : section === 'website'
-                ? $t('frameleaf_photography_website_lead')
-                : section === 'publishing'
-                  ? $t('frameleaf_photography_publishing_lead')
-                  : isShootSection(section)
-                    ? $t(sectionLeads[section])
-                    : active
-                      ? `${active.client} · ${$t(shootTypeKeys[active.type])} · ${dateLabel(active.date)}`
-                      : $t('frameleaf_photography_shoots_lead'),
+          ? $t('frameleaf_clients_inquiries_lead')
+          : section === 'print-store'
+            ? $t('frameleaf_clients_print_store_lead')
+            : section === 'branding'
+              ? $t('frameleaf_photography_branding_lead')
+              : section === 'watermarks'
+                ? $t('frameleaf_photography_watermarks_lead')
+                : section === 'website'
+                  ? $t('frameleaf_photography_website_lead')
+                  : section === 'publishing'
+                    ? $t('frameleaf_photography_publishing_lead')
+                    : isShootSection(section)
+                      ? $t(sectionLeads[section])
+                      : active
+                        ? `${active.client} · ${$t(shootTypeKeys[active.type])} · ${dateLabel(active.date)}`
+                        : $t('frameleaf_photography_shoots_lead'),
   );
   const summaryFor = (id: string) => workflowSummaries.find((row) => row.shootId === id);
   /** The shoot whose pages the rail lists: the open one, else the one opened last, else the newest. */
@@ -1178,7 +1178,8 @@
         type="button"
         aria-current={section === 'shoots' ? 'page' : undefined}
         disabled={busy}
-        onclick={closeShoot}><Icon icon={mdiCameraOutline} size="1.2rem" aria-hidden={true} />{$t('frameleaf_photography_shoots')}</button
+        onclick={closeShoot}
+        ><Icon icon={mdiCameraOutline} size="1.2rem" aria-hidden={true} />{$t('frameleaf_photography_shoots')}</button
       >
       {#if railShoot}
         <p class="phw-rail-heading" title={$t('frameleaf_photography_pages_for', { values: { name: railShoot.name } })}>

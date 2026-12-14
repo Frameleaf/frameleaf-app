@@ -140,7 +140,7 @@ describe(PhotographyWorkspaceService.name, () => {
     expect(repository.galleryProgress).toHaveBeenCalledWith(auth.user.id);
   });
 
-  it("stores a stage the photographer chose, never one that only came from the gallery (FL-2116)", async () => {
+  it('stores a stage the photographer chose, never one that only came from the gallery (FL-2116)', async () => {
     const { sut, auth, shoot, revision, repository } = setup();
     repository.galleryProgress.mockResolvedValue(new Map([[shoot.id, { published: true, delivered: false }]]));
     const stored = () => repository.save.mock.lastCall![1][0].stage;

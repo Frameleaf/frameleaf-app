@@ -102,18 +102,20 @@ it('reads how far a client gallery has got from its publication, orders, downloa
   expect(await progress({ published })).toEqual({ published: true, delivered: false });
   const orders = [order('a', 'settled', [first, second]), order('b', 'cancelled', [first])];
   // one of two downloaded; the second one's only receipt belongs to the cancelled order
-  expect(
-    await progress({ published, orders, receipts: [delivered('a', first), delivered('b', second)] }),
-  ).toEqual({ published: true, delivered: false });
+  expect(await progress({ published, orders, receipts: [delivered('a', first), delivered('b', second)] })).toEqual({
+    published: true,
+    delivered: false,
+  });
   const receipts = [delivered('a', first), delivered('a', `${second}:${newUuid()}`)];
   expect(await progress({ published, orders, receipts, rounds: [round('2026-12-01T10:00:00.000Z')] })).toEqual({
     published: true,
     delivered: true,
   });
   // another client's selections still wait for their own order, however old they are
-  expect(
-    await progress({ published, orders, receipts, rounds: [round('2026-12-01T10:00:00.000Z', 'sam')] }),
-  ).toEqual({ published: true, delivered: false });
+  expect(await progress({ published, orders, receipts, rounds: [round('2026-12-01T10:00:00.000Z', 'sam')] })).toEqual({
+    published: true,
+    delivered: false,
+  });
   // the client sent more selections after the order, or the studio quoted another one
   expect(await progress({ published, orders, receipts, rounds: [round('2026-12-03T10:00:00.000Z')] })).toEqual({
     published: true,
