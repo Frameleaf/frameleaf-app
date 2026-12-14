@@ -13743,6 +13743,7 @@
   "frameleaf_jobs_adv_cause_write_todo": "Sjekk tillatelsene for mappen, og prøv på nytt.",
   "frameleaf_jobs_adv_create": "Opprett en oppgave",
   "frameleaf_jobs_adv_done_retry": "Lagt i kø igjen.",
+  "frameleaf_jobs_adv_done_retry_none": "Ingen av disse jobbene kan startes på nytt herfra. For arbeid som kjører regelmessig, forsvinner dette neste gang det lykkes.",
   "frameleaf_jobs_adv_done_retry_paused": "Lagt i kø igjen. De kjører når «{name}» gjenopptas.",
   "frameleaf_jobs_adv_done_stop": "Latt være som de er. De teller ikke lenger som mislykket.",
   "frameleaf_jobs_adv_failed": "{count, plural, one {# mislykket} other {# mislykkede}}",

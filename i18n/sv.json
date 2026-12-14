@@ -13739,6 +13739,7 @@
   "frameleaf_jobs_adv_cause_write_todo": "Kontrollera mappens behörigheter och försök sedan igen.",
   "frameleaf_jobs_adv_create": "Skapa ett jobb",
   "frameleaf_jobs_adv_done_retry": "Köade igen.",
+  "frameleaf_jobs_adv_done_retry_none": "Inget av dessa jobb kan startas om härifrån. För arbete som körs regelbundet försvinner detta nästa gång det lyckas.",
   "frameleaf_jobs_adv_done_retry_paused": "Köade igen. De körs när ”{name}” återupptas.",
   "frameleaf_jobs_adv_done_stop": "Lämnas som de är. De räknas inte längre som misslyckade.",
   "frameleaf_jobs_adv_failed": "{count, plural, one {# misslyckad} other {# misslyckade}}",

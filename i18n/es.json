@@ -13743,6 +13743,7 @@
   "frameleaf_jobs_adv_cause_write_todo": "Revisa los permisos de la carpeta y prueba de nuevo.",
   "frameleaf_jobs_adv_create": "Crear una tarea",
   "frameleaf_jobs_adv_done_retry": "De nuevo en cola.",
+  "frameleaf_jobs_adv_done_retry_none": "Ninguna de estas tareas se puede volver a iniciar desde aquí. El trabajo que se ejecuta con regularidad borra este aviso la próxima vez que se complete.",
   "frameleaf_jobs_adv_done_retry_paused": "De nuevo en cola. Se ejecutarán cuando se reanude «{name}».",
   "frameleaf_jobs_adv_done_stop": "Se dejan como están. Ya no cuentan como fallidos.",
   "frameleaf_jobs_adv_failed": "{count, plural, one {# fallido} other {# fallidos}}",

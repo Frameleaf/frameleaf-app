@@ -13743,6 +13743,7 @@
   "frameleaf_jobs_adv_cause_write_todo": "Prüfe die Berechtigungen des Ordners und versuche es dann erneut.",
   "frameleaf_jobs_adv_create": "Aufgabe erstellen",
   "frameleaf_jobs_adv_done_retry": "Wieder eingereiht.",
+  "frameleaf_jobs_adv_done_retry_none": "Keine dieser Aufgaben kann von hier aus neu gestartet werden. Bei regelmäßig laufenden Aufgaben verschwindet dieser Hinweis, sobald sie wieder gelingen.",
   "frameleaf_jobs_adv_done_retry_paused": "Wieder eingereiht. Sie laufen, sobald „{name}“ fortgesetzt wird.",
   "frameleaf_jobs_adv_done_stop": "Bleiben, wie sie sind. Sie zählen nicht mehr als fehlgeschlagen.",
   "frameleaf_jobs_adv_failed": "{count, plural, one {# fehlgeschlagen} other {# fehlgeschlagen}}",

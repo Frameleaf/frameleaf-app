@@ -13743,6 +13743,7 @@
   "frameleaf_jobs_adv_cause_write_todo": "Controleer de rechten van de map en probeer het opnieuw.",
   "frameleaf_jobs_adv_create": "Een taak maken",
   "frameleaf_jobs_adv_done_retry": "Opnieuw in de wachtrij gezet.",
+  "frameleaf_jobs_adv_done_retry_none": "Geen van deze taken kan hier opnieuw worden gestart. Bij werk dat regelmatig wordt uitgevoerd, verdwijnt deze melding zodra het weer lukt.",
   "frameleaf_jobs_adv_done_retry_paused": "Opnieuw in de wachtrij gezet. Ze worden uitgevoerd zodra ‘{name}’ wordt hervat.",
   "frameleaf_jobs_adv_done_stop": "Gelaten zoals ze zijn. Ze tellen niet meer als mislukt.",
   "frameleaf_jobs_adv_failed": "{count, plural, one {# mislukt} other {# mislukt}}",

@@ -468,6 +468,26 @@ describe('repeating work that failed', () => {
     expect(await failures()).toBe(3);
   });
 
+  it('does not mind who asked, or an option that is off', async () => {
+    await store.fail(await start(JobName.VersionCheck, { force: true }), 'boom');
+    await store.fail(await start(JobName.OvernightSequence, { manual: true }), 'boom');
+    await store.fail(await start(JobName.PersonCleanup, { force: false }), 'boom');
+    expect(await failures()).toBe(3);
+
+    await succeed(await start(JobName.VersionCheck));
+    await succeed(await start(JobName.OvernightSequence));
+    await succeed(await start(JobName.PersonCleanup));
+    expect(await failures()).toBe(0);
+  });
+
+  it('clears work that is queued for the same target again, for that target only', async () => {
+    const [first, second] = [{ id: randomUUID() }, { id: randomUUID() }];
+    await store.fail(await start(JobName.ICloudSync, first), 'boom');
+    await store.fail(await start(JobName.ICloudSync, second), 'boom');
+    await succeed(await start(JobName.ICloudSync, first));
+    expect(await failures()).toBe(1);
+  });
+
   it('clears every failure of work that no longer runs here', async () => {
     await store.fail(await start(JobName.FrameleafHeartbeat), 'connect ECONNREFUSED');
     await store.fail(await start(JobName.VersionCheck), 'boom');

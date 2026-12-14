@@ -131,7 +131,23 @@ describe('queueProblemCause (FL-1486)', () => {
   it('a service that could not be reached is a connection problem (FL-2109)', () => {
     expect(of('connect ECONNREFUSED 10.0.0.2:443', { asset: false })).toBe('connection');
     expect(of('getaddrinfo EAI_AGAIN frameleaf.cloud', { asset: false })).toBe('connection');
-    expect(of('Frameleaf Cloud check-in failed (1 in a row): fetch failed', { asset: false })).toBe('connection');
+    for (const error of [
+      'Frameleaf Cloud check-in failed (1 in a row): fetch failed',
+      'Frameleaf Cloud did not answer',
+      'The operation was aborted due to timeout',
+      'write CONNECTION_CLOSED localhost:5432',
+      'write CONNECT_TIMEOUT localhost:5432',
+    ]) {
+      expect(of(error, { asset: false })).toBe('connection');
+    }
+    // an answer that says no, and a helper's own words, are not an outage
+    for (const error of [
+      'Frameleaf Cloud check-in failed (1 in a row): This server is no longer linked',
+      'The translation worker did not answer every line',
+      'The music worker stopped before it finished',
+    ]) {
+      expect(of(error, { asset: false })).toBe('other');
+    }
   });
 
   it('a refused write is a folder problem; a refused read is not', () => {

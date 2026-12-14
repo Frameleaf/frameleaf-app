@@ -48,12 +48,27 @@ type Executor = Kysely<DB>;
 
 /** What a job's data says about its own progress or who asked, not about what it was asked to do. */
 const BOOKKEEPING_KEYS = [NIGHT_DATA_KEY, '_producerCheckpoints', '_selectionCursor', 'attempt', 'causation'];
+/** Work that does the same thing whether a person or the timer asked for it, and the keys that say who did. */
+const WHO_ASKED_KEYS: Partial<Record<string, string[]>> = {
+  [JobName.DatabaseBackup]: ['force'],
+  [JobName.FrameleafHeartbeat]: ['force'],
+  [JobName.FrameleafLicenseRefresh]: ['force'],
+  [JobName.OvernightSequence]: ['manual'],
+  [JobName.VersionCheck]: ['force'],
+};
+/** Work that names its target, and is queued for the same target again and again. */
+const REPEATING_TARGET_JOBS = new Set<string>([
+  JobName.DateDoctorScan,
+  JobName.ICloudSync,
+  JobName.LibraryFolderAlbumSync,
+]);
 /** Work about nothing in particular (no photo, person or account named in its data): a timer queues it again. */
-const isRepeatingJob = ({ data, rootItemKey }: Pick<QueueClaim, 'data' | 'rootItemKey'>) =>
-  !rootItemKey &&
-  Object.entries(data).every(
-    ([key, value]) => BOOKKEEPING_KEYS.includes(key) || (typeof value !== 'string' && typeof value !== 'object'),
-  );
+const isRepeatingJob = ({ name, data, rootItemKey }: Pick<QueueClaim, 'name' | 'data' | 'rootItemKey'>) =>
+  REPEATING_TARGET_JOBS.has(name) ||
+  (!rootItemKey &&
+    Object.entries(data).every(
+      ([key, value]) => BOOKKEEPING_KEYS.includes(key) || (typeof value !== 'string' && typeof value !== 'object'),
+    ));
 
 // An unclaimed row no longer carries its token. Retained attempts, not its state, prove it stopped.
 const stoppedJobAttempts = sql`((j.attempt = 0 or exists (
@@ -684,9 +699,14 @@ export class SqlQueueStore {
   /**
    * FL-2109: system work that runs again and again (a check-in, a nightly cleanup) makes its earlier failures history
    * once it succeeds: they are cancelled, so nothing counts them as needing attention and retention removes them
-   * (it never removes `needs_attention`). With `doneId`, only older jobs that asked for the same thing.
+   * (it never removes `needs_attention`). With `doneId`, only jobs that asked for the same thing and had failed
+   * before that job last started (a retry runs the oldest one again, so its own age says nothing).
    */
   async clearRepeatedFailures(queue: string, name: string, doneId?: string, db: Executor = this.db) {
+    // what was asked for: not who asked, and an option that is off is the same as one left out
+    const asked = (data: RawBuilder<unknown>) =>
+      sql`(select coalesce(jsonb_object_agg(key, value), '{}'::jsonb) from jsonb_each(${data})
+        where value <> 'false'::jsonb and key <> all(${[...BOOKKEEPING_KEYS, ...(WHO_ASKED_KEYS[name] ?? [])]}::text[]))`;
     const { rows } = await sql<{ runId: string | null }>`update job set state = 'cancelled'
       where id in (select old.id from job old ${
         doneId ? sql`join job done on done.id = ${doneId}::uuid` : sql``
@@ -694,8 +714,10 @@ export class SqlQueueStore {
         and not old.data ? 'operationId'
         ${
           doneId
-            ? sql`and old.id <> done.id and old."createdAt" <= done."createdAt" and not old.sensitive
-              and (old.data - ${BOOKKEEPING_KEYS}::text[]) = (done.data - ${BOOKKEEPING_KEYS}::text[])`
+            ? sql`and old.id <> done.id and not old.sensitive
+              and coalesce(old."finishedAt", old."createdAt") <= (select max(a."startedAt") from job_attempt a
+                where a."jobId" = done.id)
+              and ${asked(sql`old.data`)} = ${asked(sql`done.data`)}`
             : sql``
         } for update of old skip locked)
       returning "runId"`.execute(db);

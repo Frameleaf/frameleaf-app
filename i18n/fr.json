@@ -13741,6 +13741,7 @@
   "frameleaf_jobs_adv_cause_write_todo": "Vérifiez les autorisations du dossier, puis réessayez.",
   "frameleaf_jobs_adv_create": "Créer une tâche",
   "frameleaf_jobs_adv_done_retry": "Remis dans la file d’attente.",
+  "frameleaf_jobs_adv_done_retry_none": "Aucune de ces tâches ne peut être relancée d’ici. Le travail régulier efface ce message dès sa prochaine réussite.",
   "frameleaf_jobs_adv_done_retry_paused": "Remis dans la file d’attente. Ils s’exécuteront à la reprise de « {name} ».",
   "frameleaf_jobs_adv_done_stop": "Laissés tels quels. Ils ne comptent plus comme des échecs.",
   "frameleaf_jobs_adv_failed": "{count, plural, one {# échec} many {# échecs} other {# échecs}}",

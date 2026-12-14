@@ -13743,6 +13743,7 @@
   "frameleaf_jobs_adv_cause_write_todo": "Controlla i permessi della cartella, poi riprova.",
   "frameleaf_jobs_adv_create": "Crea un processo",
   "frameleaf_jobs_adv_done_retry": "Rimessi in coda.",
+  "frameleaf_jobs_adv_done_retry_none": "Nessuna di queste attività può essere riavviata da qui. Per il lavoro che si ripete regolarmente, questo avviso scompare alla prossima esecuzione riuscita.",
   "frameleaf_jobs_adv_done_retry_paused": "Rimessi in coda. Verranno eseguiti quando «{name}» verrà ripresa.",
   "frameleaf_jobs_adv_done_stop": "Lasciati così come sono. Non contano più come non riusciti.",
   "frameleaf_jobs_adv_failed": "{count, plural, one {# non riuscito} other {# non riusciti}}",

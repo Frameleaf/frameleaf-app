@@ -13646,6 +13646,7 @@
   "frameleaf_jobs_adv_cause_write_todo": "Check the folder’s permissions, then try again.",
   "frameleaf_jobs_adv_create": "Create a job",
   "frameleaf_jobs_adv_done_retry": "Queued again.",
+  "frameleaf_jobs_adv_done_retry_none": "None of these can be started again from here. Work that runs regularly clears this the next time it succeeds.",
   "frameleaf_jobs_adv_done_retry_paused": "Queued again. They run when {name} is resumed.",
   "frameleaf_jobs_adv_done_stop": "Left as they are. They no longer count as failed.",
   "frameleaf_jobs_adv_failed": "{count, plural, one {# failed} other {# failed}}",

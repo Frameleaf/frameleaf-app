@@ -13744,6 +13744,7 @@
   "frameleaf_jobs_adv_cause_write_todo": "Sprawdź uprawnienia folderu i spróbuj ponownie.",
   "frameleaf_jobs_adv_create": "Utwórz zadanie",
   "frameleaf_jobs_adv_done_retry": "Ponownie dodano do kolejki.",
+  "frameleaf_jobs_adv_done_retry_none": "Żadnego z tych zadań nie można stąd uruchomić ponownie. W przypadku zadań wykonywanych regularnie ten komunikat zniknie, gdy następnym razem się powiodą.",
   "frameleaf_jobs_adv_done_retry_paused": "Ponownie dodano do kolejki. Uruchomią się po wznowieniu zadania „{name}”.",
   "frameleaf_jobs_adv_done_stop": "Pozostawiono bez zmian. Nie są już liczone jako nieudane.",
   "frameleaf_jobs_adv_failed": "{count, plural, one {# nieudane} few {# nieudane} many {# nieudanych} other {# nieudanego}}",
