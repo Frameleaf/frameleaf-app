@@ -96,7 +96,7 @@ test.describe('Detail Panel', () => {
     await utils.setAuthCookies(context, admin.accessToken);
     await page.goto(`/share/${sharedLink.key}/photos/${asset.id}`);
 
-    const textarea = page.getByRole('textbox', { name: 'Add a description' });
+    const textarea = page.getByRole('textbox', { name: 'Description', exact: true });
     await page.getByRole('button', { name: 'Information', exact: true }).click();
     await expect(textarea).toBeVisible();
     await expect(textarea).not.toBeDisabled();
@@ -108,7 +108,7 @@ test.describe('Detail Panel', () => {
     await page.waitForSelector('#immich-asset-viewer');
 
     await page.getByRole('button', { name: 'Information', exact: true }).click();
-    const textarea = page.getByRole('textbox', { name: 'Add a description' });
+    const textarea = page.getByRole('textbox', { name: 'Description', exact: true });
     await textarea.fill('new description');
     await expect(textarea).toHaveValue('new description');
 
