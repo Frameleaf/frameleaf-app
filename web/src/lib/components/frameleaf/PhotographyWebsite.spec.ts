@@ -110,7 +110,7 @@ it('asks before a notification or another page takes unsaved edits with it (FL-2
   };
   await fireEvent.click(await screen.findByRole('tab', { name: 'Sections' }));
   expect(leave()).not.toHaveBeenCalled();
-  const close = () => globalThis.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+  const close = () => dispatchEvent(new Event('beforeunload', { cancelable: true }));
   expect(close()).toBe(true);
 
   await fireEvent.click(screen.getByRole('switch', { name: 'Show Booking' }));
