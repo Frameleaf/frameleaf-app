@@ -224,7 +224,7 @@ export class SearchController {
 
   @Get('landmarks/:id/icon')
   @FileResponse()
-  @Authenticated({ permission: Permission.AssetRead })
+  @Authenticated({ permission: Permission.AssetRead, sharedLink: true })
   @Endpoint({
     summary: 'Get landmark icon',
     description:

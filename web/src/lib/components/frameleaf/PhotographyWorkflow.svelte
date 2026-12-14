@@ -1784,18 +1784,7 @@
                         >{versionChoices[capture.id]?.find((choice) => choice.id === version.revisionId)?.label ??
                           $t('frameleaf_photography_approved_at', {
                             values: {
-                              date: formatDateTime(
-                                new Date(version.approvedAt),
-                                {
-                                  year: 'numeric',
-                                  month: 'numeric',
-                                  day: 'numeric',
-                                  hour: 'numeric',
-                                  minute: 'numeric',
-                                  second: 'numeric',
-                                },
-                                $locale,
-                              ),
+                              date: formatDateTime(new Date(version.approvedAt), undefined, $locale),
                             },
                           })}</option
                       >{/each}</select
@@ -1848,14 +1837,7 @@
               <strong
                 >{recipient(round.recipientId)} · {formatDateTime(
                   new Date(round.createdAt),
-                  {
-                    year: 'numeric',
-                    month: 'numeric',
-                    day: 'numeric',
-                    hour: 'numeric',
-                    minute: 'numeric',
-                    second: 'numeric',
-                  },
+                  undefined,
                   $locale,
                 )}</strong
               ><span
@@ -1962,18 +1944,7 @@
             compact
             message={$t('frameleaf_photography_no_orders')}
           />{/each}{#each draft.receipts as receipt (receipt.id)}<small
-            >{formatDateTime(
-              new Date(receipt.createdAt),
-              {
-                year: 'numeric',
-                month: 'numeric',
-                day: 'numeric',
-                hour: 'numeric',
-                minute: 'numeric',
-                second: 'numeric',
-              },
-              $locale,
-            )} · {named('receipt', receipt.action)} · {receipt.reference}</small
+            >{formatDateTime(new Date(receipt.createdAt), undefined, $locale)} · {named('receipt', receipt.action)} · {receipt.reference}</small
           >{/each}
       </section>
       <section class="phd-card">
@@ -2147,7 +2118,7 @@
                   {row.canProof ? $t('frameleaf_photography_proofing_on') : $t('frameleaf_photography_proofing_off')} · {row.canDownload
                     ? $t('frameleaf_photography_downloads_on')
                     : $t('frameleaf_photography_downloads_off')}{row.expiresAt
-                    ? ` · ${$t('frameleaf_photography_expires_on', { values: { date: formatDate(new Date(row.expiresAt), { year: 'numeric', month: 'numeric', day: 'numeric' }, $locale) } })}`
+                    ? ` · ${$t('frameleaf_photography_expires_on', { values: { date: formatDate(new Date(row.expiresAt), undefined, $locale) } })}`
                     : ''}
                 </p>
                 <div class="phd-actions">

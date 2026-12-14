@@ -566,7 +566,7 @@ export class SearchService extends BaseService {
     });
   }
 
-  /** A landmark's brand icon. The pack is the same for everyone, so any signed-in caller may read it. */
+  /** A landmark's brand icon. The pack is the same for everyone, so any signed-in caller or share link may read it. */
   getLandmarkIcon(id: string): FileDownloadResponse {
     const path = this.mapRepository.getLandmarkIconPath(id);
     if (!path) {

@@ -6,6 +6,7 @@
     children,
     sharedLink,
     title,
+    count,
     onUpload,
     onSelectAll,
     options,
@@ -14,6 +15,7 @@
     children?: Snippet;
     sharedLink?: SharedLinkResponseDto;
     title?: string;
+    count?: number;
     onUpload?: () => void;
     onSelectAll?: () => void;
     options?: { albumId?: string };
@@ -30,6 +32,7 @@
   {#if sharedLink}
     <output data-testid="upload-offered">{sharedLink.allowUpload}</output>
     <output data-testid="public-title">{title}</output>
+    <output data-testid="public-count">{count}</output>
     <button type="button" onclick={onUpload}>Upload</button>
     <button type="button" onclick={onSelectAll}>Select all</button>
   {/if}

@@ -25,7 +25,7 @@
     ExplorePersonCard,
     ExploreShortcutCounts,
   } from '$lib/frameleaf/explore';
-  import { buildExploreShortcuts, captureDay, EXPLORE_PLACE_LIMIT, isVideoAsset } from '$lib/frameleaf/explore';
+  import { buildExploreShortcuts, captureDayLabel, EXPLORE_PLACE_LIMIT, isVideoAsset } from '$lib/frameleaf/explore';
   import {
     createLandmarkAlbum,
     dismissLandmarkAlbum,
@@ -482,7 +482,7 @@
                   {$t('video')}
                 </span>
               {/if}
-              <small>{captureDay(asset) ?? $t('frameleaf_explore_date_unknown')}</small>
+              <small>{captureDayLabel(asset) ?? $t('frameleaf_explore_date_unknown')}</small>
             </button>
           {/each}
         </div>
