@@ -117,6 +117,8 @@ const ON_DEMAND_BUDGET_MS = 5000;
 /** FL-980: at most this many first-view thumbnails are made at once in this process; the rest go to the job. */
 const ON_DEMAND_CONCURRENCY = 4;
 let onDemandRenders = 0;
+/** FL-2120: how long a visitor is told a new photo is getting ready; one that can't be shown then says so. */
+const JUST_ADDED_MS = 15 * 60_000;
 
 /** Internal callers decide privacy and record their receipt in the asset's publication transaction. */
 export type AssetUploadPublication = (
@@ -1635,6 +1637,11 @@ export class AssetMediaService extends BaseService {
     return made ?? new ThumbnailPendingResponse();
   }
 
+  private async isJustAdded(id: string): Promise<boolean> {
+    const asset = await this.assetRepository.getById(id);
+    return !!asset && Date.now() - asset.createdAt.getTime() < JUST_ADDED_MS;
+  }
+
   async viewThumbnail(
     auth: AuthDto,
     id: string,
@@ -1767,6 +1774,10 @@ export class AssetMediaService extends BaseService {
         return made;
       }
       path = made ?? null;
+      // FL-2120: what a visitor just added through a link is still being prepared, and they have no event to wait for
+      if (!path && auth.sharedLink && !thumbhash && (await this.isJustAdded(id))) {
+        return new ThumbnailPendingResponse();
+      }
     }
 
     if (!path) {

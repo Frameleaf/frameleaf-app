@@ -13,16 +13,18 @@
   import { librarySession } from '$lib/frameleaf/library-session.svelte';
   import { sendCopiesWithFeedback } from '$lib/frameleaf/send-copy';
   import { authManager } from '$lib/managers/auth-manager.svelte';
+  import { eventManager } from '$lib/managers/event-manager.svelte';
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
   import { TimelineManager } from '$lib/managers/timeline-manager/timeline-manager.svelte';
   import { handleDownloadAlbum } from '$lib/services/album.service';
   import { getDropUploadContext } from '$lib/stores/drag-and-drop-files.store';
-  import { getAssetMediaUrl, handlePromiseError } from '$lib/utils';
+  import { getAssetMediaUrl, handlePromiseError, setSharedLink } from '$lib/utils';
   import { downloadArchive, ignoreCancelledDownload, navigateToAsset } from '$lib/utils/asset-utils';
   import { fileUploadHandler, openFileUploadDialog } from '$lib/utils/file-uploader';
   import {
     AlbumKind,
     AssetMediaSize,
+    getMySharedLink,
     type AlbumResponseDto,
     type SharedLinkResponseDto,
     type SharedLinkSubAlbumResponseDto,
@@ -145,13 +147,19 @@
       handlePromiseError(announceUploads(fileUploadHandler({ files, albumId: album.id })));
     }
   });
+  const stopRetries = eventManager.on({ UploadRetry: (upload) => handlePromiseError(announceUploads(upload)) });
   onDestroy(() => {
     alive = false;
+    stopRetries();
     stopDropUploads?.();
   });
 
-  /** FL-56 (`PublicViewer.jsx` handleFiles): "N items added to this share." */
+  /**
+   * FL-56 (`PublicViewer.jsx` handleFiles): "N items added to this share." A visitor has no event socket, so the
+   * link and the photos are read again here to show what was added (FL-2120).
+   */
   const announceUploads = async (upload: Promise<(string | undefined)[]>) => {
+    const params = { ...authManager.params };
     const isCurrent = captureView();
     try {
       const uploaded = await upload;
@@ -159,9 +167,18 @@
         return;
       }
       const count = uploaded.filter(Boolean).length;
-      if (count > 0) {
-        toastManager.success($t('frameleaf_public_added', { values: { count } }));
+      if (count === 0) {
+        return;
       }
+      toastManager.success($t('frameleaf_public_added', { values: { count } }));
+      const updated = await getMySharedLink(params);
+      if (!isCurrent()) {
+        return;
+      }
+      // Kept for the route too: opening a photo loads the page again from this copy.
+      setSharedLink(updated);
+      sharedLink = updated;
+      await Promise.all([timelineManager?.refresh(), customView?.reload()]);
     } catch (error) {
       if (isCurrent()) {
         throw error;
@@ -245,6 +262,9 @@
         {/if}
       {/each}
     </nav>
+  {/if}
+  {#if sharedLink.description && !activeSubAlbum && sharedLink.description !== currentAlbum.description}
+    <p class="pv-album-description">{sharedLink.description}</p>
   {/if}
   {#if currentAlbum.description}
     <p class="pv-album-description">{currentAlbum.description}</p>

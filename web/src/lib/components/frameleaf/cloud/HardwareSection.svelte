@@ -149,13 +149,8 @@
             : 'none',
   );
 
-  // The sentences end in their own full stop; "12:09 p.m." would make it two.
   const when = (value: string) =>
-    formatDateTime(
-      new Date(value),
-      { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' },
-      $locale,
-    ).replace(/\.$/, '');
+    formatDateTime(new Date(value), { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }, $locale);
   const number = (value: number) => formatCount(value, $locale, { maximumFractionDigits: 1 });
 
   const hero = $derived.by(() => {

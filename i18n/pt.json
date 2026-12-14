@@ -24734,6 +24734,7 @@
   "frameleaf_trash_hero_title_both": "{items} estão na sua Reciclagem",
   "frameleaf_trash_hero_title_links": "{count, plural, one {# ligação guardada está} other {# ligações guardadas estão}} na sua Reciclagem",
   "frameleaf_trash_in_your_trash": "Na sua Reciclagem",
+  "frameleaf_trash_kind_file": "Ficheiro {format}",
   "frameleaf_trash_kind_photo": "Fotografia",
   "frameleaf_trash_kind_video": "Vídeo",
   "frameleaf_trash_label": "A sua reciclagem",

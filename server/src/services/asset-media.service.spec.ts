@@ -2702,6 +2702,30 @@ describe(AssetMediaService.name, () => {
       });
     });
 
+    it.each([
+      { name: 'asks a visitor to wait for a photo just added', minutes: 1, thumbhash: null, pending: true },
+      { name: 'stops asking a visitor to wait for an old photo', minutes: 60, thumbhash: null, pending: false },
+      { name: 'never waits for a photo that was prepared', minutes: 1, thumbhash: Buffer.from('a'), pending: false },
+    ])('FL-2120: $name', async ({ minutes, thumbhash, pending }) => {
+      const asset = AssetFactory.create({ createdAt: new Date(Date.now() - minutes * 60_000) });
+      mocks.access.asset.checkSharedLinkAccess.mockResolvedValue(new Set([asset.id]));
+      mocks.asset.getForThumbnail.mockResolvedValue({
+        imageEncoding: null,
+        renditionIdentity: null,
+        ...asset,
+        thumbhash,
+        path: null,
+      });
+      mocks.asset.getForOnDemandThumbnail.mockResolvedValue(void 0);
+      mocks.asset.getById.mockResolvedValue(asset as never);
+
+      const view = sut.viewThumbnail(authStub.adminSharedLink, asset.id, { size: AssetMediaSize.THUMBNAIL });
+
+      await (pending
+        ? expect(view).resolves.toBeInstanceOf(ThumbnailPendingResponse)
+        : expect(view).rejects.toBeInstanceOf(NotFoundException));
+    });
+
     it('FL-826: shows the preview where a web-size-only link asks for the full-size copy', async () => {
       const auth = {
         ...authStub.adminSharedLink,

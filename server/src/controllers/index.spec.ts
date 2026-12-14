@@ -159,6 +159,8 @@ const SHARED_LINK_ROUTES = new Set([
   'GET assets/:id/video/stream/:sessionId/:variantIndex/:filename',
   'GET assets/:id/video/stream/:sessionId/:variantIndex/playlist.m3u8',
   'GET assets/:id/video/stream/main.m3u8',
+  // FL-2120: a place's brand icon from the public icon pack, the same for everyone; it says nothing about the library
+  'GET search/landmarks/:id/icon',
   'GET shared-links/me',
   'GET timeline/bucket',
   'GET timeline/buckets',

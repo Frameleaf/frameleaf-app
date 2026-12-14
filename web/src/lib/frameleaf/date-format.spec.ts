@@ -36,6 +36,17 @@ describe('date-format', () => {
     }
   });
 
+  it('never ends a time in a full stop, so a sentence that ends with one has one (FL-2128)', () => {
+    const at = new Date('2026-11-01T02:00:00Z');
+    for (const locale of ['en-CA', 'es-ES', 'en-AU']) {
+      for (const chosen of [as('auto', 'h12'), as('dmy', 'h12')]) {
+        expect(formatDateTime(at, { dateStyle: 'medium', timeStyle: 'short', ...UTC }, locale, chosen)).toMatch(
+          /2:00\sam$/i,
+        );
+      }
+    }
+  });
+
   it('writes numeric dates in the chosen order in every language', () => {
     const numeric = { year: 'numeric', month: 'numeric', day: 'numeric', ...UTC } as const;
     for (const locale of ['en-US', 'de-DE', 'ja-JP']) {
