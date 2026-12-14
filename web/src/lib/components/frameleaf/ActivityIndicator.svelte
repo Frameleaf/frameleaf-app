@@ -68,7 +68,7 @@
       ...own.filter((item) => item.running).map((item) => ({ ...item, ai: isAiWork(item) })),
       ...background.filter(({ stage }) => stage !== 'paused').map((card) => ({ ...card, title: '', ai: false })),
     ].slice(0, 3);
-    const held = own.some((item) => item.paused) || background.some(({ stage }) => stage === 'paused');
+    const held = own.filter((item) => item.paused).length + background.filter(({ stage }) => stage === 'paused').length;
     return { count, running, progress, shownItems, held };
   });
 
@@ -113,18 +113,20 @@
   // When the last job ends the ring closes into a tick for a moment, then the pill fades away.
   let done = $state(false);
   let wasRunning = false;
+  let wasHeld = 0;
   let doneTimer: ReturnType<typeof setTimeout> | undefined;
   $effect(() => {
     const running = indicator.count > 0;
     if (running) {
       clearTimeout(doneTimer);
       done = false;
-    } else if (wasRunning && !indicator.held) {
-      // FL-2108: work somebody paused is not finished, so the pill just goes
+    } else if (wasRunning && indicator.held <= wasHeld) {
+      // FL-2108: work somebody just paused is not finished, so the pill just goes
       done = true;
       doneTimer = setTimeout(() => (done = false), DONE_MS + DURATION.fade);
     }
     wasRunning = running;
+    wasHeld = indicator.held;
   });
   onDestroy(() => clearTimeout(doneTimer));
 

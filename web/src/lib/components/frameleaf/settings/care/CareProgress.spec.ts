@@ -108,6 +108,21 @@ describe('Search and recognition progress (FL-366)', () => {
     expect(sdkMock.updateQueue).toHaveBeenCalledWith({ name: QueueName.Ocr, queueUpdateDto: { isPaused: false } });
   });
 
+  it('counts only what waits on the pause, and calls an empty paused task nothing (FL-2108)', async () => {
+    sdkMock.getQueues.mockResolvedValue([
+      queue(QueueName.FaceDetection, 5, { isPaused: true }),
+      queue(QueueName.Ocr, 0, { isPaused: true }),
+      queue(QueueName.SmartSearch, 1000),
+    ]);
+    newStore();
+    render(CareProgress, { pollMs: 60_000 });
+
+    expect(await hero().findByRole('heading', { name: 'Finding faces is paused' })).toBeInTheDocument();
+    expect(hero().getByText(/^5 items are waiting/)).toBeInTheDocument();
+    expect(row('Visual search').getByText('1,000 to read')).toBeInTheDocument();
+    expect(screen.getAllByText('Paused')).toHaveLength(1);
+  });
+
   it('keeps its status region in the page before anything is said, so a message is announced (FL-1248)', async () => {
     newStore();
     render(CareProgress, { pollMs: 60_000 });

@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen } from '@testing-library/svelte';
 import { init, register, waitLocale } from 'svelte-i18n';
 import type { WorkFeatureRow } from '$lib/frameleaf/background-work';
 import { workFeature, type WorkFeatureId } from '$lib/frameleaf/work-features';
@@ -57,6 +57,18 @@ describe('ActivityWorkFeatures', () => {
     render(ActivityWorkFeatures, { rows: [row('upkeep', { state: 'waiting', left: 4, pausedLeft: 126 })] });
 
     expect(tagOf('Upkeep')).toHaveTextContent('Up next · 4 left · Paused · 126 left');
+  });
+
+  it('offers Resume for a feature that is partly paused (FL-2108)', async () => {
+    const onPause = vi.fn();
+    render(ActivityWorkFeatures, {
+      rows: [row('upkeep', { state: 'waiting', left: 4, pausedLeft: 126 })],
+      canPause: true,
+      onPause,
+    });
+
+    await fireEvent.click(screen.getByRole('button', { name: /Resume/ }));
+    expect(onPause).toHaveBeenCalledWith(expect.objectContaining({ id: 'upkeep' }), false);
   });
 
   it('says Up to date for a feature that is on', () => {

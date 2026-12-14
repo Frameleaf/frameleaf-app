@@ -31,7 +31,7 @@
   import { fileProblemCounts } from '$lib/frameleaf/library-care';
   import { isFeatureOff, jobQueue } from '$lib/frameleaf/job-queues';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
-  import { queueFacts, workStatus } from '$lib/frameleaf/work-status';
+  import { queueFacts, queueLeft, workStatus } from '$lib/frameleaf/work-status';
   import { FEATURE_WORK } from '$lib/components/frameleaf/settings/intelligence/presets';
   import { formatBytes } from '$lib/frameleaf/format-bytes';
   import { getSystemConfigDraft } from '$lib/frameleaf/system-config-draft.svelte';
@@ -417,16 +417,17 @@
       ...Object.values(FEATURE_WORK).flat(),
       QueueName.MetadataExtraction,
       QueueName.DuplicateDetection,
+      QueueName.VideoDuplicateDetection,
     ].filter((name) => {
       const queue = jobQueue(name);
       return queue && !(flags && isFeatureOff(queue, flags));
     });
     return workStatus(queueFacts(queueList ?? [], names));
   });
+  const detailsQueue = $derived(queueList?.find((queue) => queue.name === QueueName.MetadataExtraction));
   /** Photos whose details wait for a paused task, queued or still to be picked up by the overnight schedule. */
   const pausedReading = $derived(
-    recognition.pausedLeft ||
-      (queueList?.some((queue) => queue.name === QueueName.MetadataExtraction && queue.isPaused) ? waiting : 0),
+    recognition.pausedLeft + (detailsQueue?.isPaused ? Math.max(0, waiting - queueLeft(detailsQueue)) : 0),
   );
   const readingFact = $derived.by((): { tone: KitTone; value: string; note: string } =>
     readingOff

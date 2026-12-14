@@ -62,6 +62,7 @@
   import { cloudManager } from '$lib/managers/cloud-manager.svelte';
   import { locale } from '$lib/stores/preferences.store';
   import {
+    AttentionReason,
     AnalyticsRange,
     createJob,
     getAboutInfo,
@@ -302,6 +303,11 @@
    */
   const backupOff = $derived(checkOf('backup') === 'off');
   const itemOf = (kind: string) => attention?.items.find((item) => item.kind === kind);
+  /** FL-2108: a pause is listed as work too, and it is not a failure. */
+  const failedWork = $derived(
+    attention?.items.find((item) => item.kind === 'work' && item.reason !== AttentionReason.WorkPaused),
+  );
+  const pausedWork = $derived(attention?.items.find((item) => item.reason === AttentionReason.WorkPaused));
 
   // FL-1338: what Frameleaf did to damaged and missing files, and what is left for the person.
   const files = $derived(attention?.fileProblems);
@@ -580,7 +586,7 @@
     } else if (aiState === 'reachable') {
       phrases.push({ wrong: false, text: $t('frameleaf_overview_says_ai_ready') });
     }
-    const work = itemOf('work');
+    const work = failedWork;
     phrases.push(
       work
         ? {
@@ -664,7 +670,7 @@
     const backupItem = itemOf('backup');
     const disk = storage;
     const used = disk ? Math.round(disk.diskUsagePercentage) : 0;
-    const workItem = itemOf('work');
+    const workItem = failedWork;
     const versionItem = itemOf('version');
     const night = lastNight ? nightOutcome(lastNight.results) : null;
     const time = (iso: string) => formatTime(new Date(iso), { hour: 'numeric', minute: '2-digit' }, $locale);
@@ -753,12 +759,16 @@
         icon: mdiProgressClock,
         name: $t('frameleaf_overview_check_work'),
         detail: $t('frameleaf_overview_check_work_detail'),
-        tone: workItem ? 'warn' : checkOf('work') === 'ok' ? 'good' : 'off',
+        tone: workItem || pausedWork ? 'warn' : checkOf('work') === 'ok' ? 'good' : 'off',
         status: workItem
           ? $t('frameleaf_overview_failed_count', { values: { count: workItem.work?.count ?? 0 } })
-          : checkOf('work') === 'ok'
-            ? $t('frameleaf_overview_nothing_failed')
-            : unread,
+          : pausedWork
+            ? $t('frameleaf_bgwork_state_left', {
+                values: { state: $t('frameleaf_bgwork_state_paused'), count: pausedWork.work?.count ?? 0 },
+              })
+            : checkOf('work') === 'ok'
+              ? $t('frameleaf_overview_nothing_failed')
+              : unread,
         href: commandCenterUrl('processing', 'queues'),
       },
       {

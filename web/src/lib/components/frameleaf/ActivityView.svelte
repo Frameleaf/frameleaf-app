@@ -243,7 +243,10 @@
   const stuckShown = $derived(
     filter === 'failed' || (filter === 'all' && showServerWork && workView === 'arrival') ? stuckRows : [],
   );
-  /** A chip counts what its filter shows: background work under All and In progress, and finished lines, not runs. */
+  /**
+   * A chip counts what its filter shows: background work under All, and finished lines, not runs. In progress leaves
+   * out the paused work its list still shows, as the top bar does (FL-2108).
+   */
   const chipCount = (name: ActivityFilter) =>
     name === 'done'
       ? finishedCount
@@ -251,8 +254,7 @@
         ? counts.failed + leftOverCount + stuckRows.length
         : name === 'all'
           ? counts.all - counts.done + finishedCount + leftOverCount + busyServer
-          : // FL-2108: as the top bar counts it; paused work is listed there, not counted
-            activityInProgressCount(items, [...serverWork, ...cloudWork]);
+          : activityInProgressCount(items, [...serverWork, ...cloudWork]);
   const hasFinished = $derived(items.some((item) => item.canDismiss));
 
   /** The one sentence the page opens on (prototype `summaryFor`): how the work is going, most urgent first. */

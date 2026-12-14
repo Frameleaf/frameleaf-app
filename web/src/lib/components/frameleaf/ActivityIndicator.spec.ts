@@ -197,6 +197,18 @@ describe('ActivityIndicator', () => {
     expect(screen.queryByTestId('frameleaf-activity-indicator')).toBeNull();
   });
 
+  it('still ticks for work that finished while something else stays paused (FL-2108)', async () => {
+    state.isAdmin = true;
+    state.cards = 1;
+    state.cardStage = 'paused';
+    render(ActivityIndicator);
+    await report({ count: 1, progress: null });
+    await vi.waitFor(() => expect(screen.getByTestId('frameleaf-activity-indicator')).toBeInTheDocument());
+
+    await report({ count: 0, progress: null });
+    expect(screen.getByTestId('frameleaf-activity-indicator')).toBeInTheDocument();
+  });
+
   it('goes straight back to the ring when work starts again during the tick', async () => {
     const { container } = render(ActivityIndicator);
     await report({ count: 1, progress: 80 });

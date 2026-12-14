@@ -35,6 +35,7 @@
   import { aboutTime, FEATURE_WORKLOAD, waitingFor } from '$lib/frameleaf/library-progress';
   import { backupWhen } from '$lib/frameleaf/backup-overview';
   import { locale } from '$lib/stores/preferences.store';
+  import { pausedTitle, queueFacts, workStatus } from '$lib/frameleaf/work-status';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { requireSystemConfigDraft } from '$lib/frameleaf/system-config-draft.svelte';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
@@ -212,7 +213,9 @@
 
   type Progress = {
     off: boolean;
+    /** Its paused tasks with photos waiting, and how many wait on them (FL-2108). */
     paused: QueueName[];
+    pausedLeft: number;
     left: number;
     active: number;
     failed: number;
@@ -252,9 +255,13 @@
       left = Math.max(left, counted.total - counted.done);
     }
     const isOff = off && feature.id !== 'details';
+    // With every task of it paused, what nothing has queued yet waits on the pause as well.
+    const held = workStatus(queueFacts(found));
+    const allHeld = left > 0 && found.length > 0 && found.every((queue) => queue.isPaused);
     return {
       off: isOff,
-      paused: found.filter((queue) => queue.isPaused).map((queue) => queue.name),
+      paused: allHeld ? found.map((queue) => queue.name) : held.paused,
+      pausedLeft: allHeld ? left : held.pausedLeft,
       left,
       active,
       failed,
@@ -271,6 +278,7 @@
   const working = $derived(progress.filter((row) => !row.off));
   const left = $derived(working.reduce((sum, row) => sum + row.left, 0));
   const paused = $derived(working.flatMap((row) => row.paused));
+  const pausedLeft = $derived(working.reduce((sum, row) => sum + row.pausedLeft, 0));
   const unqueued = $derived(working.some((row) => row.unqueued));
   /** FL-521: the computers work is waiting for, each named once. */
   const waitingOn = $derived([...new Set(working.flatMap((row) => (row.waiting ? [row.waiting.name] : [])))]);
@@ -318,12 +326,28 @@
         body: $t('frameleaf_care_prog_hero_waiting_body', { values: { count: waitingLeft } }),
       };
     }
+    if (paused.length > 0 && left > pausedLeft) {
+      // some of it still runs, so only what is paused is named
+      const title = pausedTitle(
+        { paused, allPaused: false },
+        {
+          words: ({ key, values }) => $t(key, { values }),
+          list: (names) => new Intl.ListFormat($locale ?? undefined, { type: 'conjunction' }).format(names),
+        },
+      );
+      return {
+        tone: 'warn' as const,
+        icon: mdiAlertCircleOutline,
+        title: $t(title.key, { values: title.values }),
+        body: $t('frameleaf_bgwork_paused_body', { values: { count: pausedLeft } }),
+      };
+    }
     if (paused.length > 0) {
       return {
         tone: 'warn' as const,
         icon: mdiAlertCircleOutline,
         title: $t('frameleaf_care_prog_hero_paused'),
-        body: $t('frameleaf_care_prog_hero_paused_body', { values: { count: left } }),
+        body: $t('frameleaf_care_prog_hero_paused_body', { values: { count: pausedLeft } }),
       };
     }
     if (left > 0) {
@@ -352,7 +376,7 @@
       return {
         tone: 'warn',
         status: $t('frameleaf_care_prog_paused'),
-        note: $t('frameleaf_care_prog_left', { values: { count: row.left } }),
+        note: $t('frameleaf_care_prog_left', { values: { count: row.pausedLeft } }),
       };
     }
     if (row.waiting) {

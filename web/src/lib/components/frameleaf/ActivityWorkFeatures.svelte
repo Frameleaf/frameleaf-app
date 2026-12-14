@@ -219,7 +219,8 @@
   {#each rows as row (row.feature.id)}
     {@const name = nameOf(row.feature)}
     {@const tasks = tasksOf(row.feature)}
-    {@const held = row.state === 'paused'}
+    <!-- FL-2108: a feature that is partly paused offers Resume, for what it says is paused -->
+    {@const held = row.state === 'paused' || row.pausedLeft > 0}
     <li
       class="fw3-feature"
       class:is-running={row.state === 'running'}

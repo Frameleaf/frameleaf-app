@@ -344,7 +344,8 @@
       {@const own = rowsOf(feature)}
       {@const state = featureState(feature)}
       {@const held = left(feature).pausedLeft}
-      {@const remaining = left(feature).left + (state === 'paused' ? held : 0)}
+      {@const remaining = state === 'paused' ? held : left(feature).left}
+      {@const resumes = state === 'paused' || held > 0}
       {@const name = featureName(feature)}
       <li class="feature">
         <span class="feature-icon"><Icon icon={feature.icon} size="20" aria-hidden /></span>
@@ -379,9 +380,9 @@
           {#if own.length === 0}
             <p class="menu-note">{$t(`frameleaf_work_feature_${feature.id}_started` as Translations)}</p>
           {:else}
-            <MenuItem onSelect={() => onFeature(feature, state === 'paused' ? 'resume' : 'pause')}>
-              <Icon icon={state === 'paused' ? mdiPlay : mdiPause} size="16" aria-hidden />
-              {state === 'paused' ? $t('frameleaf_bgwork_resume') : $t('frameleaf_bgwork_pause')}
+            <MenuItem onSelect={() => onFeature(feature, resumes ? 'resume' : 'pause')}>
+              <Icon icon={resumes ? mdiPlay : mdiPause} size="16" aria-hidden />
+              {resumes ? $t('frameleaf_bgwork_resume') : $t('frameleaf_bgwork_pause')}
             </MenuItem>
             {#if own.some((row) => row.definition.run)}
               <MenuItem onSelect={() => onFeature(feature, 'run')}>
