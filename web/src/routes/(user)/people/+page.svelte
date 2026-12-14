@@ -31,7 +31,6 @@
   import { handleError } from '$lib/utils/handle-error';
   import { normalizeSearchString } from '$lib/utils/string-utils';
   import {
-    AssetVisibility,
     deleteMergeVerdict,
     deleteSplitVerdict,
     getAllPeople,
