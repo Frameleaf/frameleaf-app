@@ -99,7 +99,7 @@ export class SearchController {
   @Endpoint({
     summary: 'Smart search statistics',
     description:
-      'How many assets a smart search body would rank, counted up to 1000 and flagged when capped. No text is encoded to answer it.',
+      'How many results a smart search body has, counted up to 1000 and flagged when capped.',
     history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0'),
   })
   searchSmartStatistics(@Auth() auth: AuthDto, @Body() dto: SmartSearchDto): Promise<SmartSearchStatisticsResponseDto> {

@@ -21356,6 +21356,7 @@
   "frameleaf_search_empty_all_text": "Nada contiene «{query}» en su nombre de archivo, descripción o carpeta.",
   "frameleaf_search_empty_fewer_words": "Prueba con menos palabras.",
   "frameleaf_search_empty_fewer_words_or_filters": "Prueba con menos palabras o borra los filtros.",
+  "frameleaf_search_empty_meaning": "Nada en tu biblioteca se parece a «{query}».",
   "frameleaf_search_empty_file_name": "Ningún nombre de archivo contiene «{query}».",
   "frameleaf_search_enrichment": "Descripciones y revisión",
   "frameleaf_search_entire_library": "Toda la biblioteca",

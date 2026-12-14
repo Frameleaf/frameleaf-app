@@ -21350,6 +21350,7 @@
   "frameleaf_search_empty_all_text": "Intet har “{query}” i filnavnet, beskrivelsen eller mappen.",
   "frameleaf_search_empty_fewer_words": "Prøv med færre ord.",
   "frameleaf_search_empty_fewer_words_or_filters": "Prøv med færre ord, eller ryd filtrene.",
+  "frameleaf_search_empty_meaning": "Intet i dit bibliotek ligner “{query}”.",
   "frameleaf_search_empty_file_name": "Intet filnavn indeholder “{query}”.",
   "frameleaf_search_enrichment": "Beskrivelser og gennemsyn",
   "frameleaf_search_entire_library": "Hele biblioteket",

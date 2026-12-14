@@ -4,6 +4,7 @@ import { mapAsset } from 'src/dtos/asset-response.dto.js';
 import { SearchFacetField, SearchHistogramGranularity, SearchSuggestionType } from 'src/dtos/search.dto.js';
 import { AssetVisibility, LibraryScope, Permission, UserMetadataKey } from 'src/enum.js';
 import { SearchService } from 'src/services/search.service.js';
+import { NONSENSE_SEARCH_TEXTS } from 'src/utils/search-relevance.js';
 import { AssetFactory } from 'test/factories/asset.factory.js';
 import { AuthFactory } from 'test/factories/auth.factory.js';
 import { PartnerFactory } from 'test/factories/partner.factory.js';
@@ -708,11 +709,79 @@ describe(SearchService.name, () => {
           producerModelKey: null,
         });
         mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
-        mocks.search.getUnrelatedSearchDistance.mockClear();
         mocks.search.searchSmartV3.mockResolvedValue(ranked(0, 0.5) as never);
         const similar = await sut.searchSmart(authStub.user1, { filter: {}, queryAssetId: 'asset-1' });
         expect(similar.assets).not.toHaveProperty('closeMatches');
-        expect(mocks.search.getUnrelatedSearchDistance).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('where results end (FL-2114)', () => {
+      const nonsense = NONSENSE_SEARCH_TEXTS.length;
+
+      beforeEach(() => {
+        mocks.search.searchSmartV3.mockResolvedValue({ hasNextPage: false, items: [] });
+        mocks.search.getUnrelatedSearchDistance.mockResolvedValue(1);
+        mocks.search.getNearestSearchDistance.mockResolvedValue(0.95);
+      });
+
+      it('ends a typed search, and its count, where nonsense words get in the same library', async () => {
+        await sut.searchSmart(authStub.user1, { filter: {}, query: 'lake' });
+
+        const line = { unrelated: 1, atLeast: 0.95, bestUnder: expect.closeTo(0.95) };
+        expect(mocks.search.searchSmartV3).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({ query: 'lake', line }),
+          expect.anything(),
+        );
+        expect(mocks.machineLearning.encodeText).toHaveBeenCalledTimes(1 + nonsense);
+
+        await sut.searchSmartStatistics(authStub.user1, { filter: {}, query: 'lake' });
+        expect(mocks.search.searchSmartCountV3).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.anything(),
+          expect.objectContaining({ embedding: '[1, 2, 3]', query: 'lake', line }),
+        );
+        // the words, and how close nonsense gets, are remembered
+        expect(mocks.machineLearning.encodeText).toHaveBeenCalledTimes(1 + nonsense);
+        expect(mocks.search.getNearestSearchDistance).toHaveBeenCalledTimes(nonsense);
+      });
+
+      it('finds nothing for punctuation alone, without asking machine learning', async () => {
+        for (const dto of [{ query: '"' }, { query: '"', filter: {} }]) {
+          const { assets } = await sut.searchSmart(authStub.user1, dto);
+          expect(assets).toMatchObject({ items: [], count: 0, nextPage: null, nextCursor: null });
+          await expect(sut.searchSmartStatistics(authStub.user1, dto)).resolves.toEqual({ total: 0, capped: false });
+        }
+        expect(mocks.machineLearning.encodeText).not.toHaveBeenCalled();
+        expect(mocks.search.searchSmart).not.toHaveBeenCalled();
+      });
+
+      it('ends similar photos halfway to an unrelated one', async () => {
+        const id = newUuid();
+        mocks.search.getEmbedding.mockResolvedValue({
+          assetId: id,
+          embedding: '[1, 2, 3]',
+          producerAdmissionKey: 'test',
+          producerModelKey: null,
+        });
+        mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([id]));
+        mocks.search.getUnrelatedSearchDistance.mockResolvedValue(0.4);
+
+        await sut.searchSmart(authStub.user1, { filter: {}, queryAssetId: id });
+
+        expect(mocks.search.searchSmartV3).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({ queryAssetId: id, line: { unrelated: 0.4, atLeast: 0.2 } }),
+          expect.anything(),
+        );
+      });
+
+      it('draws no line in a library too small to measure', async () => {
+        mocks.search.getUnrelatedSearchDistance.mockResolvedValue(null);
+        await sut.searchSmart(authStub.user1, { filter: {}, query: 'lake' });
+
+        expect(mocks.search.searchSmartV3.mock.calls[0][1].line).toBeUndefined();
+        expect(mocks.search.getNearestSearchDistance).not.toHaveBeenCalled();
       });
     });
 
@@ -1557,14 +1626,15 @@ describe(SearchService.name, () => {
       });
     });
 
-    it('counts smart search results without encoding the query', async () => {
+    it('counts smart search results as the search ranks them', async () => {
+      mocks.machineLearning.encodeText.mockResolvedValue('[1, 2, 3]');
       mocks.search.searchSmartCount.mockResolvedValue({ total: 1000, capped: true });
       await expect(sut.searchSmartStatistics(authStub.user1, { query: 'beach', size: 5 })).resolves.toEqual({
         total: 1000,
         capped: true,
       });
-      expect(mocks.machineLearning.encodeText).not.toHaveBeenCalled();
-      const [options] = mocks.search.searchSmartCount.mock.calls[0];
+      const [options, rank] = mocks.search.searchSmartCount.mock.calls[0];
+      expect(rank).toEqual({ embedding: '[1, 2, 3]', query: 'beach', line: undefined });
       expect(options).not.toHaveProperty('query');
       expect(options).not.toHaveProperty('size');
       await expect(sut.searchSmartStatistics(authStub.user1, {})).rejects.toBeInstanceOf(BadRequestException);

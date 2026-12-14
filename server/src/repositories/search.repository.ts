@@ -58,6 +58,7 @@ import { favoriteFor } from 'src/utils/favorite.js';
 import { libraryScopePredicate } from 'src/utils/library-scope.js';
 import { isLocked, isNotLocked, isTimelineVisible } from 'src/utils/locked.js';
 import { type PaginationOptions, paginationHelper } from 'src/utils/pagination.js';
+import { CLOSE_MATCH_SHARE, type SearchLine } from 'src/utils/search-relevance.js';
 import { WILDLIFE_KEY, type WildlifeRecord } from 'src/utils/wildlife.js';
 
 export interface SearchAssetIdOptions {
@@ -251,6 +252,9 @@ export type SmartSearchOptions = SearchDateOptions &
   SearchImageEnrichmentOptions &
   SearchLockedOwnerOptions & { visibility?: AssetVisibility | 'not-locked'; viewingUserId?: string };
 
+/** What ranks a smart search, and where it ends: without a line every match with an embedding is a result. */
+export type SmartRankOptions = { embedding: string; query?: string; queryAssetId?: string; line?: SearchLine };
+
 export type OcrSearchOptions = SearchDateOptions & SearchOcrOptions;
 
 export type LargeAssetSearchOptions = AssetSearchOptions & { minFileSize?: number };
@@ -274,6 +278,9 @@ const DESCRIPTION_FUSION_WEIGHT = 0.1;
 // always stays ahead of a described photo.
 export const DESCRIPTION_MATCH_MAX_DISTANCE = 0.45;
 export const DESCRIPTION_MATCH_MAX_BONUS = 0.1;
+// FL-2114: the bonus that means a photo's own words name the search, so it is a result however it
+// looks: most of the words in its description (0.1 for all of them), or half of them in its text.
+const NAMED_BY_WORDS_BONUS = 0.08;
 // FL-1393: the photos a search is measured against to learn what an unrelated photo scores for
 // it. The lowest file checksums are a fixed, evenly spread sample of a library, so the same search
 // gets the same answer every time. Fewer than the minimum with an embedding is too few to judge.
@@ -369,6 +376,11 @@ const facetExample: SearchFacetOptions = {
 };
 const legacySearchExample = { takenAfter: DummyValue.DATE, userIds: [DummyValue.UUID], lockedOwnerId: DummyValue.UUID };
 const v3ScopeExample: AssetSearchScope = { userIds: [DummyValue.UUID], lockedOwnerId: DummyValue.UUID };
+const smartRankExample: SmartRankOptions = {
+  embedding: DummyValue.VECTOR,
+  query: DummyValue.STRING,
+  line: { unrelated: 1, atLeast: 0.95, bestUnder: 0.96 },
+};
 
 type MatchedAssets = SelectQueryBuilder<DB, 'asset', any>;
 
@@ -506,7 +518,7 @@ export class SearchRepository {
       },
     ],
   })
-  searchSmart(pagination: SearchPaginationOptions, options: SmartSearchOptions) {
+  searchSmart(pagination: SearchPaginationOptions, options: SmartSearchOptions & SmartRankOptions) {
     if (!z.int().min(1).max(1000).safeParse(pagination.size).success) {
       throw new Error(`Invalid value for 'size': ${pagination.size}`);
     }
@@ -536,15 +548,35 @@ export class SearchRepository {
   private async rankSmartSearch<O extends object>(
     trx: Kysely<DB>,
     matched: SelectQueryBuilder<DB, any, O>,
-    options: { embedding: string; query?: string },
+    options: SmartRankOptions,
     { take, skip }: { take: number; skip: number },
+  ) {
+    const matches = await this.smartMatches(trx, matched, options, SMART_SEARCH_COUNT_CAP);
+    const items = await matches
+      .selectAll('ranked')
+      .orderBy(sql.ref('ranked.searchDistance'))
+      .orderBy(sql.ref('ranked.id'), 'asc')
+      .limit(take + 1)
+      .offset(skip)
+      .execute();
+    // the generic row type does not survive the trip through the CTE
+    return paginationHelper(items as unknown as Array<O & { visualDistance: number; searchDistance: number }>, take);
+  }
+
+  /** The candidates of a smart search with what each is ranked by, down to its line (`SearchLine`) when it has one. */
+  private async smartMatches<O extends object>(
+    trx: Kysely<DB>,
+    matched: SelectQueryBuilder<DB, any, O>,
+    options: SmartRankOptions,
+    candidates: number,
   ) {
     await sql`set local hnsw.ef_search = 100`.execute(trx);
     // keeps reading the index until the candidates are found, however many the filters turn away;
-    // the candidates are sorted again below, so the index need not return them in strict order
+    // the candidates are sorted again by the caller, so the index need not return them in strict order
     await sql`set local hnsw.iterative_scan = relaxed_order`.execute(trx);
     const visualDistance = sql<number>`(smart_search.embedding <=> ${options.embedding})`;
-    const items = await trx
+    const { line, queryAssetId } = options;
+    return trx
       .with(
         (cte) => cte('candidate').materialized(),
         () =>
@@ -552,18 +584,37 @@ export class SearchRepository {
             .select(visualDistance.as('visualDistance'))
             .innerJoin('smart_search', 'asset.id', 'smart_search.assetId')
             .orderBy(visualDistance)
-            .limit(SMART_SEARCH_COUNT_CAP),
+            .limit(candidates),
       )
-      .selectFrom('candidate')
-      .selectAll('candidate')
-      .select(this.smartSearchOrder(options).as('searchDistance'))
-      .orderBy(sql.ref('searchDistance'))
-      .orderBy(sql.ref('candidate.id'), 'asc')
-      .limit(take + 1)
-      .offset(skip)
-      .execute();
-    // the generic row type does not survive the trip through the CTE
-    return paginationHelper(items as unknown as Array<O & { visualDistance: number; searchDistance: number }>, take);
+      .with('ranked', (cte) =>
+        cte
+          .selectFrom('candidate')
+          .selectAll('candidate')
+          .select(this.smartSearchOrder(options).as('searchDistance')),
+      )
+      .selectFrom('ranked')
+      .$if(!!line, (qb) => qb.where(this.withinLine(line!, queryAssetId, !!options.query)));
+  }
+
+  /** FL-2114: the results a `SearchLine` keeps, and for typed words those whose own words name them. */
+  private withinLine(line: SearchLine, queryAssetId: string | undefined, words: boolean) {
+    // a photo is not the photo most similar to itself
+    const best = sql`(
+      select min("visualDistance") from candidate
+      ${queryAssetId ? sql`where candidate.id != ${queryAssetId}::uuid` : sql``}
+    )`;
+    const share = sql.lit(CLOSE_MATCH_SHARE);
+    const limit = sql`greatest(
+      ${line.atLeast}::float8,
+      ${best} * (1 - ${share}) + ${line.unrelated}::float8 * ${share}
+    )`;
+    const looks =
+      line.bestUnder === undefined
+        ? sql`ranked."searchDistance" <= ${limit}`
+        : sql`(${best} < ${line.bestUnder}::float8 and ranked."searchDistance" <= ${limit})`;
+    return words
+      ? sql<boolean>`(${looks} or ranked."visualDistance" - ranked."searchDistance" >= ${sql.lit(NAMED_BY_WORDS_BONUS)})`
+      : sql<boolean>`${looks}`;
   }
 
   /**
@@ -1301,7 +1352,7 @@ export class SearchRepository {
   @GenerateSql(...searchSmartV3Examples)
   searchSmartV3(
     pagination: PaginationOptions,
-    options: Omit<AssetSearchBuilderV3Options, 'order'> & { embedding: string; query?: string },
+    options: Omit<AssetSearchBuilderV3Options, 'order'> & SmartRankOptions,
     scope: AssetSearchScope,
   ) {
     return this.db
@@ -1422,34 +1473,32 @@ export class SearchRepository {
   }
 
   /**
-   * FL-49: how many assets smart search would rank for a legacy (flat) body, up to the cap. Smart
-   * search orders every eligible asset with an embedding, so this is the size of its result set.
+   * FL-49: how many results smart search has for a legacy (flat) body, up to the cap: the same
+   * candidates and the same line (FL-2114) as the search itself.
    */
-  @GenerateSql({ params: [legacySearchExample] })
-  searchSmartCount(options: AssetSearchOptions) {
-    return this.cappedCount(
-      searchAssetBuilderLegacy(this.db, options).innerJoin('smart_search', 'asset.id', 'smart_search.assetId'),
-    );
+  @GenerateSql({ params: [legacySearchExample, smartRankExample] })
+  searchSmartCount(options: AssetSearchOptions, rank: SmartRankOptions) {
+    return this.db
+      .transaction()
+      .execute((trx) => this.countSmartMatches(trx, searchAssetBuilderLegacy(trx, options), rank));
   }
 
   /** FL-49: the structured twin of `searchSmartCount` */
-  @GenerateSql({ params: [{}, v3ScopeExample] })
-  searchSmartCountV3(options: AssetSearchBuilderV3Options, scope: AssetSearchScope) {
-    return this.cappedCount(
-      (searchAssetBuilder(this.db, options, scope) as MatchedAssets).innerJoin(
-        'smart_search',
-        'asset.id',
-        'smart_search.assetId',
-      ),
-    );
+  @GenerateSql({ params: [{}, v3ScopeExample, smartRankExample] })
+  searchSmartCountV3(options: AssetSearchBuilderV3Options, scope: AssetSearchScope, rank: SmartRankOptions) {
+    return this.db
+      .transaction()
+      .execute((trx) =>
+        this.countSmartMatches(trx, searchAssetBuilder(trx, options, scope) as unknown as MatchedAssets, rank),
+      );
   }
 
-  private async cappedCount(matched: SelectQueryBuilder<DB, any, any>) {
-    const { rows } = await sql<{ total: string }>`
-      select count(*) as total from (${matched.select('asset.id').limit(SMART_SEARCH_COUNT_CAP + 1)}) capped
-    `.execute(this.db);
-    const total = Number(rows[0]?.total ?? 0);
-    return { total: Math.min(total, SMART_SEARCH_COUNT_CAP), capped: total > SMART_SEARCH_COUNT_CAP };
+  private async countSmartMatches(trx: Kysely<DB>, matched: SelectQueryBuilder<DB, any, any>, rank: SmartRankOptions) {
+    const matches = await this.smartMatches(trx, matched.select('asset.id'), rank, SMART_SEARCH_COUNT_CAP + 1);
+    const { total } = await matches
+      .select((eb) => eb.fn.countAll<string>().as('total'))
+      .executeTakeFirstOrThrow();
+    return { total: Math.min(Number(total), SMART_SEARCH_COUNT_CAP), capped: Number(total) > SMART_SEARCH_COUNT_CAP };
   }
 
   private async histogramOf(matched: MatchedAssets, granularity: SearchHistogramGranularity) {
