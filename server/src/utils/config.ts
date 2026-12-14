@@ -164,8 +164,8 @@ const epochFor = (value: SystemConfig, sourceKind: Epoch['sourceKind'], epoch: n
  * activation copies the file's settings into the database (mirrorFileConfig), so they are the last
  * effective values.
  *
- * FL-2087: this runs before every other bootstrap handler but the database's own
- * (BootstrapEventPriority.EffectiveConfig), because readConfig refuses an epoch whose source changed.
+ * FL-2087: this runs before every other bootstrap handler but the database's own, because readConfig
+ * refuses an epoch whose source changed.
  */
 export async function initializeEffectiveConfig(repos: RepoDeps): Promise<void> {
   if (repos.configRepo.getEnv().configFile) {

@@ -2298,13 +2298,11 @@ export enum DatabaseExtension {
 export enum BootstrapEventPriority {
   // Database service should be initialized before anything else, most other services need database access
   DatabaseService = -200,
-  // Move the settings to their current source (database or config file) before any handler reads them
-  EffectiveConfig = -198,
   // Detect and configure the media location before jobs are queued which may use it
   StorageService = -195,
   // Other services may need to queue jobs on bootstrap.
   JobService = -190,
-  // Announce the config (ConfigInit) after other bootstrap services
+  // Initialize config after other bootstrap services, stop other services from using config on bootstrap
   SystemConfig = 100,
   PluginSync = 190,
   // Load plugins into memory after sync
