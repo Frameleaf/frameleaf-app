@@ -71,6 +71,9 @@ describe('Users as People (FL-516)', () => {
     expect(screen.getByText(/of 537 GB\./)).toBeInTheDocument();
     expect(screen.queryByText(/GiB/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+    // typing the number shown asks for exactly that many GB
+    await fireEvent.input(screen.getByRole('spinbutton'), { target: { value: '537' } });
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
   });
 
   it('opens one person in three parts and saves only what changed in About', async () => {

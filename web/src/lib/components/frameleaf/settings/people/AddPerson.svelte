@@ -67,7 +67,7 @@
   const trimmedUsername = $derived(username.trim());
   const hasEmail = $derived(trimmedEmail.includes('@'));
   const usernameInvalid = $derived(
-    trimmedUsername.length > 0 && (trimmedUsername.includes('@') || trimmedUsername.length > MAX_USERNAME_LENGTH),
+    trimmedUsername.length > 0 && (trimmedUsername.includes('@') || [...trimmedUsername].length > MAX_USERNAME_LENGTH),
   );
   const canEmail = $derived(emailOn && hasEmail);
   let chosenFirst = $state<First>();

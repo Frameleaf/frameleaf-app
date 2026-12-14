@@ -205,6 +205,7 @@
       authManager.setUser(updated);
       name = updated.name;
       email = updated.email;
+      emailTaken = false;
       toastManager.primary($t('saved_profile'));
     } catch (error) {
       if (!isCurrent()) {

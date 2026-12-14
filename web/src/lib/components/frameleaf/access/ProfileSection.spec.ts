@@ -128,6 +128,21 @@ describe('ProfileSection avatar (FL-67)', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
+  it('stops saying an email is taken once the same one is saved', async () => {
+    sdkMock.isHttpError.mockReturnValue(true);
+    sdkMock.updateMyUser.mockRejectedValueOnce({ status: 400, data: { message: 'Email is not available' } });
+    renderWithTooltips(ProfileSection, {});
+
+    const email = screen.getByRole('textbox', { name: 'frameleaf_prefs_profile_email' });
+    await fireEvent.input(email, { target: { value: 'emma@example.com' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'save' }));
+    await screen.findByRole('alert');
+
+    sdkMock.updateMyUser.mockResolvedValueOnce({ ...authManager.user, email: 'emma@example.com' });
+    await fireEvent.click(screen.getByRole('button', { name: 'save' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+  });
+
   it('asks before an unsaved name is left behind (FL-2122)', async () => {
     renderWithTooltips(ProfileSection, {});
     const name = screen.getByRole('textbox', { name: 'frameleaf_prefs_profile_name' });

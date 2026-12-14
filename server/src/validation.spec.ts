@@ -76,14 +76,19 @@ describe('Validation', () => {
       expect(toUsername.parse('  Grandma ')).toBe('Grandma');
     });
 
+    it('counts characters, not the units they are stored in', () => {
+      expect(toUsername.safeParse('🌿'.repeat(64)).success).toBe(true);
+      expect(toUsername.safeParse('🌿'.repeat(65)).success).toBe(false);
+    });
+
     it.each(['', ' '.repeat(3), 'a@b', 'x'.repeat(65)])('refuses %j', (value) => {
       expect(toUsername.safeParse(value).success).toBe(false);
     });
   });
 
   describe('toEmailOrUsername (FL-790)', () => {
-    it('takes a username and matches it lower-case', () => {
-      expect(toEmailOrUsername.parse('Grandma')).toBe('grandma');
+    it('takes a username as typed, for the database to match ignoring case', () => {
+      expect(toEmailOrUsername.parse('Grandma')).toBe('Grandma');
     });
 
     it('takes an email address and matches it lower-case', () => {

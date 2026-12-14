@@ -353,7 +353,9 @@ export class AuthService extends BaseService {
     const details = withCapabilities(loginDetails, dto.capabilities);
     await this.requirePasswordLogin(details);
 
-    const { user, password } = await this.signInSecurity.attempt('password', dto.email, details, async (backoff) => {
+    // a username arrives as typed; its failures count together whatever its case
+    const principal = dto.email.toLowerCase();
+    const { user, password } = await this.signInSecurity.attempt('password', principal, details, async (backoff) => {
       // FL-790: the one sign-in field takes an email address or, without an @, a username
       const user = isUsernameSignIn(dto.email)
         ? await this.userRepository.getByUsername(dto.email, { withPassword: true })
