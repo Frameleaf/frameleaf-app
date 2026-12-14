@@ -548,6 +548,25 @@
         : selected?.key,
   );
 
+  /**
+   * FL-2129: keeps the current page's entry in view in the sidebar's own scrolling list. Not
+   * `scrollIntoView`, which would also drag the page towards the phone's closed, off-screen drawer.
+   */
+  const revealCurrent = (nav: HTMLElement) => {
+    const current = [...nav.querySelectorAll('[aria-current="page"]')].at(-1)?.getBoundingClientRect();
+    const view = nav.getBoundingClientRect();
+    if (current && current.top < view.top) {
+      nav.scrollTop += current.top - view.top;
+    } else if (current && current.bottom > view.bottom) {
+      nav.scrollTop += current.bottom - view.bottom;
+    }
+  };
+  /** Runs again for each page opened, once its entry is marked. */
+  const currentInView = (nav: HTMLElement) => {
+    void [navArea, activeChild];
+    revealCurrent(nav);
+  };
+
   let query = $state('');
   const searching = $derived(query.trim().length > 0);
   const areaOfSection = (section: SettingsHostSection) =>
@@ -864,7 +883,7 @@
         <Icon icon={mdiArrowLeft} size="1.125rem" aria-hidden />
         <span>{$t('frameleaf_cc_back')}</span>
       </a>
-      <nav id="settings-navigation" aria-label={$t('frameleaf_settings_nav_label')}>
+      <nav id="settings-navigation" aria-label={$t('frameleaf_settings_nav_label')} {@attach currentInView}>
         {#each SETTINGS_GROUP_ORDER.filter((group) => navAreas.some((item) => item.group === group)) as group (group)}
           <div class="cc-nav-group">
             <p>{groupCopy[group]}</p>
@@ -894,6 +913,7 @@
                   role="group"
                   aria-label={$t('frameleaf_settings_nav_pages', { values: { area: areaCopy[item.id].title } })}
                   transition:motionSlide={{ duration: DURATION.base }}
+                  onintroend={(event) => revealCurrent(event.currentTarget.closest('nav')!)}
                 >
                   {#each children as child (child.key)}
                     <button

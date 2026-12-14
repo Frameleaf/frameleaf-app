@@ -204,6 +204,17 @@ describe('the Command Center (FL-71)', () => {
     }
   });
 
+  it('scrolls its own list to the page that is open (FL-2129)', () => {
+    open('/user-settings?area=storage');
+    // the list shows 100px of itself, and the open page's entry is drawn below that
+    const rects = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      return this.getAttribute('aria-current') === 'page' ? new DOMRect(0, 300, 200, 40) : new DOMRect(0, 0, 200, 100);
+    });
+    render(SettingsHost, { sections });
+    expect(screen.getByRole('navigation', { name: 'Settings navigation' }).scrollTop).toBe(240);
+    rects.mockRestore();
+  });
+
   it('opens a section one at a time, with the way back to its area', async () => {
     open('/user-settings?area=cloud&section=cloud-account');
     const { container } = render(SettingsHost, { sections });

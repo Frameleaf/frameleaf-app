@@ -378,12 +378,11 @@ describe('Frameleaf primary destinations', () => {
 
   it('keeps Activity current on its page only', () => {
     expect(currentPrimaryDestination('/activity')).toBe('activity');
-    // A path that merely starts with "activity" is not the Activity screen, and is not one of
-    // the prototype's library/people/explore screens either.
+    // A path that merely starts with "activity" is not the Activity screen.
     expect(currentPrimaryDestination('/activity-log')).toBeNull();
   });
 
-  it('keeps Library current on the screens the prototype maps to "library", "people" and "explore"', () => {
+  it("keeps Library current on every page its rail opens, and on those pages' own pages (FL-2129)", () => {
     for (const pathname of [
       Route.photos(),
       '/photos/asset-id',
@@ -399,36 +398,40 @@ describe('Frameleaf primary destinations', () => {
       Route.viewAlbum({ id: 'album-id' }),
       Route.viewSharedSpace({ id: 'space-id' }),
       Route.people(),
+      Route.viewPerson({ id: 'person-id' }),
       Route.explore(),
       Route.search(),
-    ]) {
-      expect(currentPrimaryDestination(pathname)).toBe('library');
-    }
-    // A path that merely starts with "studio" is not Studio; with no prototype screen of its own it
-    // leaves the switcher without a current item (fc7021f6e9 narrowed Library to the prototype's set).
-    expect(currentPrimaryDestination('/studios')).toBeNull();
-  });
-
-  it('leaves the switcher without a current item on the prototype screens that are not library/people/explore', () => {
-    for (const pathname of [
-      // The all-albums and all-spaces indexes are the prototype's own "collections" screen.
       Route.albums(),
       Route.sharing(),
-      // A person's own page is the prototype's "person" screen, distinct from "people".
-      Route.viewPerson({ id: 'person-id' }),
+      Route.sharedLinks(),
       Route.places(),
       Route.map(),
       Route.memories(),
+      Route.viewMemory({ id: 'memory-id' }),
+      Route.tidy(),
+      Route.tidyLane({ lane: 'screenshots' }),
+      Route.create(),
+      Route.prints(),
+      Route.wildlife(),
       Route.tags(),
       Route.folders(),
-      Route.sharedLinks(),
-      Route.viewPartner({ id: 'partner-id' }),
-      Route.buy(),
       Route.automations(),
-      Route.trash(),
-      Route.utilities(),
     ]) {
-      expect(currentPrimaryDestination(pathname)).toBeNull();
+      expect(currentPrimaryDestination(pathname), pathname).toBe('library');
+    }
+    // A path that merely starts with "studio" is not Studio.
+    expect(currentPrimaryDestination('/studios')).toBeNull();
+  });
+
+  it('keeps an album opened from Boards in Boards, and the rail pages in Library', () => {
+    expect(currentPrimaryDestination(Route.viewAlbum({ id: 'album-id' }), true)).toBe('pro');
+    expect(currentPrimaryDestination(Route.albums(), true)).toBe('pro');
+    expect(currentPrimaryDestination(Route.people(), true)).toBe('library');
+  });
+
+  it('leaves the switcher without a current item on Buy, Trash and Library care', () => {
+    for (const pathname of [Route.buy(), Route.trash(), Route.utilities()]) {
+      expect(currentPrimaryDestination(pathname), pathname).toBeNull();
     }
   });
 
@@ -527,6 +530,8 @@ describe('Frameleaf phone tab bar', () => {
     expect(currentTab('/pets/pet-id')).toBeNull();
     expect(currentTab(Route.map())).toBeNull();
     expect(currentTab(Route.places())).toBeNull();
+    expect(currentTab(Route.tidy())).toBeNull();
+    expect(currentTab(Route.sharedLinks())).toBeNull();
     expect(currentTab(Route.activity())).toBeNull();
   });
 });

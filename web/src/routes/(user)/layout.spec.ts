@@ -1,3 +1,4 @@
+import { toastManager } from '@frameleaf/ui';
 import { isInaccessibleAssetError, libraryUrlWithoutAsset } from '$lib/utils/navigation';
 import { load } from './+layout';
 
@@ -15,6 +16,7 @@ vi.mock('@frameleaf/sdk', async (importOriginal) => ({
   isHttpError: (error: unknown) => error instanceof HttpError,
 }));
 
+vi.mock('$lib/utils/i18n', () => ({ getFormatter: () => Promise.resolve((key: string) => key) }));
 vi.mock('$app/state', () => ({ page: {} }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 vi.mock('$lib/utils/auth', () => ({ authenticate: vi.fn().mockResolvedValue(undefined) }));
@@ -35,6 +37,7 @@ describe('(user) layout load', () => {
 
   beforeEach(() => {
     state.getAsset.mockReset();
+    vi.spyOn(toastManager, 'warning').mockReset();
   });
 
   it('opens the library without an asset that was deleted or revoked', async () => {
@@ -43,6 +46,8 @@ describe('(user) layout load', () => {
       status: 307,
       location: '/photos?fl=x',
     });
+    // FL-2129: says why the photo did not open
+    expect(toastManager.warning).toHaveBeenCalledExactlyOnceWith('frameleaf_viewer_item_unavailable');
   });
 
   it('opens the album without an item the account can no longer read', async () => {
@@ -66,6 +71,7 @@ describe('(user) layout load', () => {
     await expect(run('/photos/broken', { assetId: 'broken' }, '/(user)/photos/[[assetId=id]]')).rejects.toBeInstanceOf(
       HttpError,
     );
+    expect(toastManager.warning).not.toHaveBeenCalled();
   });
 
   it('returns a readable asset as before', async () => {

@@ -478,7 +478,6 @@
       display: block;
       padding: var(--fl-space-1) max(var(--fl-space-2), env(safe-area-inset-right)) var(--fl-space-1)
         max(var(--fl-space-2), env(safe-area-inset-left));
-      border-top: 1px solid var(--fl-viewer-border);
       transition:
         opacity 260ms ease,
         translate 420ms var(--fl-spring);
@@ -486,6 +485,8 @@
 
     .fl-viewer-toolbar::before {
       content: '';
+      /* On the frost, not a border outside it, where the photo would show through (FL-2129). */
+      box-shadow: inset 0 1px var(--fl-viewer-border);
     }
 
     .fl-viewer-actions {

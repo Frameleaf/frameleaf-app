@@ -1,6 +1,7 @@
 import { pairedFrame } from '$lib/frameleaf/frame-mode';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { authenticate } from '$lib/utils/auth';
+import { getFormatter } from '$lib/utils/i18n';
 import type { PageLoad } from './$types';
 
 /**
@@ -12,9 +13,11 @@ export const load = (async ({ url }) => {
   // a code just scanned pairs this browser anew
   const token = code ? undefined : pairedFrame.read();
   await authManager.load();
+  const $t = await getFormatter();
+  const meta = { title: $t('frameleaf_frames_title') };
   if (!code && !token && authManager.authenticated) {
     await authenticate(url);
-    return { pairs: false };
+    return { pairs: false, meta };
   }
-  return { pairs: true, code, token };
+  return { pairs: true, code, token, meta };
 }) satisfies PageLoad;
