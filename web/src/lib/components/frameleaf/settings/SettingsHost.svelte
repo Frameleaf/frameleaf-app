@@ -56,6 +56,7 @@
   import { goto } from '$app/navigation';
   import { gotoWithFocusAndScroll } from '$lib/utils/navigation';
   import { page } from '$app/state';
+  import { BACKUP_PLACE_COPY } from '$lib/components/frameleaf/backup/backup-places';
   import BackLink from '$lib/components/frameleaf/settings/kit/BackLink.svelte';
   import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
   import { ownPreferencesPending } from '$lib/components/frameleaf/settings/own-preferences-pending.svelte';
@@ -68,6 +69,7 @@
   import {
     backupPageFor,
     commandCenterUrl,
+    DIRECT_SECTION,
     NAV_HIDDEN_SECTIONS,
     hasLandingPage,
     honoursScope,
@@ -84,7 +86,6 @@
     PAGE_DESCRIPTIONS,
     resolveSettingsArea,
     resolveSettingsSection,
-    searchSettingsSections,
     sectionScope,
     sectionsForArea,
     SETTINGS_AREAS,
@@ -93,7 +94,8 @@
     type SettingsGroupId,
     type SettingsHostSection,
   } from '$lib/frameleaf/settings-areas';
-  import { motionFade, motionSlide, reveal } from '$lib/frameleaf/motion';
+  import { searchSettings } from '$lib/frameleaf/settings-search';
+  import { motionFade, motionScrollBehavior, motionSlide, reveal } from '$lib/frameleaf/motion';
   import { DURATION } from '$lib/frameleaf/tokens';
   import { sectionForConfigPath } from '$lib/frameleaf/system-config-draft';
   import { getSystemConfigDraft } from '$lib/frameleaf/system-config-draft.svelte';
@@ -285,12 +287,23 @@
     },
   });
 
+  /** Backup's pages that hold settings, by their tab or the place they are for. */
+  const BACKUP_PAGE_NAMES: Record<string, Translations> = {
+    schedule: 'frameleaf_backup_tab_schedule',
+    cloud: BACKUP_PLACE_COPY.cloud.name,
+    local: BACKUP_PLACE_COPY.local.name,
+  };
   /** A settings page as the navigation names it ("Server & updates › Updates"), for Change history. */
   const pageTitleOf = (target: { area: SettingsAreaId; section?: string }) => {
-    const title = sections.find((section) => section.key === target.section)?.title;
-    return title && title !== areaCopy[target.area].title
-      ? `${areaCopy[target.area].title} › ${title}`
-      : areaCopy[target.area].title;
+    const key =
+      target.area === 'utilities'
+        ? utilityTool(target.section ?? null)?.titleKey
+        : target.area === 'backups'
+          ? BACKUP_PAGE_NAMES[target.section ?? '']
+          : undefined;
+    const title = key ? $t(key) : sections.find((section) => section.key === target.section)?.title;
+    const areaTitle = areaCopy[navAreaOf(target.area, target.section)].title;
+    return title && title !== areaTitle ? `${areaTitle} › ${title}` : areaTitle;
   };
 
   const groupCopy: Record<SettingsGroupId, string> = $derived({
@@ -562,16 +575,17 @@
     overline: string;
     title: string;
     subtitle: string;
+    /** The setting that matched, as its page draws it (FL-2110). */
+    setting?: string;
   };
-  const results = $derived.by((): SearchResult[] => {
+  /** Every page this account can open from search, in the order the navigation has them. */
+  const searchable = $derived.by((): SearchResult[] => {
     if (!searching) {
       return [];
     }
-    const needle = query.trim().toLowerCase();
-    const areaResults = visibleAreas
+    const areaPages = visibleAreas
       // The tools' area has no page of its own (FL-1807); each tool is found by its own name.
       .filter((item) => item.id !== 'utilities')
-      .filter((item) => `${areaCopy[item.id].title} ${areaCopy[item.id].description}`.toLowerCase().includes(needle))
       .map((item) => ({
         id: `area:${item.id}`,
         area: item.id,
@@ -579,7 +593,7 @@
         title: areaCopy[item.id].title,
         subtitle: areaCopy[item.id].description,
       }));
-    const sectionResults = searchSettingsSections(sections, query).flatMap((section): SearchResult[] => {
+    const sectionPages = sections.flatMap((section): SearchResult[] => {
       const owner = areaOfSection(section);
       return owner && visibleAreas.some((item) => item.id === owner)
         ? [
@@ -594,17 +608,25 @@
           ]
         : [];
     });
-    const toolResults = utilityTools
-      .filter((tool) => `${$t(tool.titleKey)} ${$t(tool.descriptionKey)}`.toLowerCase().includes(needle))
-      .map((tool) => ({
-        id: `utilities:${tool.id}`,
-        area: 'utilities' as const,
-        section: tool.id,
-        overline: isImportTool(tool.id) ? areaCopy.backup.title : areaCopy.utilities.title,
-        title: $t(tool.titleKey),
-        subtitle: $t(tool.descriptionKey),
-      }));
-    return [...areaResults, ...sectionResults, ...toolResults];
+    const toolPages = utilityTools.map((tool) => ({
+      id: `utilities:${tool.id}`,
+      area: 'utilities' as const,
+      section: tool.id,
+      overline: isImportTool(tool.id) ? areaCopy.backup.title : areaCopy.utilities.title,
+      title: $t(tool.titleKey),
+      subtitle: $t(tool.descriptionKey),
+    }));
+    return [...areaPages, ...sectionPages, ...toolPages];
+  });
+  const results = $derived.by(() => {
+    const found = searchSettings($t, searchable, query);
+    // An area that opens straight on its one page (Users, Trash) is that page, listed once.
+    return found.filter(
+      (result) =>
+        result.section ||
+        !DIRECT_SECTION[result.area] ||
+        found.every((other) => other.area !== result.area || other.section !== DIRECT_SECTION[result.area]),
+    );
   });
 
   /** Settings pages (by section) holding unsaved changes of the settings draft. */
@@ -805,6 +827,32 @@
     }
   });
 
+  /** Opens a search result at the setting that matched, once its page has drawn it (FL-2110). */
+  const openResult = async (result: SearchResult) => {
+    await navigate(result.area, result.section);
+    const address = page.url.href;
+    for (let tries = 0; result.setting && tries < 30 && page.url.href === address; tries++) {
+      const label = [
+        ...(main?.querySelectorAll<HTMLElement>('strong, b, h2, h3, h4, label, legend, summary') ?? []),
+      ].find((element) => element.textContent?.trim() === result.setting);
+      if (label) {
+        // Expert settings are behind a closed "Advanced".
+        for (
+          let details = label.closest('details');
+          details;
+          details = details.parentElement?.closest('details') ?? null
+        ) {
+          details.open = true;
+        }
+        label.tabIndex = -1;
+        label.focus({ preventScroll: true });
+        label.scrollIntoView?.({ behavior: motionScrollBehavior(), block: 'center' });
+        return;
+      }
+      await new Promise((done) => setTimeout(done, 100));
+    }
+  };
+
   // Search keyboard path: Down from the field moves into the results, Enter opens the first one, and
   // the arrow keys walk the list.
   let resultList = $state<HTMLElement>();
@@ -818,7 +866,7 @@
       resultButtons()[0]?.focus();
     } else if (event.key === 'Enter') {
       event.preventDefault();
-      void navigate(results[0].area, results[0].section);
+      void openResult(results[0]);
     }
   };
   const onResultsKeydown = (event: KeyboardEvent) => {
@@ -1009,12 +1057,12 @@
             onkeydown={onResultsKeydown}
           >
             {#each results as result (result.id)}
-              <button type="button" onclick={() => navigate(result.area, result.section)}>
+              <button type="button" onclick={() => openResult(result)}>
                 <Icon icon={areaCopy[result.area].icon} size="1.25rem" aria-hidden />
                 <span>
                   <small>{result.overline}</small>
                   <strong>{result.title}</strong>
-                  <span>{result.subtitle}</span>
+                  <span>{result.setting && result.setting !== result.title ? result.setting : result.subtitle}</span>
                 </span>
                 <Icon icon={mdiChevronRight} size="1.125rem" aria-hidden />
               </button>

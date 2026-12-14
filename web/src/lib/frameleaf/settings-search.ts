@@ -1,0 +1,97 @@
+/**
+ * Settings search (FL-2110): a page is found by its title, its description, the settings on it and
+ * the other words people use for them, best match first. `settings-search-words.ts` holds the words;
+ * every setting in `setting-words.ts` is found by its label on the page it lives on.
+ */
+import type { MessageFormatter } from 'svelte-i18n';
+import { PREFERENCE_WORDS, SERVER_WORDS, settingPage } from '$lib/frameleaf/setting-words';
+import { isPlaceArea, type SettingsAreaId } from '$lib/frameleaf/settings-areas';
+import { SETTINGS_SEARCH_WORDS, type SearchWords } from '$lib/frameleaf/settings-search-words';
+
+/** The labelled settings of each page, by `<area>/<section>` (`<area>/` for an area's landing page). */
+const LABELLED: ReadonlyMap<string, readonly SearchWords[]> = (() => {
+  const pages = new Map<string, SearchWords[]>();
+  for (const [kind, table] of [
+    ['server', SERVER_WORDS],
+    ['preference', PREFERENCE_WORDS],
+  ] as const) {
+    for (const [path, words] of Object.entries(table)) {
+      const page = settingPage(kind, path);
+      if (page) {
+        const key = `${page.area}/${page.section ?? ''}`;
+        pages.set(key, [...(pages.get(key) ?? []), { name: words.label }]);
+      }
+    }
+  }
+  return pages;
+})();
+
+/** The settings search finds a page by. */
+export const searchWordsFor = (area: SettingsAreaId, section?: string): readonly SearchWords[] => [
+  ...(section ? (SETTINGS_SEARCH_WORDS[section] ?? []) : []),
+  ...(LABELLED.get(`${area}/${section ?? ''}`) ?? []),
+];
+
+const isWordCharacter = (character: string | undefined) => character !== undefined && /[\p{L}\p{N}]/u.test(character);
+
+/** How well a phrase answers the query: 0 is the phrase itself, then a whole word, the start of one, part of one. */
+const closeness = (phrase: string, needle: string): number | undefined => {
+  const text = phrase.trim().toLowerCase();
+  if (text === needle) {
+    return 0;
+  }
+  let best: number | undefined;
+  for (let at = text.indexOf(needle); at !== -1; at = text.indexOf(needle, at + 1)) {
+    const starts = !isWordCharacter(text[at - 1]);
+    const ends = !isWordCharacter(text[at + needle.length]);
+    best = Math.min(best ?? 3, starts ? (ends ? 1 : 2) : 3);
+  }
+  return best;
+};
+
+/** Rank by closeness for a page's title, a setting on it, and its description. Lower is better. */
+const TITLE = [0, 2, 3, 7];
+const SETTING = [1, 4, 5, 8];
+const DESCRIPTION = [6, 6, 6, 9];
+
+export type SearchablePage = { area: SettingsAreaId; section?: string; title: string; subtitle: string };
+/** `setting` is the label of the setting that matched, as its page draws it. */
+export type FoundPage<T> = T & { setting?: string };
+
+/** The pages that answer a query, best first; pages that answer it equally well keep their order. */
+export const searchSettings = <T extends SearchablePage>(
+  $t: MessageFormatter,
+  pages: readonly T[],
+  query: string,
+): FoundPage<T>[] => {
+  const needle = query.trim().toLowerCase();
+  if (!needle) {
+    return [];
+  }
+  return pages
+    .flatMap((page) => {
+      let rank = Number.POSITIVE_INFINITY;
+      let setting: string | undefined;
+      const consider = (phrase: string, ranks: readonly number[], name?: string) => {
+        const close = closeness(phrase, needle);
+        if (close !== undefined && ranks[close] < rank) {
+          rank = ranks[close];
+          setting = name;
+        }
+      };
+      consider(page.title, TITLE);
+      for (const { name, words } of searchWordsFor(page.area, page.section)) {
+        const label = name && $t(name);
+        for (const phrase of [label ?? '', ...(words ? $t(words).split(',') : [])]) {
+          consider(phrase, SETTING, label);
+        }
+      }
+      consider(page.subtitle, DESCRIPTION);
+      // "trash" is asked in Settings to change how long things are kept, so a place comes after the settings for it.
+      return Number.isFinite(rank)
+        ? [{ page: { ...page, setting }, rank: rank + (isPlaceArea(page.area) ? 2 : 0) }]
+        : [];
+    })
+    .sort((a, b) => a.rank - b.rank)
+    .map(({ page }) => page);
+};

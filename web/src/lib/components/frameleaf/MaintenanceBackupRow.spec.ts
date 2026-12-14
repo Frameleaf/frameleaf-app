@@ -86,7 +86,7 @@ describe('MaintenanceBackupRow', () => {
 
     await fireEvent.click(confirmButton);
 
-    // The template's "Create a safety backup of the current database first" is off by default.
+    // Keeping the safety copy is off by default.
     expect(restoreDatabaseBackup).toHaveBeenCalledWith('immich-db-backup-20260324T110000-v1.2.3-snapshot.sql.gz', {
       keepSafetyBackup: false,
     });
@@ -106,9 +106,11 @@ describe('MaintenanceBackupRow', () => {
     expect(screen.getByText('Original files on disk are not touched.')).toBeInTheDocument();
     expect(screen.getByText(/The restore runs in 4 steps/)).toBeInTheDocument();
 
-    const backupFirst = screen.getByRole('checkbox', { name: 'Create a safety backup of the current database first' });
-    expect(backupFirst).not.toBeChecked();
-    await fireEvent.click(backupFirst);
+    // FL-2124: the copy is always made; the box only says whether it stays.
+    const keepCopy = screen.getByRole('checkbox', { name: 'Keep the safety copy after restoring' });
+    expect(keepCopy).not.toBeChecked();
+    expect(keepCopy).toHaveAccessibleDescription(/always copies the current database first/);
+    await fireEvent.click(keepCopy);
 
     await fireEvent.input(screen.getByLabelText('Type RESTORE to confirm'), { target: { value: 'RESTORE' } });
     await fireEvent.click(screen.getByRole('button', { name: 'Restore backup' }));

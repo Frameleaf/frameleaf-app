@@ -7,10 +7,10 @@
    * the real `restoreDatabaseBackup`, which hits the same `setMaintenanceMode` endpoint the
    * legacy shell's one-click confirm dialog already uses.
    *
-   * As the template: the backup's summary, what a restore changes, its steps, and "Create a safety
-   * backup of the current database first" (off by default). The server always takes that backup,
-   * because it rolls back to it if the restore fails; the checkbox decides whether it is kept after
-   * a successful restore (`keepSafetyBackup`). A failed restore always keeps it.
+   * The backup's summary, what a restore changes, its steps, and "Keep the safety copy after
+   * restoring" (off by default). The server always makes that copy, because it rolls back to it if
+   * the restore fails; the checkbox decides only whether it is kept after a successful restore
+   * (`keepSafetyBackup`), and says so (FL-2124). A failed restore always keeps it.
    *
    * Version compatibility (FL-81): the dialog says which server made the backup against the one
    * running. An older backup is migrated after the restore; a backup from a newer server cannot be
@@ -44,7 +44,7 @@
 
   let confirmText = $state('');
   let restoring = $state(false);
-  let backupFirst = $state(false);
+  let keepSafetyCopy = $state(false);
 
   const consequences = [
     'admin.frameleaf_maintenance_restore_consequence_data',
@@ -75,7 +75,7 @@
 
     confirmText = '';
     restoring = false;
-    backupFirst = false;
+    keepSafetyCopy = false;
   });
 
   const confirm = async () => {
@@ -84,7 +84,7 @@
     }
     restoring = true;
     try {
-      await restoreDatabaseBackup(filename, { keepSafetyBackup: backupFirst });
+      await restoreDatabaseBackup(filename, { keepSafetyBackup: keepSafetyCopy });
     } finally {
       restoring = false;
       onClose();
@@ -119,10 +119,16 @@
       {/each}
     </ul>
     <p class="steps">{$t('admin.frameleaf_maintenance_restore_steps')}</p>
-    <label class="backup-first">
-      <input type="checkbox" bind:checked={backupFirst} disabled={restoring} />
-      {$t('admin.frameleaf_maintenance_restore_backup_first')}
+    <label class="keep-copy">
+      <input
+        type="checkbox"
+        bind:checked={keepSafetyCopy}
+        disabled={restoring}
+        aria-describedby="{confirmId}-keep-help"
+      />
+      {$t('admin.frameleaf_maintenance_restore_keep_copy')}
     </label>
+    <p class="keep-help" id="{confirmId}-keep-help">{$t('admin.frameleaf_maintenance_restore_keep_copy_help')}</p>
     <label class="confirm-field" for={confirmId}>
       {$t('admin.frameleaf_maintenance_restore_confirm_type_label', { values: { phrase: CONFIRM_WORD } })}
       <input
@@ -157,11 +163,12 @@
     font-size: var(--fl-font-small);
     line-height: 1.7;
   }
-  .body .steps {
+  .body .steps,
+  .body .keep-help {
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
   }
-  .backup-first {
+  .keep-copy {
     display: flex;
     align-items: center;
     gap: var(--fl-space-3);
@@ -169,7 +176,7 @@
     color: var(--fl-text);
     font-size: var(--fl-font-small);
   }
-  .backup-first input {
+  .keep-copy input {
     margin: 0;
     accent-color: var(--fl-accent);
   }

@@ -1,8 +1,12 @@
 import { addMessages, init, t } from 'svelte-i18n';
 import { get } from 'svelte/store';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import en from '../../../../i18n/en.json';
+import { formatDateTime } from './date-format';
 import { describeChange, hasWords, PREFERENCE_WORDS, SERVER_WORDS, settingPage } from './setting-words';
+import { backupPageFor, resolveSettingsSection } from './settings-areas';
 import { PREFERENCE_LEAF_COVERAGE, SETTINGS_LEAF_COVERAGE } from './settings-coverage';
 
 describe('setting words (FL-368)', () => {
@@ -25,8 +29,24 @@ describe('setting words (FL-368)', () => {
         path: 'backup.skipDeleted.since',
         before: null,
         after: '2026-12-10T08:00:00.000Z',
-      }).label,
-    ).toBe('Deleted photos skipped from');
+      }),
+    ).toMatchObject({
+      label: 'Deleted photos skipped from',
+      before: 'Not set',
+      after: formatDateTime('2026-12-10T08:00:00.000Z'),
+    });
+  });
+
+  it('says a moment, a number of days, a size and a choice in words, never as stored (FL-2124)', () => {
+    const said = (kind: 'server' | 'preference', path: string, before: unknown, after: unknown) =>
+      describeChange($t(), kind, { path, before, after }).said;
+    expect(said('preference', 'trash.reuploadUntil', null, '2026-12-11T23:05:42.123Z')).not.toMatch(/T23|null|Empty/);
+    expect(said('server', 'sharedLinks.defaultExpiryDays', null, 30)).toBe(
+      'New links expire after, for everyone: Not set → 30 days',
+    );
+    expect(said('server', 'user.newUserStorageQuota', 50, 200)).toMatch(/: 50 GB → 200 GB$/);
+    expect(said('preference', 'display.dateFormat', 'auto', 'dmy')).toMatch(/→ 01\/11\/2026$/);
+    expect(said('preference', 'duplicates.keepRules', [], ['raw', 'newest'])).not.toMatch(/raw,|newest$/);
   });
 
   it('says a switch as turned on or off, under the label on its page', () => {
@@ -86,7 +106,7 @@ describe('setting words (FL-368)', () => {
       after: 'hunter2',
     });
     expect(password).toMatchObject({ label: 'Password', before: 'Not set', after: 'Saved (never shown)' });
-    expect(describeChange($t(), 'server', { path: 'server.name', before: '', after: 'Home' }).before).toBe('Empty');
+    expect(describeChange($t(), 'server', { path: 'server.name', before: '', after: 'Home' }).before).toBe('Not set');
     expect(
       describeChange($t(), 'server', { path: 'library.scan.cronExpression', before: '0 0 * * *', after: '0 2 * * *' }),
     ).toMatchObject({ label: 'Schedule', before: 'A custom schedule', after: 'A custom schedule' });
@@ -142,7 +162,7 @@ describe('setting words (FL-368)', () => {
       area: 'cloud',
       section: 'cloud-remote',
     });
-    expect(settingPage('server', 'frameleafCloud.cloudBackup.enabled')?.section).toBe('cloud-backup');
+    expect(settingPage('server', 'frameleafCloud.cloudBackup.enabled')).toEqual({ area: 'backups', section: 'cloud' });
     expect(settingPage('server', 'frameleafCloud.cloudMl.enabled')?.section).toBe('cloud-processing');
     for (const path of [
       'user.newUserStorageQuota',
@@ -178,6 +198,140 @@ describe('setting words (FL-368)', () => {
         "preference": 7,
         "server": 163,
       }
+    `);
+  });
+});
+
+/**
+ * FL-2124: "Open this setting" opens the page that holds the control. Which page draws which file is
+ * read from the source (each page's component and everything it imports), and which file holds each
+ * control from the coverage table, so a setting that moves without its link fails here.
+ */
+describe('the page each Change history entry opens (FL-2124)', () => {
+  const FRAMELEAF = 'src/lib/components/frameleaf';
+  const ROUTES = 'src/routes/(user)/user-settings';
+  const read = (file: string) => readFileSync(file, 'utf8');
+  const resolveImport = (from: string, specifier: string) => {
+    const base = specifier.startsWith('$lib/')
+      ? resolve('src/lib', specifier.slice(5))
+      : specifier.startsWith('$routes/')
+        ? resolve('src/routes', specifier.slice(8))
+        : specifier.startsWith('.')
+          ? resolve(dirname(from), specifier)
+          : undefined;
+    return base
+      ? [base, `${base}.ts`, `${base}/index.ts`].find((file) => /\.(ts|svelte)$/.test(file) && existsSync(file))
+      : undefined;
+  };
+  /** The file of every page, by `section`, `backups/<page>` or `<area>/` for an area's landing page. */
+  const pageFiles = () => {
+    const files = new Map<string, string[]>();
+    const add = (page: string, from: string, specifier: string) => {
+      const file = resolveImport(from, specifier);
+      expect(file, `${page}: ${specifier}`).toBeDefined();
+      files.set(page, [...(files.get(page) ?? []), file!]);
+    };
+    const system = `${ROUTES}/SystemSettings.svelte`;
+    const loaders = new Map(
+      [...read(system).matchAll(/const (load\w+) = \(\) =>\s*import\('([^']+)'\)/g)].map((match) => [
+        match[1],
+        match[2],
+      ]),
+    );
+    for (const [, loader, key] of read(system).matchAll(/load: (load\w+),[\S\s]*?key: '([^']+)'/g)) {
+      add(key, system, loaders.get(loader)!);
+    }
+    for (const list of [`${ROUTES}/UserSettingsList.svelte`, `${ROUTES}/sections/SectionBody.svelte`]) {
+      for (const [, key, specifier] of read(list).matchAll(/^\s+'?([\w-]+)'?: \(\) =>\s*import\('([^']+)'\)/gm)) {
+        add(key, list, specifier);
+      }
+    }
+    const host = `${FRAMELEAF}/settings/SettingsHost.svelte`;
+    for (const [, area, specifier] of read(host).matchAll(/(\w+): \(\) => import\('([^']+Landing\.svelte)'\)/g)) {
+      add(`${area}/`, host, specifier);
+    }
+    add('backups/schedule', host, `$lib/components/frameleaf/backup/BackupSchedule.svelte`);
+    add('backups/local', host, `$lib/components/frameleaf/backup/BackupLocalPage.svelte`);
+    add('backups/cloud', host, `$lib/components/frameleaf/cloud/CloudBackupSection.svelte`);
+    add('computers', `${ROUTES}/sections/SectionBody.svelte`, './ComputersSection.svelte');
+    add('phones', host, `$lib/components/frameleaf/settings/utilities/Phones.svelte`);
+    return files;
+  };
+  const drawnBy = (roots: string[]) => {
+    const seen = new Set<string>();
+    const queue = [...roots];
+    for (let file = queue.pop(); file; file = queue.pop()) {
+      if (seen.has(file)) {
+        continue;
+      }
+      seen.add(file);
+      for (const [, specifier] of read(file).matchAll(/(?:from|import\()\s*'([^']+)'/g)) {
+        const next = resolveImport(file, specifier);
+        if (next) {
+          queue.push(next);
+        }
+      }
+    }
+    return seen;
+  };
+
+  it('is the page that holds the setting, for every setting', () => {
+    const drawn = new Map([...pageFiles()].map(([page, files]) => [page, drawnBy(files)]));
+    const wrong: string[] = [];
+    const none: string[] = [];
+    for (const [kind, rows] of [
+      ['server', SETTINGS_LEAF_COVERAGE],
+      ['preference', PREFERENCE_LEAF_COVERAGE],
+    ] as const) {
+      for (const row of rows) {
+        if (!['control', 'credential', 'resource-action'].includes(row.kind)) {
+          continue;
+        }
+        const page = settingPage(kind, row.pattern);
+        if (!page) {
+          none.push(`${kind}: ${row.pattern}`);
+          continue;
+        }
+        const key = page.area === 'backups' ? `backups/${page.section}` : page.section ? page.section : `${page.area}/`;
+        // the address opens that page, not the area's first one
+        const opens =
+          page.area === 'backups'
+            ? backupPageFor('backups', undefined, { section: page.section })
+            : page.area === 'utilities'
+              ? page.section
+              : resolveSettingsSection(page.area, { section: page.section });
+        if (opens !== page.section || !drawn.get(key)?.has(resolve(row.file))) {
+          wrong.push(`${kind}: ${row.pattern} opens ${page.area}/${page.section ?? ''} but is in ${row.file}`);
+        }
+      }
+    }
+    expect(wrong).toEqual([]);
+    // Choices made over the photos or on a person's page in Users: there is no settings page to open.
+    expect(none).toMatchInlineSnapshot(`
+      [
+        "preference: cast.adminDisabled",
+        "preference: albums.cleanupBannerDismissed",
+        "preference: albums.pinned",
+        "preference: albums.pinnedCustomOrder",
+        "preference: purchase.hideBuyButtonUntil",
+        "preference: autoStack.ask",
+        "preference: libraryView.archived",
+        "preference: libraryView.badges",
+        "preference: libraryView.browseNames",
+        "preference: libraryView.browseTime",
+        "preference: libraryView.crop",
+        "preference: libraryView.favorites",
+        "preference: libraryView.groupBy",
+        "preference: libraryView.partnerPhotos",
+        "preference: libraryView.quickFilterButtons",
+        "preference: libraryView.ratings",
+        "preference: libraryView.scrubber",
+        "preference: libraryView.stacksTogether",
+        "preference: libraryView.timelineNames",
+        "preference: libraryView.timelineTime",
+        "preference: libraryView.workTime",
+        "preference: savedSearches",
+      ]
     `);
   });
 });

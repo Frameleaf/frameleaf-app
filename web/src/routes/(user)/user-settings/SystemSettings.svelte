@@ -48,7 +48,6 @@
    */
   import LibrariesArea from '$lib/components/frameleaf/LibrariesArea.svelte';
   import SettingsHost from '$lib/components/frameleaf/settings/SettingsHost.svelte';
-  import { SETTINGS_SECTION_KEYWORDS } from '$lib/frameleaf/command-index';
   import type { SettingsHostSection } from '$lib/frameleaf/settings-areas';
   import { unusedFilesAccess } from '$lib/frameleaf/unused-files.svelte';
   import type { SystemConfigDraftStore } from '$lib/frameleaf/system-config-draft.svelte';
@@ -193,7 +192,6 @@
       subtitle: $t('frameleaf_cc_section_logs_description'),
       key: 'logs',
       icon: mdiTextBoxSearchOutline,
-      keywords: (SETTINGS_SECTION_KEYWORDS.logs ?? []).map((keyword) => $t(keyword)),
     },
     // FL-366: Search & intelligence, one page per feature under the area's landing page.
     {
@@ -424,7 +422,6 @@
       title: $t(titleKey),
       subtitle: $t(`${titleKey}_description` as Translations),
       icon,
-      keywords: (SETTINGS_SECTION_KEYWORDS[key] ?? []).map((keyword) => $t(keyword)),
     })),
   ]);
   // Server sections first, so a key both lists use (notifications) resolves to the server's form.

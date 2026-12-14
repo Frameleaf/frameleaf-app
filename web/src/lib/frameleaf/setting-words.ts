@@ -6,13 +6,15 @@
  * "Ratings › Enabled: false → true".
  *
  * A page that is rebuilt in plain words adds one line per setting to `SERVER_WORDS` or
- * `PREFERENCE_WORDS`. A setting without a line yet still reads in words (On, Off, Empty, a secret
+ * `PREFERENCE_WORDS`. A setting without a line yet still reads in words (On, Off, Not set, a secret
  * is never shown), under a label made from its name; `settings without words` in the spec lists
  * them so the next stories can see what is left.
  */
+import type { DuplicateKeepRule } from '@frameleaf/sdk';
 import type { MessageFormatter, Translations } from 'svelte-i18n';
 import { formatDateTime } from '$lib/frameleaf/date-format';
-import { presentedArea, SETTINGS_AREAS, type SettingsAreaId } from '$lib/frameleaf/settings-areas';
+import { KEEP_RULE_WORDS } from '$lib/frameleaf/keep-rules';
+import { presentedAreaForSection, type SettingsAreaId } from '$lib/frameleaf/settings-areas';
 import {
   configPathLabel,
   isSecretConfigPath,
@@ -34,6 +36,11 @@ const count =
   (key: Translations) =>
   ($t: MessageFormatter, value: unknown): string | undefined =>
     typeof value === 'number' ? $t(key, { values: { count: value } }) : undefined;
+
+/** A space allowance, kept as whole GB. */
+const gigabytes = ($t: MessageFormatter, value: unknown): string | undefined =>
+  typeof value === 'number' ? $t('frameleaf_prefs_downloads_size_gb', { values: { size: value } }) : undefined;
+const ISO_MOMENT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
 
 const LEVELS = Object.fromEntries(
   ['fatal', 'error', 'warn', 'log', 'debug', 'verbose'].map((level) => [
@@ -74,7 +81,10 @@ export const SERVER_WORDS: Readonly<Record<string, Words>> = Object.freeze({
   // FL-876: Users › Account requests.
   'server.accountRequests': { label: 'frameleaf_account_request_setting' },
   // FL-922: People & sharing › For everyone on this server.
-  'sharedLinks.defaultExpiryDays': { label: 'frameleaf_link_expiry_label' },
+  'sharedLinks.defaultExpiryDays': {
+    label: 'frameleaf_link_expiry_everyone_label',
+    values: count('frameleaf_link_expiry_days'),
+  },
   // Server & updates › Server name & welcome
   'server.name': { label: 'frameleaf_server_identity_name' },
   'server.logo': { label: 'frameleaf_server_identity_logo' },
@@ -182,9 +192,9 @@ export const SERVER_WORDS: Readonly<Record<string, Words>> = Object.freeze({
   'frameleafCloud.cloudBackup.uploadLimit.enabled': { label: 'frameleaf_backup_schedule_upload_limit_switch' },
   'frameleafCloud.cloudBackup.uploadLimit.mbps': { label: 'frameleaf_backup_schedule_upload_limit' },
   // FL-422: Editing & playback › Edited masters and AI restoration
-  'user.newUserStorageQuota': { label: 'frameleaf_userpage_space_for_new' },
-  'oauth.defaultStorageQuota': { label: 'frameleaf_userpage_space_for_new' },
-  'frameleafCloud.signIn.invitedStorageQuota': { label: 'frameleaf_userpage_space_for_new' },
+  'user.newUserStorageQuota': { label: 'frameleaf_userpage_space_for_new', values: gigabytes },
+  'oauth.defaultStorageQuota': { label: 'frameleaf_userpage_space_for_new', values: gigabytes },
+  'frameleafCloud.signIn.invitedStorageQuota': { label: 'frameleaf_userpage_space_for_new', values: gigabytes },
   'editing.trimMode': {
     label: 'frameleaf_editing_masters_trim',
     values: { precise: 'frameleaf_editing_masters_trim_precise', fast: 'frameleaf_editing_masters_trim_fast' },
@@ -273,23 +283,43 @@ export const PREFERENCE_WORDS: Readonly<Record<string, Words>> = Object.freeze({
   // FL-1986: Look & playback › Boards.
   'boards.showInPhotos': { label: 'frameleaf_prefs_look_boards_in_photos' },
   // FL-783: Look & playback › Appearance.
-  'display.dateFormat': { label: 'frameleaf_prefs_look_date_format' },
-  'display.hourCycle': { label: 'frameleaf_prefs_look_time_format' },
+  'display.dateFormat': {
+    label: 'frameleaf_prefs_look_date_format',
+    values: ($t, value) =>
+      value === 'auto'
+        ? $t('frameleaf_prefs_look_format_auto')
+        : { iso: '2026-11-01', dmy: '01/11/2026', mdy: '11/01/2026' }[String(value)],
+  },
+  'display.hourCycle': {
+    label: 'frameleaf_prefs_look_time_format',
+    values: {
+      auto: 'frameleaf_prefs_look_format_auto',
+      h12: 'frameleaf_prefs_look_time_format_h12',
+      h23: 'frameleaf_prefs_look_time_format_h23',
+    },
+  },
   // FL-556: Look & playback › Safety.
   'trash.reuploadUntil': { label: 'frameleaf_prefs_look_reupload' },
   // FL-1625: Phones › Deleted photos. `since` is the time the server keeps for when it was turned on.
   'backup.skipDeleted.enabled': { label: 'frameleaf_upload_skips_setting' },
-  'backup.skipDeleted.since': {
-    label: 'frameleaf_upload_skips_since_setting',
-    values: (_$t, value) =>
-      typeof value === 'string' && !Number.isNaN(Date.parse(value)) ? formatDateTime(value) : undefined,
-  },
+  'backup.skipDeleted.since': { label: 'frameleaf_upload_skips_since_setting' },
   // FL-1484: Your preferences › Where your photos are processed.
   'cloudProcessing.enabled': { label: 'frameleaf_prefs_processing_title' },
   // FL-832: Library care › Duplicates, which copy to suggest keeping.
-  'duplicates.keepRules': { label: 'frameleaf_keep_title' },
+  'duplicates.keepRules': {
+    label: 'frameleaf_keep_title',
+    values: ($t, value) =>
+      Array.isArray(value)
+        ? value
+            .map((rule: DuplicateKeepRule) => $t(`frameleaf_keep_rule_${KEEP_RULE_WORDS[rule]}` as Translations))
+            .join(', ')
+        : undefined,
+  },
   // FL-922: Your preferences › Shared links.
-  'sharedLinks.defaultExpiryDays': { label: 'frameleaf_link_expiry_label' },
+  'sharedLinks.defaultExpiryDays': {
+    label: 'frameleaf_link_expiry_label',
+    values: count('frameleaf_link_expiry_days'),
+  },
   'people.suggestInSpaces': { label: 'frameleaf_sharing_suggest_spaces' },
   'albums.showPartnerAlbums': { label: 'frameleaf_sharing_partner_albums' },
   'albums.cleanupBannerDismissed': { label: 'frameleaf_album_cleanup_banner_setting' },
@@ -329,33 +359,96 @@ export const PREFERENCE_WORDS: Readonly<Record<string, Words>> = Object.freeze({
   'notifications.locale': { label: 'frameleaf_prefs_look_language' },
 });
 
-/** The page a personal preference lives on, by the first part of its path. */
-const PREFERENCE_PAGES: Record<string, { area: SettingsAreaId; section: string }> = {
-  albums: { area: 'preferences', section: 'app-settings' },
-  develop: { area: 'preferences', section: 'app-settings' },
-  download: { area: 'preferences', section: 'download-settings' },
-  emailNotifications: { area: 'notifications', section: 'email-preferences' },
-  notifications: { area: 'preferences', section: 'app-settings' },
-  avatar: { area: 'preferences', section: 'account' },
-  backup: { area: 'utilities', section: 'phones' },
-  purchase: { area: 'preferences', section: 'user-purchase-settings' },
-  cast: { area: 'preferences', section: 'feature' },
-  ...Object.fromEntries(Object.keys(TOOLS).map((path) => [path, { area: 'preferences', section: 'feature' }])),
+export type SettingPage = { area: SettingsAreaId; section?: string };
+
+/** One table of pages by path: the longest matching start wins, and `null` is a setting no page holds. */
+type Pages = Readonly<Record<string, SettingPage | null>>;
+const pageIn = (pages: Pages, path: string): SettingPage | null | undefined => {
+  const parts = path.split('.');
+  for (let length = parts.length; length > 0; length--) {
+    const page = pages[parts.slice(0, length).join('.')];
+    if (page !== undefined) {
+      return page;
+    }
+  }
 };
 
-export type SettingPage = { area: SettingsAreaId; section?: string };
+const FEATURES: SettingPage = { area: 'preferences', section: 'feature' };
+const LOOK: SettingPage = { area: 'preferences', section: 'app-settings' };
+const SHARING: SettingPage = { area: 'sharing', section: 'sharing' };
+
+/** The page a personal preference lives on. */
+const PREFERENCE_PAGES: Pages = {
+  ...Object.fromEntries(Object.keys(TOOLS).map((path) => [path, FEATURES])),
+  autoStack: FEATURES,
+  // the one-time question over the timeline
+  'autoStack.ask': null,
+  cast: FEATURES,
+  // an administrator's lock, on the account's own page in Users
+  'cast.adminDisabled': null,
+  clients: FEATURES,
+  'memories.weeklyRecapPush': null,
+  sidebar: FEATURES,
+  'albums.defaultAssetOrder': LOOK,
+  'albums.showPartnerAlbums': SHARING,
+  'people.suggestInSpaces': SHARING,
+  boards: LOOK,
+  develop: LOOK,
+  display: LOOK,
+  // the other Library View choices are in the menu over the photos
+  'libraryView.quickFilters': LOOK,
+  'libraryView.workNames': LOOK,
+  'notifications.locale': LOOK,
+  search: LOOK,
+  trash: LOOK,
+  download: { area: 'preferences', section: 'download-settings' },
+  'sharedLinks.defaultExpiryDays': { area: 'preferences', section: 'shared-link-defaults' },
+  cloudProcessing: { area: 'preferences', section: 'cloud-processing' },
+  avatar: { area: 'preferences', section: 'account' },
+  'purchase.showSupportBadge': { area: 'preferences', section: 'user-purchase-settings' },
+  emailNotifications: { area: 'notifications', section: 'email-preferences' },
+  lockedPin: { area: 'privacy', section: 'user-pin-code-settings' },
+  privacy: { area: 'privacy', section: 'suppressed-content' },
+  duplicates: { area: 'care', section: 'duplicates' },
+  backup: { area: 'utilities', section: 'phones' },
+};
+
+/** Server settings whose page is not a settings section of its own, or not the one that saves them. */
+const SERVER_PAGES: Pages = {
+  'server.publicUsers': { area: 'users', section: 'accounts' },
+  'server.userVisibility': { area: 'users', section: 'accounts' },
+  'server.accountRequests': { area: 'users', section: 'accounts' },
+  // on the landing page of their area
+  'storageWarning.percent': { area: 'storage' },
+  'machineLearning.enabled': { area: 'intelligence' },
+  'machineLearning.urls': { area: 'intelligence' },
+  'machineLearning.availabilityChecks': { area: 'intelligence' },
+  // Backup's pages (`backupPageFor`)
+  backup: { area: 'backups', section: 'schedule' },
+  'backup.database.enabled': { area: 'backups', section: 'local' },
+  'backup.database.keepLastAmount': { area: 'backups', section: 'local' },
+  'frameleafCloud.cloudBackup': { area: 'backups', section: 'cloud' },
+  'frameleafCloud.cloudBackup.schedule': { area: 'backups', section: 'schedule' },
+  'frameleafCloud.cloudBackup.uploadHours': { area: 'backups', section: 'schedule' },
+  'frameleafCloud.cloudBackup.uploadLimit': { area: 'backups', section: 'schedule' },
+  // set through the API only
+  'machineLearning.eyeScores': null,
+  'metadata.dateFromFileName': null,
+  'notifications.unifiedPush': null,
+};
 
 /** The page a setting lives on, where the app knows it. */
 export const settingPage = (kind: SettingKind, path: string): SettingPage | undefined => {
   if (kind === 'preference') {
-    return PREFERENCE_PAGES[path.split('.', 1)[0]];
+    return pageIn(PREFERENCE_PAGES, path) ?? undefined;
   }
-  if (['server.publicUsers', 'server.userVisibility', 'server.accountRequests'].includes(path)) {
-    return { area: 'users', section: 'accounts' };
+  const page = pageIn(SERVER_PAGES, path);
+  if (page !== undefined) {
+    return page ?? undefined;
   }
   const section = sectionForConfigPath(path);
-  const area = section ? SETTINGS_AREAS.find((item) => item.sections.includes(section))?.id : undefined;
-  return area && section ? { area: presentedArea(area, section), section } : undefined;
+  const area = section ? presentedAreaForSection(section) : undefined;
+  return area && section ? { area, section } : undefined;
 };
 
 const wordsFor = (kind: SettingKind, path: string) => (kind === 'server' ? SERVER_WORDS : PREFERENCE_WORDS)[path];
@@ -385,7 +478,7 @@ export const settingValue = ($t: MessageFormatter, kind: SettingKind, path: stri
     return value ? $t('frameleaf_words_secret_saved') : $t('frameleaf_words_not_set');
   }
   const words = wordsFor(kind, path);
-  // An empty value reads "Empty" unless the setting has words for it ("Same as this computer").
+  // An empty value reads "Not set" unless the setting has words for it ("Same as this computer").
   if (words?.values && value !== null && value !== undefined) {
     const said =
       typeof words.values === 'function'
@@ -404,7 +497,7 @@ export const settingValue = ($t: MessageFormatter, kind: SettingKind, path: stri
       return $t('frameleaf_words_secret_saved');
     }
     case 'empty': {
-      return $t('frameleaf_words_empty');
+      return $t('frameleaf_words_not_set');
     }
     case 'on': {
       return $t('frameleaf_kit_on');
@@ -413,7 +506,8 @@ export const settingValue = ($t: MessageFormatter, kind: SettingKind, path: stri
       return $t('frameleaf_kit_off');
     }
     default: {
-      return shown.text;
+      // A moment is stored as 2026-12-11T23:05:42.123Z; nobody is shown that.
+      return ISO_MOMENT.test(shown.text) ? formatDateTime(shown.text) : shown.text;
     }
   }
 };

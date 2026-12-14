@@ -6,7 +6,6 @@ import {
   buildPageCommands,
   buildSettingsCommands,
   emptyCommandCatalogue,
-  SETTINGS_SECTION_KEYWORDS,
   USER_SETTINGS_AREAS,
   type CommandIndexContext,
 } from '$lib/frameleaf/command-index';
@@ -141,7 +140,10 @@ describe('settings areas', () => {
   });
 
   it('finds Deleted items by the Trash retention it holds', () => {
-    expect(SETTINGS_SECTION_KEYWORDS.trash).toEqual(expect.arrayContaining(['trash', 'frameleaf_deleted_keep_photos']));
+    const page = buildSettingsCommands($t, context({ isAdmin: true })).find(({ id }) => id === 'admin:trash');
+    expect(page?.keywords).toEqual(
+      expect.arrayContaining(['frameleaf_cc_words_trash', 'frameleaf_deleted_keep_photos']),
+    );
   });
 
   it('lands the Public server URL on Server & updates, which every server has (OPS-14)', () => {

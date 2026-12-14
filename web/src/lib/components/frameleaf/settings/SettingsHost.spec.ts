@@ -103,12 +103,11 @@ vi.mock('@frameleaf/sdk', async (importOriginal) => ({
 }));
 
 const ICON = 'M12 2L2 22h20Z';
-const serverSection = (key: string, title: string, keywords?: string[]): SettingsHostSection => ({
+const serverSection = (key: string, title: string): SettingsHostSection => ({
   key,
   title,
   subtitle: `${title} help`,
   icon: ICON,
-  keywords,
   admin: true,
   component: key === 'external-library' ? SettingsLibraryGroup : MockText,
 });
@@ -132,7 +131,7 @@ const sections = [
   serverSection('queues', 'Job manager'),
   serverSection('accounts', 'People with server access'),
   serverSection('cloud-account', 'Account & link'),
-  serverSection('cloud-remote', 'Remote access', ['Public server URL']),
+  serverSection('cloud-remote', 'Remote access'),
   accountSection('account', 'Your profile'),
   accountSection('takeout', 'Google Photos imports'),
   accountSection('email-preferences', 'Your email notifications'),
@@ -506,8 +505,24 @@ describe('the Command Center (FL-71)', () => {
     open('/user-settings?area=storage');
     render(SettingsHost, { sections });
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search all settings' }), 'public server url');
-    await userEvent.click(await screen.findByRole('button', { name: /Remote access/ }));
+    const result = await screen.findByRole('button', { name: /Remote access/ });
+    // the result says which setting matched
+    expect(result).toHaveTextContent('Public server URL');
+    await userEvent.click(result);
     expect(state.goto).toHaveBeenCalledWith('/user-settings?area=cloud&section=cloud-remote', expect.any(Object));
+  });
+
+  it('opens a result at the setting that matched, inside a closed Advanced too (FL-2110)', async () => {
+    open('/user-settings?area=storage');
+    render(SettingsHost, { sections });
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search all settings' }), 'public server url');
+    await userEvent.click(await screen.findByRole('button', { name: /Remote access/ }));
+    // the page draws its settings a moment later
+    const row = document.createElement('details');
+    row.innerHTML = '<summary>Advanced</summary><strong>Public server URL</strong>';
+    document.querySelector('main')!.append(row);
+    await waitFor(() => expect(row.querySelector('strong')).toHaveFocus());
+    expect(row.open).toBe(true);
   });
 
   it('opens the Libraries manager alone, and Folder checks as a page of its own with ‹ Libraries', () => {
