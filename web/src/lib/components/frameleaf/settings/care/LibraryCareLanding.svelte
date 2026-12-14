@@ -205,7 +205,7 @@
             .then((stats) => stats.total)
             .catch(() => undefined),
       admin ? getQueues().catch(() => undefined) : Promise.resolve(undefined),
-    ]).then(([care, reports, checks, count, queues]) => {
+    ]).then(([care, reports, checks, count, work]) => {
       if (!current) {
         return;
       }
@@ -213,7 +213,7 @@
       integrity = reports;
       runs = checks;
       total = count;
-      queueList = queues;
+      queueList = work;
       loaded = true;
     });
     return () => {
@@ -447,7 +447,7 @@
                 value: $t('frameleaf_carehome_reading_waiting', { values: { count: waiting } }),
                 note: $t('frameleaf_carehome_reading_waiting_note'),
               }
-            : queueList
+            : queueList || !isAdmin
               ? {
                   tone: 'good',
                   value: $t('frameleaf_carehome_reading_done'),
