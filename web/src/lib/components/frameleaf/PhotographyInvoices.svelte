@@ -5,12 +5,15 @@
   import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
   import ListSkeleton from '$lib/components/frameleaf/ListSkeleton.svelte';
+  import { confirmFrameleaf } from '$lib/frameleaf/confirm';
   import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
   import { formatMoney } from '$lib/frameleaf/number-format';
   import { locale } from '$lib/stores/preferences.store';
   import {
+    isHttpError,
     PhotographyInvoiceCurrency,
     photographyCreateInvoice,
+    photographyDeleteInvoice,
     photographyInvoices,
     photographyMarkInvoicePaid,
     photographySendInvoice,
@@ -175,6 +178,65 @@
       await reload();
     });
   }
+  const named = (invoice: PhotographyInvoiceDto) => ({
+    number: invoice.label,
+    amount: money(invoice.total, invoice.currency),
+  });
+  /** FL-2115: voiding can't be taken back, so it asks first. `title` says why a draft that was sent meanwhile can't go. */
+  async function voidInvoice(
+    invoice: PhotographyInvoiceDto,
+    title = $t('frameleaf_clients_invoice_void_title', { values: named(invoice) }),
+  ) {
+    const current = generation;
+    const prompt = [
+      $t('frameleaf_clients_invoice_void_body', { values: { name: invoice.clientName } }),
+      invoice.paid > 0 &&
+        $t('frameleaf_clients_invoice_void_paid', {
+          values: { amount: money(invoice.paid, invoice.currency) },
+        }),
+    ]
+      .filter(Boolean)
+      .join(' ');
+    const confirmed = await confirmFrameleaf({
+      title,
+      prompt,
+      confirmText: $t('frameleaf_clients_invoice_void_confirm'),
+      danger: true,
+    });
+    if (confirmed && current === generation) {
+      act(() => photographyVoidInvoice({ id: invoice.id }));
+    }
+  }
+  async function deleteDraft(invoice: PhotographyInvoiceDto) {
+    const current = generation;
+    const confirmed = await confirmFrameleaf({
+      title: $t('frameleaf_clients_invoice_delete_title', { values: named(invoice) }),
+      prompt: $t('frameleaf_clients_invoice_delete_body', { values: { name: invoice.clientName } }),
+      confirmText: $t('frameleaf_clients_invoice_delete_confirm'),
+      danger: true,
+    });
+    if (!confirmed || current !== generation) {
+      return;
+    }
+    let issued: PhotographyInvoiceDto | undefined;
+    await run(async () => {
+      try {
+        await photographyDeleteInvoice({ id: invoice.id });
+      } catch (error) {
+        if (!isHttpError(error) || error.status !== 409) {
+          throw error;
+        }
+        // Sent from another tab or device since this list was read.
+        await reload();
+        issued = data?.items.find(({ id, status }) => id === invoice.id && ['sent', 'part'].includes(status));
+        return;
+      }
+      await reload();
+    });
+    if (issued && current === generation) {
+      await voidInvoice(issued, $t('frameleaf_clients_invoice_delete_sent_title', { values: named(issued) }));
+    }
+  }
   const editable = (invoice: PhotographyInvoiceDto) => ['draft', 'sent'].includes(invoice.status) && invoice.paid === 0;
 </script>
 
@@ -232,11 +294,10 @@
           <a href={withBase(`/api/photography/invoices/${invoice.id}/pdf`)} download
             >{$t('frameleaf_clients_invoice_pdf')}</a
           >
-          {#if ['draft', 'sent', 'part'].includes(invoice.status)}
-            <Button
-              variant="danger"
-              disabled={busy}
-              onclick={() => act(() => photographyVoidInvoice({ id: invoice.id }))}
+          {#if invoice.status === 'draft'}
+            <Button variant="danger" disabled={busy} onclick={() => deleteDraft(invoice)}>{$t('delete')}</Button>
+          {:else if ['sent', 'part'].includes(invoice.status)}
+            <Button variant="danger" disabled={busy} onclick={() => voidInvoice(invoice)}
               >{$t('frameleaf_clients_invoice_void')}</Button
             >
           {/if}

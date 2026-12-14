@@ -73,9 +73,11 @@ export class PhotographyBookingRepository {
       WHERE id=${id}::uuid AND "ownerId"=${ownerId}::uuid RETURNING *`.execute(this.db);
     return rows[0];
   }
+  /** Refused (false) while a client is waiting on this type or has a confirmed booking for it (FL-2115). */
   async deleteType(id: string, ownerId: string) {
     const { numAffectedRows } = await sql`DELETE FROM photography_booking_type
-      WHERE id=${id}::uuid AND "ownerId"=${ownerId}::uuid`.execute(this.db);
+      WHERE id=${id}::uuid AND "ownerId"=${ownerId}::uuid AND NOT EXISTS (SELECT 1 FROM photography_booking b
+        WHERE b."bookingTypeId"=photography_booking_type.id AND b.status IN ('requested','confirmed'))`.execute(this.db);
     return Number(numAffectedRows ?? 0) > 0;
   }
   async bookings(ownerId: string) {

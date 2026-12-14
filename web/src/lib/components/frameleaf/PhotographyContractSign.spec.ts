@@ -5,8 +5,11 @@ import { addMessages } from 'svelte-i18n';
 import { readFileSync } from 'node:fs';
 import en from '$i18n/en.json';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import { confirmFrameleaf } from '$lib/frameleaf/confirm';
 import PhotographyContractSign from './PhotographyContractSign.svelte';
 import PhotographyContracts from './PhotographyContracts.svelte';
+
+vi.mock('$lib/frameleaf/confirm', () => ({ confirmFrameleaf: vi.fn() }));
 
 const token = 'a'.repeat(64);
 const contract = {
@@ -104,6 +107,38 @@ it('sends a contract from a template, asking only for the fields it uses', async
       total: '$350',
     },
   });
+});
+
+it('asks before deleting a template, and says the contracts made from it are kept (FL-2115)', async () => {
+  const made = { ...contract, id: 'made', templateId: template.id, clientName: 'Morgan', clientEmail: 'm@example.test' };
+  sdkMock.photographyContractTemplates.mockResolvedValue({ items: [template], fields: [] });
+  sdkMock.photographyContracts.mockResolvedValue({ items: [{ ...made, status: 'sent' }], mailReady: true } as never);
+  vi.mocked(confirmFrameleaf).mockReset().mockResolvedValueOnce(false).mockResolvedValue(true);
+  render(PhotographyContracts);
+  await fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+  expect(confirmFrameleaf).toHaveBeenCalledWith(
+    expect.objectContaining({
+      title: `Delete “${template.name}”?`,
+      prompt: expect.stringContaining('1 contract was made from it and keeps its own text and signature.'),
+    }),
+  );
+  expect(sdkMock.photographyDeleteContractTemplate).not.toHaveBeenCalled();
+  await fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+  await waitFor(() =>
+    expect(sdkMock.photographyDeleteContractTemplate).toHaveBeenCalledExactlyOnceWith({ id: template.id }),
+  );
+});
+
+it('asks before voiding a contract (FL-2115)', async () => {
+  const sent = { ...contract, id: 'sent', templateId: null, clientName: 'Morgan', clientEmail: 'm@example.test' };
+  sdkMock.photographyContractTemplates.mockResolvedValue({ items: [template], fields: [] });
+  sdkMock.photographyContracts.mockResolvedValue({ items: [{ ...sent, status: 'sent' }], mailReady: true } as never);
+  vi.mocked(confirmFrameleaf).mockReset().mockResolvedValueOnce(false).mockResolvedValue(true);
+  render(PhotographyContracts);
+  await fireEvent.click(await screen.findByRole('button', { name: 'Void' }));
+  expect(sdkMock.photographyVoidContract).not.toHaveBeenCalled();
+  await fireEvent.click(screen.getByRole('button', { name: 'Void' }));
+  await waitFor(() => expect(sdkMock.photographyVoidContract).toHaveBeenCalledExactlyOnceWith({ id: 'sent' }));
 });
 
 it('draws the clear-drawing control in the light theme tokens the page is painted in, at AA contrast (FL-2059)', async () => {

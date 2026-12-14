@@ -148,6 +148,8 @@
   "invoice_pdf_balance": "Balance due",
   "invoice_pdf_schedule": "Payment schedule",
   "invoice_pdf_due": "Due {date}",
+  "invoice_pdf_issued": "Issued {date}",
+  "invoice_pdf_void": "VOID",
   "booking_confirmed_subject": "{studio} confirmed your {session}",
   "booking_confirmed_heading": "Your booking is confirmed",
   "booking_confirmed_body": "{studio} confirmed your {session} and will be in touch with the details. Reply to this email with any questions.",
