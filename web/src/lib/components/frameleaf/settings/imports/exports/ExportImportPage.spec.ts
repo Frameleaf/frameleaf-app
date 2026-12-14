@@ -254,6 +254,30 @@ describe('One Flickr or chat export’s page (FL-1045, FL-1048)', () => {
     expect(await screen.findByRole('button', { name: 'Carry on' })).toBeInTheDocument();
   });
 
+  it('does not let an answer asked for before Carry on undo it', async () => {
+    const run = review('flickr', {
+      state: TakeoutState.Importing,
+      phase: TakeoutPhase.Importing,
+      counts: { items: 9 },
+    });
+    const pausedRun = { ...run, state: TakeoutState.Paused };
+    let late!: (value: TakeoutResponseDto) => void;
+    sdkMock.getTakeoutImport.mockResolvedValue(run);
+    sdkMock.controlTakeoutImport.mockResolvedValueOnce(pausedRun);
+    sdkMock.controlTakeoutImport.mockResolvedValue(run);
+    open('flickr', '&import=i1');
+    const pause = await screen.findByRole('button', { name: 'Pause' });
+    sdkMock.getTakeoutImport.mockReturnValueOnce(new Promise((resolve) => (late = resolve)));
+    const asked = sdkMock.getTakeoutImport.mock.calls.length;
+    await waitFor(() => expect(sdkMock.getTakeoutImport.mock.calls.length).toBeGreaterThan(asked));
+    await fireEvent.click(pause);
+    await fireEvent.click(await screen.findByRole('button', { name: 'Carry on' }));
+    expect(await screen.findByRole('button', { name: 'Pause' })).toBeInTheDocument();
+    late(pausedRun);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.getByRole('button', { name: 'Pause' })).toBeInTheDocument();
+  });
+
   it('says an import stopped, why, and offers to carry on or remove it', async () => {
     const run = review('flickr', {
       state: TakeoutState.Failed,

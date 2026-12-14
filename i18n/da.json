@@ -7241,7 +7241,7 @@
   "frameleaf_chat_how_telegram_add": "Tilføj eksporten her som en ZIP-fil",
   "frameleaf_chat_how_telegram_add_detail": "Telegram gemmer en mappe på din computer. Komprimér hele mappen, som den er, til én ZIP-fil, og tilføj den.",
   "frameleaf_chat_how_telegram_export": "Eksportér med fotos og videoer afkrydset",
-  "frameleaf_chat_how_telegram_export_detail": "For alt: “Settings › Advanced › Export Telegram data”. For én chat: åbn den, og vælg “⋯ › Export chat history”. Sæt kryds ved “Photos” og “Videos”.",
+  "frameleaf_chat_how_telegram_export_detail": "For alt: “Settings › Advanced › Export Telegram data”. For én chat: åbn den, og vælg “⋯ › Export chat history”. Sæt kryds ved “Photos” og “Videos”. Vælg JSON som format, ikke HTML.",
   "frameleaf_chat_how_telegram_open": "Åbn Telegram Desktop",
   "frameleaf_chat_how_telegram_open_detail": "Eksporter laves af Telegrams computerapp, ikke af appen på telefonen.",
   "frameleaf_chat_how_whatsapp_add": "Gem filen, og tilføj den her",

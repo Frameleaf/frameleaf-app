@@ -428,6 +428,10 @@ describe(TakeoutRepository.name, () => {
     await ctx.newAsset({ ownerId: user.id, checksum: trashed, deletedAt: new Date(), status: AssetStatus.Trashed });
     await seedItem(sut, row.id, source.id, { name: 'IMG_1.jpg', checksum: kept });
     await seedItem(sut, row.id, source.id, { name: 'IMG_2.jpg', checksum: trashed });
+    // An original that went offline has `deletedAt` too, but there is nothing to restore in the trash.
+    const offline = randomBytes(32);
+    await ctx.newAsset({ ownerId: user.id, checksum: offline, deletedAt: new Date(), status: AssetStatus.Active });
+    await seedItem(sut, row.id, source.id, { name: 'IMG_4.jpg', checksum: offline });
     await seedItem(sut, row.id, source.id, { name: 'IMG_3.jpg' });
 
     await expect(sut.matchSummary(user.id, row.id)).resolves.toEqual({ matchedOriginals: 1, inTrash: 1, newAssets: 1 });
