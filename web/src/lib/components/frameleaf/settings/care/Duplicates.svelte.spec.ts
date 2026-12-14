@@ -100,7 +100,7 @@ describe('Library care › Duplicates (FL-366)', () => {
     render(Duplicates);
 
     expect(await hero().findByText(/38 groups of look-alike photos are waiting/)).toBeInTheDocument();
-    expect(hero().getByRole('heading', { name: en.frameleaf_dupes_hero_once })).toBeInTheDocument();
+    expect(await hero().findByRole('heading', { name: en.frameleaf_dupes_hero_once })).toBeInTheDocument();
     expect(hero().getByText('38 groups to review')).toBeInTheDocument();
     expect(hero().getByText(en.frameleaf_dupes_exact_stored_once)).toBeInTheDocument();
     await fireEvent.click(hero().getByRole('button', { name: en.frameleaf_dupes_review }));
@@ -276,6 +276,22 @@ describe('Library care › Duplicates (FL-366)', () => {
     expect(hero().queryByText(en.frameleaf_dupes_exact_stored_once)).not.toBeInTheDocument();
     expect(hero().queryByText(/stored once/)).not.toBeInTheDocument();
     expect(hero().getByText('2 groups to review')).toBeInTheDocument();
+  });
+
+  it('claims nothing while a check runs, even after it has skipped a file (FL-2130)', async () => {
+    sdkMock.getIdenticalFilesStatus.mockResolvedValue(
+      status({
+        status: 'running',
+        finishedAt: null,
+        problems: [{ kind: 'changed', assetId: 'b', path: null, detail: null }],
+      }),
+    );
+    makeDraft();
+    render(Duplicates);
+
+    expect(await hero().findByRole('heading', { name: en.frameleaf_dupes_checking_now })).toBeInTheDocument();
+    expect(hero().queryByText(/stored once/i)).not.toBeInTheDocument();
+    expect(hero().queryByText(en.frameleaf_dupes_fact_checked_tonight)).not.toBeInTheDocument();
   });
 
   it('shows the same number of groups as the Tidy card (FL-2130)', async () => {

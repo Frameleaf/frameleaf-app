@@ -29,6 +29,7 @@
   import TextLink from '$lib/components/frameleaf/settings/kit/TextLink.svelte';
   import { wrongDatesCount } from '$lib/frameleaf/date-doctor';
   import { fileProblemCounts } from '$lib/frameleaf/library-care';
+  import { reviewGroupCount } from '$lib/frameleaf/duplicate-review';
   import { processingFailureCounts } from '$lib/frameleaf/processing-failures';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { getSystemConfigDraft } from '$lib/frameleaf/system-config-draft.svelte';
@@ -41,6 +42,7 @@
     getFileProblems,
     getIntegrityOverview,
     getLivePhotoCandidates,
+    getDuplicateReviewSummary,
     getSummary,
     type IntegrityOverviewResponseDto,
     type LivePhotoCandidatesResponseDto,
@@ -110,6 +112,15 @@
     }
   };
 
+  /** FL-2130: the groups the review lists, which are this person's own. */
+  const lookAlikeGroups = async () => {
+    try {
+      return reviewGroupCount(await getDuplicateReviewSummary());
+    } catch {
+      return 0;
+    }
+  };
+
   $effect(() => {
     const admin = isAdmin;
     let current = true;
@@ -122,7 +133,8 @@
       totalOf(FileProblemTab.Needs),
       processingFailureCounts(),
       wrongDatesCount(),
-    ]).then(([health, reports, pairs, fixed, needs, failures, dates]) => {
+      lookAlikeGroups(),
+    ]).then(([health, reports, pairs, fixed, needs, failures, dates, groups]) => {
       if (!current) {
         return;
       }
@@ -133,6 +145,7 @@
       needsYou = needs;
       processing = failures;
       wrongDates = dates;
+      lookAlikes = groups;
       loaded = true;
     });
     return () => {
@@ -145,7 +158,7 @@
   const problemCounts = $derived(fileProblemCounts(integrity, queues));
   const { missing, damaged, unreadable } = $derived(problemCounts);
   const rawToMatch = $derived(integrity?.rawToMatch);
-  const lookAlikes = $derived(queues?.duplicates ?? 0);
+  let lookAlikes = $state(0);
 
   /** Whether Frameleaf looks for each switchable kind: the setting being edited, else what the server says. */
   const lookingForLive = $derived(care ? care.livePhotoRepair : (live?.suggestionsEnabled ?? true));

@@ -3863,6 +3863,7 @@
   "frameleaf_album_cleanup_no_groups": "Ingen grupper matcher.",
   "frameleaf_album_cleanup_no_lost": "Ingen mistede datoer matcher.",
   "frameleaf_album_cleanup_no_trips": "Ingen ture matcher.",
+  "frameleaf_album_cleanup_none_untouched": "Alle album har en ændring.",
   "frameleaf_album_cleanup_not_now": "Ikke nu",
   "frameleaf_album_cleanup_nothing_to_apply": "Der er endnu intet at anvende.",
   "frameleaf_album_cleanup_nothing_to_tidy": "Intet at rydde op i",

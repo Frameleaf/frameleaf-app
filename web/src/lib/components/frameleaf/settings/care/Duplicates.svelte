@@ -247,7 +247,8 @@
     }
   };
 
-  const waiting = $derived(looking && groups ? groups : 0);
+  /** Groups found earlier still wait for an answer after looking is turned off. */
+  const waiting = $derived(groups ?? 0);
   const savedSize = $derived(report ? formatBytes(report.summary.savedBytes, $locale) : undefined);
   const running = $derived(status?.status === 'running');
   /** The files the last check skipped, by kind (./identical-files.ts). Nothing was merged on a guess. */
@@ -260,16 +261,26 @@
       return $t('frameleaf_dupes_checking_now');
     }
     if (!finishedAt) {
-      return $t('frameleaf_dupes_not_checked');
+      return $t(status ? 'frameleaf_dupes_not_checked' : 'frameleaf_dupes_unread');
     }
     const words = backupWhen(finishedAt, { locale: $locale });
     return $t(words.key, { values: words.values });
   });
 
-  /** FL-2130: no check has finished, so nothing is known yet about identical files. */
-  const unchecked = $derived(!!status && !finishedAt);
+  /** FL-2130: no finished check to go by (never run, running now, or not read), so nothing is claimed. */
+  const unchecked = $derived(!finishedAt);
 
   const hero = $derived.by(() => {
+    if (unchecked) {
+      return {
+        tone: 'quiet' as const,
+        icon: mdiContentCopy,
+        title: lastChecked,
+        body: $t(
+          status?.status === 'never-run' ? 'frameleaf_dupes_fact_checked_tonight' : 'frameleaf_dupes_exact_description',
+        ),
+      };
+    }
     if (problemCount > 0) {
       return {
         tone: 'warn' as const,
@@ -278,14 +289,6 @@
         body: savedSize
           ? $t('frameleaf_dupes_hero_problems_body', { values: { size: savedSize } })
           : $t('frameleaf_dupes_hero_problems_body_unsized'),
-      };
-    }
-    if (unchecked) {
-      return {
-        tone: 'quiet' as const,
-        icon: mdiContentCopy,
-        title: lastChecked,
-        body: $t('frameleaf_dupes_fact_checked_tonight'),
       };
     }
     if (waiting > 0) {
@@ -373,11 +376,12 @@
           name: $t('frameleaf_dupes_alike'),
           detail: $t('frameleaf_dupes_alike_detail'),
           tone: waiting > 0 || !looking ? 'off' : 'good',
-          value: looking
-            ? waiting > 0
+          value:
+            waiting > 0
               ? $t('frameleaf_dupes_alike_groups', { values: { count: waiting } })
-              : $t('frameleaf_dupes_alike_none')
-            : $t('frameleaf_dupes_alike_off'),
+              : looking
+                ? $t('frameleaf_dupes_alike_none')
+                : $t('frameleaf_dupes_alike_off'),
           note: looking ? $t('frameleaf_dupes_alike_you_choose') : $t('frameleaf_dupes_alike_not_looking'),
         },
       ]}
@@ -463,9 +467,11 @@
       <span>
         {problemCount > 0
           ? $t('frameleaf_dupes_problems_some')
-          : external.length > 0
-            ? $t('frameleaf_dupes_problems_none_external')
-            : $t('frameleaf_dupes_problems_none')}
+          : unchecked
+            ? lastChecked
+            : external.length > 0
+              ? $t('frameleaf_dupes_problems_none_external')
+              : $t('frameleaf_dupes_problems_none')}
       </span>
     </div>
     {#if problems.length > 0 || external.length > 0}

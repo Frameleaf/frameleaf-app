@@ -233,7 +233,7 @@ describe('the one answer (FL-362)', () => {
 });
 
 describe('how a moment is said (FL-362)', () => {
-  const at = (iso: string, sentence = false) =>
+  const at = (iso: string, sentence: boolean | 'open' = false) =>
     backupWhen(new Date(iso), { locale: 'en-CA', now: new Date(2026, 9, 10, 12), sentence });
 
   it('uses today and yesterday, then the day, with the year once it is another one', () => {
@@ -250,6 +250,8 @@ describe('how a moment is said (FL-362)', () => {
   it('leaves the period after "a.m." to the sentence it ends (FL-737)', () => {
     expect(at(new Date(2026, 9, 10, 4, 55).toISOString(), true).values?.time).toBe('4:55 a.m');
     expect(at(new Date(2026, 9, 10, 4, 55).toISOString()).values?.time).toBe('4:55 a.m.');
+    // FL-2130: no period follows these words, so the time keeps its own
+    expect(at(new Date(2026, 9, 10, 4, 55).toISOString(), 'open').values?.time).toBe('4:55 a.m.');
   });
 });
 

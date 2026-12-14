@@ -3865,6 +3865,7 @@
   "frameleaf_album_cleanup_no_groups": "Inga grupper matchar.",
   "frameleaf_album_cleanup_no_lost": "Inga förlorade datum matchar.",
   "frameleaf_album_cleanup_no_trips": "Inga resor matchar.",
+  "frameleaf_album_cleanup_none_untouched": "Alla album har en ändring.",
   "frameleaf_album_cleanup_not_now": "Inte nu",
   "frameleaf_album_cleanup_nothing_to_apply": "Det finns inget att tillämpa än.",
   "frameleaf_album_cleanup_nothing_to_tidy": "Inget att städa",

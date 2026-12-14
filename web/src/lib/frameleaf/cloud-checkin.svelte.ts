@@ -75,7 +75,7 @@ export const checkinKey = (state: CheckinState, part: 'title' | 'body') =>
 /** When the cloud last heard from this server, for a sentence; the day it was linked when it never has since. */
 export const lastHeard = (
   status: Pick<CloudStatusResponseDto, 'lastContactAt' | 'linkedAt'> | null,
-  options: { locale?: string; sentence?: boolean },
+  options: { locale?: string; sentence?: boolean | 'open' },
 ) => {
   const at = status?.lastContactAt ?? status?.linkedAt;
   return at ? backupWhen(new Date(at), options) : null;

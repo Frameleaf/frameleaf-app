@@ -3869,6 +3869,7 @@
   "frameleaf_album_cleanup_no_groups": "Nenhum grupo corresponde.",
   "frameleaf_album_cleanup_no_lost": "Nenhuma data perdida corresponde.",
   "frameleaf_album_cleanup_no_trips": "Nenhuma viagem corresponde.",
+  "frameleaf_album_cleanup_none_untouched": "Todos os álbuns têm alguma alteração.",
   "frameleaf_album_cleanup_not_now": "Agora não",
   "frameleaf_album_cleanup_nothing_to_apply": "Ainda não há nada para aplicar.",
   "frameleaf_album_cleanup_nothing_to_tidy": "Nada para arrumar",

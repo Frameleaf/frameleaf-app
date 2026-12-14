@@ -95,6 +95,7 @@ describe('Things to fix (FL-366)', () => {
     vi.clearAllMocks();
     auth.user.isAdmin = true;
     sdkMock.getSummary.mockResolvedValue(summary());
+    sdkMock.getDuplicateReviewSummary.mockResolvedValue({ same: { groups: 0 }, alike: { groups: 0 } } as never);
     sdkMock.getIntegrityOverview.mockResolvedValue(overview());
     sdkMock.getLivePhotoCandidates.mockResolvedValue({ candidates: [], total: 0, suggestionsEnabled: true });
     sdkMock.getFileProblems.mockResolvedValue({ items: [], total: 0 });
@@ -144,7 +145,9 @@ describe('Things to fix (FL-366)', () => {
   });
 
   it('counts what is waiting, each row with its own Review', async () => {
-    sdkMock.getSummary.mockResolvedValue(summary({ duplicates: 38 }));
+    // FL-2130: the care summary counts everyone's groups; the row says the ones the review lists
+    sdkMock.getSummary.mockResolvedValue(summary({ duplicates: 45 }));
+    sdkMock.getDuplicateReviewSummary.mockResolvedValue({ same: { groups: 8 }, alike: { groups: 30 } } as never);
     sdkMock.getLivePhotoCandidates.mockResolvedValue({ candidates: [], total: 3, suggestionsEnabled: true });
     newStore();
     render(ThingsToFix);

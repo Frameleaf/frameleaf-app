@@ -4,6 +4,7 @@ import {
   getAnalyticsReport,
   getAssetStatistics,
   getDateDoctorFindings,
+  getDuplicateReviewSummary,
   getIdenticalFilesStatus,
   getQueue,
   getIntegrityCheckRuns,
@@ -389,6 +390,17 @@ describe('Library care landing (FL-366)', () => {
     expect(await hero().findByText(en.frameleaf_carehome_hero_ok)).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: en.frameleaf_import_check_title })).toBeNull();
     expect(await screen.findByText('Identical files stored once · 3.2 GB saved')).toBeInTheDocument();
+  });
+
+  it('makes no claim about identical files before a check, and counts the groups the review lists (FL-2130)', async () => {
+    vi.mocked(getSummary).mockResolvedValue(summary());
+    vi.mocked(getIdenticalFilesStatus).mockResolvedValue(importCheck({ status: 'never-run' }));
+    vi.mocked(getDuplicateReviewSummary).mockResolvedValue({ same: { groups: 1 }, alike: { groups: 1 } } as never);
+    render(LibraryCareLanding);
+
+    expect(await screen.findByText(en.frameleaf_dupes_not_checked)).toBeInTheDocument();
+    expect(await screen.findByText('2 look-alike groups to review')).toBeInTheDocument();
+    expect(screen.queryByText(/Identical files stored once/)).not.toBeInTheDocument();
   });
 
   it('offers Nothing lost to everyone, and says when something can’t be accounted for (FL-940)', async () => {

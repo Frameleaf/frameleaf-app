@@ -191,7 +191,7 @@
       try {
         reviewGroups = reviewGroupCount(await getDuplicateReviewSummary());
       } catch {
-        // the care summary's own count stands in
+        // the row says nothing about look-alikes
       }
     })();
   });
@@ -321,7 +321,34 @@
     }
   });
   /** FL-2130: the groups the review lists; the care summary also counts photos already stacked. */
-  const lookAlikes = $derived(reviewGroups ?? queues?.duplicates ?? 0);
+  const lookAlikes = $derived(
+    reviewGroups === undefined
+      ? undefined
+      : reviewGroups > 0
+        ? $t('frameleaf_carehome_row_dupes_groups', { values: { count: reviewGroups } })
+        : $t('frameleaf_carehome_row_dupes_none'),
+  );
+  /** "Stored once" only after a finished check; a member can't read the check, so their row is about look-alikes. */
+  const duplicatesRow = $derived.by((): { tone: KitTone; status?: string; note?: string } => {
+    if (!isAdmin || !identical) {
+      return { tone: reviewGroups === 0 ? 'good' : 'off', status: lookAlikes };
+    }
+    if (!identical.finishedAt) {
+      return {
+        tone: 'off',
+        status: $t(identical.status === 'running' ? 'frameleaf_dupes_checking_now' : 'frameleaf_dupes_not_checked'),
+        note: lookAlikes,
+      };
+    }
+    return {
+      tone: 'good',
+      status:
+        savedBytes === undefined
+          ? $t('frameleaf_carehome_row_dupes_status')
+          : $t('frameleaf_carehome_row_dupes_status_saved', { values: { size: formatBytes(savedBytes, $locale) } }),
+      note: lookAlikes,
+    };
+  });
   const waiting = $derived(queues?.enrichmentPending ?? 0);
 
   /** When the files were last checked: the newest finished check this reader can see. */
@@ -796,15 +823,9 @@
         icon={mdiContentCopy}
         name={$t('frameleaf_carehome_row_dupes')}
         detail={$t('frameleaf_carehome_row_dupes_detail')}
-        tone="good"
-        status={isAdmin && savedBytes !== undefined
-          ? $t('frameleaf_carehome_row_dupes_status_saved', { values: { size: formatBytes(savedBytes, $locale) } })
-          : $t('frameleaf_carehome_row_dupes_status')}
-        note={loaded
-          ? lookAlikes > 0
-            ? $t('frameleaf_carehome_row_dupes_groups', { values: { count: lookAlikes } })
-            : $t('frameleaf_carehome_row_dupes_none')
-          : undefined}
+        tone={duplicatesRow.tone}
+        status={duplicatesRow.status}
+        note={duplicatesRow.note}
       >
         {#snippet action()}
           <!-- A member has no duplicate settings: their row opens the review of their own look-alikes. -->

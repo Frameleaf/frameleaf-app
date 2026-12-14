@@ -1253,7 +1253,11 @@
                 </span>
               </li>
             {:else}
-              <li class="ac-empty"><EmptyRow title={$t('frameleaf_album_cleanup_no_albums')} /></li>
+              <li class="ac-empty">
+                <EmptyRow
+                  title={$t(searching ? 'frameleaf_album_cleanup_no_albums' : 'frameleaf_album_cleanup_none_untouched')}
+                />
+              </li>
             {/each}
             {@render moreNote(TREE_LIMIT, plan.untouched.length, $t('frameleaf_album_cleanup_noun_album'))}
           </ul>
