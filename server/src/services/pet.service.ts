@@ -30,7 +30,7 @@ import {
   PetObservationState,
 } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
-import { ArgOf, EventRepository } from 'src/repositories/event.repository.js';
+import { type ArgOf, EventRepository } from 'src/repositories/event.repository.js';
 import { JobRepository } from 'src/repositories/job.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { PetRepository } from 'src/repositories/pet.repository.js';
