@@ -175033,8 +175033,7 @@
                 "name",
                 "client",
                 "type",
-                "date",
-                "stage"
+                "date"
               ],
               "type": "object"
             },

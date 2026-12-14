@@ -83,10 +83,11 @@ it('reads how far a client gallery has got from its publication, orders, downloa
     id,
     status,
     captureIds,
+    recipientId: 'jamie',
     createdAt: '2026-12-02T10:00:00.000Z',
   });
   const delivered = (orderId: string, reference: string) => ({ orderId, reference, action: 'delivered' });
-  const round = (createdAt: string) => ({ id: newUuid(), createdAt });
+  const round = (createdAt: string, recipientId = 'jamie') => ({ id: newUuid(), recipientId, createdAt });
   const published = { photos: [] };
   const progress = async (value: object) => {
     const { album } = await ctx.newAlbum({ ownerId: user.id });
@@ -109,6 +110,10 @@ it('reads how far a client gallery has got from its publication, orders, downloa
     published: true,
     delivered: true,
   });
+  // another client's selections still wait for their own order, however old they are
+  expect(
+    await progress({ published, orders, receipts, rounds: [round('2026-12-01T10:00:00.000Z', 'sam')] }),
+  ).toEqual({ published: true, delivered: false });
   // the client sent more selections after the order, or the studio quoted another one
   expect(await progress({ published, orders, receipts, rounds: [round('2026-12-03T10:00:00.000Z')] })).toEqual({
     published: true,

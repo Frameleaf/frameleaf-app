@@ -152,6 +152,13 @@ describe(PhotographyWorkspaceService.name, () => {
     expect(stored()).toBe('Delivered');
   });
 
+  it('keeps the stored stage when the page leaves it out, whatever the gallery did since (FL-2116)', async () => {
+    const { sut, auth, shoot, revision, repository } = setup();
+    repository.galleryProgress.mockResolvedValue(new Map([[shoot.id, { published: true, delivered: true }]]));
+    await sut.save(auth, { expectedRevision: revision, shoots: [{ ...shoot, stage: undefined }] });
+    expect(repository.save.mock.lastCall![1][0].stage).toBe('Imported');
+  });
+
   it('refuses stale read and raced write revisions', async () => {
     const { sut, auth, shoot, revision, repository } = setup();
     await expect(sut.save(auth, { expectedRevision: null, shoots: [shoot] })).rejects.toBeInstanceOf(ConflictException);

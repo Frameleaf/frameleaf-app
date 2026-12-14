@@ -1,12 +1,16 @@
 import '@testing-library/jest-dom/vitest';
-import { fireEvent, render, screen, within } from '@testing-library/svelte';
+import { beforeNavigate, goto } from '$app/navigation';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import en from '$i18n/en.json';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import { confirmFrameleaf } from '$lib/frameleaf/confirm';
 import { loadBrand } from '$lib/frameleaf/photography/api';
 import { siteRequest } from '$lib/frameleaf/photography/workflow-api';
 import PhotographyWebsite from './PhotographyWebsite.svelte';
 
+vi.mock('$app/navigation', () => ({ beforeNavigate: vi.fn(), goto: vi.fn() }));
+vi.mock('$lib/frameleaf/confirm', () => ({ confirmFrameleaf: vi.fn() }));
 vi.mock('$lib/frameleaf/photography/api', async (original) => ({
   ...(await original<typeof import('$lib/frameleaf/photography/api')>()),
   loadBrand: vi.fn(),
@@ -87,4 +91,27 @@ it('puts Publish, the save state and Save website in the page header when there 
 it('keeps them on the page without a header', async () => {
   render(PhotographyWebsite, { shoots: [] });
   expect(await screen.findByRole('switch', { name: 'Publish studio website' })).toBeInTheDocument();
+});
+
+it('asks before a notification or another page takes unsaved edits with it (FL-2116)', async () => {
+  vi.mocked(beforeNavigate).mockClear();
+  render(PhotographyWebsite, { shoots: [] });
+  const to = { url: new URL('https://x/photography?section=inquiries') };
+  const leave = () => {
+    const cancel = vi.fn();
+    vi.mocked(beforeNavigate).mock.lastCall![0]({ cancel, to, type: 'goto' } as never);
+    return cancel;
+  };
+  await fireEvent.click(await screen.findByRole('tab', { name: 'Sections' }));
+  expect(leave()).not.toHaveBeenCalled();
+
+  await fireEvent.click(screen.getByRole('switch', { name: 'Show Booking' }));
+  vi.mocked(confirmFrameleaf).mockResolvedValueOnce(false);
+  expect(leave()).toHaveBeenCalled();
+  await waitFor(() => expect(confirmFrameleaf).toHaveBeenCalledTimes(1));
+  expect(goto).not.toHaveBeenCalled();
+
+  vi.mocked(confirmFrameleaf).mockResolvedValueOnce(true);
+  expect(leave()).toHaveBeenCalled();
+  await waitFor(() => expect(goto).toHaveBeenCalledWith(to.url));
 });

@@ -3,10 +3,11 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/sve
 import { addMessages } from 'svelte-i18n';
 import en from '$i18n/en.json';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
-import { loadPhotos, loadWorkspace, ratePhoto, type Photo, type Shoot } from '$lib/frameleaf/photography/api';
+import { loadPhotos, loadWorkspace, ratePhoto, saveWorkspace, type Photo, type Shoot } from '$lib/frameleaf/photography/api';
 import { loadWorkflowSummaries, siteRequest } from '$lib/frameleaf/photography/workflow-api';
 import PhotographyWorkspace from './PhotographyWorkspace.svelte';
 
+vi.mock('$app/navigation', () => ({ beforeNavigate: vi.fn(), goto: vi.fn() }));
 vi.mock('$lib/frameleaf/photography/api', async (original) => ({
   ...(await original<typeof import('$lib/frameleaf/photography/api')>()),
   loadWorkspace: vi.fn(),
@@ -165,6 +166,14 @@ describe('PhotographyWorkspace', () => {
     // the gallery is out: the stage cannot go back before it
     expect(within(stage).getByRole('option', { name: 'Selected' })).toBeDisabled();
     expect(within(stage).getByRole('option', { name: 'Delivered' })).toBeEnabled();
+
+    // saving something else leaves the stage out: this one came from the gallery, not from the photographer
+    vi.mocked(saveWorkspace).mockResolvedValue({ revision: 'r2', shoots: [{ ...shoot, stage: 'Proofing' }] });
+    await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_photography_save_details }));
+    expect(vi.mocked(saveWorkspace).mock.lastCall![0].shoots[0].stage).toBeUndefined();
+    await fireEvent.change(stage, { target: { value: 'Delivered' } });
+    await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_photography_save_details }));
+    expect(vi.mocked(saveWorkspace).mock.lastCall![0].shoots[0].stage).toBe('Delivered');
 
     await fireEvent.click(screen.getByRole('button', { name: 'All shoots' }));
     expect(await screen.findByRole('button', { name: /^Proofing Harbour portraits/ })).toBeInTheDocument();

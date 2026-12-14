@@ -97,8 +97,8 @@ export class PhotographyWorkspaceRepository {
   }
   /**
    * FL-2116: how far each shoot's client gallery has got. `published`: the gallery is online. `delivered`: the
-   * client has downloaded every photograph of every order that still stands, and has sent no selections since the
-   * last of those orders.
+   * client has downloaded every photograph of every order that still stands, and no one's selections are newer than
+   * their own last order.
    */
   async galleryProgress(ownerId: string) {
     const { rows } = await sql<{ shootId: string; published: boolean; delivered: boolean }>`
@@ -106,7 +106,7 @@ export class PhotographyWorkspaceRepository {
         COALESCE(workflow.value->'published', 'null'::jsonb) <> 'null'::jsonb AS published,
         (
           WITH standing AS (
-            SELECT entry->>'id' AS id, entry->'captureIds' AS "captureIds", (entry->>'createdAt')::timestamptz AS "createdAt"
+            SELECT entry->>'id' AS id, entry->'captureIds' AS "captureIds"
             FROM jsonb_array_elements(COALESCE(workflow.value->'orders', '[]'::jsonb)) entry
             WHERE entry->>'status' NOT IN ('refunded', 'cancelled')
           )
@@ -120,7 +120,11 @@ export class PhotographyWorkspaceRepository {
             )
             AND NOT EXISTS (
               SELECT 1 FROM jsonb_array_elements(COALESCE(workflow.value->'rounds', '[]'::jsonb)) round
-              WHERE (round->>'createdAt')::timestamptz > (SELECT max("createdAt") FROM standing)
+              WHERE NOT EXISTS (
+                SELECT 1 FROM jsonb_array_elements(COALESCE(workflow.value->'orders', '[]'::jsonb)) answer
+                WHERE answer->>'recipientId' = round->>'recipientId'
+                  AND (answer->>'createdAt')::timestamptz >= (round->>'createdAt')::timestamptz
+              )
             )
         ) AS delivered
       FROM public.photography_workflow workflow

@@ -17933,7 +17933,7 @@ export type PhotographyWorkspaceSaveDto = {
         id: string;
         name: string;
         notes?: string;
-        stage: Stage;
+        stage?: Stage;
         "type": Type7;
     }[];
 };

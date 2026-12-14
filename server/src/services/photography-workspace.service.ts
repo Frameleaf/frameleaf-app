@@ -377,10 +377,13 @@ export class PhotographyWorkspaceService {
         defaultArtist: previous?.defaultArtist,
         defaultCopyright: previous?.defaultCopyright,
         ...shoot,
-        // A stage that only came from the gallery is not the photographer's choice, so it is not stored as one:
-        // a new order can then bring a delivered shoot back to Proofing.
+        // A stage that only came from the gallery is not the photographer's choice, so it is not stored as one: a
+        // new order can then bring a delivered shoot back to Proofing. The web leaves out a stage nobody changed,
+        // because the gallery may have moved on since the page read it.
         stage:
-          previous && shoot.stage === shownStage(previous, progress.get(shoot.id)) ? previous.stage : shoot.stage,
+          shoot.stage && !(previous && shoot.stage === shownStage(previous, progress.get(shoot.id)))
+            ? shoot.stage
+            : (previous?.stage ?? 'Imported'),
         albumId: shoot.albumId,
       });
       validateAlbumIds.push(shoot.albumId);

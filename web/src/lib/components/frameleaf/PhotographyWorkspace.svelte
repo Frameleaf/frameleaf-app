@@ -681,6 +681,9 @@
    * shoots. Reads them again behind what is on screen; anything newer (a save, a full reload) wins.
    */
   async function refreshProgress() {
+    if (busy) {
+      return;
+    }
     const current = generation;
     const save = persistRequest;
     try {
@@ -710,7 +713,15 @@
     error = '';
     message = '';
     try {
-      const saved = await saveWorkspace({ revision: workspace.revision, shoots });
+      // Only a stage the photographer changed: the one on screen may come from the gallery and be out of date (FL-2116).
+      const stages = new Map(workspace.shoots.map(({ id, stage }) => [id, stage]));
+      const saved = await saveWorkspace({
+        revision: workspace.revision,
+        shoots: shoots.map((shoot) => ({
+          ...shoot,
+          stage: stages.get(shoot.id) === shoot.stage ? undefined : shoot.stage,
+        })),
+      });
       if (disposed || current !== generation) {
         return false;
       }
@@ -812,7 +823,8 @@
     activeId = null;
     detailGeneration++;
     resetRatings();
-    void refreshProgress();
+    // After a failure, start over as before: it clears the message and reads everything again.
+    void (error ? reload() : refreshProgress());
   }
 
   /** A tab under the shoot strip: Photographs is the open shoot itself, the rest are sections. */

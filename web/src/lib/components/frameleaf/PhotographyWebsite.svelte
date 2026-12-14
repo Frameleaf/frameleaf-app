@@ -54,6 +54,8 @@
   } from '@mdi/js';
   import { onDestroy, onMount } from 'svelte';
   import { t } from 'svelte-i18n';
+  import { beforeNavigate, goto } from '$app/navigation';
+  import { confirmFrameleaf } from '$lib/frameleaf/confirm';
   import '$lib/frameleaf/photography/studio-site-editor.css';
 
   /**
@@ -107,6 +109,25 @@
   let disposed = false;
 
   const dirty = $derived(!!stored && !!draft && JSON.stringify(stored.site) !== JSON.stringify(draft));
+  /** Asks before another page, or a notification opened here, takes unsaved edits with it (FL-2116). */
+  let leaving = false;
+  beforeNavigate(({ cancel, to, type }) => {
+    if (leaving || !to || type === 'leave' || !dirty) {
+      return;
+    }
+    cancel();
+    void confirmFrameleaf({
+      title: $t('frameleaf_prints_leave_unsaved'),
+      confirmText: $t('frameleaf_workflows.discard_confirm'),
+      cancelText: $t('frameleaf_workflows.discard_keep'),
+      danger: true,
+    }).then((discard) => {
+      if (discard) {
+        leaving = true;
+        void goto(to.url);
+      }
+    });
+  });
   const collection = $derived(
     draft?.collections.find((item) => item.id === collectionId) ?? draft?.collections[0] ?? null,
   );
