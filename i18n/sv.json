@@ -24728,6 +24728,7 @@
   "frameleaf_trash_hero_title_both": "{items} ligger i din papperskorg",
   "frameleaf_trash_hero_title_links": "{count, plural, one {# sparad länk ligger} other {# sparade länkar ligger}} i din papperskorg",
   "frameleaf_trash_in_your_trash": "I din papperskorg",
+  "frameleaf_trash_kind_file": "{format}-fil",
   "frameleaf_trash_kind_photo": "Bild",
   "frameleaf_trash_kind_video": "Video",
   "frameleaf_trash_label": "Din papperskorg",

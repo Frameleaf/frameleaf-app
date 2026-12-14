@@ -279,16 +279,16 @@ describe('a thumbnail made when first viewed (FL-980)', () => {
     expect(onComplete).toHaveBeenCalledWith(false);
   });
 
-  it('stops asking after eight tries', async () => {
+  it('stops asking after about 15 minutes', async () => {
     const { baseElement } = render(ImageThumbnail, { url, altText: 'Test image', widthStyle: '200px' });
     await answer(baseElement.querySelector('img')!, PLACEHOLDER);
-    for (let index = 0; index < 8; index++) {
+    for (let index = 0; index < 35; index++) {
       await vi.advanceTimersByTimeAsync(30_000);
       await answer(probes[index], PLACEHOLDER);
     }
 
     await vi.advanceTimersByTimeAsync(5 * 60_000);
-    expect(probes).toHaveLength(8);
+    expect(probes).toHaveLength(35);
     expect(baseElement.querySelector('[data-thumbnail-waiting]')).not.toBeNull();
   });
 

@@ -10,9 +10,10 @@
   import { sendCopiesWithFeedback } from '$lib/frameleaf/send-copy';
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
+  import { eventManager } from '$lib/managers/event-manager.svelte';
   import { Route } from '$lib/route';
   import { getDropUploadContext } from '$lib/stores/drag-and-drop-files.store';
-  import { handlePromiseError } from '$lib/utils';
+  import { handlePromiseError, setSharedLink } from '$lib/utils';
   import { downloadArchive, ignoreCancelledDownload, navigateToAsset } from '$lib/utils/asset-utils';
   import { fileUploadHandler, openFileUploadDialog } from '$lib/utils/file-uploader';
   import { handleError } from '$lib/utils/handle-error';
@@ -82,8 +83,10 @@
       handlePromiseError(handleUploadAssets(files));
     }
   });
+  const stopRetries = eventManager.on({ UploadRetry: (upload) => handlePromiseError(showUploaded(upload)) });
   onDestroy(() => {
     alive = false;
+    stopRetries();
     stopDropUploads?.();
   });
 
@@ -95,11 +98,13 @@
    * FL-56 (`PublicViewer.jsx` handleFiles): the server adds each upload through a link to that link,
    * so the link is read again to show the new items, and the count is announced.
    */
-  const handleUploadAssets = async (files: File[] = []) => {
+  const handleUploadAssets = (files: File[] = []) =>
+    showUploaded(files.length === 0 ? openFileUploadDialog() : fileUploadHandler({ files }));
+  const showUploaded = async (upload: Promise<(string | undefined)[]>) => {
     const params = { ...authManager.params };
     const isCurrent = captureView();
     try {
-      const uploaded = await (files.length === 0 ? openFileUploadDialog() : fileUploadHandler({ files }));
+      const uploaded = await upload;
       const count = uploaded.filter(Boolean).length;
       if (count === 0 || !isCurrent()) {
         return;
@@ -108,6 +113,8 @@
       if (!isCurrent()) {
         return;
       }
+      // Kept for the route too: opening a photo loads the page again from this copy (FL-2120).
+      setSharedLink(updated);
       sharedLink = updated;
       toastManager.success($t('frameleaf_public_added', { values: { count } }));
     } catch (error) {

@@ -54,6 +54,14 @@ describe('LibraryAnalytics', () => {
     ).toBeInTheDocument();
   });
 
+  it('ends on the day it was read, not the UTC day, which can already be tomorrow (FL-2128)', () => {
+    render(LibraryAnalytics, {
+      report: analyticsReportFixture({ through: '2026-09-20', generatedAt: '2026-09-19T12:00:00.000Z' }),
+    });
+    expect(screen.getByText(/show the library as read on Sep 19, 2026\./)).toBeInTheDocument();
+    expect(screen.queryByText(/Sep 20, 2026/)).not.toBeInTheDocument();
+  });
+
   it('shows unknown history instead of a chart, and an unreadable volume as unknown', () => {
     const base = analyticsReportFixture();
     render(LibraryAnalytics, {

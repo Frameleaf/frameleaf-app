@@ -49,6 +49,7 @@
     trashBookmarkFilter,
     trashGoingWithin,
     trashTargets,
+    trashKind,
     trashTimeLeft,
     trashTypeFilter,
     withoutIds,
@@ -669,8 +670,10 @@
   /** The picture of a photo or video, or of a link's card; a link without one shows its icon. */
   const pictureOf = (row: TrashItemResponseDto) => (row.bookmark ? row.bookmark.previewAssetId : row.id);
 
-  const kindText = (row: TrashItemResponseDto) =>
-    row.type === AssetTypeEnum.Video ? $t('frameleaf_trash_kind_video') : $t('frameleaf_trash_kind_photo');
+  const kindText = (row: TrashItemResponseDto) => {
+    const { key, values } = trashKind(row);
+    return $t(key, { values });
+  };
 
   onMount(() => {
     void refresh({ keep: false });

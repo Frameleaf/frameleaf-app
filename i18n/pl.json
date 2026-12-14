@@ -24733,6 +24733,7 @@
   "frameleaf_trash_hero_title_both": "W Twoim koszu: {items}",
   "frameleaf_trash_hero_title_links": "W Twoim koszu: {count, plural, one {# zapisany link} few {# zapisane linki} many {# zapisanych linków} other {# zapisanego linku}}",
   "frameleaf_trash_in_your_trash": "W Twoim koszu",
+  "frameleaf_trash_kind_file": "Plik {format}",
   "frameleaf_trash_kind_photo": "Zdjęcie",
   "frameleaf_trash_kind_video": "Wideo",
   "frameleaf_trash_label": "Twój kosz",

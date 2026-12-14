@@ -79,6 +79,9 @@ export type Events = {
   /** The Libraries manager read the libraries again (one added, removed, or a scan moved). */
   LibrariesChange: [];
 
+  /** Failed uploads were sent again; resolves to the ids that went through. */
+  UploadRetry: [Promise<(string | undefined)[]>];
+
   SharedLinkCreate: [SharedLinkResponseDto];
   SharedLinkUpdate: [SharedLinkResponseDto];
   SharedLinkDelete: [SharedLinkResponseDto];

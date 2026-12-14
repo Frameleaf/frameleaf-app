@@ -24732,6 +24732,7 @@
   "frameleaf_trash_hero_title_both": "Hay {items} en tu papelera",
   "frameleaf_trash_hero_title_links": "Hay {count, plural, one {# enlace guardado} other {# enlaces guardados}} en tu papelera",
   "frameleaf_trash_in_your_trash": "En tu papelera",
+  "frameleaf_trash_kind_file": "Archivo {format}",
   "frameleaf_trash_kind_photo": "Foto",
   "frameleaf_trash_kind_video": "Vídeo",
   "frameleaf_trash_label": "Tu papelera",

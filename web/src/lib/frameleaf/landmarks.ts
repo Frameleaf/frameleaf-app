@@ -17,7 +17,9 @@ import {
   mdiTree,
 } from '@mdi/js';
 import type { Translations } from 'svelte-i18n';
+import { authManager } from '$lib/managers/auth-manager.svelte';
 import { Route } from '$lib/route';
+import { asQueryString } from '$lib/utils/shared-links';
 
 /**
  * Landmarks and attractions (FL-350): the notable places photos were taken at, from the server's place
@@ -48,8 +50,11 @@ export const landmarkKind = (kind: string) => KINDS[kind] ?? KINDS.landmark;
 /** Everything taken at one landmark, as a search. */
 export const landmarkHref = (id: string) => Route.search({ filter: { landmarkIds: { any: [id] } } });
 
-/** A landmark's own brand icon. Only landmarks whose `icon` is present have one. */
-export const landmarkIconUrl = (id: string) => `${getBaseUrl()}/search/landmarks/${id}/icon`;
+/** A landmark's own brand icon. Only landmarks whose `icon` is present have one. A visitor reads it with their link. */
+export const landmarkIconUrl = (id: string) => {
+  const query = asQueryString(authManager.params);
+  return `${getBaseUrl()}/search/landmarks/${id}/icon${query ? `?${query}` : ''}`;
+};
 
 export const EXPLORE_LANDMARK_LIMIT = 12;
 
