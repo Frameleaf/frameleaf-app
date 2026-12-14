@@ -8,6 +8,7 @@
     CONTAINERS,
     GROUPS,
     MANAGED_ENVIRONMENT,
+    ON_ANOTHER_PAGE,
     PURPOSES,
     PURPOSE_VARIABLE,
     catalogEntry,
@@ -94,7 +95,7 @@
   const mountIssues = $derived(current.mounts.map((m, i) => mountIssue(m, current.mounts.filter((_, j) => j !== i))));
   const textErrors = $derived(text === null ? [] : fromText(text, tab).errors);
   const invalid = $derived(
-    CONTAINERS.some((c) => draft[c.id].environment.some(([name, value]) => valueIssue(name, value) || ['invalid', 'reserved'].includes(nameStatus(name, c.id).status))) ||
+    CONTAINERS.some((c) => draft[c.id].environment.some(([name, value]) => valueIssue(name, value, draft[c.id].environment) || ['invalid', 'reserved'].includes(nameStatus(name, c.id).status))) ||
       CONTAINERS.some((c) => draft[c.id].mounts.some((m, i) => mountIssue(m, draft[c.id].mounts.filter((_, j) => j !== i)))) ||
       textErrors.length > 0,
   );
@@ -164,6 +165,14 @@
       (e) => !query.trim() || `${e.label} ${e.name} ${e.about} ${GROUPS[e.group]}`.toLowerCase().includes(query.trim().toLowerCase()),
     ),
   );
+  const elsewhere = $derived(
+    ON_ANOTHER_PAGE.filter((e) => e.in === tab && `${e.label} ${e.names.join(' ')} ${e.about}`.toLowerCase().includes(query.trim().toLowerCase())),
+  );
+  function leaveFor(page: 'storage' | 'updates' | 'settings') {
+    adding = false;
+    query = customName = customValue = '';
+    openPage(page);
+  }
   const custom = $derived(customName ? nameStatus(customName, tab) : null);
   const customBlocked = $derived(!customName || ['invalid', 'reserved', 'elsewhere'].includes(custom!.status) || current.environment.some(([n]) => n === customName));
   const modal = (node: HTMLDialogElement) => node.showModal();
@@ -262,7 +271,7 @@
         {#each current.environment as [name, value], i (`${name}-${i}`)}
           {@const status = nameStatus(name, tab)}
           {@const entry = status.status === 'known' ? status.entry : undefined}
-          {@const issue = valueIssue(name, value)}
+          {@const issue = valueIssue(name, value, current.environment)}
           {@const suggestion = suggestions.find((s) => s.name === name)}
           {@const joined = (Object.entries(PURPOSE_VARIABLE) as [Purpose, [string, string]][]).find(([, [v]]) => v === name)?.[0]}
           {@const fromFolders = joined ? current.mounts.filter((m) => m.purpose === joined).map((m) => m.target) : []}
@@ -444,7 +453,16 @@
             {/each}
           {/if}
         {/each}
-        {#if !offered.length}<p class="meta">Nothing Frameleaf reads matches “{query}”. You can still add it below.</p>{/if}
+        {#if elsewhere.length}
+          <h3>On another page</h3>
+          {#each elsewhere as item (item.label)}
+            <button class="cs-catalog-item" onclick={() => leaveFor(item.page)}>
+              <span><strong>{item.label}</strong><code>{item.names[0]}</code><small>{item.about}</small></span>
+              <span class="meta">{PAGE_NAMES[item.page]}</span>
+            </button>
+          {/each}
+        {/if}
+        {#if !offered.length && !elsewhere.length}<p class="meta">No listed setting matches “{query}”. You can still add it below.</p>{/if}
       </div>
       <h3>A variable that isn’t listed</h3>
       <div class="cs-custom">
@@ -455,7 +473,8 @@
       </div>
       {#if custom && custom.status !== 'known'}
         <p class="cs-note warn" role="status"><Icon name="info" /><span>{current.environment.some(([n]) => n === customName) ? `${customName} is already set.` : custom.message}</span>
-          {#if (custom.entry || custom.suggestion) && custom.status !== 'elsewhere'}<button class="button quiet small" onclick={() => (customName = (custom.entry ?? custom.suggestion)!.name)}>Use {(custom.entry ?? custom.suggestion)!.name}</button>{/if}</p>
+          {#if (custom.entry || custom.suggestion) && custom.status !== 'elsewhere'}<button class="button quiet small" onclick={() => (customName = (custom.entry ?? custom.suggestion)!.name)}>Use {(custom.entry ?? custom.suggestion)!.name}</button>{/if}
+          {#if custom.page}<button class="button quiet small" onclick={() => leaveFor(custom.page!)}>Open {PAGE_NAMES[custom.page]}</button>{/if}</p>
       {:else if custom}
         <p class="meta">That’s {custom.entry!.label.toLowerCase()}. Manager will show it with its own control.</p>
       {/if}
