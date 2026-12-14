@@ -137,7 +137,6 @@
   // FL-544: what the Get Frameleaf Cloud sheet would have to add before cloud work can start
   const lacks = $derived<CloudLack[]>([
     ...(linked ? [] : (['link'] as const)),
-    ...(status?.entitled === false ? (['licence'] as const) : []),
     ...(status?.wallet && status.wallet.availableUsd <= 0 ? (['credit'] as const) : []),
   ]);
   const statusFor = () => {

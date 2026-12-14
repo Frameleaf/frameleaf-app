@@ -245,7 +245,7 @@ describe('Frameleaf Cloud licence and plan pages (FL-156, FL-157, FL-171, FL-172
       render(LicenseSection);
       expect(await screen.findByText('A lower price for Frameleaf Cloud plans')).toBeInTheDocument();
       expect(screen.getByText(/7% off with a Server licence, 5% off with an Individual licence/)).toBeInTheDocument();
-      expect(screen.getByText(/Only Frameleaf Cloud and backups away from home need one/)).toBeInTheDocument();
+      expect(screen.getByText(/Only Frameleaf Cloud plans and backups away from home need one/)).toBeInTheDocument();
     });
 
     it.each([

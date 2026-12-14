@@ -61,7 +61,7 @@
   const plan = $derived(license?.plan ?? null);
   const overdue = $derived(have.plan && plan?.state === 'grace');
   const lapsed = $derived(!!plan && (plan.state === 'expired' || plan.state === 'invalid'));
-  const backupCover = $derived(backupLicenceCoverage(cloudManager.backupCoverage, $locale));
+  const backupCover = $derived(backupLicenceCoverage(cloudManager.backupCoverage, $locale, !status || have.linked));
 
   const price = (id: string) => products?.products.find((product) => product.id === id)?.priceUsd ?? 0;
   /** What the licence on this server takes off a plan; a server with none gets the Server licence's, as it buys one. */
@@ -157,7 +157,7 @@
     {
       icon: mdiCloudOutline,
       name: $t('frameleaf_plan_cover_backup'),
-      detail: $t(backupCover.known ? 'frameleaf_lic_cover_confirmed_body' : 'frameleaf_lic_cover_unknown_body'),
+      detail: $t(backupCover.body),
       tone: backupCover.tone,
       value: $t(backupCover.key, { values: backupCover.values }),
     },

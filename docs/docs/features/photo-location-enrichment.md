@@ -1,6 +1,6 @@
 # Identify photo locations
 
-Frameleaf can suggest the business or venue near a photo's GPS coordinates. This optional Cloud AI job costs **$5 per 1,000 checked photos**, paid from AI credit. A live Frameleaf licence covering the person and linked server is required. A Cloud subscription does not include this usage for free.
+Frameleaf can suggest the business or venue near a photo's GPS coordinates. This optional Cloud AI job costs **$5 per 1,000 checked photos**, paid from AI credit. You need a linked server and enough credit; no Frameleaf licence is needed. A Cloud subscription does not include this usage for free.
 
 ## Run a scan
 

@@ -11,12 +11,9 @@ describe('CLOUD_GATES (FL-544: one rule table for Frameleaf Cloud gate copy)', (
     expect(CLOUD_GATES.backupNeedsCloud).toBe('Cloud Backup is part of Frameleaf Cloud.');
   });
 
-  it('says what Buddy Backup and cloud processing need without naming a plan', () => {
+  it('says what Buddy Backup needs without naming a plan', () => {
     expect(CLOUD_GATES.buddyNeedsLicence).toBe(
       'Buddy Backup needs a Server licence on both servers. Frameleaf Cloud includes one.',
-    );
-    expect(CLOUD_GATES.processingNeedsLicence).toBe(
-      'Cloud processing needs the licence Frameleaf Cloud includes, then AI credit as you go.',
     );
   });
 

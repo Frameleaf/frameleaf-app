@@ -104,7 +104,7 @@ describe('CloudTour (FL-196)', () => {
     expect(dialog).toHaveTextContent('from $6 a month');
     // D1: a licence comes first, and what each takes off plans
     expect(dialog).toHaveTextContent(
-      'A plan or AI credit needs a licence first. A Server licence takes 7% off plans, an Individual licence 5%.',
+      'A plan needs a license first, Server or Individual; AI credit doesn’t. A Server license takes 7% off plans, an Individual license 5%.',
     );
     expect(within(dialog).getByTestId('cloud-tour-status')).toHaveTextContent('No plan');
     expect(within(dialog).queryByRole('button', { name: 'Skip tour' })).toBeNull();
