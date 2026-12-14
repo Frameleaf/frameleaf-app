@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
 import { addMessages } from 'svelte-i18n';
+import { serverConfigManager } from '$lib/managers/server-config-manager.svelte';
 import en from '../../../../../i18n/en.json';
 import PublicShellFrame from './PublicShellFrame.svelte';
 
@@ -11,6 +12,19 @@ beforeEach(() => {
 });
 
 describe('PublicShellFrame', () => {
+  it("shows the server's own logo to visitors, on wide screens and on phones", () => {
+    const serverLogo = 'data:image/png;base64,iVBORw0KGgo=';
+    const config = vi
+      .spyOn(serverConfigManager, 'value', 'get')
+      .mockReturnValue({ serverLogo, serverName: 'Rivera Photo Co.' } as typeof serverConfigManager.value);
+    render(PublicShellFrame, { children });
+
+    const images = [...screen.getByRole('banner').querySelectorAll('img')];
+    expect(images.map((img) => img.getAttribute('src'))).toEqual([serverLogo, serverLogo]);
+    expect(images.map((img) => img.getAttribute('alt'))).toEqual(['Rivera Photo Co.', 'Rivera Photo Co.']);
+    config.mockRestore();
+  });
+
   it('draws a public state inside the brand header and the "Go to Frameleaf" footer', () => {
     render(PublicShellFrame, { hero: true, children });
 

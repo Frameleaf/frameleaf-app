@@ -35,7 +35,8 @@
    *
    * `custom` (FL-1886): the server's own logo, an image an administrator chose in place of Frameleaf's. It
    * is drawn for either variant at the same height and at most five times as wide; `customName` is its
-   * accessible name. Only the top bar and the sign-in page pass it: Frameleaf's own pages keep the mark.
+   * accessible name. Only the top bar, the sign-in page and
+   * the public shared-link pages pass it: Frameleaf's own pages keep the mark.
    *
    * `decorative` marks the mark `aria-hidden`/`alt=""` for callers (e.g. `TopBar`) that already
    * wrap it in an element carrying its own accessible name, so the name is never announced twice.
