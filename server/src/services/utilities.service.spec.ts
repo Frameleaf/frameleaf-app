@@ -10,7 +10,13 @@ describe(UtilitiesService.name, () => {
     ({ sut, mocks } = newTestService(UtilitiesService));
     mocks.duplicateRepository.countGroupsForOwner.mockResolvedValue(12);
     mocks.map.getMapStatistics.mockResolvedValue({ archived: 0, partner: 0, unlocated: 214 });
-    mocks.integrityReport.getFindingsOverview.mockResolvedValue({ missing: 3, damaged: 1, stray: 0, rawToMatch: 0 });
+    mocks.integrityReport.getFindingsOverview.mockResolvedValue({
+      missing: 3,
+      damaged: 1,
+      unreadable: 1,
+      stray: 0,
+      rawToMatch: 0,
+    });
     mocks.physicalFileTrash.list.mockResolvedValue({ items: [], total: 86, totalBytes: 410_000_000 });
   });
 

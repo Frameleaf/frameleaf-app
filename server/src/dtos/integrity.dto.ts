@@ -105,6 +105,10 @@ const IntegrityOverviewResponseSchema = z
   .object({
     missing: z.int().nonnegative().describe('Missing files, each counted once across both checkers'),
     damaged: z.int().nonnegative().describe('Damaged files, each counted once across both checkers'),
+    unreadable: z
+      .int()
+      .nonnegative()
+      .describe('How many of the damaged files won’t open but have not changed since they were stored'),
     stray: z.int().nonnegative().describe('Files on the drive that are in no library'),
     rawToMatch: z.int().nonnegative().describe('Missing photos whose original is a RAW file'),
     unreachable: z.array(IntegrityUnreachableFolderSchema).describe('Folders of originals that cannot be reached'),

@@ -874,7 +874,13 @@ describe(IntegrityService.name, () => {
     };
 
     it('says one count per kind, the folders that cannot be reached, what runs now and the recent checks', async () => {
-      mocks.integrityReport.getFindingsOverview.mockResolvedValue({ missing: 4, damaged: 1, stray: 0, rawToMatch: 2 });
+      mocks.integrityReport.getFindingsOverview.mockResolvedValue({
+        missing: 4,
+        damaged: 1,
+        unreadable: 1,
+        stray: 0,
+        rawToMatch: 2,
+      });
       mocks.integrityReport.countMissingUnder.mockResolvedValue([4]);
       mocks.library.getAll.mockResolvedValue([
         { name: 'Taylor’s 2024 photos', importPaths: ['/mnt/photos/2024/'] },
@@ -906,6 +912,7 @@ describe(IntegrityService.name, () => {
       await expect(sut.getIntegrityOverview()).resolves.toEqual({
         missing: 4,
         damaged: 1,
+        unreadable: 1,
         stray: 0,
         rawToMatch: 2,
         unreachable: [{ kind: 'library', name: 'Taylor’s 2024 photos', path: '/mnt/photos/2024', missing: 4 }],
@@ -917,7 +924,13 @@ describe(IntegrityService.name, () => {
     });
 
     it('stops: waiting checks leave the queue, the running ones end as stopped, findings stay', async () => {
-      mocks.integrityReport.getFindingsOverview.mockResolvedValue({ missing: 4, damaged: 1, stray: 0, rawToMatch: 0 });
+      mocks.integrityReport.getFindingsOverview.mockResolvedValue({
+        missing: 4,
+        damaged: 1,
+        unreadable: 1,
+        stray: 0,
+        rawToMatch: 0,
+      });
       mocks.integrityReport.countMissingUnder.mockResolvedValue([]);
       mocks.integrityReport.getIntegrityReportSummary.mockResolvedValue(summary);
       mocks.library.getAll.mockResolvedValue([]);

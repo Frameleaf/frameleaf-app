@@ -214,6 +214,7 @@ export class IntegrityService extends BaseService {
     return {
       missing: counts.missing,
       damaged: counts.damaged,
+      unreadable: counts.unreadable,
       stray: counts.stray,
       rawToMatch: counts.rawToMatch,
       unreachable,

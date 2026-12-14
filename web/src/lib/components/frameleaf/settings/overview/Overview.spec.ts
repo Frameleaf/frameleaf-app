@@ -21,6 +21,7 @@ const sdk = vi.hoisted(() => ({
   getOvernight: vi.fn(),
   listAllBackupDevices: vi.fn(),
   getCloudBackupStatus: vi.fn(),
+  getIntegrityOverview: vi.fn(),
   getUpgradeCheck: vi.fn(),
   getLibraryMoveNotice: vi.fn(),
   resumeLibraryMovePause: vi.fn(),
@@ -63,6 +64,7 @@ describe('Overview (FL-363)', () => {
   beforeEach(() => {
     locale.set('en');
     sdk.getAttention.mockReset().mockResolvedValue(healthy);
+    sdk.getIntegrityOverview.mockReset().mockResolvedValue({ missing: 0, damaged: 0, unreadable: 0 });
     sdk.setAttentionDismissed.mockReset();
     sdk.getAnalyticsReport.mockReset().mockResolvedValue(analyticsReportFixture());
     sdk.getStorage.mockResolvedValue({
@@ -496,17 +498,19 @@ describe('Overview (FL-363)', () => {
 
     it('adds a need, and says it in the status, when files need the person', async () => {
       withFiles({ ...lastNight, needsYou: 13 });
+      // FL-2105: the counts every file health page shows, each kind under its own name
+      sdk.getIntegrityOverview.mockResolvedValue({ missing: 10, damaged: 3, unreadable: 1 });
       render(Overview);
 
-      expect(await screen.findByText('13 photos are missing or can’t be repaired')).toBeInTheDocument();
+      expect(await screen.findByText('13 photos need a look')).toBeInTheDocument();
       expect(screen.getByText('When you can')).toBeInTheDocument();
       expect(screen.getByRole('link', { name: 'See what you can do' })).toHaveAttribute(
         'href',
         '/user-settings?area=care&section=files&tab=needs',
       );
-      expect(screen.getByText('13 missing')).toBeInTheDocument();
+      expect(screen.getByText('10 missing · 2 damaged · 1 won’t open')).toBeInTheDocument();
       expect(screen.getByRole('heading', { name: 'Working, with 1 thing to look at' })).toBeInTheDocument();
-      expect(screen.getByText('13 photos are missing or can’t be repaired.')).toBeInTheDocument();
+      expect(screen.getByText('13 photos need a look.')).toBeInTheDocument();
       expect(screen.getByText('Frameleaf fixed 287 photos last night')).toBeInTheDocument();
     });
   });

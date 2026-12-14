@@ -477,12 +477,28 @@ describe(MediaHealthService.name, () => {
   describe('summary and roots', () => {
     it('counts each queue with the list’s own scope and privacy (FL-69)', async () => {
       vi.mocked(mediaHealthRepository.countByStatus).mockResolvedValue([
-        { category: MediaHealthCategory.Missing, status: MediaHealthStatus.Missing, count: 2 },
-        { category: MediaHealthCategory.Missing, status: MediaHealthStatus.Found, count: 1 },
-        { category: MediaHealthCategory.Missing, status: MediaHealthStatus.Relinked, count: 9 },
-        { category: MediaHealthCategory.Corrupt, status: MediaHealthStatus.CorruptConfirmed, count: 3 },
-        { category: MediaHealthCategory.Corrupt, status: MediaHealthStatus.CorruptSuspect, count: 4 },
-        { category: MediaHealthCategory.Corrupt, status: MediaHealthStatus.UnsupportedRaw, count: 5 },
+        { category: MediaHealthCategory.Missing, status: MediaHealthStatus.Missing, unreadable: false, count: 2 },
+        { category: MediaHealthCategory.Missing, status: MediaHealthStatus.Found, unreadable: false, count: 1 },
+        { category: MediaHealthCategory.Missing, status: MediaHealthStatus.Relinked, unreadable: false, count: 9 },
+        {
+          category: MediaHealthCategory.Corrupt,
+          status: MediaHealthStatus.CorruptConfirmed,
+          unreadable: false,
+          count: 1,
+        },
+        {
+          category: MediaHealthCategory.Corrupt,
+          status: MediaHealthStatus.CorruptConfirmed,
+          unreadable: true,
+          count: 2,
+        },
+        {
+          category: MediaHealthCategory.Corrupt,
+          status: MediaHealthStatus.CorruptSuspect,
+          unreadable: false,
+          count: 4,
+        },
+        { category: MediaHealthCategory.Corrupt, status: MediaHealthStatus.UnsupportedRaw, unreadable: true, count: 5 },
       ]);
       vi.mocked(mediaHealthRepository.countDuplicateGroups).mockResolvedValue(6);
       vi.mocked(mediaHealthRepository.countImportReview).mockResolvedValue(7);
@@ -496,6 +512,7 @@ describe(MediaHealthService.name, () => {
         missingVerified: 1,
         damagedConfirmed: 3,
         damagedSuspected: 4,
+        damagedUnreadable: 2,
         unsupportedRaw: 5,
         duplicates: 6,
         importReview: 7,
