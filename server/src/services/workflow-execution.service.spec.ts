@@ -2676,7 +2676,7 @@ describe('photo-contents conditions on photos that were just added (FL-1970)', (
         reverseGeocoding: { enabled: false },
       });
       mocks.workflow.isWorkflowEligible.mockImplementation((_id, { requireEnrichment }) =>
-        Promise.resolve(!requireEnrichment || finished.has('sensitive')),
+        Promise.resolve(!requireEnrichment || finished.has('description')),
       );
       const end = (name: JobName) =>
         sut.onWorkflowEnrichment({ job: { name, data: { id: assetId } }, response: JobStatus.Success } as never);
@@ -2689,7 +2689,7 @@ describe('photo-contents conditions on photos that were just added (FL-1970)', (
       await lookedAt();
       expect([plain, looksLike].flatMap(({ id }) => runsOf(id))).toEqual([]);
 
-      finished.add('sensitive');
+      finished.add('description');
       await end(JobName.ImageDescription);
       await end(JobName.ImageEnrichmentPostprocess);
       expect(runsOf(plain.id)).toHaveLength(1);
@@ -2700,7 +2700,7 @@ describe('photo-contents conditions on photos that were just added (FL-1970)', (
     it('still waits for what a condition needs once the check is over', async () => {
       const { plain, looksLike, runsOf, added, lookedAt, finished, end } = checked();
       await added();
-      finished.add('sensitive');
+      finished.add('description');
       await end(JobName.NsfwDetection);
       expect(runsOf(plain.id)).toHaveLength(1);
       expect(runsOf(looksLike.id)).toEqual([]);
@@ -2711,7 +2711,7 @@ describe('photo-contents conditions on photos that were just added (FL-1970)', (
 
     it('runs at once for a photo already checked, or a video, which is not', async () => {
       const { plain, runsOf, added, finished, mocks } = checked();
-      finished.add('sensitive');
+      finished.add('description');
       await added();
       expect(runsOf(plain.id)).toHaveLength(1);
       expect(mocks.workflow.holdForContents.mock.calls.flatMap((call) => call[2])).not.toContain(plain.id);
@@ -2724,6 +2724,65 @@ describe('photo-contents conditions on photos that were just added (FL-1970)', (
       expect(mocks.workflow.holdForContents).not.toHaveBeenCalled();
       expect(mocks.job.queueAll).not.toHaveBeenCalled();
     });
+
+    it('waits for the description while descriptions are on, whatever a detection found', async () => {
+      const { plain, runsOf, added, finished, end } = checked();
+      await added();
+      finished.add('sensitive');
+      await end(JobName.NsfwDetection);
+      expect(runsOf(plain.id)).toEqual([]);
+      finished.add('description');
+      await end(JobName.ImageDescription);
+      expect(runsOf(plain.id)).toHaveLength(1);
+    });
+  });
+
+  it('looks at the held photos again when an analysis is switched off, not on any other change', async () => {
+    const { sut, mocks, assetId, byTrigger, workflow, runsOf, added } = setup();
+    const byQuality = workflow('AssetCreate', { filter: { color: { eq: 'red' } } });
+    const byLooks = workflow('AssetCreate', { filter: { petIds: { any: ['pet'] } } });
+    byTrigger.AssetCreate = [byLooks, byQuality];
+    const withSearch = (enabled: boolean) => ({
+      machineLearning: {
+        enabled: true,
+        clip: { enabled },
+        facialRecognition: { enabled: false },
+        ocr: { enabled: false },
+        nsfwDetection: { enabled: false },
+        imageDescription: { enabled: false },
+      },
+      reverseGeocoding: { enabled: false },
+    });
+    mocks.workflow.getHeldPhotos.mockResolvedValue([assetId]);
+    await added();
+
+    sut.onHeldConfigUpdate({ oldConfig: withSearch(false), newConfig: withSearch(true) } as never);
+    expect(mocks.workflow.getHeldPhotos).not.toHaveBeenCalled();
+
+    (sut as unknown as { getConfig: () => Promise<unknown> }).getConfig = vitest
+      .fn()
+      .mockResolvedValue(withSearch(false));
+    sut.onHeldConfigUpdate({ oldConfig: withSearch(true), newConfig: withSearch(false) } as never);
+    await vitest.waitFor(() => expect(runsOf(byLooks.id)).toHaveLength(1));
+    expect(runsOf(byQuality.id)).toEqual([]);
+  });
+
+  it('goes on with the next held photo when one can not be checked', async () => {
+    const { sut, mocks } = setup();
+    mocks.workflow.getHeldPhotos.mockResolvedValue([newUuid(), newUuid()]);
+    mocks.workflow.getHeldForContents.mockRejectedValueOnce(new Error('database unavailable'));
+    await sut.releaseHeldPhotos();
+    expect(mocks.workflow.getHeldForContents).toHaveBeenCalledTimes(2);
+  });
+
+  it('queues a held automation as it is now, though it was edited a moment ago', async () => {
+    const { byTrigger, looksLike, runsOf, added, lookedAt } = setup();
+    byTrigger.AssetCreate = [looksLike];
+    await added();
+    const edited = { ...looksLike, definition: { ...looksLike.definition, extra: { edited: true } } };
+    byTrigger.AssetCreate = [edited];
+    await lookedAt();
+    expect(runsOf(looksLike.id)[0].data).toMatchObject({ definitionSha256: workflowDefinitionHash(edited.definition) });
   });
 
   it('waits for every analysis its conditions need', async () => {

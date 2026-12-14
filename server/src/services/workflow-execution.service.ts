@@ -11,6 +11,7 @@ import AsyncLock from 'async-lock';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
+import type { SystemConfig } from 'src/dtos/config.dto.js';
 import type { ArgOf } from 'src/repositories/event.repository.js';
 import type { WorkflowRepository, WorkflowRunLog, WorkflowRunWait } from 'src/repositories/workflow.repository.js';
 import type { JobItem, JobOf } from 'src/types.js';
@@ -46,6 +47,8 @@ import { TagService } from 'src/services/tag.service.js';
 import { WorkflowService } from 'src/services/workflow.service.js';
 import {
   isFacialRecognitionEnabled,
+  isImageDescriptionEnabled,
+  isNsfwDetectionEnabled,
   isOcrEnabled,
   isSensitiveAnalysisEnabled,
   isSmartSearchEnabled,
@@ -183,6 +186,9 @@ const analysesOf = (workflow: SearchedWorkflow) =>
     ...workflowBlocks(workflow.definition?.steps ?? []).flatMap((block) => block.paths.map((path) => path.source)),
   ]);
 
+/** The analyses every added photo waits for while they are on (`waitableAnalyses`). */
+const SENSITIVE_CHECKS = new Set<WorkflowAnalysis>(['description', 'sensitive']);
+
 /** The jobs whose end can finish an analysis, beside the ones that count as a change of the photo. */
 const ANALYSIS_JOBS = new Set<JobName>([
   JobName.ImageDescription,
@@ -258,6 +264,13 @@ export class WorkflowExecutionService extends BaseService {
       expression: '* * * * *',
       onTick: () => {
         void this.runWorkflowPass().catch((error) => this.logger.error('Workflow scheduler failed', error));
+      },
+    });
+    this.cronRepository.create({
+      name: 'workflowHeldPhotos',
+      expression: '40 3 * * *',
+      onTick: () => {
+        void this.releaseHeldPhotos().catch((error) => this.logger.error('Held automations were not checked', error));
       },
     });
   }
@@ -489,6 +502,25 @@ export class WorkflowExecutionService extends BaseService {
     if (await this.mayHoldPhotos()) await this.releaseAnalysed(assetId);
   }
 
+  /** FL-2025: an analysis was switched off: nothing will announce the photos held for it. */
+  @OnEvent({ name: 'ConfigUpdate', workers: [FrameleafWorker.Microservices], server: true })
+  onHeldConfigUpdate({ oldConfig, newConfig }: ArgOf<'ConfigUpdate'>) {
+    if (this.waitableAnalyses(oldConfig).isSubsetOf(this.waitableAnalyses(newConfig))) return;
+    // not awaited: there can be many, and the other listeners should not wait for them
+    void this.releaseHeldPhotos().catch((error) => this.logger.error('Held automations were not checked', error));
+  }
+
+  /** FL-2025: looks at every held photo again, also once a day for one whose announcement was lost. */
+  async releaseHeldPhotos() {
+    for (const assetId of await this.workflowRepository.getHeldPhotos()) {
+      try {
+        await this.releaseAnalysed(assetId);
+      } catch (error) {
+        this.logger.warn(`The automations held for photo ${assetId} were not checked: ${error}`);
+      }
+    }
+  }
+
   /** FL-2025: the photo's faces were stored, by whichever job found them; a photo with none has no later job. */
   @OnEvent({ name: 'AssetFacesStored' })
   onAssetFacesStored({ assetId }: ArgOf<'AssetFacesStored'>) {
@@ -508,11 +540,16 @@ export class WorkflowExecutionService extends BaseService {
    * The analyses a photo can wait for on this server. One that is switched off is not waited for: its conditions
    * are judged by what is there, such as the people named in the file itself.
    */
-  private async waitableAnalyses(): Promise<Set<WorkflowAnalysis>> {
-    const { machineLearning, reverseGeocoding } = await this.getConfig({ withCache: true });
+  private waitableAnalyses({
+    machineLearning,
+    reverseGeocoding,
+  }: Pick<SystemConfig, 'machineLearning' | 'reverseGeocoding'>): Set<WorkflowAnalysis> {
     const search = isSmartSearchEnabled(machineLearning);
+    const describes = isImageDescriptionEnabled(machineLearning);
     const analyses: Array<[WorkflowAnalysis, boolean]> = [
-      ['sensitive', isSensitiveAnalysisEnabled(machineLearning)],
+      // with descriptions on, a new photo is checked as it is described (by a detector too when that is on)
+      ['description', describes],
+      ['sensitive', !describes && isNsfwDetectionEnabled(machineLearning)],
       ['search', search],
       ['faces', isFacialRecognitionEnabled(machineLearning)],
       ['text', isOcrEnabled(machineLearning)],
@@ -539,15 +576,16 @@ export class WorkflowExecutionService extends BaseService {
     const workflows: SearchedWorkflow[] = [];
     if (userId) {
       for (const trigger of ADDED_TRIGGERS) {
-        workflows.push(...((await this.enabledWorkflows(trigger)).get(userId) ?? []));
+        // not `enabledWorkflows`: a run queued with a definition edited seconds ago would be skipped, its hold gone
+        workflows.push(...(await this.workflowRepository.search({ trigger, enabled: true, userId })));
       }
     }
     // one turned off or deleted since then is let go without a run
     const current = workflows.filter((workflow) => held.includes(workflow.id));
-    const waitable = await this.waitableAnalyses();
+    const waitable = this.waitableAnalyses(await this.getConfig({ withCache: true }));
     const finished = new Set(await this.workflowRepository.getFinishedAnalyses(assetId));
     const waiting = current.filter(
-      (workflow) => !analysesOf(workflow).add('sensitive').intersection(waitable).isSubsetOf(finished),
+      (workflow) => !analysesOf(workflow).union(SENSITIVE_CHECKS).intersection(waitable).isSubsetOf(finished),
     );
     // smart search was switched off meanwhile: a "looks like" condition can not match
     const ready = current.filter(
@@ -1033,9 +1071,10 @@ export class WorkflowExecutionService extends BaseService {
   private async onAddedTrigger({ userId, assetId, trigger }: AssetTrigger) {
     const workflows = (await this.enabledWorkflows(trigger)).get(userId) ?? [];
     if (workflows.length === 0) return;
-    const waitable = await this.waitableAnalyses();
+    const waitable = this.waitableAnalyses(await this.getConfig({ withCache: true }));
+    const checks = SENSITIVE_CHECKS.intersection(waitable);
     const unchecked =
-      waitable.has('sensitive') && !(await this.workflowRepository.getFinishedAnalyses(assetId)).includes('sensitive');
+      checks.size > 0 && !checks.isSubsetOf(new Set(await this.workflowRepository.getFinishedAnalyses(assetId)));
     const byContents = workflows.filter((workflow) => unchecked || analysesOf(workflow).size > 0);
     await this.jobRepository.queueAll(
       this.assetTriggerJobs(

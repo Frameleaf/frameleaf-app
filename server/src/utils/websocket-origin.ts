@@ -86,7 +86,9 @@ export const cookieRequestAllowed = (headers: IncomingHttpHeaders, origins: stri
     return true;
   }
   // Over plain HTTP browsers send no `Sec-Fetch-Site`, and proxies often drop the port (nginx's `$host`): a host
-  // without a port then matches on its name alone.
+  // without a port then matches on its name alone, but only behind a proxy. A page can not add the proxy's header to
+  // a form, and asking to add it to a script's request is refused. Without it, no port means port 80.
   const normalized = originOf(origin);
-  return site === undefined && !!normalized && hosts.includes(new URL(normalized).hostname);
+  const proxied = headers['x-forwarded-for'] !== undefined;
+  return site === undefined && proxied && !!normalized && hosts.includes(new URL(normalized).hostname);
 };

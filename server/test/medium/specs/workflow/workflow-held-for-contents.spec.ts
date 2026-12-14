@@ -38,6 +38,8 @@ describe('a photo held until it has been looked at (FL-1970)', () => {
     await repository.holdForContents(held, asset.id, [workflow.id]);
     expect(await repository.getHeldForContents(held, asset.id)).toEqual([workflow.id]);
 
+    expect(await repository.getHeldPhotos()).toEqual([asset.id]);
+
     const firstRun = randomUUID();
     const secondRun = randomUUID();
     await expect(repository.claimCausation(added, workflow.id, asset.id, firstRun)).resolves.toBe(true);
@@ -47,6 +49,7 @@ describe('a photo held until it has been looked at (FL-1970)', () => {
 
     await repository.releaseHeldForContents(held, asset.id, [workflow.id]);
     expect(await repository.getHeldForContents(held, asset.id)).toEqual([]);
+    expect(await repository.getHeldPhotos()).toEqual([]);
     // releasing the hold leaves the claim: the photo still runs only once
     await expect(repository.claimCausation(added, workflow.id, asset.id, secondRun)).resolves.toBe(false);
   });
@@ -85,6 +88,7 @@ describe('the analyses that are over for a photo (FL-2025)', () => {
     // a font is never read, so nothing waits for it
     const { asset: font } = await ctx.newAsset({ ownerId: user.id, type: AssetType.Other });
     expect(await ctx.get(WorkflowRepository).getFinishedAnalyses(font.id)).toEqual([
+      'description',
       'sensitive',
       'faces',
       'text',
@@ -100,16 +104,16 @@ describe('the analyses that are over for a photo (FL-2025)', () => {
     const repository = ctx.get(WorkflowRepository);
     const { user } = await ctx.newUser();
     const { asset: video } = await ctx.newAsset({ ownerId: user.id, type: AssetType.Video });
-    expect(await repository.getFinishedAnalyses(video.id)).toEqual(['sensitive']);
+    expect(await repository.getFinishedAnalyses(video.id)).toEqual(['description', 'sensitive']);
     for (const [value, done] of [
-      [{ description: { status: 'failed' } }, false],
-      [{ nsfwDetection: { status: 'failed' } }, false],
-      [{ description: { status: 'success' }, nsfwDetection: { status: 'failed' } }, true],
-      [{ nsfwDetection: { status: 'success' } }, true],
+      [{ description: { status: 'failed' } }, []],
+      [{ nsfwDetection: { status: 'failed' } }, []],
+      [{ description: { status: 'success' }, nsfwDetection: { status: 'failed' } }, ['description']],
+      [{ nsfwDetection: { status: 'success' } }, ['sensitive']],
     ] as const) {
       const { asset } = await ctx.newAsset({ ownerId: user.id });
       await ctx.newMetadata({ assetId: asset.id, key: AssetMetadataKey.MlEnrichment, value });
-      expect(await repository.getFinishedAnalyses(asset.id)).toEqual(done ? ['sensitive'] : []);
+      expect(await repository.getFinishedAnalyses(asset.id)).toEqual(done);
     }
   });
 

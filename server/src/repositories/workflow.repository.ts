@@ -920,7 +920,8 @@ export class WorkflowRepository {
     await this.db
       .insertInto('workflow_causation')
       .values(
-        workflowIds.map((workflowId) => ({ chainId, workflowId, assetId, runId: sql<string>`gen_random_uuid()` })),
+        // the chain as its own run marks the row as a hold (`getHeldPhotos`)
+        workflowIds.map((workflowId) => ({ chainId, workflowId, assetId, runId: chainId })),
       )
       .onConflict((oc) => oc.doNothing())
       .execute();
@@ -933,6 +934,17 @@ export class WorkflowRepository {
       .where('assetId', '=', assetId)
       .execute();
     return rows.map(({ workflowId }) => workflowId);
+  }
+  /** FL-2025: every photo a workflow is held for. ponytail: reads the whole table; index it if this runs often */
+  @GenerateSql()
+  async getHeldPhotos(): Promise<string[]> {
+    const rows = await this.db
+      .selectFrom('workflow_causation')
+      .select('assetId')
+      .distinct()
+      .whereRef('runId', '=', 'chainId')
+      .execute();
+    return rows.map(({ assetId }) => assetId);
   }
   async releaseHeldForContents(chainId: string, assetId: string, workflowIds: string[]): Promise<void> {
     if (workflowIds.length === 0) return;
@@ -965,17 +977,19 @@ export class WorkflowRepository {
     const embeddingRead = sql<boolean>`not ${live(QueueName.SmartSearch, JobName.SmartSearchPostprocess)}`;
     const design = sql<boolean>`asset."libraryScope" = ${sql.lit(LibraryScope.Design)}`;
     const other = sql<boolean>`asset.type = ${sql.lit(AssetType.Other)}`;
+    const checked = (
+      task: 'description' | 'nsfwDetection',
+    ) => sql<boolean>`${sql.ref('asset.type')} <> ${sql.lit(AssetType.Image)} or exists (
+      select 1 from asset_metadata where asset_metadata."assetId" = asset.id
+        and asset_metadata.key = ${sql.lit(AssetMetadataKey.MlEnrichment)}
+        and asset_metadata.value -> ${sql.lit(task)} ->> 'status' = 'success'
+    )`;
     const row = await this.db
       .selectFrom('asset')
       .leftJoin('asset_job_status as status', 'status.assetId', 'asset.id')
       .select([
-        sql<boolean>`asset.type <> ${sql.lit(AssetType.Image)} or exists (
-          select 1 from asset_metadata where asset_metadata."assetId" = asset.id
-            and asset_metadata.key = ${sql.lit(AssetMetadataKey.MlEnrichment)}
-            and 'success' in (
-              asset_metadata.value -> 'nsfwDetection' ->> 'status', asset_metadata.value -> 'description' ->> 'status'
-            )
-        )`.as('sensitive'),
+        checked('description').as('description'),
+        checked('nsfwDetection').as('sensitive'),
         embedded.as('search'),
         sql<boolean>`${other} or ${design} or (status."facesRecognizedAt" is not null and not ${live(
           QueueName.FacialRecognition,

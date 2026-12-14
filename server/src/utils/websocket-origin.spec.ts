@@ -50,6 +50,7 @@ describe('websocket origin allow-list (FL-161)', () => {
 
 describe('cookieRequestAllowed', () => {
   const host = '192.168.1.10:2283';
+  const nas = 'nas.home';
   const origins = ['https://photos.example.com'];
 
   it.each([
@@ -58,8 +59,7 @@ describe('cookieRequestAllowed', () => {
       'the app itself behind a proxy that rewrites the host',
       { host: 'app:2283', origin: 'https://a.example', 'sec-fetch-site': 'same-origin' },
     ],
-    // eslint-disable-next-line unicorn/prefer-https -- the page is served over plain HTTP
-    ['an HTTP proxy that drops the port', { host: 'nas.home', origin: 'http://nas.home:8080' }],
+    ['an HTTP proxy that drops the port', { host: 'nas.home', origin: `http://${nas}:8080`, 'x-forwarded-for': '::1' }],
     ['the external domain', { host: 'app:2283', origin: 'https://photos.example.com', 'sec-fetch-site': 'same-site' }],
     ['an address typed in', { host, 'sec-fetch-site': 'none', 'sec-fetch-mode': 'navigate' }],
     ['a link followed from another site', { host, 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate' }],
@@ -75,6 +75,11 @@ describe('cookieRequestAllowed', () => {
       { host, origin: 'https://evil.example', 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate' },
     ],
     ['another app on the same home server', { host, origin: 'http://192.168.1.10:9000' }],
+    ['another port when the server itself is on port 80', { host: 'nas.home', origin: `http://${nas}:9000` }],
+    [
+      'another port behind a proxy that keeps the port',
+      { host: 'nas.home:8080', origin: `http://${nas}:9000`, 'x-forwarded-for': '::1' },
+    ],
     [
       'another subdomain',
       { host: 'photos.home.example', origin: 'https://other.home.example', 'sec-fetch-site': 'same-site' },

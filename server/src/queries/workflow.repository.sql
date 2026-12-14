@@ -200,9 +200,17 @@ order by
 limit
   $3
 
+-- WorkflowRepository.getHeldPhotos
+select distinct
+  "assetId"
+from
+  "workflow_causation"
+where
+  "runId" = "chainId"
+
 -- WorkflowRepository.getFinishedAnalyses
 select
-  asset.type <> 'IMAGE'
+  "asset"."type" <> 'IMAGE'
   or exists (
     select
       1
@@ -211,10 +219,18 @@ select
     where
       asset_metadata."assetId" = asset.id
       and asset_metadata.key = 'ml-enrichment'
-      and 'success' in (
-        asset_metadata.value -> 'nsfwDetection' ->> 'status',
-        asset_metadata.value -> 'description' ->> 'status'
-      )
+      and asset_metadata.value -> 'description' ->> 'status' = 'success'
+  ) as "description",
+  "asset"."type" <> 'IMAGE'
+  or exists (
+    select
+      1
+    from
+      asset_metadata
+    where
+      asset_metadata."assetId" = asset.id
+      and asset_metadata.key = 'ml-enrichment'
+      and asset_metadata.value -> 'nsfwDetection' ->> 'status' = 'success'
   ) as "sensitive",
   exists (
     select

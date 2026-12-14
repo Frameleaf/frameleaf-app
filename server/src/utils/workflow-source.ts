@@ -86,10 +86,12 @@ export const isWorkflowDefinition = (definition: unknown, sha256: string): boole
   sha256 === workflowDefinitionHash(definition) || sha256 === hashDefinition(definition, true);
 
 /**
- * What a source reads that Frameleaf works out some time after a photo arrives (FL-1970, FL-2025). `sensitive` is the
- * check for sensitive content: no condition names it, but every photo waits for it while it is on.
+ * What a source reads that Frameleaf works out some time after a photo arrives (FL-1970, FL-2025). `description`
+ * and `sensitive` are the checks for sensitive content: no condition names them, but every photo waits for the one
+ * that is on.
  */
-export type WorkflowAnalysis = 'sensitive' | 'search' | 'faces' | 'text' | 'quality' | 'pets' | 'landmarks' | 'colors';
+export type WorkflowAnalysis =
+  'description' | 'sensitive' | 'search' | 'faces' | 'text' | 'quality' | 'pets' | 'landmarks' | 'colors';
 
 const ANALYSIS_FIELDS: Partial<Record<keyof WorkflowSource['filter'], WorkflowAnalysis>> = {
   personIds: 'faces',
