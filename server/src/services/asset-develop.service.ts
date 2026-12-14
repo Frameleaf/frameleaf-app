@@ -96,6 +96,7 @@ import { StorageRepository } from 'src/repositories/storage.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { CloudMlJobService } from 'src/services/cloud-ml-job.service.js';
 import { checkAccess, isGranted, requireAccess } from 'src/utils/access.js';
+import { getDimensions } from 'src/utils/asset.util.js';
 import { getConfig } from 'src/utils/config.js';
 import {
   DARKTABLE_RENDERER_VERSION,
@@ -104,7 +105,6 @@ import {
   renderDarktable,
   renderDarktableHistory,
 } from 'src/utils/darktable-renderer.js';
-import { getDimensions } from 'src/utils/asset.util.js';
 import { asDateTimeString } from 'src/utils/date.js';
 import {
   ARTIFACT_ID,

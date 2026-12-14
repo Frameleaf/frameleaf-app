@@ -11,7 +11,6 @@ import type {
 import type { StoredShoot } from 'src/dtos/photography-workspace.dto.js';
 
 import type { PhotographyWorkflow } from 'src/services/photography-workflow.service.js';
-import { savedDevelopId } from 'src/utils/saved-develop.js';
 import type { BulkGalleryBatch } from 'src/utils/photography-bulk.js';
 import {
   AlbumUserRole,
@@ -28,6 +27,7 @@ import { PHOTOGRAPHY_INTAKE_CREDITS_KEY } from 'src/utils/capture-details.js';
 import { hiddenByOwnerRules } from 'src/utils/database.js';
 import { displayPathSql } from 'src/utils/library-path.js';
 import { isNotLocked, lockedAssetIdExists } from 'src/utils/locked.js';
+import { savedDevelopId } from 'src/utils/saved-develop.js';
 
 /** One site-owned copy of a portfolio photograph at each width (FL-702). */
 export type StudioSiteMedia = {

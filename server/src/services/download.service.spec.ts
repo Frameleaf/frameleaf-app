@@ -643,7 +643,9 @@ describe(DownloadService.name, () => {
           const ownerId = authStub.user1.user.id;
           const { archive, asset } = setup(ownerId);
           mocks.access.asset.checkSharedLinkAccess.mockResolvedValue(new Set([asset.id]));
-          mocks.asset.getSavedDevelops.mockResolvedValue([developed(asset.id, ownerId)]);
+          mocks.asset.getSavedDevelops.mockResolvedValue([
+            { id: 'version-1', ...developed(asset.id, ownerId) },
+          ] as never);
 
           for (const auth of [authStub.admin, authStub.adminSharedLink]) {
             archive.addFile.mockClear();

@@ -1,6 +1,5 @@
 import { type Kysely, type Transaction, sql } from 'kysely';
 import type { DB } from 'src/schema/index.js';
-import { applySavedDevelop } from 'src/utils/saved-develop.js';
 import type { CloudBackupManifestFile } from 'src/utils/cloud-backup.js';
 import { AssetType } from 'src/enum.js';
 import { DEVELOP_ARTIFACT_PER_ASSET } from 'src/repositories/asset-develop.repository.js';
@@ -17,6 +16,7 @@ import {
 } from 'src/utils/buddy-backup-fidelity.js';
 import { getEditedMasterLineagePath } from 'src/utils/media-policy.js';
 import { canonicalJson } from 'src/utils/object.js';
+import { applySavedDevelop } from 'src/utils/saved-develop.js';
 
 type Row = Record<string, unknown>;
 const tables = {
