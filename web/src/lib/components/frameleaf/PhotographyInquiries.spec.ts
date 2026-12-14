@@ -55,7 +55,7 @@ describe('PhotographyInquiries (FL-2116)', () => {
   it('says when there are none, and shows a new one when its notification arrives', async () => {
     answer([]);
     const { unmount } = render(PhotographyInquiries);
-    expect(await screen.findByText('No inquiries yet')).toBeInTheDocument();
+    expect(await screen.findByText('Nothing here yet')).toBeInTheDocument();
     answer([inquiry()]);
     events.arrive?.();
     expect(await screen.findByText('Are you free in June?')).toBeInTheDocument();
@@ -66,7 +66,7 @@ describe('PhotographyInquiries (FL-2116)', () => {
   it('offers to try again when they did not load', async () => {
     vi.mocked(siteRequest).mockRejectedValueOnce(new Error('offline'));
     render(PhotographyInquiries);
-    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t load inquiries');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t load this just now.');
     answer([inquiry()]);
     await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('Sam Rivera')).toBeInTheDocument();

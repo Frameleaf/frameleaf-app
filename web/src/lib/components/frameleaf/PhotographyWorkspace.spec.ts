@@ -155,7 +155,7 @@ describe('PhotographyWorkspace', () => {
     const rail = await screen.findByRole('navigation', { name: 'Clients' });
     await fireEvent.click(within(rail).getByRole('button', { name: 'Inquiries' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Inquiries' })).toBeInTheDocument();
-    expect(await screen.findByText('No inquiries yet')).toBeInTheDocument();
+    expect(await screen.findByText('Nothing here yet')).toBeInTheDocument();
     unmount();
 
     render(PhotographyWorkspace, { initialSection: 'inquiries' });

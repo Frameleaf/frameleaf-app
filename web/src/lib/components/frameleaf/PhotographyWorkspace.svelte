@@ -511,7 +511,7 @@
       : section === 'booking-types'
         ? $t('frameleaf_clients_bookings_lead')
         : section === 'inquiries'
-          ? $t('frameleaf_clients_inquiries_lead')
+          ? $t('frameleaf_studio_site_inquiries_empty')
           : section === 'print-store'
             ? $t('frameleaf_clients_print_store_lead')
             : section === 'branding'
@@ -1175,10 +1175,10 @@
           />{/if}</span
       >
       <div>
-        <strong>{studio?.name || authManager.user.name}</strong><small>{$t('frameleaf_photography_workspace')}</small>
+        <strong>{studio?.name || authManager.user.name}</strong><small>{$t('frameleaf_photography')}</small>
       </div>
     </div>
-    <nav aria-label={$t('frameleaf_photography_workspace')} bind:this={railNav}>
+    <nav aria-label={$t('frameleaf_photography')} bind:this={railNav}>
       <button
         type="button"
         aria-current={section === 'shoots' ? 'page' : undefined}
@@ -1448,7 +1448,7 @@
                 >{#if selected.length}<Button onclick={() => rate(selected, 4)}
                     >{$t('frameleaf_photography_keep')}</Button
                   ><Button onclick={() => rate(selected, -1)}>{$t('frameleaf_photography_reject')}</Button><Button
-                    onclick={() => rate(selected, null)}>{$t('frameleaf_photography_clear_rating')}</Button
+                    onclick={() => rate(selected, null)}>{$t('frameleaf_boards_rate_clear')}</Button
                   >{/if}
                 {#if selected.length === 2}<Button onclick={() => (compareOpen = true)}
                     >{$t('frameleaf_photography_compare')}</Button

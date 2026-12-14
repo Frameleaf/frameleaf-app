@@ -165,7 +165,7 @@
         : !domainOk
           ? { tone: 'problem', text: $t('frameleaf_studio_site_save_fix_domain') }
           : dirty
-            ? { tone: 'dirty', text: $t('frameleaf_studio_site_unsaved') }
+            ? { tone: 'dirty', text: $t('frameleaf_develop_status_unsaved') }
             : { tone: 'saved', text: $t('frameleaf_studio_site_all_saved') },
   );
   let stage = $state<HTMLDivElement>();
@@ -368,7 +368,7 @@
       return;
     }
     const id = `collection-${Date.now().toString(36)}`;
-    draft.collections.push({ id, name: $t('frameleaf_studio_site_new_collection'), items: [] });
+    draft.collections.push({ id, name: $t('frameleaf_albums_create_collection'), items: [] });
     collectionId = id;
   }
 
@@ -888,7 +888,7 @@
                 <strong>{seo.title}</strong>
                 <p>{seo.description}</p>
               </div>
-              <div class="sse-share" aria-label={$t('frameleaf_studio_site_link_preview')}>
+              <div class="sse-share" aria-label={$t('frameleaf_sharing.link_preview')}>
                 {#if preview.cover}<img src={preview.cover.url} alt="" />{/if}
                 <span
                   ><small>{siteAddress(draft, origin).replace(/^https?:\/\//, '')}</small><strong>{seo.title}</strong
@@ -907,7 +907,7 @@
       <div class="sse-state" role="status">
         <strong>{$t('frameleaf_studio_site_load_failed')}</strong>
         <p>{$t('frameleaf_studio_site_load_failed_body')}</p>
-        <Button onclick={reload}>{$t('frameleaf_studio_site_try_again')}</Button>
+        <Button onclick={reload}>{$t('frameleaf_create_try_again')}</Button>
       </div>
     {/if}
   {/if}

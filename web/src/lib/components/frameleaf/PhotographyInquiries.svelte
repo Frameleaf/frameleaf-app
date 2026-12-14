@@ -56,20 +56,19 @@
   {#if failed}
     <div class="status" role="alert">
       <Icon icon={mdiAlertCircleOutline} size="1.5rem" aria-hidden={true} />
-      <h2>{$t('frameleaf_clients_inquiries_load_failed')}</h2>
+      <h2>{$t('frameleaf_explore_section_failed')}</h2>
       <p>{$t('frameleaf_clients_payments_try_again_later')}</p>
       <Button onclick={load}>{$t('frameleaf_clients_payments_try_again')}</Button>
     </div>
   {:else if !inquiries}
     <div class="status" role="status">
       <Icon icon={mdiClockOutline} size="1.5rem" aria-hidden={true} />
-      <h2>{$t('frameleaf_clients_inquiries_loading')}</h2>
+      <h2>{$t('loading')}</h2>
     </div>
   {:else if inquiries.length === 0}
     <div class="status" role="status">
       <Icon icon={mdiMessageTextOutline} size="1.5rem" aria-hidden={true} />
-      <h2>{$t('frameleaf_clients_inquiries_none_title')}</h2>
-      <p>{$t('frameleaf_studio_site_inquiries_empty')}</p>
+      <h2>{$t('nothing_here_yet')}</h2>
     </div>
   {:else}
     <ul class="list">

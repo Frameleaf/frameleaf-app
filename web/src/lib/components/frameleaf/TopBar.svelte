@@ -9,7 +9,6 @@
   import ActivityIndicator from '$lib/components/frameleaf/ActivityIndicator.svelte';
   import FrameleafLogo from '$lib/components/frameleaf/Logo.svelte';
   import UploadMenuButton from '$lib/components/frameleaf/UploadMenuButton.svelte';
-  import NotificationPanel from '$lib/components/shared-components/navigation-bar/NotificationPanel.svelte';
   import SearchEntry from '$lib/components/frameleaf/SearchEntry.svelte';
   import TabBar from '$lib/components/frameleaf/TabBar.svelte';
   import SkipLink from '$lib/elements/SkipLink.svelte';
@@ -392,10 +391,12 @@
         </button>
 
         {#if showNotifications}
-          <!-- Anchored to the bar's bottom edge, whatever height the bar has at this width. -->
-          <div class="fl-notifications-panel">
-            <NotificationPanel onClose={() => closeNotifications(true)} onNavigate={() => closeNotifications()} />
-          </div>
+          <!-- Anchored to the bar's bottom edge, whatever height the bar has at this width. Loaded on first use. -->
+          {#await import('$lib/components/shared-components/navigation-bar/NotificationPanel.svelte') then { default: NotificationPanel }}
+            <div class="fl-notifications-panel">
+              <NotificationPanel onClose={() => closeNotifications(true)} onNavigate={() => closeNotifications()} />
+            </div>
+          {/await}
         {/if}
       </div>
 
