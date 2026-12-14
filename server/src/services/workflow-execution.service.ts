@@ -496,7 +496,7 @@ export class WorkflowExecutionService extends BaseService {
     if (assetId) await this.releaseAnalysed(assetId);
   }
 
-  /** FL-2025: the owner answered a pet suggestion, or changed the photo in another way. */
+  /** FL-2025: the owner confirmed a pet, or changed the photo in another way. */
   @OnEvent({ name: 'AssetChanged' })
   async onHeldAssetChanged({ assetId }: { assetId: string }) {
     if (await this.mayHoldPhotos()) await this.releaseAnalysed(assetId);
@@ -521,9 +521,9 @@ export class WorkflowExecutionService extends BaseService {
     }
   }
 
-  /** FL-2025: the photo's faces were stored, by whichever job found them; a photo with none has no later job. */
-  @OnEvent({ name: 'AssetFacesStored' })
-  onAssetFacesStored({ assetId }: ArgOf<'AssetFacesStored'>) {
+  /** FL-2025: faces stored, by whichever job found them (a photo with none has no later job), or a pet rejected. */
+  @OnEvent({ name: 'AssetAnalysed' })
+  onAssetAnalysed({ assetId }: ArgOf<'AssetAnalysed'>) {
     return this.onHeldAssetChanged({ assetId });
   }
 

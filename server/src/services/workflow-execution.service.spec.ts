@@ -2820,7 +2820,7 @@ describe('photo-contents conditions on photos that were just added (FL-1970)', (
       expect(runsOf(people.id)).toEqual([]);
       finished.add('faces').add('pets');
       await (source === 'cloud'
-        ? sut.onAssetFacesStored({ assetId })
+        ? sut.onAssetAnalysed({ assetId })
         : sut.onWorkflowEnrichment({
             job: { name: JobName.PartnerPropagate, data: { kind: 'asset', sourceId: assetId, fields: ['faces'] } },
             response: JobStatus.Skipped,
@@ -2837,7 +2837,7 @@ describe('photo-contents conditions on photos that were just added (FL-1970)', (
     await added();
     expect(runsOf(pets.id)).toEqual([]);
     finished.add('pets');
-    await sut.onHeldAssetChanged({ assetId });
+    await sut.onAssetAnalysed({ assetId });
     expect(runsOf(pets.id)).toHaveLength(1);
   });
 

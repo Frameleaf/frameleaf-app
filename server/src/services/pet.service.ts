@@ -381,8 +381,13 @@ export class PetService {
     });
 
     await this.petRepository.deleteCandidates(candidate.detectionId, [candidate.petId]);
-    // FL-2025: an automation may be waiting for this answer
-    await this.eventRepository.emit('AssetChanged', { assetId: candidate.assetId });
+    // FL-2025: an automation may be waiting for this answer. The rejection is saved, so a failure here does not fail
+    // the request: held photos are looked at again every day (`releaseHeldPhotos`).
+    try {
+      await this.eventRepository.emit('AssetAnalysed', { assetId: candidate.assetId });
+    } catch (error) {
+      this.logger.warn(`The automations held for photo ${candidate.assetId} were not checked: ${error}`);
+    }
 
     return mapPetObservation(observation);
   }
