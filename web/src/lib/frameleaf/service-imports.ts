@@ -65,9 +65,8 @@ export const partKey = ({ name, size }: { name: string; size: number }) => `${si
 export const partPercent = ({ received, size }: Pick<ExportPart, 'received' | 'size'>) =>
   size > 0 ? Math.min(100, Math.floor((received / size) * 100)) : 100;
 
-const FLICKR_PART = /^data-download-(\d+)\.zip$/i;
-
 /** A Flickr photo file a browser renamed, such as `data-download-1 (1).zip`, is still one of Flickr's. */
+const FLICKR_PART = /^data-download-(\d+)(?: ?\(\d+\))?\.zip$/i;
 const FLICKR_FILE = /^data-download-\d+.*\.zip$/i;
 
 /** Flickr's photo files are numbered; the other parts hold their titles, tags and albums. */

@@ -7249,7 +7249,7 @@
   "frameleaf_chat_how_telegram_add": "Füge den Export hier als ZIP-Datei hinzu",
   "frameleaf_chat_how_telegram_add_detail": "Telegram speichert einen Ordner auf deinem Computer. Komprimiere den ganzen Ordner unverändert zu einer einzigen ZIP-Datei und füge sie hinzu.",
   "frameleaf_chat_how_telegram_export": "Exportieren, mit angehakten Fotos und Videos",
-  "frameleaf_chat_how_telegram_export_detail": "Für alles: Einstellungen › Erweitert › Telegram-Daten exportieren. Für einen Chat: Öffne ihn und wähle ⋯ › Chatverlauf exportieren. Hake Fotos und Videos an.",
+  "frameleaf_chat_how_telegram_export_detail": "Für alles: Einstellungen › Erweitert › Telegram-Daten exportieren. Für einen Chat: Öffne ihn und wähle ⋯ › Chatverlauf exportieren. Hake Fotos und Videos an. Wähle als Format JSON, nicht HTML.",
   "frameleaf_chat_how_telegram_open": "Telegram Desktop öffnen",
   "frameleaf_chat_how_telegram_open_detail": "Exporte erstellt die Telegram-App für den Computer, nicht die App auf dem Handy.",
   "frameleaf_chat_how_whatsapp_add": "Datei speichern und hier hinzufügen",

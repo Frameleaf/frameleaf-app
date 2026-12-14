@@ -7249,7 +7249,7 @@
   "frameleaf_chat_how_telegram_add": "Voeg de export hier toe als ZIP-bestand",
   "frameleaf_chat_how_telegram_add_detail": "Telegram slaat een map op je computer op. Comprimeer de hele map zoals hij is tot één ZIP-bestand en voeg dat toe.",
   "frameleaf_chat_how_telegram_export": "Exporteer, met foto’s en video’s aangevinkt",
-  "frameleaf_chat_how_telegram_export_detail": "Voor alles: “Settings › Advanced › Export Telegram data”. Voor één chat: open de chat en kies “⋯ › Export chat history”. Vink “Photos” en “Videos” aan.",
+  "frameleaf_chat_how_telegram_export_detail": "Voor alles: “Settings › Advanced › Export Telegram data”. Voor één chat: open de chat en kies “⋯ › Export chat history”. Vink “Photos” en “Videos” aan. Kies JSON als formaat, niet HTML.",
   "frameleaf_chat_how_telegram_open": "Open Telegram Desktop",
   "frameleaf_chat_how_telegram_open_detail": "Exports worden gemaakt met de computerapp van Telegram, niet met de app op je telefoon.",
   "frameleaf_chat_how_whatsapp_add": "Bewaar het bestand en voeg het hier toe",

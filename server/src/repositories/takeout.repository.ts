@@ -927,7 +927,8 @@ export class TakeoutRepository {
   /**
    * Of the items still to import, how many are already in the owner's library (matched by either
    * digest), how many only its trash holds, and how many are new. A photo in the trash is not one the
-   * library keeps: the importer adds nothing for it and asks for it to be restored. All count unique
+   * library keeps: the importer adds nothing for it and asks for it to be restored. One that cannot be
+   * restored from there (its original is offline, or it is being deleted for good) is in none of the three. All count unique
    * photos by checksum, the identity the importer dedups on, so an album's copy of a photo is not counted twice (FL-658). One index
    * probe per item, so only asked for when the wizard shows it, never while a job is running.
    */
@@ -945,15 +946,16 @@ export class TakeoutRepository {
       fresh: string;
     }>`
       select
-        count(distinct checksum) filter (where kept) as matched,
-        count(distinct checksum) filter (where not kept) as trashed,
-        count(distinct checksum) filter (where kept is null) as fresh
+        count(distinct checksum) filter (where held = 0) as matched,
+        count(distinct checksum) filter (where held = 1) as trashed,
+        count(distinct checksum) filter (where held is null) as fresh
       from (
         select file.checksum, (
-          select bool_or(asset."deletedAt" is null) from asset
+          select min(case when asset."deletedAt" is null then 0 when asset.status = 'trashed' then 1 else 2 end)
+          from asset
           where asset."ownerId" = ${ownerId}::uuid
             and asset.checksum in (file.checksum, file."legacyChecksum")
-        ) as kept
+        ) as held
         from takeout_item item
         inner join takeout_file file on file.id = item.id
         where item."importId" = ${importId}::uuid and item.state in ('ready', 'review', 'importing', 'failed')

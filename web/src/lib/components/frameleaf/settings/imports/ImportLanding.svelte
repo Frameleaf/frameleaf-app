@@ -15,7 +15,7 @@
   import { goto } from '$app/navigation';
   import { formatDate } from '$lib/frameleaf/date-format';
   import { formatCount } from '$lib/frameleaf/number-format';
-  import { isGoogleTakeout } from '$lib/frameleaf/service-imports';
+  import { exportFormatOf, exportPageUrl, isGoogleTakeout } from '$lib/frameleaf/service-imports';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import ImportConnectorTiles from '$lib/components/frameleaf/settings/imports/drives/ImportConnectorTiles.svelte';
   import Hero from '$lib/components/frameleaf/settings/kit/Hero.svelte';
@@ -53,16 +53,17 @@
   import { t } from 'svelte-i18n';
 
   const isAdmin = $derived(authManager.user.isAdmin);
-  let imports = $state<TakeoutResponseDto[] | null>(null);
+  let everyImport = $state<TakeoutResponseDto[] | null>(null);
+  /** FL-1045, FL-1048: Flickr and chat exports have their own pages; the Google Photos row is only Google's. */
+  const imports = $derived(everyImport?.filter((item) => isGoogleTakeout(item)));
   let icloud = $state<ICloudConnectionsResponseDto | null>(null);
   let libraries = $state<LibraryResponseDto[] | null>(null);
   let phones = $state<number | null>(null);
 
   onMount(() => {
     void listTakeoutImports()
-      // FL-1045, FL-1048: Flickr and chat exports have their own pages; this row is Google Photos.
-      .then((value) => (imports = value.filter((item) => isGoogleTakeout(item))))
-      .catch(() => (imports = null));
+      .then((value) => (everyImport = value))
+      .catch(() => (everyImport = null));
     void listICloudConnections()
       .then((value) => (icloud = value))
       .catch(() => (icloud = null));
@@ -88,7 +89,21 @@
       ?.filter((item) => item.state === TakeoutState.Completed)
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0],
   );
-  const fresh = $derived(!!imports && imports.length === 0);
+  const fresh = $derived(everyImport?.length === 0);
+  /** A Flickr or chat import at work, with the page that shows it. */
+  const other = $derived.by(() => {
+    const run = everyImport?.find((item) => RUNNING.has(item.state) && exportFormatOf(item));
+    const format = run && exportFormatOf(run);
+    if (!run || !format) {
+      return;
+    }
+    return format === 'flickr'
+      ? { name: 'Flickr', url: exportPageUrl('flickr', { import: run.id }) }
+      : {
+          name: format === 'telegram' ? 'Telegram' : 'WhatsApp',
+          url: exportPageUrl('chat-export', { import: run.id, app: format }),
+        };
+  });
 
   const googleBody = $derived(
     running
@@ -188,6 +203,18 @@
     >
       {#snippet actions()}
         <Button onclick={() => goto(commandCenterUrl('backup', 'takeout'))}>{$t('frameleaf_import_open')}</Button>
+      {/snippet}
+    </Hero>
+  {:else if other}
+    {@const { name, url } = other}
+    <Hero
+      icon={mdiSync}
+      label={$t('frameleaf_import_status')}
+      title={$t('frameleaf_export_importing_title', { values: { name } })}
+      body={$t('frameleaf_import_hero_running_body')}
+    >
+      {#snippet actions()}
+        <Button onclick={() => goto(url)}>{$t('frameleaf_import_open')}</Button>
       {/snippet}
     </Hero>
   {:else if waiting}
