@@ -259,7 +259,7 @@ describe('One Flickr or chat export’s page (FL-1045, FL-1048)', () => {
       state: TakeoutState.Failed,
       phase: TakeoutPhase.Importing,
       error: 'Uploads are paused on this server',
-      counts: { items: 14, imported: 5 },
+      counts: { items: 14, imported: 5, failed: 1 },
     });
     sdkMock.getTakeoutImport.mockResolvedValue(run);
     sdkMock.startTakeoutImport.mockResolvedValue(run);
@@ -267,6 +267,8 @@ describe('One Flickr or chat export’s page (FL-1045, FL-1048)', () => {
     expect(await screen.findByText('The import stopped before it finished')).toBeInTheDocument();
     expect(screen.getByText('Uploads are paused on this server')).toBeInTheDocument();
     expect(screen.queryByText(/albums were made/)).not.toBeInTheDocument();
+    expect(screen.getByText('The report')).toBeInTheDocument();
+    expect(screen.queryByText(/arrived as usual/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cancel import' })).toBeInTheDocument();
     await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(sdkMock.startTakeoutImport).toHaveBeenCalledWith(expect.objectContaining({ id: 'i1' }));
@@ -277,12 +279,16 @@ describe('One Flickr or chat export’s page (FL-1045, FL-1048)', () => {
     sdkMock.getTakeoutImport.mockResolvedValueOnce(uploading());
     sdkMock.getTakeoutImport.mockResolvedValueOnce(uploading());
     sdkMock.getTakeoutImport.mockResolvedValue(uploading({ sources: [sent] }));
-    sdkMock.createTakeoutArchive.mockRejectedValueOnce(new Error('No room'));
+    sdkMock.isHttpError.mockReturnValue(true);
+    sdkMock.createTakeoutArchive.mockRejectedValueOnce({ data: { message: 'No room' } });
     sdkMock.createTakeoutArchive.mockResolvedValue(sent);
     const { container } = open('flickr', '&import=i1');
     await screen.findByRole('button', { name: /Add more/ });
     await choose(container, [new File(['one'], 'data-download-1.zip'), new File(['two!'], 'data-download-2.zip')]);
     expect(await screen.findByText('data-download-1.zip stopped at 0%')).toBeInTheDocument();
+    // The server's reason, not a dropped connection.
+    expect(screen.getByText('No room')).toBeInTheDocument();
+    expect(screen.queryByText(/connection dropped/)).not.toBeInTheDocument();
     expect(screen.getByText('data-download-2.zip')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Check this export' })).toBeDisabled();
     // Taking the refused one out lets the rest be checked.

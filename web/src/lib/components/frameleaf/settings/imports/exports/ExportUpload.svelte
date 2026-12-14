@@ -34,6 +34,7 @@
     active,
     waiting = [],
     unsent = [],
+    refused = {},
     busy = false,
     onAdd,
     onRetry,
@@ -49,6 +50,8 @@
     waiting?: { name: string; size: number }[];
     /** Files that could not be sent. */
     unsent?: { name: string; size: number }[];
+    /** Why the server refused a file, by `partKey`. */
+    refused?: Record<string, string | undefined>;
     busy?: boolean;
     /** Opens the file chooser; a part chosen again carries on from where it stopped. */
     onAdd: () => void;
@@ -143,7 +146,7 @@
         {#snippet action()}
           <Button disabled={busy} onclick={onRetry}>{$t('frameleaf_drive_try_again')}</Button>
         {/snippet}
-        {$t('frameleaf_export_stopped_body')}
+        {refused[partKey(stopped)] ?? $t('frameleaf_export_stopped_body')}
       </Notice>
     {/if}
     {#if missing !== undefined}

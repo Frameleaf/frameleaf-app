@@ -181,11 +181,10 @@
           },
         ]}
       />
+      {#if trashed > 0}
+        <p class="more">{$t('frameleaf_export_in_trash', { values: { count: trashed } })}</p>
+      {/if}
     </div>
-
-    {#if trashed > 0}
-      <p class="more">{$t('frameleaf_export_in_trash', { values: { count: trashed } })}</p>
-    {/if}
 
     {#if !flickr && folders.length > 0}
       <ItemList noMeasure>
@@ -326,5 +325,9 @@
     padding: var(--fl-space-3) 0 var(--fl-space-4);
     color: var(--fl-muted);
     font-size: var(--fl-font-callout);
+  }
+  /* The facts and the rest of the section keep their own distance. */
+  .facts .more {
+    padding: 0;
   }
 </style>

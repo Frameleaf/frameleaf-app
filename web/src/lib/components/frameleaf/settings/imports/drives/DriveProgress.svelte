@@ -28,7 +28,8 @@
 
 <div class="drive-progress">
   <p role="status">
-    <strong>{text}</strong>{#if note}<span> · {note}</span>{/if}
+    <strong>{text}</strong>
+    {#if note}<span>· {note}</span>{/if}
   </p>
   <div
     class="track"

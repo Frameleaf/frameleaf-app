@@ -92,8 +92,22 @@
 
 <style>
   .bar {
+    display: block;
     width: 100%;
-    height: 6px;
-    accent-color: var(--fl-accent);
+    height: 4px;
+    overflow: hidden;
+    appearance: none;
+    background: var(--fl-border);
+    border: 0;
+    border-radius: 999px;
+  }
+  .bar::-webkit-progress-bar {
+    background: transparent;
+  }
+  .bar::-webkit-progress-value {
+    background: var(--fl-accent);
+  }
+  .bar::-moz-progress-bar {
+    background: var(--fl-accent);
   }
 </style>

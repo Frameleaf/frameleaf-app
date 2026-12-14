@@ -36,6 +36,7 @@
     exportPageUrl,
     exportToReopen,
     isChatApp,
+    partKey,
     type ChatApp,
     type ExportFormat,
     type ExportPage,
@@ -114,6 +115,8 @@
   let queue: File[] = [];
   /** Files that could not be sent; trying again sends them from here. */
   let unsent = $state.raw<File[]>([]);
+  /** Why the server refused a file, by `partKey`; a dropped connection gives no reason. */
+  let refused = $state<Record<string, string | undefined>>({});
 
   // Choices on the review
   let albums = $state(true);
@@ -136,11 +139,9 @@
       replaceState,
     );
 
-  const said = (error: unknown) =>
-    (failed =
-      error instanceof TakeoutUploadError
-        ? $t(error.key)
-        : (getServerErrorMessage(error) ?? $t('frameleaf_takeout_error_generic')));
+  const reasonOf = (error: unknown) =>
+    error instanceof TakeoutUploadError ? $t(error.key) : getServerErrorMessage(error);
+  const said = (error: unknown) => (failed = reasonOf(error) ?? $t('frameleaf_takeout_error_generic'));
 
   /** One thing pressed at a time; what the server refuses is said on the page. */
   const act = async (work: () => Promise<unknown>) => {
@@ -223,6 +224,7 @@
     controller?.abort();
     current = undefined;
     unsent = [];
+    refused = {};
     unreadable = [];
     if (!id) {
       await reopen(mine);
@@ -332,11 +334,10 @@
     unsent = [...others, ...files];
   };
 
-  /** Sends every file waiting. One that cannot be sent stays listed as stopped, and the rest still go. */
+  /** Sends every file waiting. One that cannot be sent stays listed as stopped, with why, and the rest still go. */
   const send = async (importId: string) => {
     controller = new AbortController();
     const signal = controller.signal;
-    let problem: unknown;
     try {
       await refresh();
       for (let file = queue.shift(); file; file = queue.shift()) {
@@ -344,16 +345,13 @@
           await sendFile(importId, file, signal);
         } catch (error) {
           signal.throwIfAborted();
-          problem ??= error;
+          refused[partKey(file)] = reasonOf(error);
           enqueue([]);
           keep([file]);
           // What the server holds is asked before the bar goes, so none shows less than arrived.
           await refresh().catch(() => {});
         }
         signal.throwIfAborted();
-      }
-      if (problem) {
-        throw problem;
       }
     } finally {
       controller = undefined;
@@ -549,6 +547,7 @@
       {active}
       {waiting}
       {unsent}
+      {refused}
       {busy}
       onAdd={choose}
       onRetry={resend}

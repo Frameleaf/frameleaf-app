@@ -109,7 +109,11 @@
 {#if reported}
   <Section
     title={$t('frameleaf_export_report_title')}
-    description={flickr ? $t('frameleaf_flickr_report_description') : $t('frameleaf_chat_report_description')}
+    description={halted
+      ? undefined
+      : flickr
+        ? $t('frameleaf_flickr_report_description')
+        : $t('frameleaf_chat_report_description')}
   >
     {#snippet action()}
       {#if missed > 0 && !halted}
