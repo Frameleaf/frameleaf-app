@@ -566,7 +566,9 @@ export const describeFilterChips = (
     if (
       MEASURED_FIELDS.has(field) &&
       !plainRating &&
-      Object.entries(condition).every(([operator, value]) => Object.keys(MEASURE_KEYS).includes(operator) && typeof value === 'number')
+      Object.entries(condition).every(
+        ([operator, value]) => Object.keys(MEASURE_KEYS).includes(operator) && typeof value === 'number',
+      )
     ) {
       const sentences = Object.entries(condition).map(([operator, value]) =>
         $t(MEASURE_KEYS[operator], {
