@@ -549,7 +549,7 @@ describe('AutomationEditor', () => {
       sdkMock.createWorkflow.mockResolvedValue(workflow());
       const fromSearch = workflowFromSearch({ ...emptyDiscoveryQuery(), mode: 'smart', text: 'receipt' }, 'Receipts');
       // this test's plugin list has no "edited or changed" trigger, which would pause the preview
-      setup({ ...fromSearch, trigger: 'AssetCreate' });
+      setup({ ...fromSearch, trigger: 'AssetCreate', steps: readyDraft().steps });
       const which = screen.getByRole('region', { name: 'Which photos' });
       await vi.waitFor(() =>
         expect(within(which).getByRole('slider', { name: en.automation_closeness })).toHaveValue('0.92'),
@@ -1027,8 +1027,7 @@ describe('AutomationEditor', () => {
       await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
       await vi.waitFor(() => expect(sdkMock.createWorkflow).toHaveBeenCalledOnce());
       const dto = sdkMock.createWorkflow.mock.calls[0][0].workflowCreateDto;
-      expect(dto.tree).toHaveLength(1);
-      expect(dto.tree?.[0]).toMatchObject({ kind: 'split' });
+      expect(dto.tree).toMatchObject([{ method: 'core#assetArchive' }, { kind: 'split' }]);
     });
 
     it('opens an automation only Advanced can show there without changing the remembered view', async () => {
@@ -1056,7 +1055,7 @@ describe('AutomationEditor', () => {
       await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
       await vi.waitFor(() => expect(sdkMock.updateWorkflow).toHaveBeenCalledOnce());
       const dto = sdkMock.updateWorkflow.mock.calls[0][0].workflowUpdateDto;
-      expect(dto.tree).toEqual([]);
+      expect(dto.tree).toEqual([expect.objectContaining({ id: archive.id, method: archive.method })]);
     });
 
     it('lets Choose a path add and remove paths and Otherwise', async () => {

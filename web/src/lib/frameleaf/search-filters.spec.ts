@@ -226,7 +226,7 @@ describe('describeFilterChips', () => {
     ]);
     expect(reads({ durationMs: { gt: 300_000 } })).toEqual(['Duration is more than 5 min']);
     expect(reads({ durationMs: { lt: 3000 } })).toEqual(['Duration is less than 3 sec']);
-    expect(reads({ fileSizeInBytes: { gt: 1024 ** 3 } })).toEqual(['File size is more than 1 GiB']);
+    expect(reads({ fileSizeInBytes: { gt: 1024 ** 3 } })).toEqual(['File size is more than 1.1 GB']);
     expect(reads({ aspectRatio: { gte: 0.95, lte: 1.05 } })).toEqual([
       'Aspect ratio is at least 0.95; Aspect ratio is at most 1.05',
     ]);
