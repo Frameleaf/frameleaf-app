@@ -18,6 +18,8 @@ describe('Mobile apps, first screen (FL-539)', () => {
     vi.clearAllMocks();
     server.value.externalDomain = 'https://photos.example.test';
     account.user.isAdmin = true;
+    sdkMock.getAppReleases.mockResolvedValue({ ios: { available: false }, android: { available: false } });
+    sdkMock.listBackupDevices.mockResolvedValue({ devices: [], nextOffset: null });
   });
 
   // the test page itself is open at http://localhost
