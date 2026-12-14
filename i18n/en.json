@@ -24637,6 +24637,7 @@
   "frameleaf_trash_hero_title_both": "{items} are in your Trash",
   "frameleaf_trash_hero_title_links": "{count, plural, one {# saved link is} other {# saved links are}} in your Trash",
   "frameleaf_trash_in_your_trash": "In your Trash",
+  "frameleaf_trash_kind_file": "{format} file",
   "frameleaf_trash_kind_photo": "Photo",
   "frameleaf_trash_kind_video": "Video",
   "frameleaf_trash_label": "Your trash",

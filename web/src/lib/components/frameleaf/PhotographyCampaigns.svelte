@@ -293,11 +293,7 @@
               <strong>{campaign.name}</strong>
               {#if campaign.scheduledFor}<small
                   ><time datetime={campaign.scheduledFor}
-                    >{formatDateTime(
-                      new Date(campaign.scheduledFor),
-                      { dateStyle: 'medium', timeStyle: 'short' },
-                      $locale,
-                    )}</time
+                    >{formatDateTime(new Date(campaign.scheduledFor), undefined, $locale)}</time
                   ></small
                 >{/if}
               {#if campaign.status !== 'draft'}<small>

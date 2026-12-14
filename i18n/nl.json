@@ -24734,6 +24734,7 @@
   "frameleaf_trash_hero_title_both": "{items} staan in je prullenbak",
   "frameleaf_trash_hero_title_links": "{count, plural, one {# opgeslagen link staat} other {# opgeslagen links staan}} in je prullenbak",
   "frameleaf_trash_in_your_trash": "In je prullenbak",
+  "frameleaf_trash_kind_file": "{format}-bestand",
   "frameleaf_trash_kind_photo": "Foto",
   "frameleaf_trash_kind_video": "Video",
   "frameleaf_trash_label": "Je prullenbak",

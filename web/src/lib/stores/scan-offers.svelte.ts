@@ -1,5 +1,6 @@
 import { offerScanSplit } from '@frameleaf/sdk';
 import { alternatingPairs, type PrintPair, type PrintScan } from '$lib/frameleaf/print-pairs';
+import { authManager } from '$lib/managers/auth-manager.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
 
 export type ScanOffer = { assetId: string; name: string; count: number };
@@ -32,6 +33,10 @@ class ScanOffers {
       return;
     }
     this.#seen.add(assetId);
+    // An offer is for the album's owner: a visitor adding photos through a link may not ask (FL-2120).
+    if (!authManager.authenticated || authManager.isSharedLink) {
+      return;
+    }
     this.#queue.push({ assetId, name });
     void this.#drain();
   }

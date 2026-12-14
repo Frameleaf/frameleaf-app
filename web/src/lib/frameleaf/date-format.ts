@@ -9,6 +9,8 @@
  * - Date format changes only the order and separators of a date that has a day: ISO `2026-11-01`,
  *   day-month-year `01/11/2026`, month-day-year `11/01/2026`. A date written with the month's name
  *   keeps the name in the person's language ("16 Aug 2026", "Aug 16, 2026"); ISO writes it in numbers.
+ * - A time never ends in a full stop: "2:00 a.m." (Canadian English) and "2:00 a. m." (Spanish) are written
+ *   "2:00 am", so a sentence that ends with one has one full stop, not two (FL-2128).
  * - Time format sets the clock (`h12` 2:30 PM, `h23` 14:30) on anything that shows an hour.
  */
 import type { DateTime } from 'luxon';
@@ -69,6 +71,9 @@ const formatterFor = (locale: string | undefined, options: Intl.DateTimeFormatOp
   }
   return formatter;
 };
+
+/** "2:00 a.m." as "2:00 am": whatever sentence the time ends brings its own full stop (FL-2128). */
+const undotted = (text: string) => text.replaceAll(/\b([ap])\.\s?m\./gi, '$1m');
 
 const partsOf = (date: Date, locale: string | undefined, options: Intl.DateTimeFormatOptions) => {
   const parts: Partial<Record<Intl.DateTimeFormatPartTypes, string>> = {};
@@ -139,18 +144,20 @@ export const formatDateTime = (
 
   const ordered = orderedDate(value, locale, options, format.dateFormat);
   if (ordered === undefined) {
-    return formatterFor(locale, { ...options, ...clock }).format(value);
+    return undotted(formatterFor(locale, { ...options, ...clock }).format(value));
   }
   if (!hasTime) {
     return ordered;
   }
-  const time = formatterFor(locale, {
-    hourCycle: options.hourCycle,
-    hour12: options.hour12,
-    ...timeOptions,
-    ...clock,
-    timeZone: options.timeZone,
-  }).format(value);
+  const time = undotted(
+    formatterFor(locale, {
+      hourCycle: options.hourCycle,
+      hour12: options.hour12,
+      ...timeOptions,
+      ...clock,
+      timeZone: options.timeZone,
+    }).format(value),
+  );
   return `${ordered}${format.dateFormat === 'iso' || !options.dateStyle ? ' ' : ', '}${time}`;
 };
 
@@ -214,7 +221,7 @@ export const formatDateRange = (
       format.hourCycle !== 'auto' && Object.keys(pick(options, TIME_KEYS)).some((key) => key !== 'timeZoneName')
         ? { hourCycle: format.hourCycle, hour12: undefined }
         : {};
-    return formatterFor(resolved, { ...options, ...clock }).formatRange(from, to);
+    return undotted(formatterFor(resolved, { ...options, ...clock }).formatRange(from, to));
   }
   const first = formatDateTime(from, options, resolved ?? 'default', format);
   const last = formatDateTime(to, options, resolved ?? 'default', format);

@@ -4591,7 +4591,10 @@ describe(MediaHealthService.name, () => {
           .jpeg()
           .toBuffer(),
       );
-      await expect(sut.previewRepair(owner, { findingId: 'health-1' })).rejects.toThrow('nothing to repair');
+      const refusal = await sut.previewRepair(owner, { findingId: 'health-1' }).catch((error: unknown) => error);
+      expect(refusal).toMatchObject({ message: 'This photo already opens as it is, so a repair would change nothing' });
+      // the check found something, so the dialog must not say the photo is fine (FL-2111)
+      expect(refusal).not.toMatchObject({ response: { code: 'nothing_to_repair' } });
     });
 
     it('lets only the photo’s owner repair it, administrators included', async () => {

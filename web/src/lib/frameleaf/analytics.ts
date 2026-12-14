@@ -650,9 +650,6 @@ export const printRecords = (photos: number) => {
   };
 };
 
-/** A message that ends in a date whose own abbreviation ends in a full stop ("11:34 a.m.") gets one, not two. */
-export const oneFullStop = (text: string) => text.replaceAll(/\.\.(\s|$)/g, '.$1');
-
 /** The dashboard's breakdown tables, each adding up to `breakdownTotal` (or its photos/videos share). */
 const insightTables = (insights: AnalyticsInsightsDto, t: Translate): AnalyticsTable[] => {
   const itemsColumn: AnalyticsColumn = { label: t('frameleaf_analytics_col_items'), unit: 'items' };

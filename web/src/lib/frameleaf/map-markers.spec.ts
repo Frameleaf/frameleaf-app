@@ -27,13 +27,13 @@ describe('map markers (FL-51)', () => {
     const detail = markerDetail(marker());
     expect(detail).toEqual({
       name: 'tram.jpg',
-      day: '2026-08-02',
+      day: 'Aug 2, 2026',
       place: 'Lisbon, Portugal',
       city: 'Lisbon',
       video: false,
     });
-    expect(markerCardLine(detail)).toBe('2026-08-02 · Lisbon, Portugal');
-    expect(markerRowLine(detail, 'Video')).toBe('2026-08-02 · Lisbon');
+    expect(markerCardLine(detail)).toBe('Aug 2, 2026 · Lisbon, Portugal');
+    expect(markerRowLine(detail, 'Video')).toBe('Aug 2, 2026 · Lisbon');
   });
 
   it("FL-987: names the place in the viewer's language, English where there is no translation", () => {
@@ -44,7 +44,7 @@ describe('map markers (FL-51)', () => {
   });
 
   it('keeps the recorded local day whatever the browser zone', () => {
-    expect(markerDetail(marker({ localDateTime: '2026-12-31T23:59:00.000Z' })).day).toBe('2026-12-31');
+    expect(markerDetail(marker({ localDateTime: '2026-12-31T23:59:00.000Z' })).day).toBe('Dec 31, 2026');
   });
 
   it('says nothing it does not know: no name, day or place', () => {
@@ -57,7 +57,7 @@ describe('map markers (FL-51)', () => {
 
   it('labels a video row and counts photos and videos', () => {
     const video = marker({ type: AssetTypeEnum.Video, city: null });
-    expect(markerRowLine(markerDetail(video), 'Video')).toBe('2026-08-02 · Video');
+    expect(markerRowLine(markerDetail(video), 'Video')).toBe('Aug 2, 2026 · Video');
     expect(pointCounts([marker(), video, marker()].map((item) => markerPoint(item)))).toEqual({
       items: 3,
       photos: 2,
