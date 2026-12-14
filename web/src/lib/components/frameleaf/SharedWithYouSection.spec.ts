@@ -99,7 +99,7 @@ describe('SharedWithYouSection', () => {
     sdkMock.getReceivedItemShares.mockResolvedValue({ link: null, items: [] });
     const album = albumFactory.build({ id: 'trip', albumName: 'Weekend trip', assetCount: 3 });
     const parent = albumFactory.build({ id: 'family', albumName: 'Family', assetCount: 0 });
-    render(SharedWithYouSection, { albums: [{ album }, { album: parent, inside: 3, total: 12 }] });
+    const { unmount } = render(SharedWithYouSection, { albums: [{ album }, { album: parent, inside: 3, total: 12 }] });
 
     await waitFor(() => expect(sdkMock.getReceivedItemShares).toHaveBeenCalled());
     await tick();
@@ -108,6 +108,7 @@ describe('SharedWithYouSection', () => {
     // an album of albums says what is in it, not that it is empty
     expect(list.getAllByRole('link', { name: /Family/ })[0].closest('li')).toHaveTextContent('3 albums · 12 items');
     expect(screen.queryByText(en.frameleaf_sharing.shared_with_you_empty)).toBeNull();
+    unmount();
     authManager.reset();
   });
 
