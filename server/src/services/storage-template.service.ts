@@ -1,12 +1,13 @@
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import handlebar from 'handlebars';
 import { DateTime } from 'luxon';
+import { type Stats, constants } from 'node:fs';
 import path from 'node:path';
 import sanitize from 'sanitize-filename';
 import type { ArgOf } from 'src/repositories/event.repository.js';
 import type { PendingAssetMove } from 'src/repositories/move.repository.js';
 import type { JobOf, StorageAsset } from 'src/types.js';
-import { StorageCore } from 'src/cores/storage.core.js';
+import { DisplacedFile, StorageCore } from 'src/cores/storage.core.js';
 import { OnEvent, OnJob } from 'src/decorators.js';
 import { ConfigTemplateStorageOptionDto } from 'src/dtos/config.dto.js';
 import { StorageMigrationStatusResponseDto } from 'src/dtos/queue.dto.js';
@@ -23,7 +24,10 @@ import {
 import { advanceJobProgress } from 'src/queue/context.js';
 import { BaseService } from 'src/services/base.service.js';
 import { getAssetFile } from 'src/utils/asset.util.js';
+import { fileIdentity } from 'src/utils/file-trash.js';
 import { getFilenameExtension, getLivePhotoMotionFilename } from 'src/utils/file.js';
+
+const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 
 const storageTokens = {
   secondOptions: ['s', 'ss', 'SSS'],
@@ -403,6 +407,7 @@ export class StorageTemplateService extends BaseService {
             pathType: AssetFileType.Sidecar,
             oldPath: sidecarPath,
             newPath: `${newPath}.xmp`,
+            displaces: await this.getFormerSidecar(asset, sidecarPath, `${newPath}.xmp`),
           });
           // an uploaded sidecar has its own upload/<user>/xx/yy folder
           if (sidecarMoved && sidecarPath !== `${newPath}.xmp`) {
@@ -416,6 +421,76 @@ export class StorageTemplateService extends BaseService {
         this.logger.error(`Problem applying storage template`, error?.stack, { id, oldPath, newPath });
       }
     });
+  }
+
+  /**
+   * FL-2140: before this release, replacing a sidecar linked the photo to a copy in the upload folder
+   * (`<asset>-<uuid>.xmp`) while its former sidecar stayed beside the photo and blocked this move. Such a photo is
+   * repaired here: the former sidecar gives way, and a copy of it stays in the upload folder as
+   * `<asset>-<uuid>.former.xmp`.
+   *
+   * The file beside the photo counts as the former sidecar only while the photo had a sidecar before this one, no
+   * other record names that file, and it was not written to since the replacement. Any other file is never replaced.
+   */
+  private async getFormerSidecar(
+    { id, ownerId }: StorageAsset,
+    sidecarPath: string,
+    target: string,
+  ): Promise<DisplacedFile | undefined> {
+    const { dir, name, ext } = path.parse(sidecarPath);
+    const isReplacement =
+      ext === '.xmp' &&
+      name.startsWith(`${id}-`) &&
+      UUID.test(name.slice(id.length + 1)) &&
+      path.resolve(dir) === path.resolve(StorageCore.getNestedFolder(StorageFolder.Upload, ownerId, id));
+    const own = isReplacement ? await this.assetRepository.getOwnSidecar(id, sidecarPath, target) : undefined;
+    if (!own || own.updatedAt <= own.createdAt) {
+      return;
+    }
+
+    const copy = path.join(dir, `${name}.former.xmp`);
+    let former: string | undefined;
+    let times: Stats | undefined;
+    return {
+      backUp: async () => {
+        try {
+          const before = await fileIdentity(this.storageRepository, target);
+          times = await this.storageRepository.stat(target);
+          if (!before || times.mtime >= own.updatedAt) {
+            this.logger.warn(`Keeping ${target}: it changed after the sidecar of asset ${id} was replaced`);
+            return false;
+          }
+          await this.storageRepository.copyFile(target, copy);
+          await this.storageRepository.utimes(copy, times.atime, times.mtime);
+          await this.storageRepository.syncFile(copy);
+          if ((await fileIdentity(this.storageRepository, target))?.key !== before.key) {
+            this.logger.warn(`Keeping ${target}: it changed while it was copied`);
+            await this.storageRepository.unlinkIfExists(copy);
+            return false;
+          }
+          former = before.key;
+          this.logger.log(`Replacing ${target}, the former sidecar of asset ${id}; a copy is kept at ${copy}`);
+          return true;
+        } catch (error) {
+          this.logger.warn(`Keeping ${target}: the former sidecar of asset ${id} could not be copied: ${error}`);
+          return false;
+        }
+      },
+      restore: async () => {
+        try {
+          const current = await fileIdentity(this.storageRepository, target);
+          if (current?.key !== former) {
+            // refused when a file is there: the copy stays then
+            await this.storageRepository.copyFile(copy, target, constants.COPYFILE_EXCL);
+            // the next attempt goes by its date
+            await this.storageRepository.utimes(target, times!.atime, times!.mtime);
+          }
+          await this.storageRepository.unlinkIfExists(copy);
+        } catch (error) {
+          this.logger.warn(`The former sidecar of asset ${id} stays at ${copy}: ${error}`);
+        }
+      },
+    };
   }
 
   /**

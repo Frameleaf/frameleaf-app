@@ -2574,6 +2574,27 @@ export class AssetRepository {
     return rows[0].named;
   }
   /**
+   * FL-2140: the asset's own sidecar row while it names `path`, or nothing when another record (another asset's
+   * original or any file row, or a physical file) names `target`, where a new sidecar would replace the file.
+   */
+  async getOwnSidecar(
+    assetId: string,
+    path: string,
+    target: string,
+    kysely: Kysely<DB> = this.db,
+  ): Promise<{ createdAt: Date; updatedAt: Date; isLibraryReadOnly: boolean } | undefined> {
+    const { rows } = await sql<{ createdAt: Date; updatedAt: Date; isLibraryReadOnly: boolean }>`
+      SELECT file."createdAt", file."updatedAt", coalesce(library."readOnly", false) AS "isLibraryReadOnly"
+      FROM public.asset_file file
+      JOIN public.asset ON asset.id = file."assetId"
+      LEFT JOIN public.library ON library.id = asset."libraryId"
+      WHERE file."assetId" = ${assetId}::uuid AND file.type = ${AssetFileType.Sidecar} AND NOT file."isEdited"
+        AND file.path = ${path}
+        AND NOT EXISTS (SELECT 1 FROM public.asset_file other WHERE other.path = ${target} AND other.id <> file.id)
+    `.execute(kysely);
+    return rows[0] && !(await this.isPathNamedByOthers(assetId, target, kysely)) ? rows[0] : undefined;
+  }
+  /**
    * Where the asset's row records a moved file, resolved the way a removal resolves it, and what else
    * names that path. Takes the asset row lock.
    */

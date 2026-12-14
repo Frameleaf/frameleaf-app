@@ -8,7 +8,8 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { chmod, copyFile, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import sanitize from 'sanitize-filename';
 import type { Transaction } from 'kysely';
@@ -55,8 +56,9 @@ import {
 import { AuthRequest } from 'src/middleware/auth.guard.js';
 import { HDR_ENCODED_INPUT_LIMIT } from 'src/queue/image-hdr.js';
 import { SharpResourceLimitError } from 'src/queue/sharp-protocol.js';
-import { AssetRepository } from 'src/repositories/asset.repository.js';
+import { AssetRepository, getStagedMovePath } from 'src/repositories/asset.repository.js';
 import { AssetOriginField } from 'src/repositories/partner-origin.repository.js';
+import { lockFilePath } from 'src/repositories/physical-file.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import { recordAssetEdit } from 'src/services/partner-copy.service.js';
 import { SHARED_LINK_FULL_MESSAGE, isGranted, requireUploadAccess, requireUploadsNotPaused } from 'src/utils/access.js';
@@ -84,7 +86,7 @@ import { getHiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import { isLockedPath, makeWorkDir, withPlainCopy } from 'src/utils/locked-read.js';
 import { getLockedOwnerId, getLockedVisibilityOptions } from 'src/utils/locked-visibility.js';
 import { isLockedRow } from 'src/utils/locked.js';
-import { LIBRARY_CARE_FOLDER } from 'src/utils/media-health-roots.js';
+import { LIBRARY_CARE_FOLDER, isPathWithin } from 'src/utils/media-health-roots.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 import { isOfficePreviewFile, withOfficePreview } from 'src/utils/office-preview.js';
 import {
@@ -603,7 +605,12 @@ export class AssetMediaService extends BaseService {
     await this.jobRepository.queue({ name: JobName.FileDelete, data: { files: [uploadPath] } });
   }
 
-  /** Upload policy and asset values shared by multipart and verified resumable publication. */
+  /**
+   * FL-939: attaches a sidecar to a photo, or replaces the one it has. A sidecar the photo has to itself is replaced
+   * where it is (FL-2140), so it stays beside the photo and later edits go to it. The storage move cannot do that:
+   * it never puts a sidecar onto another file. Otherwise (no sidecar yet, one in a read-only library or one another
+   * photo uses) the photo is linked to a new file in the upload folder, which the storage template files.
+   */
   async replaceSidecar(auth: AuthDto, id: string, data: Buffer, useFileValues: boolean): Promise<void> {
     if (auth.sharedLink) throw new ForbiddenException('Only the owner can replace a sidecar');
     const check = (asset: Awaited<ReturnType<AssetRepository['getById']>>) => {
@@ -621,7 +628,9 @@ export class AssetMediaService extends BaseService {
     const next = path.join(directory, `${id}-${randomUUID()}.xmp`);
     const backup = `${next}.bak`;
     await mkdir(directory, { recursive: true, mode: 0o700 });
-    await writeFile(next, data, { flag: 'wx', mode: 0o600 });
+    await writeFile(next, data, { flag: 'wx' });
+    let staged: string | null = null;
+    let placedAt: string | undefined;
     try {
       const tags = useFileValues ? await this.metadataRepository.readTags(next) : {};
       const properties: LockableProperty[] = [];
@@ -643,26 +652,112 @@ export class AssetMediaService extends BaseService {
 
       await this.databaseRepository.withAssetSidecarLock(id, async (tx) => {
         const assets = new AssetRepository(tx);
-        const asset = check(await assets.getById(id, { files: true }));
-        const { sidecarFile } = getAssetFiles(asset.files ?? []);
-        if (sidecarFile) await copyFile(sidecarFile.path, backup);
-        await assets.upsertFile({ assetId: id, path: next, type: AssetFileType.Sidecar }, tx);
+        let asset = check(await assets.getById(id, { files: true }));
+        let current = getAssetFiles(asset.files ?? []).sidecarFile?.path;
+        // a storage move holds this lock: once it is ours, the sidecar stays where its row says it is
+        for (let locked: string | undefined; current && current !== locked;) {
+          await lockFilePath(tx, current);
+          locked = current;
+          asset = check(await assets.getById(id, { files: true }));
+          current = getAssetFiles(asset.files ?? []).sidecarFile?.path;
+        }
+        if (current) await copyFile(current, backup);
+        if (current && (await this.canReplaceInPlace(asset, current, tx))) {
+          staged = await this.stageSidecar(next, current);
+        }
+        if (!staged) await assets.upsertFile({ assetId: id, path: next, type: AssetFileType.Sidecar }, tx);
         if (properties.length > 0) await assets.unlockProperties(id, properties, tx);
         await this.jobRepository.queueInTransaction(tx, {
           name: JobName.AssetExtractMetadata,
           data: { id, replacementSidecar: next },
         });
+        if (staged) {
+          // last, so anything that failed before it left the old sidecar in place
+          await rename(staged, current!);
+          placedAt = current;
+        }
       });
     } catch (error) {
+      if (staged) await rm(staged, { force: true });
+      const isRestored = !placedAt || (await this.putSidecarBack(id, data, backup));
       // Once published, a retry must never remove bytes the asset references.
       const current = await this.assetRepository.getById(id, { files: true });
       if (current && getAssetFiles(current.files ?? []).sidecarFile?.path !== next) {
-        await Promise.all([rm(next, { force: true }), rm(backup, { force: true })]);
+        await Promise.all([rm(next, { force: true }), ...(isRestored ? [rm(backup, { force: true })] : [])]);
+      }
+      throw error;
+    }
+    if (placedAt) await rm(next, { force: true });
+  }
+
+  /** FL-2140: whether the photo's sidecar at `sidecar` is its own to write over. */
+  private async canReplaceInPlace(
+    asset: { id: string; ownerId: string; originalPath: string; physicalOriginalFileId?: string | null },
+    sidecar: string,
+    tx: Transaction<DB>,
+  ): Promise<boolean> {
+    const own = await new AssetRepository(tx).getOwnSidecar(asset.id, sidecar, sidecar, tx);
+    if (!own) {
+      return false;
+    }
+    const { dir, name } = path.parse(asset.originalPath);
+    if (sidecar === `${asset.originalPath}.xmp` || sidecar === path.join(dir, `${name}.xmp`)) {
+      // beside an original kept for another photo, the sidecar is that photo's
+      return (
+        !own.isLibraryReadOnly &&
+        (!asset.physicalOriginalFileId ||
+          (await this.physicalFileRepository.isOriginalCanonical(asset.id, asset.physicalOriginalFileId, tx)))
+      );
+    }
+    return (
+      !own.isLibraryReadOnly ||
+      isPathWithin(StorageCore.getFolderLocation(StorageFolder.Upload, asset.ownerId), sidecar)
+    );
+  }
+
+  /** Copies the new sidecar beside the one it replaces, or returns null where that folder cannot be written. */
+  private async stageSidecar(next: string, sidecar: string): Promise<string | null> {
+    const staged = getStagedMovePath(sidecar, randomUUID());
+    try {
+      const { mode } = await stat(sidecar);
+      await copyFile(next, staged, constants.COPYFILE_EXCL);
+      await chmod(staged, mode & 0o777);
+      await this.storageRepository.syncFile(staged);
+      return staged;
+    } catch (error) {
+      await rm(staged, { force: true });
+      if (['EACCES', 'EPERM', 'EROFS'].includes((error as NodeJS.ErrnoException).code ?? '')) {
+        this.logger.warn(`Unable to replace ${sidecar} where it is: ${error}`);
+        return null;
       }
       throw error;
     }
   }
 
+  /** The change was not saved after the new sidecar was placed. Whether the old one is the photo's again. */
+  private async putSidecarBack(id: string, data: Buffer, backup: string): Promise<boolean> {
+    try {
+      return await this.databaseRepository.withAssetSidecarLock(id, async (tx) => {
+        const asset = await new AssetRepository(tx).getById(id, { files: true });
+        const sidecar = getAssetFiles(asset?.files ?? []).sidecarFile?.path;
+        if (!sidecar) return false;
+        await lockFilePath(tx, sidecar);
+        const staged = (await readFile(sidecar)).equals(data) ? await this.stageSidecar(backup, sidecar) : null;
+        if (!staged) {
+          // written to since, or its folder turned read-only: both versions stay
+          this.logger.warn(`Keeping ${sidecar}; the former sidecar of asset ${id} is at ${backup}`);
+          return false;
+        }
+        await rename(staged, sidecar);
+        return true;
+      });
+    } catch (error) {
+      this.logger.error(`Unable to put the former sidecar of asset ${id} back; it is kept at ${backup}: ${error}`);
+      return false;
+    }
+  }
+
+  /** Upload policy and asset values shared by multipart and verified resumable publication. */
   async prepareUploadAsset(auth: AuthDto, dto: AssetMediaCreateDto, file: UploadFile) {
     await this.requireAccess({
       auth,
