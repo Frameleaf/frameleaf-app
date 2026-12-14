@@ -621,12 +621,10 @@
   const results = $derived.by(() => {
     const found = searchSettings($t, searchable, query, isAdmin);
     // An area that opens straight on its one page (Users, Trash) is that page, listed once.
-    return found.filter(
-      (result) =>
-        result.section ||
-        !DIRECT_SECTION[result.area] ||
-        found.every((other) => other.area !== result.area || other.section !== DIRECT_SECTION[result.area]),
-    );
+    return found.filter((result) => {
+      const only = DIRECT_SECTION[result.area];
+      return result.section || !only || found.every((other) => other.area !== result.area || other.section !== only);
+    });
   });
 
   /** Settings pages (by section) holding unsaved changes of the settings draft. */
