@@ -4,13 +4,16 @@
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
+  import { confirmFrameleaf } from '$lib/frameleaf/confirm';
   import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
   import { locale } from '$lib/stores/preferences.store';
   import {
+    isHttpError,
     photographyContracts,
     photographyContractTemplates,
     photographyCreateContract,
     photographyCreateContractTemplate,
+    photographyDeleteContractTemplate,
     photographySendContract,
     photographyUpdateContractTemplate,
     photographyVoidContract,
@@ -161,6 +164,50 @@
       await reload();
     });
   }
+  async function voidContract(contract: PhotographyContractDto) {
+    const current = generation;
+    const confirmed = await confirmFrameleaf({
+      title: $t('frameleaf_clients_contract_void_title', {
+        values: { name: contract.name, client: contract.clientName },
+      }),
+      prompt: $t('frameleaf_clients_contract_void_body', { values: { client: contract.clientName } }),
+      confirmText: $t('frameleaf_clients_contract_void_confirm'),
+      danger: true,
+    });
+    if (confirmed && current === generation) {
+      changeContract(contract, 'void');
+    }
+  }
+  /** FL-2115: each contract holds its own copy of the text, so deleting the template it came from changes none of them. */
+  async function deleteTemplate(template: PhotographyContractTemplateDto) {
+    const current = generation;
+    const count = contracts?.items.filter(({ templateId }) => templateId === template.id).length ?? 0;
+    const prompt = [
+      count > 0 && $t('frameleaf_clients_contract_delete_template_used', { values: { count } }),
+      $t('frameleaf_clients_contract_delete_template_body'),
+    ]
+      .filter(Boolean)
+      .join(' ');
+    const confirmed = await confirmFrameleaf({
+      title: $t('frameleaf_clients_contract_delete_template_title', { values: { name: template.name } }),
+      prompt,
+      confirmText: $t('frameleaf_clients_contract_delete_template_confirm'),
+      danger: true,
+    });
+    if (confirmed && current === generation) {
+      await run(async () => {
+        try {
+          await photographyDeleteContractTemplate({ id: template.id });
+        } catch (error_) {
+          // 404: already deleted from another tab or device.
+          if (!isHttpError(error_) || error_.status !== 404) {
+            throw error_;
+          }
+        }
+        await reload();
+      });
+    }
+  }
 </script>
 
 <section class="contracts" aria-busy={busy}>
@@ -191,6 +238,7 @@
           </div>
           <Button disabled={busy} onclick={() => openEditor(template)}>{$t('edit')}</Button>
           <Button disabled={busy} onclick={() => openSend(template)}>{$t('frameleaf_clients_contract_send')}</Button>
+          <Button variant="danger" disabled={busy} onclick={() => deleteTemplate(template)}>{$t('delete')}</Button>
         </li>
       {/each}
     </ul>
@@ -217,7 +265,7 @@
                   ? $t('frameleaf_clients_contract_send')
                   : $t('frameleaf_clients_contract_resend')}</Button
               >
-              <Button variant="danger" disabled={busy} onclick={() => changeContract(contract, 'void')}
+              <Button variant="danger" disabled={busy} onclick={() => voidContract(contract)}
                 >{$t('frameleaf_clients_contract_void')}</Button
               >
             {/if}
