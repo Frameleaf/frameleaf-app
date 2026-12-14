@@ -420,7 +420,6 @@ describe('repeating work that failed', () => {
         safeToRetry: false,
         sensitive: false,
         deadlineMs: 60_000,
-        dedupKey: name + JSON.stringify(data),
       },
     ]);
     const [claim] = await store.claim(queue, worker);
