@@ -855,8 +855,8 @@
     await navigate(result.area, result.section);
     const address = page.url.href;
     const focused = document.activeElement;
-    // Someone who has gone on to another field by now keeps it.
-    const undisturbed = () => document.activeElement === focused || document.activeElement === document.body;
+    // Someone who has gone on to another field by now keeps it. A page's own heading takes the focus when it arrives.
+    const undisturbed = () => document.activeElement === focused || !!document.activeElement?.matches('h1, body');
     let tries = 0;
     while (result.setting && tries < 30 && chosen === latestResult && page.url.href === address && undisturbed()) {
       const found = settingLabelled(result.setting);

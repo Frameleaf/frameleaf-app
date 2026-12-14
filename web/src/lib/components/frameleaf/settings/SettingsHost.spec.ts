@@ -582,6 +582,25 @@ describe('the Command Center (FL-71)', () => {
       await vi.advanceTimersByTimeAsync(200);
       expect(row).toHaveFocus();
     });
+
+    it.each([
+      ['still opens the setting after the page’s own heading took the focus', 'h1', true],
+      ['leaves the focus in a field someone has gone on to', 'input', false],
+    ])('%s', async (_, tag, opened) => {
+      open('/user-settings?area=storage');
+      render(SettingsHost, { sections });
+      const body = await choose();
+      const late = document.createElement(tag);
+      late.tabIndex = -1;
+      body.append(late);
+      late.focus();
+      await vi.advanceTimersByTimeAsync(200);
+      const row = document.createElement('strong');
+      row.textContent = 'The address in links you share';
+      body.append(row);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(opened ? row : late).toHaveFocus();
+    });
   });
 
   it('names the page every account has in the review of a change to the server (FL-2124)', async () => {

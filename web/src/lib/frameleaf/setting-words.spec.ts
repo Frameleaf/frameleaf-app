@@ -295,7 +295,7 @@ describe('the page each Change history entry opens (FL-2124)', () => {
     add('backups/schedule', host, `$lib/components/frameleaf/backup/BackupSchedule.svelte`);
     add('backups/local', host, `$lib/components/frameleaf/backup/BackupLocalPage.svelte`);
     add('backups/cloud', host, `$lib/components/frameleaf/cloud/CloudBackupSection.svelte`);
-    add('utilities/computers', `${ROUTES}/sections/SectionBody.svelte`, './ComputersSection.svelte');
+    add('processing/computers', `${ROUTES}/sections/SectionBody.svelte`, './ComputersSection.svelte');
     add('utilities/phones', host, `$lib/components/frameleaf/settings/utilities/Phones.svelte`);
     return files;
   };
