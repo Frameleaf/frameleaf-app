@@ -68,6 +68,7 @@ import { boxIou, fractionBox, normalizedBox } from 'src/utils/face-anchor.js';
 import { rewriteThroughPlainCopy, withPlainCopy } from 'src/utils/locked-read.js';
 import { isLockedRow } from 'src/utils/locked.js';
 import { isUndecodableError } from 'src/utils/media-decode.js';
+import { isPathWithin } from 'src/utils/media-health-roots.js';
 import { detectMediaKinds } from 'src/utils/media-kinds.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 import { isFaceImportEnabled } from 'src/utils/misc.js';
@@ -1057,9 +1058,11 @@ export class MetadataService extends BaseService {
       : await this.assetJobRepository.getLockedPropertiesForMetadataExtraction(id, kysely);
 
     const { sidecarFile } = getAssetFiles(asset.files);
+    // FL-2140: a read-only library's photo keeps its sidecar in the upload folder once it has one there
     const sidecarPath =
-      !asset.libraryReadOnly &&
       sidecarFile?.path &&
+      (!asset.libraryReadOnly ||
+        isPathWithin(StorageCore.getFolderLocation(StorageFolder.Upload, asset.ownerId), sidecarFile.path)) &&
       (await this.canUseExistingSidecarPath(asset, sidecarFile.path, kysely))
         ? sidecarFile.path
         : await this.getSidecarWritePath(asset, kysely);
