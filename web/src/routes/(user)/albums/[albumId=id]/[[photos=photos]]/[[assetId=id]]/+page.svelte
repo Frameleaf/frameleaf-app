@@ -7,7 +7,6 @@
   import { scrollMemoryClearer } from '$lib/actions/scroll-memory';
   import ActivityPanel from '$lib/components/frameleaf/ActivityPanel.svelte';
   import AlbumFolderSections from '$lib/components/frameleaf/AlbumFolderSections.svelte';
-  import AlbumFoldersDialog from '$lib/components/frameleaf/AlbumFoldersDialog.svelte';
   import AlbumFolderStrip from '$lib/components/frameleaf/AlbumFolderStrip.svelte';
   import AlbumHeader from '$lib/components/frameleaf/AlbumHeader.svelte';
   import type AlbumCustomOrderView from '$lib/components/frameleaf/AlbumCustomOrderView.svelte';
@@ -1180,7 +1179,9 @@
 {/if}
 
 {#if foldersOpen && albumFolders}
-  <AlbumFoldersDialog {albumId} folders={albumFolders} bind:open={foldersOpen} onSaved={onFoldersSaved} />
+  {#await import('$lib/components/frameleaf/AlbumFoldersDialog.svelte') then { default: AlbumFoldersDialog }}
+    <AlbumFoldersDialog {albumId} folders={albumFolders} bind:open={foldersOpen} onSaved={onFoldersSaved} />
+  {/await}
 {/if}
 
 {#if downloadOpen}{#await import('$lib/components/frameleaf/BoardsDownloadDialog.svelte') then { default: BoardsDownloadDialog }}
