@@ -345,7 +345,8 @@ export class LegacyContactRepository {
 
   /**
    * Waiting claims whose wait has passed, and released claims whose partnership was never recorded. A claim whose
-   * first warning hasn't fully reached the owner (`notifiedAt` is null) is never due: its wait hasn't started.
+   * first warning hasn't gone out on every channel that is on (`notifiedAt` is null) is never due: its wait hasn't
+   * started. The email counts once it is queued; a later refusal by the mail server isn't known here.
    */
   getDueReleases(now: Date): Promise<LegacyClaim[]> {
     return this.db

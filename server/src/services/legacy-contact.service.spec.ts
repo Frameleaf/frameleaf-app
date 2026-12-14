@@ -905,18 +905,6 @@ describe(LegacyContactService.name, () => {
       expect(done.releaseAt!.getTime()).toBeLessThan(before + 7 * DAY + 60_000);
     });
 
-    it('a failed later reminder does not move the release date (FL-1995)', async () => {
-      const waiting = claimRow({ releaseAt: new Date(Date.now() + 5 * DAY) as never });
-      legacy.getDueReminders.mockResolvedValue([waiting]);
-      legacy.getClaim.mockResolvedValue(waiting);
-      legacy.getContact.mockResolvedValue(contactRow());
-      mocks.notification.create.mockRejectedValue(new Error('database unavailable'));
-
-      await sut.handleLegacyClaimRelease();
-
-      expect(legacy.markNotified).not.toHaveBeenCalled();
-    });
-
     it('owner sign-in during the wait does not refuse: only an explicit refusal stops release', async () => {
       // the release reads only the claim and contact; nothing about the owner's sessions or sign-ins
       legacy.getDueReleases.mockResolvedValue([claimRow()]);

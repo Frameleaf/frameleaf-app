@@ -438,8 +438,9 @@ export class LegacyContactService extends BaseService {
           ) {
             return;
           }
-          // FL-1995: the owner's time to refuse starts once the first warning has fully arrived, so each retry of it
-          // starts the wait again (a changed wait cancels the claim, so the contact's wait is the claim's)
+          // FL-1995: the owner's time to refuse starts once the first warning has gone out on every channel that
+          // is on (the email once queued), so each retry of it starts the wait again (a changed
+          // wait cancels the claim, so the contact's wait is the claim's)
           const releaseAt = current.notifiedAt ? undefined : new Date(Date.now() + contact.waitDays * DAY_MS);
           await this.notifyOwnerOfClaim(current, contact.contactName, true, locked, releaseAt);
         });

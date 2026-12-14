@@ -214,7 +214,7 @@ describe(LegacyContactService.name, () => {
 
       const warned = (await legacy.getClaim(claimId))!;
       expect(warned).toMatchObject({ outcome: LegacyClaimOutcome.Waiting, notifiedAt: expect.any(Date) });
-      expect(new Date(warned.releaseAt).getTime()).toBeGreaterThanOrEqual(new Date(failed.releaseAt).getTime());
+      expect(new Date(warned.releaseAt).getTime()).toBeGreaterThan(new Date(failed.releaseAt).getTime());
       await expect(
         ctx.get(PartnerRepository).get({ sharedById: ownerId, sharedWithId: contactId }),
       ).resolves.toBeUndefined();
