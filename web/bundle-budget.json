@@ -983,14 +983,15 @@
       }
     },
     {
-      "date": "2026-12-14",
-      "reason": "FL-1045: Flickr, WhatsApp and Telegram imports (with FL-1048): seven icons and one API call in the chunks every page shares, and the settings strings in eleven languages (the pages themselves load when opened)",
-      "raised": 27,
-      "bytes": 279514,
       "added": 0,
+      "bytes": 279514,
+      "date": "2026-12-14",
+      "raised": 27,
+      "reason": "FL-1045: Flickr, WhatsApp and Telegram imports (with FL-1048): seven icons and one API call in the chunks every page shares, and the settings strings in eleven languages (the pages themselves load when opened)",
       "removed": 0,
       "routes": {
         "/": 10312,
+        "/(user)/automations": 15270,
         "/admin": 10314,
         "/admin/jobs-status": 10313,
         "/admin/library-management/(list)": 10313,
@@ -1013,7 +1014,6 @@
         "/admin/users/[id]/edit": 10314,
         "/auth/onboarding": 10641,
         "/auth/register": 10546,
-        "/(user)/automations": 15270,
         "/link": 10315,
         "/studio/[id]": 10327,
         "messages/settings": 5833
