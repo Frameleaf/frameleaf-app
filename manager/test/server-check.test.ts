@@ -438,9 +438,9 @@ test('Unraid’s Docker tab: an unmapped templates folder is a warning; other ho
     f.state.dockerman = false;
     const missing = await f.operations.review(f.input);
     assert.equal(missing.ready, true);
-    assert.deepEqual(missing.checks.at(-1), { id: 'unraid', status: 'warning', code: 'dockerman_templates_unmapped' });
+    assert.deepEqual(missing.checks.find((check) => check.id === 'unraid'), { id: 'unraid', status: 'warning', code: 'dockerman_templates_unmapped' });
     f.state.dockerman = true;
-    assert.deepEqual((await f.operations.review(f.input)).checks.at(-1), { id: 'unraid', status: 'ok' });
+    assert.deepEqual((await f.operations.review(f.input)).checks.find((check) => check.id === 'unraid'), { id: 'unraid', status: 'ok' });
   } finally {
     delete process.env.MANAGER_PLATFORM;
     await f.cleanup();
@@ -456,7 +456,7 @@ test('Unraid found from its docker.cfg counts as Unraid when MANAGER_PLATFORM is
     const result = await f.operations.review(f.input);
     assert.equal(result.host, 'unraid');
     assert.equal(f.operations.checkHost(), 'unraid');
-    assert.deepEqual(result.checks.at(-1), { id: 'unraid', status: 'warning', code: 'dockerman_templates_unmapped' });
+    assert.deepEqual(result.checks.find((check) => check.id === 'unraid'), { id: 'unraid', status: 'warning', code: 'dockerman_templates_unmapped' });
     // An explicit platform still wins.
     process.env.MANAGER_PLATFORM = 'truenas';
     assert.equal(f.operations.checkHost(), 'truenas');

@@ -2,9 +2,11 @@
 // Shared release integrity check; NAS packaging also requires signed build provenance.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
+const os = require("node:os");
 const path = require("node:path");
+const { execFile } = require("node:child_process");
 const { createRequire } = require("node:module");
-const { isDeepStrictEqual } = require("node:util");
+const { isDeepStrictEqual, promisify } = require("node:util");
 const { load } = createRequire(
   path.resolve(__dirname, "../server/package.json"),
 )("js-yaml");
@@ -23,9 +25,51 @@ const {
   FORGEJO_SOURCE,
 } = require("./frameleaf-release.cjs");
 const FORGEJO_RUN = new RegExp(`^${FORGEJO_SOURCE}/actions/runs/[0-9]+$`);
+// One check is a few registry requests; a registry that stops answering must not hold the rest.
+const COSIGN_TIMEOUT = 60_000;
+const CHECKS_AT_ONCE = 4;
+/** Runs cosign without blocking; `cache` is where it keeps Sigstore's trust root (default ~/.sigstore). */
+const cosignRunner = (cache) => async (file, args) =>
+  (
+    await promisify(execFile)(file, args, {
+      encoding: "utf8",
+      maxBuffer: 16 * 1024 * 1024,
+      timeout: COSIGN_TIMEOUT,
+      env: { ...process.env, ...(cache && { TUF_ROOT: cache }) },
+    })
+  ).stdout;
+/**
+ * Runs every check, a few at a time, and starts no more after the first failure. cosign processes that share a
+ * trust root cache fail when they refresh it together, so each lane has its own.
+ */
+async function runChecks(checks, run) {
+  const caches =
+    !run && (await fs.mkdtemp(path.join(os.tmpdir(), "frameleaf-cosign-")));
+  const waiting = [...checks];
+  const lane = async (_, index) => {
+    const laneRun = run ?? cosignRunner(path.join(caches, String(index)));
+    while (waiting.length > 0)
+      try {
+        await waiting.shift()(laneRun);
+      } catch (error) {
+        waiting.length = 0;
+        throw error;
+      }
+  };
+  try {
+    // Every lane ends before its cache is removed.
+    const lanes = await Promise.allSettled(
+      Array.from({ length: CHECKS_AT_ONCE }, lane),
+    );
+    const failed = lanes.find(({ status }) => status === "rejected");
+    if (failed) throw failed.reason;
+  } finally {
+    if (caches) await fs.rm(caches, { recursive: true, force: true });
+  }
+}
 // FL-1885: mirror-release-images.sh copies every published image to Docker Hub under the same digest and
 // signs the copy with the same key. Release files keep naming GHCR (the verifier in Managers already
-// installed requires it); Manager downloads from Docker Hub when a release's copies verify there.
+// installed requires it); Manager downloads from Docker Hub when a release's copies are all there.
 const mirrored = (reference) =>
   reference.replace(/^ghcr\.io\/frameleaf\//, "docker.io/frameleaf/");
 function mirroredImages(images) {
@@ -143,30 +187,36 @@ async function verifyBundle(
     );
   if (authenticate) {
     const key = path.resolve(__dirname, "..", COSIGN_PUBLIC_KEY);
-    for (const image of manifest.images) {
+    const checks = manifest.images.flatMap((image) => {
       const canonical = `${image.image}@${image.digest}`;
       const reference = mirror ? mirrored(canonical) : canonical;
-      cosign(["verify", "--key", key, reference], run);
-      // The attestation is copied unchanged, so its subject is the GHCR name on either registry.
-      verifyAttestedPredicate(
-        reference,
-        ATTESTATION_TYPE,
-        manifest,
-        run,
-        image.image,
-      );
-    }
+      return [
+        (run) => cosign(["verify", "--key", key, reference], run),
+        // The attestation is copied unchanged, so its subject is the GHCR name on either registry.
+        (run) =>
+          verifyAttestedPredicate(
+            reference,
+            ATTESTATION_TYPE,
+            manifest,
+            run,
+            image.image,
+          ),
+      ];
+    });
     // The database is pinned by digest in the attested NAS manifest; this proves the copy is there to pull.
     if (mirror)
-      cosign(
-        [
-          "verify",
-          "--key",
-          key,
-          mirrored(nas.images.postgres).replace(/:[^/@]+(?=@)/, ""),
-        ],
-        run,
+      checks.push((run) =>
+        cosign(
+          [
+            "verify",
+            "--key",
+            key,
+            mirrored(nas.images.postgres).replace(/:[^/@]+(?=@)/, ""),
+          ],
+          run,
+        ),
       );
+    await runChecks(checks, run);
     const id = new RegExp(`^${SOURCE}/actions/runs/([0-9]+)$`).exec(
       manifest.buildRun,
     )?.[1];
@@ -189,24 +239,26 @@ async function verifyBundle(
   return manifest;
 }
 
-function verifyAttestedPredicate(
+async function verifyAttestedPredicate(
   reference,
   type,
   predicate,
-  run,
+  run = cosignRunner(),
   image = reference.split("@")[0],
 ) {
   const digest = reference.split("@")[1];
-  const envelopes = cosign(
-    [
-      "verify-attestation",
-      "--key",
-      path.resolve(__dirname, "..", COSIGN_PUBLIC_KEY),
-      "--type",
-      type,
-      reference,
-    ],
-    run,
+  const envelopes = (
+    await cosign(
+      [
+        "verify-attestation",
+        "--key",
+        path.resolve(__dirname, "..", COSIGN_PUBLIC_KEY),
+        "--type",
+        type,
+        reference,
+      ],
+      run,
+    )
   )
     .trim()
     .split("\n")
@@ -338,45 +390,98 @@ function verifyDatabaseImageChange(change, postgres) {
 }
 
 /**
- * FL-1885: what Manager installs from. Docker Hub when every image of the release verifies there, GHCR
- * otherwise (the mirror is still copying, the release predates it, or Docker Hub is unreachable or rate
- * limiting). The choice is kept beside the downloaded bundle, so checking the same download again names
- * the same images.
+ * Whether Docker Hub has every image of the release, by digest. HEAD requests do not use the 100 image requests an
+ * hour Docker Hub allows an address without an account; one that has none left is refused here too, and gets GHCR.
  */
-async function verifyForInstall(directory, tag, options = {}) {
+async function onDockerHub(references) {
+  const tokens = new Map();
+  const token = (repository) => {
+    if (!tokens.has(repository))
+      tokens.set(
+        repository,
+        fetch(
+          `https://auth.docker.io/token?service=registry.docker.io&scope=repository:${repository}:pull`,
+          { signal: AbortSignal.timeout(10_000) },
+        ).then(async (response) => (await response.json()).token),
+      );
+    return tokens.get(repository);
+  };
+  const found = await Promise.all(
+    references.map(async (reference) => {
+      const [, repository, digest] =
+        /^docker\.io\/([^:@]+)(?::[^@]+)?@(sha256:[a-f0-9]{64})$/.exec(
+          reference,
+        );
+      const response = await fetch(
+        `https://registry-1.docker.io/v2/${repository}/manifests/${digest}`,
+        {
+          method: "HEAD",
+          headers: {
+            Authorization: `Bearer ${await token(repository)}`,
+            Accept:
+              "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json",
+          },
+          signal: AbortSignal.timeout(10_000),
+        },
+      );
+      return response.ok;
+    }),
+  ).catch(() => [false]);
+  return found.every(Boolean);
+}
+
+/**
+ * FL-1885: what Manager installs from. Docker Hub when every image of the release is there, GHCR otherwise (the
+ * mirror is still copying, the release predates it, or Docker Hub is unreachable or rate limiting). Images are named
+ * by digest, so signatures verified on one registry hold for the same digests on the other: they are read from GHCR,
+ * because reading them from Docker Hub used up the allowance the download needs. Docker Hub's copies are verified
+ * only when GHCR can't answer. The choice is kept beside the downloaded bundle, so checking the same download again
+ * names the same images.
+ */
+async function verifyForInstall(
+  directory,
+  tag,
+  { available = onDockerHub, ...options } = {},
+) {
   const marker = path.join(directory, "registry");
   const read = await fs.readFile(marker, "utf8").catch(() => "");
   const kept = ["docker.io", "ghcr.io"].find((name) => name === read);
   let release;
   let onMirror = false;
-  if (kept !== "ghcr.io")
-    try {
-      release = await verifyBundle(directory, tag, {
-        ...options,
-        authenticate: true,
-        mirror: true,
-      });
-      onMirror = true;
-    } catch (error) {
-      // The message can quote the unverified download: one line, no control characters.
-      const reason = String(error?.message ?? error)
-        .replace(/[\u0000-\u001f\u007f-\u009f]/g, " ")
-        .slice(0, 300);
-      console.error(
-        `Release ${tag}: not verified on Docker Hub, checking GHCR (${reason})`,
-      );
-    }
-  release ??= await verifyBundle(directory, tag, {
-    ...options,
-    authenticate: true,
-  });
-  const registry = kept ?? (onMirror ? "docker.io" : "ghcr.io");
-  // Best effort: without it the next check of this download simply chooses again.
-  if (!kept)
-    await fs.writeFile(marker, registry, { mode: 0o600 }).catch(() => {});
+  try {
+    release = await verifyBundle(directory, tag, {
+      ...options,
+      authenticate: true,
+    });
+  } catch (error) {
+    // An installation on GHCR needs GHCR.
+    if (kept === "ghcr.io") throw error;
+    // The message can quote the unverified download: one line, no control characters.
+    const reason = String(error?.message ?? error)
+      .replace(/[\u0000-\u001f\u007f-\u009f]/g, " ")
+      .slice(0, 300);
+    console.error(
+      `Release ${tag}: not verified on GHCR, checking Docker Hub (${reason})`,
+    );
+    release = await verifyBundle(directory, tag, {
+      ...options,
+      authenticate: true,
+      mirror: true,
+    });
+    onMirror = true;
+  }
   const nas = JSON.parse(
     await fs.readFile(path.join(directory, "nas-manifest.json"), "utf8"),
   );
+  const copies = [
+    ...release.images.map((image) => `${image.image}@${image.digest}`),
+    nas.images.postgres,
+  ].map(mirrored);
+  const registry =
+    kept ?? (onMirror || (await available(copies)) ? "docker.io" : "ghcr.io");
+  // Best effort: without it the next check of this download simply chooses again.
+  if (!kept)
+    await fs.writeFile(marker, registry, { mode: 0o600 }).catch(() => {});
   if (registry === "docker.io") nas.images = mirroredImages(nas.images);
   return { release, nas };
 }

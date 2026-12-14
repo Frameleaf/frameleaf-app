@@ -71,7 +71,7 @@ async function verifyManagerRelease(file, { run, request = github } = {}) {
     manifest.architectures[1].runAttempt,
     manifest.architectures[0].runAttempt,
   );
-  cosign(
+  await cosign(
     [
       "verify",
       "--key",
@@ -80,7 +80,7 @@ async function verifyManagerRelease(file, { run, request = github } = {}) {
     ],
     run,
   );
-  verifyAttestedPredicate(manifest.image, TYPE, manifest, run);
+  await verifyAttestedPredicate(manifest.image, TYPE, manifest, run);
   if (manifest.installers !== undefined) validateInstallerBinding(manifest);
   return manifest;
 }

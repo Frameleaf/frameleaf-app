@@ -97,6 +97,22 @@ test('Manager acquires exactly the v3 release assets and uses the authenticated 
     assert.equal((await verifyBundle(bundle, tag, { authenticate: true, run, request })).tag, tag);
     assert.equal(authenticated.filter((x) => x === 'verify').length, VARIANTS.length);
     assert.equal(authenticated.filter((x) => x === 'verify-attestation').length, VARIANTS.length);
+    // The signature checks overlap, a few at a time, and one refusal fails the release.
+    let running = 0;
+    let most = 0;
+    const slow = async (binary: string, args: string[]) => {
+      most = Math.max(most, ++running);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      running--;
+      if (refused && args.at(-1) === refused) throw new Error('late refusal');
+      return run(binary, args);
+    };
+    let refused = '';
+    await verifyBundle(bundle, tag, { authenticate: true, run: slow, request });
+    assert.equal(most, 4);
+    const last = manifest.images.at(-1)!;
+    refused = `${last.image}@${last.digest}`;
+    await assert.rejects(verifyBundle(bundle, tag, { authenticate: true, run: slow, request }), /late refusal/);
     // FL-1885: a release whose images all verify on Docker Hub is installed from there, the database included.
     const copy = async (name: string) => {
       await cp(bundle, join(root, name), { recursive: true });
@@ -107,41 +123,61 @@ test('Manager acquires exactly the v3 release assets and uses the authenticated 
       seen.push(args.at(-1)!);
       return run(binary, args);
     };
-    const hubDown = (binary: string, args: string[]) => {
-      if (args.at(-1)!.startsWith('docker.io/')) throw new Error('toomanyrequests');
+    const ghcrDown = (binary: string, args: string[]) => {
+      if (args.at(-1)!.startsWith('ghcr.io/')) throw new Error('connection refused');
       return run(binary, args);
     };
+    const asked: string[][] = [];
+    const available = async (references: string[]) => {
+      asked.push(references);
+      return true;
+    };
+    const missing = async () => false;
     const onHub = await copy('on-hub');
-    const viaHub = await verifyForInstall(onHub, tag, { run: recorded, request });
+    const viaHub = await verifyForInstall(onHub, tag, { run: recorded, request, available });
     assert.equal(viaHub.release.tag, tag);
-    assert.equal(seen.length, 2 * VARIANTS.length + 1);
-    assert.equal(seen.every((reference) => reference.startsWith('docker.io/frameleaf/')), true);
-    assert.equal(seen.at(-1), `docker.io/frameleaf/frameleaf-postgres@${nas.images.postgres.split('@')[1]}`);
+    // Signatures are read from GHCR only: reading them from Docker Hub used up the allowance the download needs.
+    assert.equal(seen.length, 2 * VARIANTS.length);
+    assert.equal(seen.every((reference) => reference.startsWith('ghcr.io/frameleaf/')), true);
+    assert.equal(asked[0].length, VARIANTS.length + 1);
+    assert.equal(asked[0].every((reference) => reference.startsWith('docker.io/frameleaf/')), true);
+    assert.equal(asked[0].at(-1), nas.images.postgres.replace('ghcr.io/', 'docker.io/'));
     assert.deepEqual(viaHub.nas.images, mirroredImages(nas.images));
     assert.equal(viaHub.nas.images.server, nas.images.server.replace('ghcr.io/', 'docker.io/'));
     assert.equal(viaHub.nas.images.postgres, nas.images.postgres.replace('ghcr.io/', 'docker.io/'));
     assert.deepEqual(viaHub.nas.images.machineLearningVariantPlatforms, nas.images.machineLearningVariantPlatforms);
     // Checking the same download again names the same images, even while Docker Hub refuses.
-    assert.deepEqual((await verifyForInstall(onHub, tag, { run: hubDown, request })).nas.images, viaHub.nas.images);
-    // Not on Docker Hub (the mirror is still copying): GHCR, and it stays GHCR for this download.
+    assert.deepEqual((await verifyForInstall(onHub, tag, { run, request, available: missing })).nas.images, viaHub.nas.images);
+    // Not all on Docker Hub (the mirror is still copying): GHCR, and it stays GHCR for this download.
     const notYet = await copy('not-yet');
-    assert.deepEqual((await verifyForInstall(notYet, tag, { run: hubDown, request })).nas.images, nas.images);
-    seen.length = 0;
-    assert.deepEqual((await verifyForInstall(notYet, tag, { run: recorded, request })).nas.images, nas.images);
-    assert.equal(seen.every((reference) => reference.startsWith('ghcr.io/frameleaf/')), true);
-    // Only the database copy missing on Docker Hub: the whole release comes from GHCR.
+    assert.deepEqual((await verifyForInstall(notYet, tag, { run, request, available: missing })).nas.images, nas.images);
+    assert.deepEqual((await verifyForInstall(notYet, tag, { run, request, available })).nas.images, nas.images);
+    // GHCR unreachable: the copies on Docker Hub carry the same signatures, the database included.
+    assert.deepEqual((await verifyForInstall(await copy('ghcr-down'), tag, { run: ghcrDown, request, available: missing })).nas.images, viaHub.nas.images);
     const noDatabase = (binary: string, args: string[]) => {
       if (args.at(-1)!.startsWith('docker.io/frameleaf/frameleaf-postgres@')) throw new Error('manifest unknown');
-      return run(binary, args);
+      return ghcrDown(binary, args);
     };
-    assert.deepEqual((await verifyForInstall(await copy('no-database'), tag, { run: noDatabase, request })).nas.images, nas.images);
+    await assert.rejects(verifyForInstall(await copy('no-database'), tag, { run: noDatabase, request, available }), /manifest unknown/);
+    // Docker Hub is asked with HEAD requests, which its allowance does not count; a refusal means GHCR.
+    let hubStatus = 200;
+    const hub = t.mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
+      if (url.startsWith('https://auth.docker.io/')) return Response.json({ token: 'anonymous' });
+      assert.match(url, /^https:\/\/registry-1\.docker\.io\/v2\/frameleaf\/[a-z-]+\/manifests\/sha256:[a-f0-9]{64}$/);
+      assert.equal(init?.method, 'HEAD');
+      return new Response(null, { status: hubStatus });
+    });
+    assert.deepEqual((await verifyForInstall(await copy('asked'), tag, { run, request })).nas.images, viaHub.nas.images);
+    hubStatus = 429;
+    assert.deepEqual((await verifyForInstall(await copy('limited'), tag, { run, request })).nas.images, nas.images);
+    hub.mock.restore();
     // An installation already on GHCR keeps GHCR for its own release although Docker Hub now has it; junk is ignored.
     const installed = await copy('installed');
     await writeFile(join(installed, 'registry'), 'ghcr.io');
-    assert.deepEqual((await verifyForInstall(installed, tag, { run, request })).nas.images, nas.images);
+    assert.deepEqual((await verifyForInstall(installed, tag, { run, request, available })).nas.images, nas.images);
     const junk = await copy('junk');
     await writeFile(join(junk, 'registry'), 'evil.example\n');
-    assert.deepEqual((await verifyForInstall(junk, tag, { run, request })).nas.images, viaHub.nas.images);
+    assert.deepEqual((await verifyForInstall(junk, tag, { run, request, available })).nas.images, viaHub.nas.images);
     assert.equal(await readFile(join(junk, 'registry'), 'utf8'), 'docker.io');
     // On neither registry: refused.
     await assert.rejects(

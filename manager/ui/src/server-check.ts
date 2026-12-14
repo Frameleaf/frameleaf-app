@@ -73,9 +73,10 @@ export const checkOrder = (flow: 'install' | 'import' | 'adopt' | 'restore', con
   'port',
   ...(containers && flow !== 'restore' ? ['containers'] : []),
   'downloads',
-  'release',
   'memory',
   ...(host === 'unraid' ? ['unraid'] : []),
+  // Last: the slow one, and the list holds on its last row until Manager answers.
+  'release',
 ];
 
 export const CHECKING = { title: 'Checking this server', lead: 'Manager is only looking. Nothing is downloaded or changed.' };
