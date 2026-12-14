@@ -398,8 +398,8 @@ const withId = (
 /** FL-2114: `is:video` and `is:photo` are `type:video` and `type:photo`, the same chip the side panel's Type uses. */
 const isTypeAsType = (input: string) =>
   input.replaceAll(
-    /(^|\s)(-?)is:(photo|image|video)s?(?=\s|$)/gi,
-    (_match, lead: string, minus: string, type: string) => {
+    /(^|\s)(-?)is:("?)(photo|image|video)s?\3(?=\s|$)/gi,
+    (_match, lead: string, minus: string, _quote: string, type: string) => {
       return `${lead}${minus}type:${type.toLowerCase()}`;
     },
   );
