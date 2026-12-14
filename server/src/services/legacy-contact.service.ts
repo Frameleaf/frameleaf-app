@@ -422,7 +422,8 @@ export class LegacyContactService extends BaseService {
 
     const before = reminderCutoff(now);
     for (const claim of await this.legacyContactRepository.getDueReminders(before)) {
-      if (new Date(claim.releaseAt) <= now) {
+      // a first warning still being retried is sent however late: its claim can't be released before it arrives
+      if (claim.notifiedAt && new Date(claim.releaseAt) <= now) {
         continue;
       }
       try {
@@ -437,7 +438,11 @@ export class LegacyContactService extends BaseService {
           ) {
             return;
           }
-          await this.notifyOwnerOfClaim(current, contact.contactName, true, locked);
+          // FL-1995: the owner's time to refuse starts once the first warning has gone out on every channel that
+          // is on (the email once queued), so each retry of it starts the wait again (a changed
+          // wait cancels the claim, so the contact's wait is the claim's)
+          const releaseAt = current.notifiedAt ? undefined : new Date(Date.now() + contact.waitDays * DAY_MS);
+          await this.notifyOwnerOfClaim(current, contact.contactName, true, locked, releaseAt);
         });
       } catch (error) {
         this.logger.error(`Could not remind the owner of legacy claim ${claim.id}: ${error}`);
@@ -556,13 +561,14 @@ export class LegacyContactService extends BaseService {
   /**
    * The owner is warned of a claim. A round counts as sent (the next reminder is 3 days on) only once the in-app
    * notice and, when email is on, the email have both reached them (FL-1995); until then it stays due, and the next
-   * nightly run sends only the channel that hasn't arrived this round.
+   * nightly run sends only the channel that hasn't arrived this round. `movedTo` is a new release date, told and saved.
    */
   private async notifyOwnerOfClaim(
     claim: LegacyClaim,
     contactName: string,
     reminder: boolean,
     repository = this.legacyContactRepository,
+    movedTo?: Date,
   ) {
     // a channel already delivered since the last finished round isn't sent again, until its own 3 days are up: while
     // the other keeps failing, the one that works must go on reminding
@@ -577,15 +583,20 @@ export class LegacyContactService extends BaseService {
         claimId: claim.id,
         ownerId: claim.ownerId,
         args: { contactName },
-        releaseAt: new Date(claim.releaseAt),
+        releaseAt: movedTo ?? new Date(claim.releaseAt),
         email: reminder ? REMINDER_EMAIL : CLAIM_EMAIL,
       },
       skip,
     );
     // email that is off (no address, no mail server) doesn't hold the round open
     const round = (skip.app || sent.app) && (skip.email || sent.email !== false);
-    if (sent.app || sent.email || round) {
-      await repository.markNotified(claim.id, new Date(), { app: sent.app, email: sent.email === true, round });
+    if (sent.app || sent.email || round || movedTo) {
+      await repository.markNotified(claim.id, new Date(), {
+        app: sent.app,
+        email: sent.email === true,
+        round,
+        ...(movedTo && { releaseAt: movedTo }),
+      });
     }
   }
 

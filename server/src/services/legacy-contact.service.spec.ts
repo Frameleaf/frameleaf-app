@@ -881,6 +881,30 @@ describe(LegacyContactService.name, () => {
       });
     });
 
+    it.each([
+      { name: 'the retry arrives', fails: false },
+      { name: 'the retry fails again', fails: true },
+    ])('starts the wait again while the first warning has not arrived: $name (FL-1995)', async ({ fails }) => {
+      // asked for 9 days ago with a 7-day wait, and the owner was never told: long past the first release date
+      const waiting = claimRow({ releaseAt: new Date(Date.now() - 2 * DAY) as never, notifiedAt: null });
+      legacy.getDueReminders.mockResolvedValue([waiting]);
+      legacy.getClaim.mockResolvedValue(waiting);
+      legacy.getContact.mockResolvedValue(contactRow({ waitDays: 7 }));
+      if (fails) {
+        mocks.notification.create.mockRejectedValue(new Error('database unavailable'));
+      }
+      const before = Date.now();
+
+      await sut.handleLegacyClaimRelease();
+
+      expect(notifiedUsers()).toEqual([OWNER]);
+      expect(legacy.markNotified).toHaveBeenCalledTimes(1);
+      const done = legacy.markNotified.mock.calls[0][2];
+      expect(done).toMatchObject({ app: !fails, round: !fails });
+      expect(done.releaseAt!.getTime()).toBeGreaterThanOrEqual(before + 7 * DAY);
+      expect(done.releaseAt!.getTime()).toBeLessThan(before + 7 * DAY + 60_000);
+    });
+
     it('owner sign-in during the wait does not refuse: only an explicit refusal stops release', async () => {
       // the release reads only the claim and contact; nothing about the owner's sessions or sign-ins
       legacy.getDueReleases.mockResolvedValue([claimRow()]);

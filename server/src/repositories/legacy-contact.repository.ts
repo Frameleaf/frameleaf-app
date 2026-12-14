@@ -343,14 +343,22 @@ export class LegacyContactRepository {
       .executeTakeFirst();
   }
 
-  /** Waiting claims whose wait has passed, and released claims whose partnership was never recorded. */
+  /**
+   * Waiting claims whose wait has passed, and released claims whose partnership was never recorded. A claim whose
+   * first warning hasn't gone out on every channel that is on (`notifiedAt` is null) is never due: its wait hasn't
+   * started. The email counts once it is queued; a later refusal by the mail server isn't known here.
+   */
   getDueReleases(now: Date): Promise<LegacyClaim[]> {
     return this.db
       .selectFrom('legacy_claim')
       .selectAll()
       .where((eb) =>
         eb.or([
-          eb.and([eb('outcome', '=', LegacyClaimOutcome.Waiting), eb('releaseAt', '<=', now)]),
+          eb.and([
+            eb('outcome', '=', LegacyClaimOutcome.Waiting),
+            eb('releaseAt', '<=', now),
+            eb('notifiedAt', 'is not', null),
+          ]),
           eb.and([
             eb('outcome', '=', LegacyClaimOutcome.Released),
             eb('partnerStartedAt', 'is', null),
@@ -373,14 +381,22 @@ export class LegacyContactRepository {
       .execute();
   }
 
-  /** FL-1995: record what reached the owner; `notifiedAt` (the end of a reminder round) only when every channel did. */
-  async markNotified(id: string, at: Date, done: { app?: boolean; email?: boolean; round?: boolean }): Promise<void> {
+  /**
+   * FL-1995: record what reached the owner; `notifiedAt` (the end of a reminder round) only when every channel did.
+   * `releaseAt` moves the release date, while the first warning is still being retried.
+   */
+  async markNotified(
+    id: string,
+    at: Date,
+    done: { app?: boolean; email?: boolean; round?: boolean; releaseAt?: Date },
+  ): Promise<void> {
     await this.db
       .updateTable('legacy_claim')
       .set({
         ...(done.app && { appNotifiedAt: at }),
         ...(done.email && { emailNotifiedAt: at }),
         ...(done.round && { notifiedAt: at }),
+        ...(done.releaseAt && { releaseAt: done.releaseAt }),
       })
       .where('id', '=', id)
       .where('outcome', '=', LegacyClaimOutcome.Waiting)

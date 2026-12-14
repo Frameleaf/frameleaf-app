@@ -49,16 +49,20 @@ const setup = (db?: Kysely<DB>) => {
   return { ctx, sut, legacy };
 };
 
-/** An owner with an accepted contact, and that contact's claim on the library. */
+/** An owner with an accepted contact, and that contact's claim on the library, which the owner was warned of. */
 const withClaim = async (
   { ctx, legacy }: ReturnType<typeof setup>,
   releaseAt: Date,
+  warned = true,
 ): Promise<{ ownerId: string; contactId: string; claimId: string }> => {
   const { user: owner } = await ctx.newUser();
   const { user: contact } = await ctx.newUser();
   await legacy.setContact(owner.id, contact.id, 7);
   await legacy.accept(owner.id, contact.id);
   const claim = await legacy.createClaim({ ownerId: owner.id, contactId: contact.id, releaseAt });
+  if (warned) {
+    await legacy.markNotified(claim!.id, new Date(), { app: true, round: true });
+  }
   return { ownerId: owner.id, contactId: contact.id, claimId: claim!.id };
 };
 
@@ -185,6 +189,35 @@ describe(LegacyContactService.name, () => {
       }
       await expect(legacy.getClaim(refused.claimId)).resolves.toMatchObject({ outcome: LegacyClaimOutcome.Refused });
       await expect(legacy.getClaim(waiting.claimId)).resolves.toMatchObject({ outcome: LegacyClaimOutcome.Waiting });
+    });
+
+    it('never releases a claim its owner was not warned of: the late warning starts the wait again (FL-1995)', async () => {
+      const services = setup();
+      const { ctx, sut, legacy } = services;
+      const { ownerId, contactId, claimId } = await withClaim(services, new Date(Date.now() - DAY), false);
+      // the email fails the first night; the next night email is off, so the warning has fully arrived
+      const email = vi.spyOn(sut, 'getConfig').mockRejectedValue(new Error('configuration unavailable'));
+      const before = Date.now();
+
+      await sut.handleLegacyClaimRelease();
+
+      const failed = (await legacy.getClaim(claimId))!;
+      expect(failed).toMatchObject({
+        outcome: LegacyClaimOutcome.Waiting,
+        appNotifiedAt: expect.any(Date),
+        notifiedAt: null,
+      });
+      expect(new Date(failed.releaseAt).getTime()).toBeGreaterThanOrEqual(before + 7 * DAY);
+
+      email.mockResolvedValue({ notifications: { smtp: { enabled: false } } } as never);
+      await sut.handleLegacyClaimRelease();
+
+      const warned = (await legacy.getClaim(claimId))!;
+      expect(warned).toMatchObject({ outcome: LegacyClaimOutcome.Waiting, notifiedAt: expect.any(Date) });
+      expect(new Date(warned.releaseAt).getTime()).toBeGreaterThan(new Date(failed.releaseAt).getTime());
+      await expect(
+        ctx.get(PartnerRepository).get({ sharedById: ownerId, sharedWithId: contactId }),
+      ).resolves.toBeUndefined();
     });
 
     it('a refusal after release changes nothing', async () => {
