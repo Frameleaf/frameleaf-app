@@ -122,7 +122,11 @@ describe('PhotographyBookingTypes', () => {
       );
       expect(sdkMock.photographyUpdateBookingType).toHaveBeenCalledExactlyOnceWith({
         id: type.id,
-        photographyBookingTypeSaveDto: expect.objectContaining({ name: listed.name, price: listed.price, active: false }),
+        photographyBookingTypeSaveDto: expect.objectContaining({
+          name: listed.name,
+          price: listed.price,
+          active: false,
+        }),
       });
       const [{ photographyBookingTypeSaveDto: saved }] = sdkMock.photographyUpdateBookingType.mock.lastCall!;
       // The server refuses fields it did not ask for.
