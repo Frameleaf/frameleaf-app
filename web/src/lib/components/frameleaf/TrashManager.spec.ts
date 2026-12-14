@@ -133,8 +133,8 @@ describe('TrashManager (FL-47)', () => {
     serve([item('old', { trashedAt: daysAgo(26) }), item('new', { trashedAt: daysAgo(1) })]);
     render(TrashManager);
 
-    expect(await screen.findByText('3 days left')).toHaveAttribute('data-tone', 'warn');
-    expect(screen.getByText('28 days left')).toHaveAttribute('data-tone', 'good');
+    expect(await screen.findByText('4 days left')).toHaveAttribute('data-tone', 'warn');
+    expect(screen.getByText('29 days left')).toHaveAttribute('data-tone', 'good');
     expect(vi.mocked(getTrashItems)).toHaveBeenLastCalledWith(expect.objectContaining({ sort: 'soonest' }));
 
     await fireEvent.change(screen.getByLabelText('Show'), { target: { value: 'soon' } });

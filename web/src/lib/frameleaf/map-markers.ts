@@ -1,5 +1,5 @@
 import { AssetTypeEnum, type MapClusterResponseDto, type MapMarkerResponseDto } from '@frameleaf/sdk';
-import { captureDay } from '$lib/frameleaf/explore';
+import { captureDayLabel } from '$lib/frameleaf/explore';
 import type { MapArea } from '$lib/frameleaf/map-settings';
 import { placeNames } from '$lib/utils/place-names';
 
@@ -31,7 +31,7 @@ export const markerPlace = (
 
 export const markerDetail = (marker: MapMarkerResponseDto): MarkerDetail => ({
   name: marker.originalFileName?.trim() || null,
-  day: marker.localDateTime ? captureDay({ localDateTime: marker.localDateTime }) : null,
+  day: marker.localDateTime ? captureDayLabel({ localDateTime: marker.localDateTime }) : null,
   place: markerPlace(marker),
   city: placeNames(marker).city,
   video: marker.type === AssetTypeEnum.Video,

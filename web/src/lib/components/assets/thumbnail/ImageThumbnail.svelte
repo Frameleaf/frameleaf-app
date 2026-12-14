@@ -58,12 +58,13 @@
   const PENDING_RETRY_MS = 30_000;
   /**
    * FL-980: a library that makes previews when first viewed answers with a placeholder while it makes one.
-   * The tile is a plain square meanwhile and asks again after 1, 2, 4, 8, 16 and then every 30 seconds, eight
-   * times at most; scrolling back to it starts again.
+   * The tile is a plain square meanwhile and asks again after 1, 2, 4, 8, 16 and then every 30 seconds, for
+   * about 15 minutes; scrolling back to it starts again. The server calls a visitor's new photo "getting ready"
+   * for as long (`JUST_ADDED_MS`), so one that can't be shown ends up saying so (FL-2120).
    */
   const WAIT_FIRST_MS = 1000;
   const WAIT_MAX_MS = 30_000;
-  const WAIT_TRIES = 8;
+  const WAIT_TRIES = 35;
 
   let phase = $state<'loading' | 'loaded' | 'error'>('loading');
   let attempt = $state(0);

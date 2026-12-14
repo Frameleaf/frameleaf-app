@@ -576,7 +576,7 @@
     }
     if (summary?.published) {
       const due = summary.selectionDeadline
-        ? ` · ${$t('frameleaf_photography_selections_due', { values: { date: formatDate(new Date(summary.selectionDeadline), { year: 'numeric', month: 'numeric', day: 'numeric' }, $locale) } })}`
+        ? ` · ${$t('frameleaf_photography_selections_due', { values: { date: formatDate(new Date(summary.selectionDeadline), undefined, $locale) } })}`
         : '';
       return {
         label: `${$t('frameleaf_photography_next_waiting')}${due}`,

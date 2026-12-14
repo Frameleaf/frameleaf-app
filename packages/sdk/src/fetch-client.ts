@@ -45473,13 +45473,18 @@ export function getVisitedLandmarks(opts?: Oazapfts.RequestOpts) {
 /**
  * Get landmark icon
  */
-export function getLandmarkIcon({ id }: {
+export function getLandmarkIcon({ id, key, slug }: {
     id: string;
+    key?: string;
+    slug?: string;
 }, opts?: Oazapfts.RequestOpts) {
     return oazapfts.ok(oazapfts.fetchBlob<{
         status: 200;
         data: Blob;
-    }>(`/search/landmarks/${encodeURIComponent(id)}/icon`, {
+    }>(`/search/landmarks/${encodeURIComponent(id)}/icon${QS.query(QS.explode({
+        key,
+        slug
+    }))}`, {
         ...opts
     }));
 }

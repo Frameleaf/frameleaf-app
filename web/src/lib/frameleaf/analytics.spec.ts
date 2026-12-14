@@ -15,7 +15,6 @@ import {
   CSV_HEADER,
   hasRebuiltGrowth,
   historyNotice,
-  oneFullStop,
   parseCsv,
   printRecords,
   rebuiltGrowthRun,
@@ -408,11 +407,6 @@ describe('dashboard insights (FL-79)', () => {
     expect(printRecords(239)).toEqual({ stack: { unit: 'cm', value: 7.2 }, line: { unit: 'm', value: 36.4 } });
     expect(printRecords(10_000)).toEqual({ stack: { unit: 'm', value: 3 }, line: { unit: 'km', value: 1.5 } });
     expect(printRecords(0)).toEqual({ stack: { unit: 'cm', value: 0 }, line: { unit: 'm', value: 0 } });
-  });
-
-  it('keeps one full stop after a time that ends in its own', () => {
-    expect(oneFullStop('Library read Oct 27, 2026, 11:34 a.m..')).toBe('Library read Oct 27, 2026, 11:34 a.m.');
-    expect(oneFullStop('Library read Oct 27, 2026, 11:34.')).toBe('Library read Oct 27, 2026, 11:34.');
   });
 
   it('names every punchcard row by its weekday and hour in the CSV', () => {

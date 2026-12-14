@@ -36,7 +36,7 @@
     [
       item.type,
       item.date &&
-        formatDate(new Date(`${item.date}T12:00:00`), { month: 'short', day: 'numeric', year: 'numeric' }, $locale),
+        (formatDate(`${item.date}T00:00:00Z`, { dateStyle: 'medium', timeZone: 'UTC' }, $locale) || item.date),
     ]
       .filter(Boolean)
       .join(' · ');
