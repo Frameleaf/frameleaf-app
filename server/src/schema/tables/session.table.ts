@@ -1,4 +1,5 @@
 import {
+  BeforeUpdateTrigger,
   Column,
   CreateDateColumn,
   ForeignKeyColumn,
@@ -7,11 +8,18 @@ import {
   UpdateDateColumn,
 } from '@frameleaf/sql-tools';
 import type { Generated, Timestamp } from '@frameleaf/sql-tools';
-import { UpdateIdColumn, UpdatedAtTrigger } from 'src/decorators.js';
+import { UpdateIdColumn } from 'src/decorators.js';
+import { updated_at } from 'src/schema/functions.js';
 import { UserTable } from 'src/schema/tables/user.table.js';
 
 @Table({ name: 'session' })
-@UpdatedAtTrigger('session_updatedAt')
+// `updatedAt` is when the device was last used. Asking every device to sync again is not a use (FL-2103).
+@BeforeUpdateTrigger({
+  name: 'session_updatedAt',
+  scope: 'row',
+  function: updated_at,
+  when: 'OLD."isPendingSyncReset" IS NOT DISTINCT FROM NEW."isPendingSyncReset"',
+})
 export class SessionTable {
   @PrimaryGeneratedColumn()
   id!: Generated<string>;

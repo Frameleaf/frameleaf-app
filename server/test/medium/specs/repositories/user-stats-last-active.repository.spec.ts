@@ -69,12 +69,19 @@ it('marks partner copies of live photos so the server totals can count them once
   expect(await row(bob.id)).toMatchObject({ photos: 1, copyPhotos: 0, copyUsage: 0 });
 });
 
-// A server start locks every session of an account with Locked key files (SessionService.onBootstrap).
-// Only a session elevated right now is written; the others keep their updatedAt, so "Last active" does
-// not jump to the restart.
-it('locks only elevated sessions, leaving the others’ last activity alone', async () => {
+// A server start locks every session of an account with Locked key files (SessionService.onBootstrap), and
+// so does setting or changing the PIN (FL-2103). Only a session elevated right now is written; the others
+// keep their updatedAt, so "Last active" does not jump to the restart or the PIN change.
+it.each([
+  ['lockAll', (userId: string) => new SessionRepository(db).lockAll(userId)],
+  [
+    'a PIN change',
+    (userId: string) =>
+      new UserRepository(db).setPinCodeAndLockSessions(userId, { pinCode: null, password: null }, 'new-pin-hash'),
+  ],
+])('locks only elevated sessions, leaving the others’ last activity alone: %s', async (_name, lock) => {
   const { ctx } = newMediumService(BaseService, { database: db, real: [], mock: [LoggingRepository] });
-  const { user } = await ctx.newUser();
+  const { user } = await ctx.newUser({ password: null });
   const { session: locked } = await ctx.newSession({ userId: user.id });
   const { session: expired } = await ctx.newSession({ userId: user.id });
   const { session: elevated } = await ctx.newSession({ userId: user.id });
@@ -93,11 +100,32 @@ it('locks only elevated sessions, leaving the others’ last activity alone', as
     db.selectFrom('session').select(['id', 'updatedAt', 'pinExpiresAt']).where('userId', '=', user.id).execute();
   const before = new Map((await read()).map((row) => [row.id, row]));
 
-  await new SessionRepository(db).lockAll(user.id);
+  await lock(user.id);
 
   const after = new Map((await read()).map((row) => [row.id, row]));
   expect(after.get(elevated.id)!.pinExpiresAt).toBeNull();
+  expect(after.get(elevated.id)!.updatedAt).not.toEqual(before.get(elevated.id)!.updatedAt);
   for (const id of [locked.id, expired.id]) {
     expect(after.get(id)!.updatedAt).toEqual(before.get(id)!.updatedAt);
   }
+});
+
+// A change of the Locked rules asks every device to sync again. That is not a use of those devices (FL-2103).
+it('asks every session to sync again without touching their last activity', async () => {
+  const { ctx } = newMediumService(BaseService, { database: db, real: [], mock: [LoggingRepository] });
+  const { user } = await ctx.newUser();
+  const { session } = await ctx.newSession({ userId: user.id });
+  const read = () =>
+    db
+      .selectFrom('session')
+      .select(['updatedAt', 'isPendingSyncReset'])
+      .where('id', '=', session.id)
+      .executeTakeFirstOrThrow();
+  const before = await read();
+
+  const repository = new SessionRepository(db);
+  await repository.requestSyncResetForUser(user.id);
+  await repository.requestSyncResetForUser(user.id);
+
+  expect(await read()).toEqual({ updatedAt: before.updatedAt, isPendingSyncReset: true });
 });
