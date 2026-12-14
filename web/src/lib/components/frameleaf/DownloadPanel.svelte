@@ -24,13 +24,16 @@
    * Download panel (FL-45), ported from the prototype's `DownloadPanel` in
    * `design/frameleaf/template/src/UploadPanel.jsx:441-569` onto the real download manager. Every
    * download — a single photo, a selection, an album and each part of a split archive — shows here:
-   * it is prepared with progress and Cancel, then waits for Save; a failure stays as a row with
+   * it is prepared with progress and Cancel, then an archive waits for Save while one photo or video
+   * saves itself (FL-2112); a failure stays as a row with
    * Retry (the upload panel's "Retry failed", `UploadPanel.jsx:414-418`) and Dismiss. Rows of a
    * public share page are shown by its inline strip instead (`PublicDownloadStrip`).
    */
 
   const appTheme = $derived(themeManager.value === AppTheme.Dark ? 'dark' : 'light');
   const summary = $derived(downloadManager.summary);
+  /** FL-2112: one photo is no archive, so the note about them shows only beside a ZIP. */
+  const archives = $derived(downloadManager.panelRows.some(([, download]) => /\.zip$/i.test(download.name)));
 
   /** `UploadPanel.jsx:509-513`. */
   const title = $derived(
@@ -84,7 +87,9 @@
         <Icon icon={summary.active ? mdiProgressDownload : mdiDownloadOutline} size="20" aria-hidden="true" />
         <div class="fl-panel-head-text">
           <strong aria-live="polite">{title}</strong>
-          <span>{$t('frameleaf_transfer_downloads_hint')}</span>
+          {#if archives}
+            <span>{$t('frameleaf_transfer_downloads_hint')}</span>
+          {/if}
         </div>
         {#if !summary.active}
           <button

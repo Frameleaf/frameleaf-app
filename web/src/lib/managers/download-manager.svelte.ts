@@ -9,7 +9,8 @@ import { eventManager } from '$lib/managers/event-manager.svelte';
  * - `preparing`: the request is running. `progress` counts the bytes received against the size the
  *   server announced (the archive plan from `/download/info` or the response `Content-Length`).
  * - `ready`: the file waits for the person to press Save (`UploadPanel.jsx:494-507`); saving hands
- *   it to the browser and removes the row.
+ *   it to the browser and removes the row. One photo or video saves itself (`start`'s `saveFile`,
+ *   FL-2112): the person already pressed Download, and no archive has to be made first.
  * - `error`: the request failed. The row keeps its request so it can be retried.
  *
  * Only files up to `bufferLimit()` are fetched into this tab (buffered). A larger file is not
@@ -77,6 +78,9 @@ export interface DownloadState extends DownloadDetails {
   /** True while a ready row holds its file in this tab (lost if the tab closes before Save). */
   buffered: boolean;
 }
+
+/** Safari drops a second download started in the same tick. */
+const SAVE_GAP_MS = 500;
 
 const MiB = 1024 * 1024;
 
@@ -197,6 +201,9 @@ class DownloadManager {
   assets = new SvelteMap<string, DownloadState>();
 
   #tasks = new Map<string, DownloadTask>();
+  /** Rows that save themselves once ready, with what saves them. */
+  #savers = new Map<string, (file: Blob, name: string) => void>();
+  #lastSaveAt = 0;
   #controllers = new Map<string, AbortController>();
   #files = new Map<string, Blob | StreamedDownload>();
   #waiters = new Map<string, Waiter[]>();
@@ -269,9 +276,14 @@ class DownloadManager {
 
   /**
    * Adds a row in the preparing state and starts `task`. Returns the row's key.
-   * `details.name` is the file name the browser saves.
+   * `details.name` is the file name the browser saves. With `saveFile` the file is saved as soon as
+   * it is ready, also after a Retry; without it the row waits for Save.
    */
-  start(details: Partial<DownloadDetails> & { name: string }, task: DownloadTask): string {
+  start(
+    details: Partial<DownloadDetails> & { name: string },
+    task: DownloadTask,
+    saveFile?: (file: Blob, name: string) => void,
+  ): string {
     const key = nextKey();
     const assetIds = details.assetIds ?? [];
     this.assets.set(key, {
@@ -287,6 +299,9 @@ class DownloadManager {
       buffered: false,
     });
     this.#tasks.set(key, task);
+    if (saveFile) {
+      this.#savers.set(key, saveFile);
+    }
     void this.#run(key);
     return key;
   }
@@ -331,6 +346,7 @@ class DownloadManager {
     this.#controllers.get(key)?.abort();
     this.#controllers.delete(key);
     this.#tasks.delete(key);
+    this.#savers.delete(key);
     this.#files.delete(key);
     this.release(key);
     this.assets.delete(key);
@@ -348,6 +364,8 @@ class DownloadManager {
     }
     this.#controllers.clear();
     this.#tasks.clear();
+    this.#savers.clear();
+    this.#lastSaveAt = 0;
     this.#files.clear();
     this.#reserved.clear();
     this.#reservedTotal = 0;
@@ -409,6 +427,20 @@ class DownloadManager {
     }
   }
 
+  #saveWhenReady(key: string) {
+    const saveFile = this.#savers.get(key);
+    if (!saveFile) {
+      return;
+    }
+    // Measured from the last real save, so a late timer looks again instead of saving beside another one.
+    const wait = this.#lastSaveAt + SAVE_GAP_MS - Date.now();
+    if (wait > 0) {
+      setTimeout(() => this.#saveWhenReady(key), wait);
+    } else if (this.save(key, saveFile)) {
+      this.#lastSaveAt = Date.now();
+    }
+  }
+
   async #run(key: string) {
     const task = this.#tasks.get(key);
     if (!task) {
@@ -458,6 +490,7 @@ class DownloadManager {
         buffered,
       });
       this.#settle(key);
+      this.#saveWhenReady(key);
     } catch (error) {
       const download = current();
       if (!download || controller.signal.aborted) {

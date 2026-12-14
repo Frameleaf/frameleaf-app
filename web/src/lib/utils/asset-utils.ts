@@ -38,7 +38,7 @@ import {
 } from '$lib/managers/download-manager.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
 import type { TimelineAsset } from '$lib/managers/timeline-manager/types';
-import { downloadUrl, downloadUrlPost, getAssetMediaUrl } from '$lib/utils';
+import { downloadBlob, downloadUrl, downloadUrlPost, getAssetMediaUrl } from '$lib/utils';
 import { getByteUnitString } from '$lib/utils/byte-units';
 import { getFormatter } from '$lib/utils/i18n';
 import { navigate } from '$lib/utils/navigation';
@@ -357,7 +357,7 @@ export const downloadAssetFile = ({
           if ((edited || format || revisionId) && response.ok) {
             const extension = (
               {
-                'image/jpeg': 'jpeg',
+                'image/jpeg': 'jpg',
                 'image/png': 'png',
                 'image/webp': 'webp',
                 'image/avif': 'avif',
@@ -365,8 +365,15 @@ export const downloadAssetFile = ({
                 'image/heif': 'heif',
               } as Record<string, string>
             )[response.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase() ?? ''];
+            // FL-2112: a name that already fits keeps its own spelling (`IMG_1.JPG`, `IMG_1.jpeg`)
+            const own = filename
+              .match(/\.([^.]+)$/)?.[1]
+              .toLowerCase()
+              .replace('jpeg', 'jpg');
             if (extension) {
-              context.describe({ name: `${filename.replace(/\.[^.]+$/, '')}.${extension}` });
+              // also back to its own name: a Retry may follow an answer of another type
+              const fits = extension === own;
+              context.describe({ name: fits ? filename : `${filename.replace(/\.[^.]+$/, '')}.${extension}` });
             }
           }
           return response;
@@ -392,6 +399,7 @@ export const downloadAssetFile = ({
         ),
       }),
     ),
+    downloadBlob,
   );
 
 export function getFileSize(asset: AssetResponseDto, maxPrecision = 4): string {

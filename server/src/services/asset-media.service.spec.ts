@@ -2411,7 +2411,10 @@ describe(AssetMediaService.name, () => {
         try {
           expect(result.contentType).toBe(format === 'hdr-heic' ? 'image/heic' : 'image/jpeg');
           expect(result.cacheControl).toBe(CacheControl.PrivateWithoutCache);
-          expect(result.fileName).toContain('_still_');
+          // FL-2112: only an HDR copy says what it is
+          expect(result.fileName).toMatch(/\.(jpg|heic)$/);
+          expect(result.fileName!.includes('-HDR.')).toBe(format !== 'sdr-jpeg');
+          expect(result.fileName).not.toContain('_still');
           expect(mocks.media.exportPhotoStill).toHaveBeenCalledWith(
             asset.originalPath,
             result.path,

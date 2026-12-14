@@ -543,8 +543,8 @@ export const handleDownloadAsset = async (asset: AssetResponseDto, { edited }: {
     return;
   }
 
-  // FL-45 D-3: each file is its own row in the download panel, with progress, Cancel and Retry,
-  // and is saved from there (UploadPanel.jsx `DownloadPanel`).
+  // FL-45 D-3: each file is its own row in the download panel, with progress, Cancel and Retry.
+  // FL-2112: it is saved as soon as it is ready, without a second click.
   for (const { filename, id, size, revisionId, format } of assets) {
     downloadAssetFile({ id, filename, edited, size, ...(revisionId && { revisionId }), ...(format && { format }) });
   }
