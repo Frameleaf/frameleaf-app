@@ -3,7 +3,9 @@ import {
   AssetTypeEnum,
   getTrashItems,
   getTrashSummary,
+  LibraryScope,
   reviewTrash,
+  TrashBookmarkFilter,
   TrashReviewAction,
   type TrashItemResponseDto,
 } from '@frameleaf/sdk';
@@ -155,6 +157,30 @@ describe('TrashManager (FL-47)', () => {
     }
   });
 
+  it('with the Trash off, says which saved links are kept longer and until when (FL-2026)', async () => {
+    flags.value.trash = false;
+    const until = new Date(Date.now() + 20 * 86_400_000).toISOString();
+    const link = { ...item('cabins'), originalFileName: 'Quiet cabins', bookmark: { url: 'https://are.na/1' } };
+    serve([item('a'), link as never]);
+    vi.mocked(getTrashSummary).mockResolvedValue({
+      count: 1,
+      offline: 0,
+      bytes: 100,
+      pendingDeletion: 0,
+      bookmarks: { count: 1, nextGoesAt: until },
+    } as never);
+    try {
+      render(TrashManager);
+      expect(
+        await screen.findByText(/This item will be removed for good tonight\..*Saved links are kept until/),
+      ).toBeInTheDocument();
+      expect(await screen.findAllByText('Goes tonight')).toHaveLength(1);
+      expect(screen.getByText(/^Removed for good on/)).toBeInTheDocument();
+    } finally {
+      flags.value.trash = true;
+    }
+  });
+
   it('shows the empty trash once, with no controls that have nothing to act on', async () => {
     serve([]);
 
@@ -163,7 +189,9 @@ describe('TrashManager (FL-47)', () => {
     // FL-1412 (M13): the one empty-page pattern in place of the hero, with how long things wait.
     const title = await screen.findByRole('heading', { name: 'Trash is empty' });
     const empty = title.closest<HTMLElement>('[data-testid="frameleaf-empty-state"]')!;
-    expect(empty).toHaveTextContent('Deleted photos wait here for 30 days before they are removed for good.');
+    expect(empty).toHaveTextContent(
+      'Deleted photos, videos and saved links wait here for 30 days before they are removed for good.',
+    );
     expect(empty.querySelector('button, a')).toBeNull();
     expect(screen.getAllByTestId('frameleaf-empty-state')).toHaveLength(1);
     expect(screen.queryByText(en.frameleaf_trash_hero_empty_title)).toBeNull();
@@ -202,14 +230,14 @@ describe('TrashManager (FL-47)', () => {
 
     render(TrashManager);
     await fireEvent.click(await screen.findByLabelText('Select lake.jpg'));
-    await fireEvent.click(screen.getByRole('button', { name: 'Delete selected (1)' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Delete permanently (1)' }));
 
     await waitFor(() =>
       expect(reviewTrash).toHaveBeenCalledWith({ trashReviewDto: { action: TrashReviewAction.Delete, ids: ['lake'] } }),
     );
     // A few of the account's own selected items: the summary and the danger button confirm it, with
     // nothing to type (design review finding 74).
-    const confirm = await screen.findByRole('button', { name: 'Permanently delete 1 item' });
+    const confirm = await screen.findByRole('button', { name: 'Delete permanently' });
     expect(screen.queryByLabelText(en.frameleaf_trash_review_confirm_label)).toBeNull();
     expect(confirm).toBeEnabled();
     await fireEvent.click(confirm);
@@ -237,8 +265,8 @@ describe('TrashManager (FL-47)', () => {
 
     render(TrashManager);
     await fireEvent.click(await screen.findByLabelText('Select lake.jpg'));
-    await fireEvent.click(screen.getByRole('button', { name: 'Delete selected (1)' }));
-    await fireEvent.click(await screen.findByRole('button', { name: 'Permanently delete 1 item' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Delete permanently (1)' }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Delete permanently' }));
     await waitFor(() => expect(applyTrashReview).toHaveBeenCalled());
 
     // The server's account-local effect for this very deletion arrives over the socket first.
@@ -253,7 +281,7 @@ describe('TrashManager (FL-47)', () => {
     applied.resolve({ count: 1 });
 
     expect(await screen.findByText('Permanently deleted 1 item from your trash.')).toBeInTheDocument();
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Permanently delete 1 item' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete permanently' })).toBeNull());
   });
 
   it('says so when the trash changed after the review, and changes nothing', async () => {
@@ -273,7 +301,7 @@ describe('TrashManager (FL-47)', () => {
     await screen.findByText('lake.jpg');
     await fireEvent.click(screen.getByRole('button', { name: 'Empty Trash (1)' }));
     // Emptying the whole trash still asks for the count to be typed; capitals do not matter.
-    const confirm = await screen.findByRole('button', { name: 'Permanently delete 1 item' });
+    const confirm = await screen.findByRole('button', { name: 'Delete permanently' });
     expect(confirm).toBeDisabled();
     await fireEvent.input(await screen.findByLabelText(en.frameleaf_trash_review_confirm_label), {
       target: { value: 'delete 1' },
@@ -415,6 +443,143 @@ describe('TrashManager (FL-47)', () => {
     });
   });
 
+  describe('saved links (FL-2026)', () => {
+    const link = (id: string, overrides: Partial<NonNullable<TrashItemResponseDto['bookmark']>> = {}) =>
+      item(id, {
+        originalFileName: 'Quiet cabins',
+        type: AssetTypeEnum.Other,
+        fileSizeInByte: null,
+        bookmark: {
+          url: 'https://www.are.na/block/1',
+          previewAssetId: null,
+          libraryScope: LibraryScope.Design,
+          albumNames: ['Warm outdoors'],
+          ...overrides,
+        },
+      });
+    const serveWith = (photos: TrashItemResponseDto[], links: TrashItemResponseDto[]) => {
+      serve([...photos, ...links]);
+      vi.mocked(getTrashSummary).mockResolvedValue({
+        count: photos.length,
+        offline: 0,
+        bytes: photos.length * 2048,
+        pendingDeletion: 0,
+        nextGoesAt: null,
+        freesBytes: photos.length * 2048,
+        bookmarks: { count: links.length, nextGoesAt: null },
+      });
+      vi.mocked(reviewTrash).mockImplementation(({ trashReviewDto: dto }) => {
+        const bookmarkCount = dto.bookmarkIds?.length ?? (dto.includeBookmarks ? links.length : 0);
+        return Promise.resolve({
+          action: dto.action,
+          count: (dto.ids?.length ?? (dto.bookmarkIds ? 0 : photos.length)) + bookmarkCount,
+          bookmarkCount,
+          bytes: 0,
+          retainedOriginals: 0,
+          retainedBytes: 0,
+          names: [],
+          token: `${dto.action}-token`,
+        });
+      });
+    };
+
+    it('lists them beside photos with their site, and counts both', async () => {
+      serveWith([item('lake')], [link('cabins'), link('lookbook', { previewAssetId: 'picture' })]);
+      render(TrashManager);
+
+      expect(
+        await screen.findByRole('heading', { name: '1 photo or video and 2 saved links are in your Trash' }),
+      ).toBeInTheDocument();
+      expect(screen.getByText('3 of 3 items')).toBeInTheDocument();
+      expect(screen.getAllByText('are.na · Boards')).toHaveLength(2);
+      expect(screen.getAllByText('Saved link')).toHaveLength(2);
+      // the link's own picture, never a thumbnail asked for with the link's id
+      expect(screen.getAllByRole('img', { name: 'Quiet cabins' })).toHaveLength(1);
+      expect(screen.getByRole('img', { name: 'Quiet cabins' })).toHaveAttribute(
+        'src',
+        expect.stringContaining('/picture/'),
+      );
+      expect(getTrashItems).toHaveBeenLastCalledWith(
+        expect.objectContaining({ bookmarks: TrashBookmarkFilter.Include }),
+      );
+    });
+
+    it('narrows to saved links, and leaves them out of Photos', async () => {
+      serveWith([item('lake')], [link('cabins')]);
+      render(TrashManager);
+      await screen.findByText('lake.jpg');
+      await fireEvent.change(screen.getByLabelText('Show'), { target: { value: 'links' } });
+      await waitFor(() =>
+        expect(getTrashItems).toHaveBeenLastCalledWith(
+          expect.objectContaining({ bookmarks: TrashBookmarkFilter.Only }),
+        ),
+      );
+      await fireEvent.change(screen.getByLabelText('Show'), { target: { value: 'image' } });
+      await waitFor(() =>
+        expect(getTrashItems).toHaveBeenLastCalledWith(expect.objectContaining({ $type: AssetTypeEnum.Image })),
+      );
+      expect(vi.mocked(getTrashItems).mock.lastCall?.[0]).not.toHaveProperty('bookmarks');
+    });
+
+    it('says where a restored link went, and Undo moves it back', async () => {
+      serveWith([], [link('cabins')]);
+      vi.mocked(applyTrashReview).mockResolvedValue({ count: 1 });
+      render(TrashManager);
+      await fireEvent.click(await screen.findByRole('button', { name: 'Restore' }));
+
+      expect(await screen.findByText('“Quiet cabins” is back in Boards, in Warm outdoors.')).toBeInTheDocument();
+      expect(applyTrashReview).toHaveBeenLastCalledWith({
+        trashApplyDto: { action: TrashReviewAction.Restore, ids: [], bookmarkIds: ['cabins'], token: 'restore-token' },
+      });
+      await waitFor(() => expect(screen.getByRole('button', { name: en.undo })).toBeEnabled());
+      await fireEvent.click(screen.getByRole('button', { name: en.undo }));
+      await waitFor(() =>
+        expect(applyTrashReview).toHaveBeenLastCalledWith({
+          trashApplyDto: { action: TrashReviewAction.Trash, ids: [], bookmarkIds: ['cabins'], token: 'trash-token' },
+        }),
+      );
+    });
+
+    it('deletes chosen links and photos together, after saying what goes', async () => {
+      serveWith([item('lake')], [link('cabins')]);
+      vi.mocked(applyTrashReview).mockResolvedValue({ count: 2 });
+      render(TrashManager);
+      await fireEvent.click(await screen.findByLabelText('Select lake.jpg'));
+      await fireEvent.click(screen.getByLabelText('Select Quiet cabins'));
+      await fireEvent.click(screen.getByRole('button', { name: 'Delete permanently (2)' }));
+
+      expect(
+        await screen.findByRole('heading', { name: 'Remove 1 photo or video and 1 saved link for good?' }),
+      ).toBeInTheDocument();
+      expect(screen.getByText('This cannot be undone')).toBeInTheDocument();
+      expect(screen.getByText(/Notes and tags on saved links go too/)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Keep them' })).toBeInTheDocument();
+      expect(applyTrashReview).not.toHaveBeenCalled();
+      await fireEvent.click(screen.getByRole('button', { name: 'Delete permanently' }));
+      await waitFor(() =>
+        expect(applyTrashReview).toHaveBeenCalledWith({
+          trashApplyDto: {
+            action: TrashReviewAction.Delete,
+            ids: ['lake'],
+            bookmarkIds: ['cabins'],
+            token: 'delete-token',
+          },
+        }),
+      );
+    });
+
+    it('covers them in Empty Trash', async () => {
+      serveWith([item('lake')], [link('cabins')]);
+      render(TrashManager);
+      await fireEvent.click(await screen.findByRole('button', { name: 'Empty Trash (2)' }));
+      await waitFor(() =>
+        expect(reviewTrash).toHaveBeenCalledWith({
+          trashReviewDto: { action: TrashReviewAction.Empty, includeBookmarks: true },
+        }),
+      );
+    });
+  });
+
   it('lists a missing external original without offering to change it', async () => {
     serve([item('lake'), item('gone', { isOffline: true })]);
 
@@ -458,7 +623,7 @@ describe('TrashManager (FL-47)', () => {
 
       expect(await screen.findByText('fresh.jpg', {}, reload)).toBeInTheDocument();
       expect(getTrashItems).toHaveBeenCalledTimes(2);
-      expect(screen.getByRole('button', { name: 'Restore selected (1)' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Restore (1)' })).toBeEnabled();
       expect(screen.getByLabelText('Select lake.jpg')).toBeChecked();
     });
 
@@ -467,14 +632,14 @@ describe('TrashManager (FL-47)', () => {
       render(TrashManager);
       await fireEvent.click(await screen.findByLabelText('Select lake.jpg'));
       await fireEvent.click(screen.getByLabelText('Select camp.jpg'));
-      expect(screen.getByRole('button', { name: 'Restore selected (2)' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Restore (2)' })).toBeInTheDocument();
 
       serve([item('camp')]);
       server.restore(['lake']);
       flushSync();
 
       expect(screen.queryByText('lake.jpg')).toBeNull();
-      expect(screen.getByRole('button', { name: 'Restore selected (1)' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Restore (1)' })).toBeInTheDocument();
       expect(screen.getByLabelText('Select camp.jpg')).toBeChecked();
       await waitFor(() => expect(getTrashItems).toHaveBeenCalledTimes(2), reload);
     });
@@ -489,7 +654,7 @@ describe('TrashManager (FL-47)', () => {
       flushSync();
 
       expect(screen.queryByText('lake.jpg')).toBeNull();
-      expect(screen.getByRole('button', { name: 'Delete selected (0)' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Delete permanently (0)' })).toBeDisabled();
       expect(screen.queryByRole('button', { name: en.frameleaf_trash_clear_selection })).toBeNull();
       await waitFor(() => expect(getTrashItems).toHaveBeenCalledTimes(2), reload);
       expect(screen.getByText('camp.jpg')).toBeInTheDocument();
@@ -505,7 +670,7 @@ describe('TrashManager (FL-47)', () => {
       server.trash(['elsewhere']);
 
       await waitFor(() => expect(screen.queryByText('lake.jpg')).toBeNull(), reload);
-      expect(screen.getByRole('button', { name: 'Restore selected (0)' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Restore (0)' })).toBeDisabled();
       expect(screen.queryByRole('button', { name: en.frameleaf_trash_clear_selection })).toBeNull();
     });
   });
@@ -525,7 +690,7 @@ describe('TrashManager (FL-47)', () => {
 
       expect(screen.queryByText('vault.jpg')).toBeNull();
       expect(screen.getByText('lake.jpg')).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Restore selected (0)' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Restore (0)' })).toBeDisabled();
       expect(getTrashItems).toHaveBeenCalledTimes(2);
 
       answer({ items: [item('lake')], total: 1, nextPage: null });
@@ -545,7 +710,7 @@ describe('TrashManager (FL-47)', () => {
       expect(await screen.findByText('vault.jpg')).toBeInTheDocument();
       expect(getTrashItems).toHaveBeenCalledTimes(2);
       expect(screen.getByLabelText('Select lake.jpg')).not.toBeChecked();
-      expect(screen.getByRole('button', { name: 'Restore selected (0)' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Restore (0)' })).toBeDisabled();
     });
   });
 
@@ -582,7 +747,7 @@ describe('TrashManager (FL-47)', () => {
 
       // Select all still selects all 400 items even though only 24 articles are mounted.
       await fireEvent.click(screen.getByLabelText('Select all'));
-      expect(screen.getByRole('button', { name: 'Restore selected (400)' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Restore (400)' })).toBeEnabled();
 
       // Scrolling down shifts the mounted window while keeping the DOM count bounded.
       vi.spyOn(globalThis, 'scrollY', 'get').mockReturnValue(50 * 256);

@@ -1,4 +1,9 @@
-import { AssetTypeEnum, type TrashItemResponseDto, type TrashReviewResponseDto } from '@frameleaf/sdk';
+import {
+  AssetTypeEnum,
+  TrashBookmarkFilter,
+  type TrashItemResponseDto,
+  type TrashReviewResponseDto,
+} from '@frameleaf/sdk';
 import type { Translations } from 'svelte-i18n';
 import { filmstripPlaceholder } from '$lib/frameleaf/viewer-filmstrip';
 import type { TimelineAsset } from '$lib/managers/timeline-manager/types';
@@ -20,8 +25,8 @@ export const TRASH_MAX_PAGE_SIZE = 1000;
 /** Upper bound on one selection, matching the server's limit for one reviewed change. */
 export const TRASH_SELECTION_LIMIT = 50_000;
 
-/** `soon`: only what is removed for good in the next week (FL-519). */
-export type TrashMediaFilter = 'all' | 'soon' | 'image' | 'video';
+/** `soon`: only what is removed for good in the next week (FL-519). `links`: only saved links (FL-2026). */
+export type TrashMediaFilter = 'all' | 'soon' | 'image' | 'video' | 'links';
 
 /** "Going in the next 7 days": the window the Show filter narrows to, and the days marked on an item. */
 export const TRASH_SOON_DAYS = 7;
@@ -56,6 +61,21 @@ export const trashTypeFilter = (media: TrashMediaFilter): AssetTypeEnum | undefi
   }
   return undefined;
 };
+
+/** FL-2026: the page shows saved links, so it asks for them beside everything else, or alone. */
+export const trashBookmarkFilter = (media: TrashMediaFilter): TrashBookmarkFilter | undefined => {
+  if (media === 'links') {
+    return TrashBookmarkFilter.Only;
+  }
+  return trashTypeFilter(media) ? undefined : TrashBookmarkFilter.Include;
+};
+
+/** A chosen set as the server takes it: photos, videos and files by asset id, saved links by theirs. */
+export type TrashTargets = { ids: string[]; bookmarkIds: string[] };
+export const trashTargets = (rows: readonly Pick<TrashItemResponseDto, 'id' | 'bookmark'>[]): TrashTargets => ({
+  ids: rows.filter((row) => !row.bookmark).map((row) => row.id),
+  bookmarkIds: rows.filter((row) => row.bookmark).map((row) => row.id),
+});
 
 /** The phrase that unlocks permanent deletion: `DELETE 12`, as in the template. */
 export const deleteConfirmationPhrase = (count: number) => `DELETE ${count}`;

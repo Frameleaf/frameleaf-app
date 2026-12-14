@@ -25137,8 +25137,12 @@ export type UtilityActivityResponseDto = {
 };
 export type TrashApplyDto = {
     action: TrashReviewAction;
+    /** FL-2026: the chosen saved links, for trash, restore and delete. Ignored by restore-all and empty. */
+    bookmarkIds?: string[];
     /** The chosen items, for trash, restore and delete. Ignored by restore-all and empty. */
     ids?: string[];
+    /** FL-2026: restore-all and empty also cover the saved links in the trash. Without it they are left alone. */
+    includeBookmarks?: boolean;
     /** The utility the change was made from. A move to the trash or a restore from Large files is kept in its activity history. */
     source?: UtilityActivityTool;
     /** The token returned by the review */
@@ -25148,16 +25152,27 @@ export type TrashResponseDto = {
     /** Number of items in trash */
     count: number;
 };
+export type TrashItemBookmarkDto = {
+    /** The first collections the link goes back to when it is restored */
+    albumNames: string[];
+    libraryScope: LibraryScope;
+    /** The picture on the link’s card, when this session may see it */
+    previewAssetId: string | null;
+    /** The saved address */
+    url: string;
+};
 export type TrashItemResponseDto = {
+    /** FL-2026: set when this is a saved link and not an asset; only listed when asked for with `bookmarks` */
+    bookmark?: TrashItemBookmarkDto;
     /** Size of the original, in bytes, when known */
     fileSizeInByte: number | null;
-    /** Asset ID */
+    /** Asset ID, or the bookmark ID of a saved link */
     id: string;
     /** Locked media; only listed for its owner in an unlocked session */
     isLocked: boolean;
     /** The library scan found this external original missing and manages it; trash actions do not change it */
     isOffline: boolean;
-    /** Original file name */
+    /** Original file name, or the title of a saved link */
     originalFileName: string;
     /** When the item was moved to the trash */
     trashedAt: string | null;
@@ -25172,14 +25187,20 @@ export type TrashItemsResponseDto = {
 };
 export type TrashReviewDto = {
     action: TrashReviewAction;
+    /** FL-2026: the chosen saved links, for trash, restore and delete. Ignored by restore-all and empty. */
+    bookmarkIds?: string[];
     /** The chosen items, for trash, restore and delete. Ignored by restore-all and empty. */
     ids?: string[];
+    /** FL-2026: restore-all and empty also cover the saved links in the trash. Without it they are left alone. */
+    includeBookmarks?: boolean;
 };
 export type TrashReviewResponseDto = {
     action: TrashReviewAction;
+    /** FL-2026: of those, saved links, when the review covers them */
+    bookmarkCount?: number;
     /** Combined size of their originals, in bytes */
     bytes: number;
-    /** Items the action will change */
+    /** Items the action will change, saved links included */
     count: number;
     /** The first file names, alphabetically */
     names: string[];
@@ -25190,7 +25211,15 @@ export type TrashReviewResponseDto = {
     /** Fingerprint of the reviewed set; apply refuses when the set has changed */
     token: string;
 };
+export type TrashBookmarkSummaryDto = {
+    /** Saved links in your trash this session can see */
+    count: number;
+    /** When the next saved link is removed for good, or null with none */
+    nextGoesAt: string | null;
+};
 export type TrashSummaryResponseDto = {
+    /** FL-2026: saved links, counted apart from the items above. Left out without access to bookmarks */
+    bookmarks?: TrashBookmarkSummaryDto;
     /** Combined size of their originals, in bytes. Not the space deleting them frees. */
     bytes: number;
     /** Items in your trash this session can see */
@@ -28742,6 +28771,7 @@ export type TrashEveryoneQueryDto = {
     days?: number;
 };
 export type TrashItemsDto = {
+    bookmarks?: TrashBookmarkFilter;
     /** Only items removed for good within this many days (FL-519). With the trash off, every item goes tonight */
     goingWithinDays?: number;
     /** Page number, from 1 */
@@ -49741,7 +49771,8 @@ export function emptyTrash(opts?: Oazapfts.RequestOpts) {
 /**
  * List trash items
  */
-export function getTrashItems({ goingWithinDays, page, query, size, sort, $type }: {
+export function getTrashItems({ bookmarks, goingWithinDays, page, query, size, sort, $type }: {
+    bookmarks?: TrashBookmarkFilter;
     goingWithinDays?: number;
     page?: number;
     query?: string;
@@ -49753,6 +49784,7 @@ export function getTrashItems({ goingWithinDays, page, query, size, sort, $type 
         status: 200;
         data: TrashItemsResponseDto;
     }>(`/trash/items${QS.query(QS.explode({
+        bookmarks,
         goingWithinDays,
         page,
         query,
@@ -56703,6 +56735,10 @@ export enum TrashReviewAction {
     RestoreAll = "restore-all",
     Delete = "delete",
     Empty = "empty"
+}
+export enum TrashBookmarkFilter {
+    Include = "include",
+    Only = "only"
 }
 export enum TrashItemSort {
     Soonest = "soonest",

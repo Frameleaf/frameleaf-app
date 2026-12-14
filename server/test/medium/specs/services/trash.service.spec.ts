@@ -334,6 +334,7 @@ describe(TrashService.name, () => {
       // FL-539: nothing goes for good next and emptying frees nothing, so neither the hidden part
       // nor the other account's item counts toward the hero
       await expect(sut.getSummary(factory.auth({ user }))).resolves.toEqual({
+        bookmarks: { count: 0, nextGoesAt: null },
         count: 0,
         offline: 0,
         bytes: 0,

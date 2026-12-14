@@ -24,6 +24,8 @@
    */
 
   let items = $state.raw<TrashItemResponseDto[]>([]);
+  /** What the viewer can open: a saved link (FL-2026) is listed on the page but has no full view. */
+  const viewable = $derived(items.filter((item) => !item.bookmark));
   let neighbours = $state<{ nextAsset?: AssetResponseDto; previousAsset?: AssetResponseDto }>({});
 
   // The open item comes from the address, as for the utilities (FL-69).
@@ -57,9 +59,9 @@
   // The viewer's next and previous items are the trash page's own neighbours of the open item.
   $effect(() => {
     const current = assetViewerManager.isViewing ? assetViewerManager.asset : undefined;
-    const index = current ? items.findIndex((item) => item.id === current.id) : -1;
-    const nextId = index === -1 ? undefined : items[index + 1]?.id;
-    const previousId = index > 0 ? items[index - 1]?.id : undefined;
+    const index = current ? viewable.findIndex((item) => item.id === current.id) : -1;
+    const nextId = index === -1 ? undefined : viewable[index + 1]?.id;
+    const previousId = index > 0 ? viewable[index - 1]?.id : undefined;
     neighbours = {};
 
     let cancelled = false;
@@ -78,7 +80,7 @@
   // V-17: the trash viewer's filmstrip is the page's own list, in the order the trash shows it.
   const filmstripAssets = $derived(
     assetViewerManager.isViewing && authManager.authenticated
-      ? items.map((item) => trashFilmstripAsset(item, authManager.user.id))
+      ? viewable.map((item) => trashFilmstripAsset(item, authManager.user.id))
       : [],
   );
 
@@ -95,7 +97,7 @@
     handledHere.add(assetId);
     // A second delete or restore can land before the neighbour lookup for this item finishes; look
     // the neighbours up directly then, instead of closing the viewer on an empty lookup.
-    const { nextAsset, previousAsset } = await resolveTrashNeighbours(items, assetId, neighbours, loadAsset);
+    const { nextAsset, previousAsset } = await resolveTrashNeighbours(viewable, assetId, neighbours, loadAsset);
     items = items.filter((item) => item.id !== assetId);
     if (!(await navigateToAsset(nextAsset)) && !(await navigateToAsset(previousAsset))) {
       closeViewer();
@@ -124,7 +126,7 @@
       return;
     }
     const known = neighbours;
-    for (const id of survivingTrashNeighbours(items, current.id, known, ids)) {
+    for (const id of survivingTrashNeighbours(viewable, current.id, known, ids)) {
       const candidate =
         [known.nextAsset, known.previousAsset].find((asset) => asset?.id === id) ?? (await loadAsset(id));
       if (await navigateToAsset(candidate)) {
@@ -145,7 +147,7 @@
     <Portal target="body">
       <AssetViewer
         {cursor}
-        showNavigation={items.length > 1}
+        showNavigation={viewable.length > 1}
         {filmstripAssets}
         {preAction}
         {onAction}

@@ -74,7 +74,7 @@ export const visible = (auth: AuthDto) => sql<boolean>`
         )
       )
   ))`;
-const owned = (auth: AuthDto) => sql<boolean>`bookmark."ownerId" = ${auth.user.id}::uuid
+export const owned = (auth: AuthDto) => sql<boolean>`bookmark."ownerId" = ${auth.user.id}::uuid
   and ${!auth.sharedLink} and ${visible(auth)}`;
 
 const albumReadable = (auth: AuthDto, albumId: string | Expression<unknown>) => sql<boolean>`exists (

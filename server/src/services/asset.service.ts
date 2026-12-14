@@ -96,7 +96,7 @@ import { batched, findOrFail, isNsfwHidingEnabled } from 'src/utils/misc.js';
 import { deriveIsNsfwFromMetadata } from 'src/utils/nsfw.js';
 import { OriginalLocationPolicy, getOriginalLocationPolicy } from 'src/utils/partner-location.js';
 import { transformOcrBoundingBox } from 'src/utils/transform.js';
-import { TrashReviewAction } from 'src/utils/trash-review.js';
+import { TrashReviewAction, bookmarksHeldUntil } from 'src/utils/trash-review.js';
 
 /** FL-647: assets a bulk read loads at once, so one request cannot hold every database connection. */
 const ASSET_INFO_READ_CONCURRENCY = 8;
@@ -1397,6 +1397,17 @@ export class AssetService extends BaseService {
         assets.map(({ id, isOffline }) => ({ name: JobName.AssetDelete, data: { id, deleteOnDisk: !isOffline } })),
       );
       advanceJobProgress(assets.length);
+    }
+
+    // FL-2026: saved links wait in the trash for the same number of days. With the Trash off that is none,
+    // so links trashed before this release first get time to be seen.
+    const linksHeldUntil = bookmarksHeldUntil(await this.trashRepository.startBookmarkClock());
+    if (config.trash.enabled || linksHeldUntil.getTime() <= Date.now()) {
+      const links = await this.trashRepository.deleteExpiredBookmarks(trashedBefore);
+      if (links > 0) {
+        this.logger.log(`Permanently deleted ${links} saved link(s) from the trash`);
+        advanceJobProgress(links);
+      }
     }
 
     // FL-39: video versions whose asset is gone (left behind while fork writes were disabled, or

@@ -34,12 +34,22 @@ order by
 
 -- TrashRepository.countTrashedBefore
 select
-  count(*) as "count"
-from
-  "asset"
-where
-  "status" = $1
-  and "deletedAt" < $2
+  (
+    select
+      count(*) as "count"
+    from
+      "asset"
+    where
+      "status" = $1
+      and "deletedAt" < $2
+  ) + (
+    select
+      count(*) as "count"
+    from
+      "bookmark"
+    where
+      "deletedAt" < $3
+  ) as "count"
 
 -- TrashRepository.countAddedSince
 select

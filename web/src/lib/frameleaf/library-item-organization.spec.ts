@@ -6,6 +6,7 @@ import {
   ownsLibrarySelection,
   rateLibraryItems,
   setLibraryItemsScope,
+  restoreLibraryItems,
   trashLibraryItems,
 } from './library-item-organization';
 
@@ -112,9 +113,34 @@ describe('Boards selection changes', () => {
   });
 
   it('moves both kinds to the trash', async () => {
-    await trashLibraryItems(owned, keys, 'owner', () => true);
+    const moved = await trashLibraryItems(owned, keys, 'owner', () => true);
     expect(sdkMock.deleteAssets).toHaveBeenCalledWith({ assetBulkDeleteDto: { ids: ['file'] } });
     expect(sdkMock.trashBookmark).toHaveBeenCalledWith({ id: 'link' });
+    // FL-2026: Undo brings back exactly what moved
+    await restoreLibraryItems(moved);
+    expect(sdkMock.restoreAssets).toHaveBeenCalledExactlyOnceWith({ bulkIdsDto: { ids: ['file'] } });
+    expect(sdkMock.restoreBookmark).toHaveBeenCalledExactlyOnceWith({ id: 'link' });
+  });
+
+  it('moves and undoes what it can when one item fails (FL-2026)', async () => {
+    const links = ['one', 'two', 'three'].map((id) => ({
+      kind: LibraryBookmarkItemKind.Bookmark,
+      bookmark: { id, ownerId: 'owner' },
+    })) as LibraryItemDto[];
+    const linkKeys = ['bookmark:one', 'bookmark:two', 'bookmark:three'];
+    sdkMock.trashBookmark.mockImplementation(({ id }) =>
+      id === 'two' ? Promise.reject(new Error('no')) : (Promise.resolve() as never),
+    );
+    const moved = await trashLibraryItems(links, linkKeys, 'owner', () => true);
+    expect(moved).toEqual({ assets: [], bookmarks: ['one', 'three'], failed: true });
+
+    sdkMock.restoreBookmark.mockRejectedValueOnce(new Error('gone'));
+    await expect(restoreLibraryItems(moved)).rejects.toThrow('gone');
+    expect(sdkMock.restoreBookmark.mock.calls.map(([{ id }]) => id)).toEqual(['one', 'three']);
+
+    sdkMock.trashBookmark.mockRejectedValue(new Error('offline'));
+    await expect(trashLibraryItems(links, linkKeys, 'owner', () => true)).rejects.toThrow('offline');
+    sdkMock.trashBookmark.mockReset();
   });
 
   it("refuses to change someone else's item", async () => {

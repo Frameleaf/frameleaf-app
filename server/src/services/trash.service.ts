@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
 import { DateTime } from 'luxon';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { DuplicateUndoClaim } from 'src/repositories/duplicate-undo-authority.js';
@@ -8,6 +8,7 @@ import { OnEvent, OnJob } from 'src/decorators.js';
 import { BulkIdsDto } from 'src/dtos/asset-ids.response.dto.js';
 import {
   TrashApplyDto,
+  TrashBookmarkFilter,
   TrashEveryoneQueryDto,
   TrashEveryoneResponseDto,
   TrashItemSort,
@@ -22,19 +23,24 @@ import {
   UtilityActivityResponseDto,
   UtilityActivityTool,
 } from 'src/dtos/trash.dto.js';
-import { AssetStatus, JobName, JobStatus, Permission, QueueName } from 'src/enum.js';
+import { AssetStatus, FrameleafWorker, JobName, JobStatus, Permission, QueueName } from 'src/enum.js';
 import { advanceJobProgress } from 'src/queue/context.js';
 import { AlbumOriginField } from 'src/repositories/partner-origin.repository.js';
 import { BaseService } from 'src/services/base.service.js';
+import { isGranted } from 'src/utils/access.js';
 import { getHiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import { getLockedOwnerId } from 'src/utils/locked.js';
 import { batched } from 'src/utils/misc.js';
 import {
   TRASH_ACTIONS_WITH_IDS,
+  TRASH_REVIEW_NAME_LIMIT,
   TrashReviewAction,
+  bookmarkName,
+  bookmarksHeldUntil,
   summarizeTrashReview,
   toByteCount,
   trashReviewToken,
+  trashReviewTokenWithBookmarks,
   trashSearchTerms,
 } from 'src/utils/trash-review.js';
 
@@ -56,6 +62,19 @@ export class TrashService extends BaseService {
     };
   }
 
+  /** FL-2026: saved links are their owner's, and an API key needs its own bookmark permission for them. */
+  private mayUseBookmarks(auth: AuthDto, permission: Permission) {
+    return (
+      !auth.sharedLink && (!auth.apiKey || isGranted({ requested: [permission], current: auth.apiKey.permissions }))
+    );
+  }
+
+  private requireBookmarks(auth: AuthDto, permission: Permission) {
+    if (!this.mayUseBookmarks(auth, permission)) {
+      throw new ForbiddenException(`Missing required permission: ${permission}`);
+    }
+  }
+
   /**
    * FL-539: also when the next item goes for good (the oldest one, `trash.days` after it was
    * deleted; tonight with the Trash off), and the space emptying the Trash frees: the originals no
@@ -65,15 +84,33 @@ export class TrashService extends BaseService {
     const scope = this.scopeOf(auth);
     const { oldestDeletedAt, ...summary } = await this.trashRepository.getSummary(auth.user.id, scope);
     const { trash } = await this.getConfig({ withCache: true });
-    let nextGoesAt: string | null = null;
-    if (oldestDeletedAt) {
-      nextGoesAt = trash.enabled
-        ? new Date(oldestDeletedAt.getTime() + trash.days * 86_400_000).toISOString()
-        : DateTime.now().endOf('day').toJSDate().toISOString();
-    }
+    const goesAt = (oldest: Date | null) =>
+      oldest &&
+      (trash.enabled
+        ? new Date(oldest.getTime() + trash.days * 86_400_000)
+        : DateTime.now().endOf('day').toJSDate()
+      ).toISOString();
+    const nextGoesAt = goesAt(oldestDeletedAt);
     const freesBytes =
       summary.count > 0 ? await this.trashRepository.getFreedBytes(auth.user.id, TrashReviewAction.Empty, scope) : 0;
-    return { ...summary, nextGoesAt, freesBytes };
+    if (!this.mayUseBookmarks(auth, Permission.BookmarkRead)) {
+      return { ...summary, nextGoesAt, freesBytes };
+    }
+    const bookmarks = await this.trashRepository.getBookmarkSummary(auth);
+    const bookmarksGoAt = goesAt(bookmarks.oldestDeletedAt);
+    const heldUntil = bookmarksGoAt && !trash.enabled && (await this.bookmarksHeld());
+    return {
+      ...summary,
+      nextGoesAt,
+      freesBytes,
+      bookmarks: { count: bookmarks.count, nextGoesAt: heldUntil ? heldUntil.toISOString() : bookmarksGoAt },
+    };
+  }
+
+  /** FL-2026: with the Trash off, until when saved links are still kept; null once they go like the rest. */
+  private async bookmarksHeld(): Promise<Date | null> {
+    const until = bookmarksHeldUntil(await this.trashRepository.startBookmarkClock());
+    return until.getTime() > Date.now() ? until : null;
   }
 
   /**
@@ -84,7 +121,8 @@ export class TrashService extends BaseService {
     const config = await this.getConfig({ withCache: false });
     const days = dto.days ?? (config.trash.enabled ? config.trash.days : 0);
     const before = DateTime.now().minus({ days }).toJSDate();
-    const rows = await this.trashRepository.getEveryone(before);
+    const holdBookmarks = dto.days === undefined && !config.trash.enabled && !!(await this.bookmarksHeld());
+    const rows = await this.trashRepository.getEveryone(before, holdBookmarks);
     const accounts = rows.map((row) => ({
       userId: row.userId,
       name: row.name,
@@ -119,18 +157,42 @@ export class TrashService extends BaseService {
     return new Date(Date.now() + (withinDays - trash.days) * 86_400_000);
   }
 
+  /** FL-2026: whether the Trash is off and saved links are still kept for longer than `withinDays`. */
+  private async keptPast(withinDays: number | undefined): Promise<boolean> {
+    if (withinDays === undefined || (await this.getConfig({ withCache: true })).trash.enabled) {
+      return false;
+    }
+    const until = await this.bookmarksHeld();
+    return !!until && until.getTime() > Date.now() + withinDays * 86_400_000;
+  }
+
   async getItems(auth: AuthDto, dto: TrashItemsDto): Promise<TrashItemsResponseDto> {
     const page = dto.page ?? 1;
     const size = dto.size ?? 200;
+    if (dto.bookmarks) {
+      this.requireBookmarks(auth, Permission.BookmarkRead);
+    }
+    // a link is neither a photo nor a video, and with the Trash off it may be kept past the days asked for
+    const withBookmarks = !!dto.bookmarks && !dto.type && !(await this.keptPast(dto.goingWithinDays));
+    if (dto.bookmarks === TrashBookmarkFilter.Only && !withBookmarks) {
+      return { items: [], total: 0, nextPage: null };
+    }
     const { items, hasNextPage, total } = await this.trashRepository.getItems(auth.user.id, {
       ...this.scopeOf(auth),
       terms: trashSearchTerms(dto.query),
       type: dto.type,
+      ...(withBookmarks && { bookmarks: { auth, only: dto.bookmarks === TrashBookmarkFilter.Only } }),
       deletedBefore: await this.goingBy(dto.goingWithinDays),
       order: dto.sort ?? TrashItemSort.Recent,
       page,
       size,
     });
+
+    const previewIds = items.flatMap(({ bookmark }) => (bookmark?.previewAssetId ? [bookmark.previewAssetId] : []));
+    const previews =
+      previewIds.length > 0
+        ? await this.checkAccess({ auth, permission: Permission.AssetRead, ids: previewIds })
+        : new Set<string>();
 
     return {
       items: items.map((item) => ({
@@ -142,6 +204,15 @@ export class TrashService extends BaseService {
         isLocked: !!item.isLocked,
         // only the library scan's missing originals; one the owner trashed is an ordinary trash item
         isOffline: !!item.isOffline && item.status === AssetStatus.Active,
+        ...(item.bookmark && {
+          bookmark: {
+            ...item.bookmark,
+            previewAssetId:
+              item.bookmark.previewAssetId && previews.has(item.bookmark.previewAssetId)
+                ? item.bookmark.previewAssetId
+                : null,
+          },
+        }),
       })),
       total,
       nextPage: hasNextPage ? String(page + 1) : null,
@@ -152,18 +223,36 @@ export class TrashService extends BaseService {
    * The ids an action names, or undefined for the actions over the whole visible trash. Chosen ids
    * are checked like any other asset change: owned by the caller, Locked only when unlocked.
    */
-  private async chosenIds(auth: AuthDto, action: TrashReviewAction, ids: string[] | undefined) {
+  private async chosenIds(auth: AuthDto, action: TrashReviewAction, ids: string[] | undefined, bookmarks: number) {
     if (!TRASH_ACTIONS_WITH_IDS.has(action)) {
       return;
     }
 
     const unique = [...new Set(ids)];
-    if (unique.length === 0) {
+    if (unique.length === 0 && bookmarks === 0) {
       throw new BadRequestException('Choose at least one item');
     }
 
-    await this.requireAccess({ auth, permission: Permission.AssetDelete, ids: unique });
+    if (unique.length > 0) {
+      await this.requireAccess({ auth, permission: Permission.AssetDelete, ids: unique });
+    }
     return unique;
+  }
+
+  /**
+   * FL-2026: the saved links an action covers, or undefined for none. A client says it shows them:
+   * it names the chosen ones, or sets `includeBookmarks` for the whole trash. One that does neither
+   * never removes a link it did not show.
+   */
+  private chosenBookmarks(auth: AuthDto, dto: TrashReviewDto): { ids?: string[] } | undefined {
+    const chosen = TRASH_ACTIONS_WITH_IDS.has(dto.action);
+    const ids = [...new Set(dto.bookmarkIds)];
+    if (chosen ? ids.length === 0 : !dto.includeBookmarks) {
+      return;
+    }
+    const restoring = dto.action === TrashReviewAction.Restore || dto.action === TrashReviewAction.RestoreAll;
+    this.requireBookmarks(auth, restoring ? Permission.BookmarkUpdate : Permission.BookmarkDelete);
+    return chosen ? { ids } : {};
   }
 
   /**
@@ -187,20 +276,31 @@ export class TrashService extends BaseService {
    */
   async review(auth: AuthDto, dto: TrashReviewDto): Promise<TrashReviewResponseDto> {
     await this.requireTrashFor(dto.action);
-    const ids = await this.chosenIds(auth, dto.action, dto.ids);
+    const bookmarks = this.chosenBookmarks(auth, dto);
+    const ids = await this.chosenIds(auth, dto.action, dto.ids, bookmarks?.ids?.length ?? 0);
     const rows = await this.trashRepository.getReviewRows(auth.user.id, dto.action, ids, this.scopeOf(auth));
+    const links = bookmarks ? await this.trashRepository.getReviewBookmarks(auth, dto.action, bookmarks.ids) : [];
 
-    if (ids && rows.length !== ids.length) {
+    if ((ids && rows.length !== ids.length) || (bookmarks?.ids && links.length !== bookmarks.ids.length)) {
       throw new BadRequestException(UNAVAILABLE_MESSAGE);
     }
-    if (rows.length === 0) {
+    if (rows.length + links.length === 0) {
       throw new BadRequestException('Your trash is already empty');
     }
 
+    const summary = summarizeTrashReview(rows);
+    if (!bookmarks) {
+      return { action: dto.action, ...summary, token: trashReviewToken(auth.user.id, dto.action, rows) };
+    }
     return {
       action: dto.action,
-      ...summarizeTrashReview(rows),
-      token: trashReviewToken(auth.user.id, dto.action, rows),
+      ...summary,
+      count: rows.length + links.length,
+      bookmarkCount: links.length,
+      names: [...rows.map((row) => row.originalFileName), ...links.map((link) => bookmarkName(link))]
+        .sort((a, b) => a.localeCompare(b))
+        .slice(0, TRASH_REVIEW_NAME_LIMIT),
+      token: trashReviewTokenWithBookmarks(auth.user.id, dto.action, rows, links),
     };
   }
 
@@ -212,20 +312,34 @@ export class TrashService extends BaseService {
    */
   async apply(auth: AuthDto, dto: TrashApplyDto): Promise<TrashResponseDto> {
     await this.requireTrashFor(dto.action);
-    const ids = await this.chosenIds(auth, dto.action, dto.ids);
+    const bookmarks = this.chosenBookmarks(auth, dto);
+    const ids = await this.chosenIds(auth, dto.action, dto.ids, bookmarks?.ids?.length ?? 0);
     let sequenced: string[] = [];
+    let changedBookmarks: string[] = [];
     const changed = await this.trashRepository.applyReviewed(
       auth.user.id,
       dto.action,
       ids,
       this.scopeOf(auth),
-      (rows) =>
-        rows.length > 0 &&
+      (rows, links) =>
+        rows.length + links.length > 0 &&
         (!ids || rows.length === ids.length) &&
-        trashReviewToken(auth.user.id, dto.action, rows) === dto.token,
+        (!bookmarks?.ids || links.length === bookmarks.ids.length) &&
+        (bookmarks
+          ? trashReviewTokenWithBookmarks(auth.user.id, dto.action, rows, links)
+          : trashReviewToken(auth.user.id, dto.action, rows)) === dto.token,
       auth,
       (ids) => {
         sequenced = ids;
+      },
+      undefined,
+      undefined,
+      bookmarks && {
+        auth,
+        ids: bookmarks.ids,
+        changed: (ids) => {
+          changedBookmarks = ids;
+        },
       },
     );
 
@@ -235,7 +349,7 @@ export class TrashService extends BaseService {
 
     await this.afterChange(auth, dto.action, changed, sequenced);
     await this.recordUtilityActivity(auth, dto, changed);
-    return { count: changed.length };
+    return { count: changed.length + changedBookmarks.length };
   }
 
   /**
@@ -424,6 +538,12 @@ export class TrashService extends BaseService {
           ))) ?? [];
     await this.afterChange(auth, action, changed, sequenced);
     return { count: changed.length };
+  }
+
+  /** FL-2026: so the Trash page never says an older link goes tonight. */
+  @OnEvent({ name: 'AppBootstrap', workers: [FrameleafWorker.Microservices] })
+  async onBootstrap() {
+    await this.trashRepository.startBookmarkClock();
   }
 
   @OnEvent({ name: 'AssetDeleteAll' })

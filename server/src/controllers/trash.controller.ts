@@ -42,7 +42,7 @@ export class TrashController {
   @Endpoint({
     summary: 'List trash items',
     description:
-      'One page of your own trash, filtered by file name and media type and ordered by deletion time, size or name. Locked media is listed only in an unlocked session.',
+      'One page of your own trash, filtered by file name and media type and ordered by deletion time, size or name. Locked media is listed only in an unlocked session. Saved links are listed only when asked for with `bookmarks`.',
     history: new HistoryBuilder().added('v3.2.1').alpha('v3.2.1'),
   })
   getTrashItems(@Auth() auth: AuthDto, @Query() dto: TrashItemsDto): Promise<TrashItemsResponseDto> {
@@ -95,7 +95,7 @@ export class TrashController {
   @HttpCode(HttpStatus.OK)
   @Endpoint({
     summary: 'Empty trash',
-    description: 'Permanently delete all items in the trash.',
+    description: 'Permanently delete all photos, videos and files in the trash. Saved links are left alone.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
   emptyTrash(@Auth() auth: AuthDto): Promise<TrashResponseDto> {
@@ -107,7 +107,7 @@ export class TrashController {
   @HttpCode(HttpStatus.OK)
   @Endpoint({
     summary: 'Restore trash',
-    description: 'Restore all items in the trash.',
+    description: 'Restore all photos, videos and files in the trash. Saved links are left alone.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
   restoreTrash(@Auth() auth: AuthDto): Promise<TrashResponseDto> {

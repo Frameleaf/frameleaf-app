@@ -8,6 +8,7 @@ import {
   type BookmarkResponseDto,
   type LibraryItemSearchResponseDto,
 } from '@frameleaf/sdk';
+import { toastManager } from '@frameleaf/ui';
 import { fireEvent, screen, waitFor, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { goto } from '$app/navigation';
@@ -46,10 +47,25 @@ vi.mock('$lib/stores/websocket', () => ({
     },
   },
 }));
+const show = vi.spyOn(toastManager, 'show').mockImplementation(() => undefined as never);
 vi.mock('$lib/components/frameleaf/ResultsAssetViewer.svelte', async () => ({
   default: (await import('@test-data/frameleaf/EmptyStub.svelte')).default,
 }));
 const user = userAdminFactory.build({ isAdmin: false });
+/** FL-2026: the message names the link and stays 8 seconds; its Undo brings the link back. */
+const undoFromToast = async () => {
+  await waitFor(() =>
+    expect(show).toHaveBeenCalledWith(
+      expect.objectContaining({ description: '“Packaging reference” moved to Trash' }),
+      { timeout: 8000 },
+    ),
+  );
+  sdkMock.restoreBookmark.mockResolvedValue(undefined as never);
+  const toast = show.mock.lastCall?.[0] as unknown as { button: { label: string; onclick: () => Promise<void> } };
+  expect(toast.button.label).toBe('Undo');
+  await toast.button.onclick();
+  expect(sdkMock.restoreBookmark).toHaveBeenCalledExactlyOnceWith({ id: 'book' });
+};
 const bookmark: BookmarkResponseDto = {
   id: 'book',
   ownerId: user.id,
@@ -268,6 +284,16 @@ it('rates and trashes a selected link from the Boards selection bar', async () =
     }),
   );
   await waitFor(() => expect(sdkMock.trashBookmark).toHaveBeenCalledWith({ id: 'book' }));
+  await undoFromToast();
+});
+
+it('moves a link to the trash from its details, with Undo (FL-2026)', async () => {
+  sdkMock.trashBookmark.mockResolvedValue(undefined as never);
+  renderWithTooltips(LibraryItemsView, { title: 'Boards', query, onQueryChange: vi.fn() });
+  await fireEvent.click(await screen.findByRole('button', { name: 'Open saved link Packaging reference' }));
+  await fireEvent.click(await screen.findByRole('button', { name: 'Move to trash' }));
+  await waitFor(() => expect(sdkMock.trashBookmark).toHaveBeenCalledWith({ id: 'book' }));
+  await undoFromToast();
 });
 
 it('opens the Download dialog from the Boards selection bar and adds the library file with the links', async () => {

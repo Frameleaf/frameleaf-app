@@ -2835,6 +2835,48 @@ describe(AssetService.name, () => {
 
     beforeEach(() => {
       mocks.assetEdit.releaseOrphanedVideoVersions.mockResolvedValue([]);
+      mocks.trash.deleteExpiredBookmarks.mockResolvedValue(0);
+      mocks.trash.startBookmarkClock.mockResolvedValue(DateTime.now().minus({ days: 31 }).toJSDate());
+    });
+
+    it('with the Trash off, keeps saved links until 30 days after their clock started (FL-2026)', async () => {
+      const asset = AssetFactory.create();
+      mocks.systemMetadata.get.mockResolvedValue({ trash: { enabled: false, days: 30 } });
+      for (const [started, cleaned] of [
+        [{ hours: 1 }, 0],
+        [{ days: 29, hours: 23 }, 0],
+        [{ days: 30 }, 1],
+      ] as const) {
+        mocks.assetJob.streamForDeletedJob.mockReturnValue(makeStream([asset]));
+        mocks.trash.startBookmarkClock.mockResolvedValue(DateTime.now().minus(started).toJSDate());
+        await expect(sut.handleAssetDeletionCheck()).resolves.toBe(JobStatus.Success);
+        expect(mocks.trash.deleteExpiredBookmarks).toHaveBeenCalledTimes(cleaned);
+      }
+      // photos still go at once
+      expect(mocks.assetJob.streamForDeletedJob).toHaveBeenLastCalledWith(new Date());
+    });
+
+    it('with the Trash on, the saved number of days decides, however new the clock is', async () => {
+      mocks.assetJob.streamForDeletedJob.mockReturnValue(makeStream([]));
+      mocks.systemMetadata.get.mockResolvedValue({ trash: { enabled: true, days: 7 } });
+      mocks.trash.startBookmarkClock.mockResolvedValue(new Date());
+      await sut.handleAssetDeletionCheck();
+      expect(mocks.trash.deleteExpiredBookmarks).toHaveBeenCalledWith(DateTime.now().minus({ days: 7 }).toJSDate());
+    });
+
+    it.each([
+      { trash: { enabled: true, days: 7 }, days: 7 },
+      { trash: { enabled: false, days: 7 }, days: 0 },
+    ])('cleans out saved links with the same cutoff as everything else (FL-2026): $days', async ({ trash, days }) => {
+      mocks.assetJob.streamForDeletedJob.mockReturnValue(makeStream([]));
+      mocks.systemMetadata.get.mockResolvedValue({ trash });
+      mocks.trash.deleteExpiredBookmarks.mockResolvedValue(2);
+
+      await expect(sut.handleAssetDeletionCheck()).resolves.toBe(JobStatus.Success);
+
+      const cutoff = DateTime.now().minus({ days }).toJSDate();
+      expect(mocks.trash.deleteExpiredBookmarks).toHaveBeenCalledExactlyOnceWith(cutoff);
+      expect(mocks.assetJob.streamForDeletedJob).toHaveBeenCalledWith(cutoff);
     });
 
     afterAll(() => {

@@ -101,6 +101,41 @@ export const trashReviewToken = (userId: string, action: TrashReviewAction, rows
   return hash.digest('hex');
 };
 
+/** FL-2026: one saved link of a reviewed set. A link has no status column; its deletion date is its state. */
+export type TrashBookmarkRow = {
+  id: string;
+  ownerId: string;
+  deletedAt: Date | string | null;
+  isLocked: boolean;
+};
+
+/**
+ * FL-2026: the fingerprint of a reviewed set that covers saved links too. It is never equal to the
+ * fingerprint of the same items reviewed without links, so one review cannot be applied as the other.
+ */
+export const trashReviewTokenWithBookmarks = (
+  userId: string,
+  action: TrashReviewAction,
+  rows: readonly TrashScopeRow[],
+  bookmarks: readonly TrashBookmarkRow[],
+) => {
+  const hash = createHash('sha256');
+  hash.update(`${trashReviewToken(userId, action, rows)}\nbookmarks\n`);
+  for (const row of bookmarks.toSorted((a, b) => compareCodeUnits(a.id, b.id))) {
+    hash.update(`${row.id}|${row.ownerId}|${toIso(row.deletedAt)}|${row.isLocked ? 1 : 0}\n`);
+  }
+  return hash.digest('hex');
+};
+
+/**
+ * FL-2026: with the Trash off everything in it goes tonight, which would take links trashed before this
+ * release unseen. While it is off, no link is cleaned out until this long after the links' clock started.
+ */
+export const bookmarksHeldUntil = (clockStartedAt: Date) => new Date(clockStartedAt.getTime() + 30 * 86_400_000);
+
+/** FL-2026: what a saved link is called in the Trash: its title, or its address when it has none. */
+export const bookmarkName = (bookmark: { title: string; url: string }) => bookmark.title.trim() || bookmark.url;
+
 /** A byte count from a bigint column, which may arrive as a string. Unknown counts as zero. */
 export const toByteCount = (value: number | string | null | undefined) => {
   const bytes = Number(value ?? 0);
