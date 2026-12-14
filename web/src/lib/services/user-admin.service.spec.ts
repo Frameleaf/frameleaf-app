@@ -1,7 +1,7 @@
 import { updateUserAdmin } from '@frameleaf/sdk';
 import { toastManager } from '@frameleaf/ui';
 import { eventManager } from '$lib/managers/event-manager.svelte';
-import { handleResetPasswordUserAdmin } from '$lib/services/user-admin.service';
+import { getUserAdminActions, handleResetPasswordUserAdmin } from '$lib/services/user-admin.service';
 import { userAdminFactory } from '@test-data/factories/user-factory';
 
 vi.mock('@frameleaf/sdk', async (original) => ({
@@ -12,10 +12,28 @@ vi.mock('@frameleaf/ui', async (original) => ({
   ...(await original<typeof import('@frameleaf/ui')>()),
   toastManager: { primary: vi.fn() },
 }));
+vi.mock('$lib/managers/server-config-manager.svelte', () => ({
+  serverConfigManager: { value: { userDeleteDelay: 7 } },
+}));
 vi.mock('$lib/utils/i18n', async (original) => ({
   ...(await original<typeof import('$lib/utils/i18n')>()),
   getFormatter: async () => (key: string) => key,
 }));
+
+describe('getUserAdminActions', () => {
+  it('names a removal date only for an account that is being removed (FL-2122)', () => {
+    const $t = vi.fn((key: string) => key);
+    getUserAdminActions($t as never, userAdminFactory.build({ deletedAt: null }));
+    expect($t).not.toHaveBeenCalledWith('admin.user_restore_scheduled_removal', expect.anything());
+
+    getUserAdminActions($t as never, userAdminFactory.build({ deletedAt: '2026-12-01T00:00:00.000Z' }));
+    const [, options] = $t.mock.calls.find(([key]) => key === 'admin.user_restore_scheduled_removal') as never as [
+      string,
+      { values: { date: Date } },
+    ];
+    expect(options.values.date.getTime()).not.toBeNaN();
+  });
+});
 
 describe('admin password reset', () => {
   it('uses fresh secure samples and sends the generated password only to the reset endpoint', async () => {

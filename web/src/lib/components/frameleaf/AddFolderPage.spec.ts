@@ -8,6 +8,8 @@ import en from '../../../../../i18n/en.json';
 const flags = vi.hoisted(() => ({ smartSearch: false, facialRecognition: false }));
 vi.mock('$lib/managers/feature-flags-manager.svelte', () => ({ featureFlagsManager: { value: flags } }));
 
+vi.mock('$lib/managers/auth-manager.svelte', () => ({ authManager: { authenticated: true, user: { id: 'owner-1' } } }));
+
 const owners = [{ id: 'owner-1', name: 'Taylor', status: UserStatus.Active, deletedAt: null }] as never[];
 const props = { owners, onAdded: vi.fn(), onCancel: vi.fn(), onOpenChecks: vi.fn() };
 const listing = (folders: { name: string; path: string }[], nothingConnected = folders.length === 0) => ({
@@ -24,6 +26,14 @@ const open = () => fireEvent.click(screen.getByRole('button', { name: en.framele
 beforeEach(() => {
   vi.clearAllMocks();
   addMessages('dev', en);
+});
+
+describe('AddFolderPage owner (FL-2122)', () => {
+  it('starts on your own library, wherever you are in the list', () => {
+    const emma = { id: 'owner-0', name: 'Emma', status: UserStatus.Active, deletedAt: null } as never;
+    render(AddFolderPage, { ...props, owners: [emma, ...owners] });
+    expect(screen.getByRole('combobox', { name: en.frameleaf_addfolder_whose })).toHaveValue('owner-1');
+  });
 });
 
 describe('AddFolderPage folder list (FL-1495), in the shared folder chooser (FL-1814)', () => {

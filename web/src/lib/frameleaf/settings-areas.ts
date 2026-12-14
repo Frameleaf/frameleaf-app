@@ -656,6 +656,14 @@ export const resolveSettingsArea = (params: {
   return defaultSettingsArea(params.isAdmin ?? true);
 };
 
+/** The settings page an address shows; a change of anything else keeps a form on it on screen. */
+export const settingsPageOf = (url: URL) => {
+  const isOpen = url.searchParams.get('isOpen');
+  const area = resolveSettingsArea({ area: url.searchParams.get('area'), isOpen });
+  const section = resolveSettingsSection(area, { section: url.searchParams.get('section'), isOpen });
+  return [url.pathname, area, section].join('|');
+};
+
 /** The section a Command Center address opens inside `area`: `section`, else the first matching `isOpen` key. */
 export const resolveSettingsSection = (
   area: SettingsAreaId,

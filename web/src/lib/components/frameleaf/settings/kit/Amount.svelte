@@ -31,7 +31,8 @@
   const input = (text: string) => {
     const number = parse(text);
     typed = number === null ? text : undefined;
-    if (number !== null && number !== value) {
+    // an edit counts even when it types the number shown, which may stand for a rounded one (SpacePicker)
+    if (number !== null) {
       onChange(number);
     }
   };
