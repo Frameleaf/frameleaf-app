@@ -43,6 +43,9 @@ import { canonicalJson } from 'src/utils/studio-project.js';
 import { type StudioRenderReport, advanceStudioRenderProgress } from 'src/utils/studio-render-progress.js';
 import { sidecarSealOf } from 'src/utils/studio-subtitle-sidecar.js';
 
+/** A render the server asked for itself (FL-2043) is not shown among anyone's jobs. */
+const NOT_INTERNAL = sql<boolean>`"snapshot"->>'internal' IS DISTINCT FROM 'true'`;
+
 export type MediaOperation = Selectable<MediaOperationTable>;
 /** One unfinished retry per job (migration 2100000000590, FL-43). */
 export const MEDIA_OPERATION_ACTIVE_RETRY_CONSTRAINT = 'media_operation_retryOfId_active_uq';
@@ -451,7 +454,7 @@ export class MediaOperationRepository {
     let query = this.db
       .selectFrom('media_operation')
       .where('ownerId', '=', options.ownerId)
-      .$if(!!options.publicOnly, (qb) => qb.where('kind', 'in', PUBLIC_MEDIA_OPERATION_KINDS));
+      .$if(!!options.publicOnly, (qb) => qb.where('kind', 'in', PUBLIC_MEDIA_OPERATION_KINDS).where(NOT_INTERNAL));
     if (options.kind) {
       query = query.where('kind', '=', options.kind);
     }
@@ -1109,6 +1112,8 @@ export class MediaOperationRepository {
       totalUnits: number | null;
       progress: number;
       studioRender?: StudioRenderReport;
+      /** What the job has achieved so far, for a retry to carry on from. */
+      result?: Record<string, unknown>;
     },
   ): Promise<boolean> {
     const from = PROGRESS_FROM[patch.status];
@@ -1147,6 +1152,7 @@ export class MediaOperationRepository {
         db
           .updateTable('media_operation')
           .set({
+            ...(patch.result && { result: patch.result }),
             ...(renderResult && { result: renderResult }),
             status: patch.status,
             processedUnits: String(patch.processedUnits),
@@ -2896,7 +2902,7 @@ export class MediaOperationRepository {
   async getAggregates(options: { publicOnly?: boolean } = {}): Promise<MediaOperationAggregateRow[]> {
     const rows = await this.db
       .selectFrom('media_operation')
-      .$if(!!options.publicOnly, (qb) => qb.where('kind', 'in', PUBLIC_MEDIA_OPERATION_KINDS))
+      .$if(!!options.publicOnly, (qb) => qb.where('kind', 'in', PUBLIC_MEDIA_OPERATION_KINDS).where(NOT_INTERNAL))
       .select((eb) => [
         'kind',
         'status',

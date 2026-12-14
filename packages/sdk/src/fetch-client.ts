@@ -54906,6 +54906,7 @@ export enum StudioEditorImportSource {
 }
 export enum StudioEditorImportMovieMatchReason {
     NoRenderWorker = "no-render-worker",
+    RenderWorkerUnsuitable = "render-worker-unsuitable",
     NotRenderable = "not-renderable",
     RenderFailed = "render-failed",
     MovieUnreadable = "movie-unreadable"

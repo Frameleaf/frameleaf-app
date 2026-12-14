@@ -120,6 +120,18 @@ describe(MediaOperationRepository.name, () => {
     expect(held?.operation.kind).toBe(MediaOperationKind.SpeechTranscription);
   });
 
+  it('shows a render the server asked for itself to nobody, while its worker still claims it (FL-2043)', async () => {
+    const { ctx, sut } = setup();
+    const { user } = await ctx.newUser();
+    const own = await newOperation(sut, user.id);
+    await newOperation(sut, user.id, { snapshot: { engineDigest: 'engine-1', internal: true } });
+    const listed = await sut.list({ ownerId: user.id, publicOnly: true, take: 10, skip: 0 });
+    expect(listed.items.map(({ id }) => id)).toEqual([own.id]);
+    expect(listed.total).toBe(1);
+    expect((await sut.getAggregates({ publicOnly: true })).map(({ count }) => count)).toEqual([1]);
+    expect((await sut.list({ ownerId: user.id, take: 10, skip: 0 })).total).toBe(2);
+  });
+
   it('strict heartbeat refuses cancellation while the live worker retains its token to acknowledge stop', async () => {
     const { ctx, sut } = setup();
     const { user } = await ctx.newUser();

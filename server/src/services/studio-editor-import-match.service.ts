@@ -2,7 +2,6 @@ import { ConflictException, Injectable } from '@nestjs/common';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { StudioEditorImportBuild } from 'src/dtos/studio-editor-import.dto.js';
-import type { StudioGraphItem } from 'src/utils/studio-graph-build.js';
 import type { StudioProjectEnvelope } from 'src/utils/studio-project.js';
 import { MediaOperationDestination, StudioExportVersionState } from 'src/enum.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
@@ -13,7 +12,8 @@ import { StudioExportRepository, StudioExportVersion } from 'src/repositories/st
 import { StudioProjectRepository } from 'src/repositories/studio-project.repository.js';
 import { StudioExportService } from 'src/services/studio-export.service.js';
 import { StudioProjectService } from 'src/services/studio-project.service.js';
-import { MATCH_FRAME, scoreMatch } from 'src/utils/studio-interchange/match.js';
+import { RenderOutputRefusal } from 'src/utils/render-admission.js';
+import { MATCH_FRAME, type MatchTimeline, scoreMatch } from 'src/utils/studio-interchange/match.js';
 import { studioEnvelopeDigest } from 'src/utils/studio-project.js';
 
 type Match = NonNullable<StudioEditorImportBuild['match']>;
@@ -22,14 +22,18 @@ type MatchRequest = {
   name: string;
   envelope: StudioProjectEnvelope;
   graphBytes: number;
-  items: readonly StudioGraphItem[];
-  fps: number;
+  timeline: MatchTimeline;
   movie: { path: string; name: string };
   /** Renews the import's claim and reports 0 to 1 of the render; throws once the claim is gone. */
   step: (fraction: number) => Promise<void>;
   signal: AbortSignal;
 };
 
+/**
+ * HDR sources need a 10-bit picture and ordinary ones do not, so the first format a worker can make
+ * of this project is taken, as for a memory highlight.
+ */
+const FORMATS = ['mp4-hevc-main10', 'mp4-h264'] as const;
 const POLL_MS = 3000;
 /** Well inside the import's two-minute claim. */
 const RENEW_MS = 30_000;
@@ -82,7 +86,7 @@ export class StudioEditorImportMatchService {
       });
     try {
       const frames = await this.renderAndCompare(auth, { ...request, step });
-      const match = scoreMatch(request.items, request.fps, frames);
+      const match = scoreMatch(request.timeline, frames);
       if (match.clips === 0) {
         throw new NotCompared('movie-unreadable', 'no picture of the movie falls in a clip');
       }
@@ -144,28 +148,35 @@ export class StudioEditorImportMatchService {
   }
 
   private async queueRender(auth: AuthDto, projectId: string, requestKey: string) {
-    try {
-      const { version } = await this.studioExports.create(
-        auth,
-        projectId,
-        {
-          destination: MediaOperationDestination.Local,
-          format: 'mp4-h264',
-          color: 'preserve',
-          resolution: '720p',
-          requestKey,
-        },
-        { retainInProject: true, internal: true },
-      );
-      return version.id;
-    } catch (error) {
-      const response = error instanceof ConflictException ? error.getResponse() : undefined;
-      const code = typeof response === 'object' ? (response as { code?: string }).code : undefined;
-      throw new NotCompared(
-        code === 'studio_export_unsupported' ? 'no-render-worker' : 'not-renderable',
-        String(error),
-      );
+    let refusal = new NotCompared('not-renderable', 'no format was tried');
+    for (const format of FORMATS) {
+      try {
+        const { version } = await this.studioExports.create(
+          auth,
+          projectId,
+          {
+            destination: MediaOperationDestination.Local,
+            format,
+            color: 'preserve',
+            resolution: '720p',
+            requestKey,
+          },
+          { retainInProject: true, internal: true },
+        );
+        return version.id;
+      } catch (error) {
+        const response = error instanceof ConflictException ? error.getResponse() : undefined;
+        const { code, reason } = (typeof response === 'object' ? response : {}) as { code?: string; reason?: string };
+        if (code !== 'studio_export_unsupported') {
+          throw new NotCompared('not-renderable', String(error));
+        }
+        refusal = new NotCompared(
+          reason === RenderOutputRefusal.NoQualifiedWorker ? 'no-render-worker' : 'render-worker-unsuitable',
+          String(error),
+        );
+      }
     }
+    throw refusal;
   }
 
   private async waitForRender(versionId: string, ownerId: string, { step, signal }: MatchRequest): Promise<string> {

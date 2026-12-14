@@ -2390,6 +2390,18 @@ describe(StudioExportService.name, () => {
       );
     });
 
+    it('publishes a render the server asked for itself without a push or an automation (FL-2043)', async () => {
+      const tx = { isTransaction: true };
+      repository.publish.mockImplementation((_input, _metadata, notification) =>
+        tryPromise(() => notification!(tx as never, published().version, 'Lake trip')).then(() => published()),
+      );
+      const internal = job();
+      (internal.operation.snapshot as Record<string, unknown>).internal = true;
+      await sut.run(internal);
+      expect(repository.publish).toHaveBeenCalled();
+      expect(jobs.queueInTransaction).not.toHaveBeenCalled();
+    });
+
     it('tells the owner by push that the render failed (FL-228)', async () => {
       crypto.hashFile.mockResolvedValue(Buffer.from('cd'.repeat(32), 'hex'));
       operations.fail.mockResolvedValue('failed');

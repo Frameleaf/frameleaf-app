@@ -42,8 +42,13 @@ const setup = () => {
     name: 'Lake day',
     envelope: { graph: {} } as never,
     graphBytes: 2,
-    items: [{ type: 'video', from: 0, durationInFrames: 48, label: 'Lake' }] as never,
-    fps: 24,
+    timeline: {
+      fps: 24,
+      width: 1920,
+      height: 1080,
+      tracks: [],
+      items: [{ type: 'video', from: 0, durationInFrames: 48, label: 'Lake' }] as never,
+    },
     movie: { path: '/data/uploads/movie.mov', name: 'Lake day.mov' },
     step: vi.fn().mockResolvedValue(undefined),
     signal: new AbortController().signal,
@@ -77,13 +82,23 @@ describe(StudioEditorImportMatchService.name, () => {
   });
 
   it.each([
-    ['studio_export_unsupported', 'no-render-worker'],
-    ['studio_export_sources_refused', 'not-renderable'],
-  ])('says why when the render is refused: %s', async (code, reason) => {
+    ['studio_export_unsupported', 'no-qualified-worker', 'no-render-worker'],
+    ['studio_export_unsupported', 'codec-unavailable', 'render-worker-unsuitable'],
+    ['studio_export_sources_refused', undefined, 'not-renderable'],
+  ])('says why when the render is refused: %s %s', async (code, refusal, reason) => {
     const { sut, request, studioExports, projects } = setup();
-    studioExports.create.mockRejectedValue(new ConflictException({ code, message: 'no' }));
+    studioExports.create.mockRejectedValue(new ConflictException({ code, reason: refusal, message: 'no' }));
     await expect(sut.compare(authStub.admin, request)).resolves.toMatchObject({ compared: false, reason, clips: 0 });
     expect(projects.delete).toHaveBeenCalledWith(projectId);
+  });
+
+  it('takes the format the worker can make: 10-bit for HDR sources, H.264 from a smaller worker', async () => {
+    const { sut, request, studioExports } = setup();
+    studioExports.create.mockRejectedValueOnce(
+      new ConflictException({ code: 'studio_export_unsupported', reason: 'codec-unavailable' }),
+    );
+    await expect(sut.compare(authStub.admin, request)).resolves.toMatchObject({ compared: true });
+    expect(studioExports.create.mock.calls.map((call) => call[2].format)).toEqual(['mp4-hevc-main10', 'mp4-h264']);
   });
 
   it('says when the render failed, and when the movie cannot be read', async () => {

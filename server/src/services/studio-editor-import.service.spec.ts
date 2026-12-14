@@ -123,6 +123,7 @@ const setup = (snapshot: Record<string, unknown>, extra: Partial<MediaOperation>
   };
   const repository = {
     getFinishedMovieUploads: vi.fn().mockResolvedValue([]),
+    getAbandonedMatchProjects: vi.fn().mockResolvedValue([]),
     getByChecksums: vi.fn().mockResolvedValue(new Map()),
     getCandidates: vi.fn().mockResolvedValue(candidates),
     getUsable: vi
@@ -648,6 +649,41 @@ describe(StudioEditorImportService.name, () => {
       await plain.sut.run({ operation: (await plain.operations.getForWorker()) as MediaOperation, claimToken });
       expect(plain.matches.compare).not.toHaveBeenCalled();
       expect(plain.operations.complete.mock.calls[0][2].result.match).toBeUndefined();
+    });
+
+    it('keeps the import when its comparison was cut short, without importing twice', async () => {
+      const { sut, operations, projects, matches } = withMovie();
+      matches.compare.mockResolvedValue(score);
+      const operation = (await operations.getForWorker()) as MediaOperation;
+      await sut.run({ operation, claimToken });
+      // What the job had recorded when it began to compare is what a retry is given.
+      const recorded = operations.reportProgress.mock.calls.find((call) => call[2].result)![2].result;
+      projects.createWithRevision.mockClear();
+      matches.compare.mockClear();
+
+      await sut.run({ operation: { ...operation, result: recorded }, claimToken });
+      expect(projects.createWithRevision).not.toHaveBeenCalled();
+      expect(matches.compare).not.toHaveBeenCalled();
+      expect(operations.complete.mock.lastCall![2].result).toMatchObject({
+        projectId,
+        match: { compared: false, reason: 'render-failed' },
+      });
+    });
+
+    it('goes on comparing when the database is away for a moment, and stops once the claim is lost', async () => {
+      const { sut, operations, matches } = withMovie();
+      const operation = (await operations.getForWorker()) as MediaOperation;
+      matches.compare.mockImplementation(
+        async (_auth: unknown, { step }: { step: (value: number) => Promise<void> }) => {
+          operations.heartbeat.mockRejectedValueOnce(new Error('Connection terminated'));
+          await step(0.5);
+          operations.heartbeat.mockResolvedValueOnce(false);
+          await expect(step(0.6)).rejects.toThrow('Claim lost');
+          return score;
+        },
+      );
+      await sut.run({ operation, claimToken });
+      expect(operations.complete.mock.lastCall![2].result.match).toEqual(score);
     });
 
     it('starts the next import while one waits for its comparison', async () => {

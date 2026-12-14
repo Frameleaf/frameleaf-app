@@ -52,6 +52,25 @@ export class StudioEditorImportRepository {
       .execute();
   }
 
+  /**
+   * FL-2043: copies of projects made for a comparison whose import has ended, left by a server that
+   * stopped without removing them.
+   */
+  async getAbandonedMatchProjects(limit = 100): Promise<string[]> {
+    const { rows } = await sql<{ id: string }>`
+      SELECT project.id FROM studio_project project
+      WHERE project."createRequestKey" LIKE 'editor-import-match:%'
+        AND NOT EXISTS (
+          SELECT 1 FROM media_operation o
+          WHERE o."ownerId" = project."ownerId"
+            AND o.id::text = split_part(project."createRequestKey", ':', 2)
+            AND o.status NOT IN (${sql.join([...TERMINAL_MEDIA_OPERATION_STATUSES])})
+        )
+      LIMIT ${limit}
+    `.execute(this.db);
+    return rows.map(({ id }) => id);
+  }
+
   private owned(ownerId: string) {
     return this.db
       .selectFrom('asset')

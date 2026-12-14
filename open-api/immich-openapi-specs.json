@@ -191915,6 +191915,7 @@
         "description": "Why it was not compared",
         "enum": [
           "no-render-worker",
+          "render-worker-unsuitable",
           "not-renderable",
           "render-failed",
           "movie-unreadable",

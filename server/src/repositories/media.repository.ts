@@ -928,7 +928,8 @@ export class MediaRepository {
 
   /**
    * FL-2043: how alike two movies are, picture by picture: the structural similarity (SSIM, 0 to 1) of
-   * their grey pictures at each 1/`rate` second, until the shorter one ends.
+   * their grey pictures at each 1/`rate` second, until the shorter one ends. When only one of them is
+   * HDR it is tone mapped first, so the two are compared as they would look on the same screen.
    */
   async compareVideoFrames(
     first: string,
@@ -937,7 +938,16 @@ export class MediaRepository {
     signal?: AbortSignal,
   ): Promise<number[]> {
     signal?.throwIfAborted();
-    const small = `fps=${rate},scale=${width}:${height}:flags=area,format=gray,setsar=1`;
+    const transfers = await Promise.all(
+      [first, second].map(async (path) => {
+        const { streams } = await probe(path, ['-select_streams', 'v:0'], signal);
+        return streams[0]?.color_transfer ?? '';
+      }),
+    );
+    const [firstHdr, secondHdr] = transfers.map((transfer) => ['smpte2084', 'arib-std-b67'].includes(transfer));
+    // Rounded up, picture n is the one on screen at n/rate; the default shows one from after it.
+    const small = (tonemap: boolean) =>
+      `fps=${rate}:round=up,${tonemap ? 'tonemapx=tonemap=hable:desat=0:p=bt709:t=bt709:m=bt709:r=tv:peak=100:format=yuv420p,' : ''}scale=${width}:${height}:flags=area,format=gray,setsar=1`;
     const protocols = ['-protocol_whitelist', 'file,pipe'];
     const child = spawn(
       'ffmpeg',
@@ -953,7 +963,7 @@ export class MediaRepository {
         '-i',
         second,
         '-filter_complex',
-        `[0:v:0]${small}[a];[1:v:0]${small}[b];[a][b]ssim=stats_file=-:shortest=1`,
+        `[0:v:0]${small(firstHdr && !secondHdr)}[a];[1:v:0]${small(secondHdr && !firstHdr)}[b];[a][b]ssim=stats_file=-:shortest=1`,
         '-an',
         '-sn',
         '-dn',

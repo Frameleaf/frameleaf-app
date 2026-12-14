@@ -153,7 +153,7 @@ export const StudioEditorImportBuildSchema = z
       .object({
         compared: z.boolean().describe('Whether the imported timeline was compared with the movie'),
         reason: z
-          .enum(['no-render-worker', 'not-renderable', 'render-failed', 'movie-unreadable'])
+          .enum(['no-render-worker', 'render-worker-unsuitable', 'not-renderable', 'render-failed', 'movie-unreadable'])
           .nullable()
           .describe('Why it was not compared')
           .meta({ id: 'StudioEditorImportMovieMatchReason' }),

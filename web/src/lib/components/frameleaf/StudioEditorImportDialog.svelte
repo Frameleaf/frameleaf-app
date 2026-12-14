@@ -82,6 +82,7 @@
   const PHASES = ['reading', 'media', 'sending', 'building', 'checking', 'comparing'] as const;
   const MATCH_REASONS = {
     'no-render-worker': 'frameleaf_studio_editor_import_match_reason_no_render_worker',
+    'render-worker-unsuitable': 'frameleaf_studio_editor_import_match_reason_render_worker_unsuitable',
     'not-renderable': 'frameleaf_studio_editor_import_match_reason_not_renderable',
     'render-failed': 'frameleaf_studio_editor_import_match_reason_render_failed',
     'movie-unreadable': 'frameleaf_studio_editor_import_match_reason_movie_unreadable',
@@ -107,6 +108,7 @@
   let folderName = $state('');
   /** FL-2042: a movie of the original, sent with the import to compare it with. */
   let movie = $state<File | null>(null);
+  let movieNotSent = $state(false);
   let movieTooLarge = $state(false);
   let phase = $state(0);
   let percent = $state(0);
@@ -151,6 +153,7 @@
     folder = [];
     folderName = '';
     movie = null;
+    movieNotSent = false;
     movieTooLarge = false;
     builds = [];
     buildFailures = 0;
@@ -281,6 +284,7 @@
             .then(({ id }) => id)
             .catch(() => undefined)
         : undefined;
+      movieNotSent = !!chosenMovie && !movieUploadId;
       phase = 3;
       const { jobs } = await startStudioEditorImport({
         id: importId,
@@ -292,6 +296,7 @@
         },
       });
       const progress = new Map<string, number>();
+      let listed = false;
       const results = await Promise.all(
         jobs.map((job) =>
           follow(job.id, (read) => {
@@ -301,6 +306,11 @@
               total += value;
             }
             percent = 40 + Math.round((total / jobs.length) * 0.6);
+            // The project is in Studio by now; only its score is still to come.
+            if (read.step === 'comparing' && !listed) {
+              listed = true;
+              onImported?.();
+            }
             phase = read.step === 'comparing' ? 5 : read.step === 'checking' ? 4 : 3;
           }),
         ),
@@ -386,6 +396,18 @@
   </ul>
 {/snippet}
 
+{#snippet notCompared(reason: string)}
+  <ul class="counts">
+    <li>
+      <Icon icon={mdiAlertOutline} size="18" />
+      <span>
+        <span>{tr('frameleaf_studio_editor_import_match_not_compared')}</span>
+        <small>{tr(reason)}</small>
+      </span>
+    </li>
+  </ul>
+{/snippet}
+
 {#snippet matchCheck(build: StudioEditorImportBuildDto, match: StudioEditorImportMovieMatch)}
   <h3>
     {tr('frameleaf_studio_editor_import_match_title')}
@@ -419,15 +441,7 @@
       </ul>
     {/if}
   {:else}
-    <ul class="counts">
-      <li>
-        <Icon icon={mdiAlertOutline} size="18" />
-        <span>
-          <span>{tr('frameleaf_studio_editor_import_match_not_compared')}</span>
-          <small>{tr(MATCH_REASONS[match.reason ?? 'render-failed'])}</small>
-        </span>
-      </li>
-    </ul>
+    {@render notCompared(MATCH_REASONS[match.reason ?? 'render-failed'])}
   {/if}
 {/snippet}
 
@@ -773,6 +787,10 @@
               {@render matchCheck(build, build.match)}
             {/if}
           {/each}
+          {#if movieNotSent}
+            <h3>{tr('frameleaf_studio_editor_import_match_title')}</h3>
+            {@render notCompared('frameleaf_studio_editor_import_match_reason_not_sent')}
+          {/if}
         </section>
       </div>
       <p class="muted small">{tr('frameleaf_studio_editor_import_report_footer')}</p>
@@ -1077,6 +1095,7 @@
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
   }
+  .sure.warn,
   .note.warn {
     color: var(--fl-warning);
   }
