@@ -246,15 +246,25 @@
   /*
    * FL-2123: iOS Safari zooms the page in when a text box under 16px takes focus. Capping the page's
    * scale hid that, but it also stopped people pinching to enlarge text, so on iOS a box is 16px
-   * instead. Only iOS has `-webkit-touch-callout`. Left alone: boxes that are already larger, and a
-   * box whose own inline size is what it shows (the font viewer's sample).
+   * instead. Only iOS has `-webkit-touch-callout`. Left alone: boxes that are already larger (mark a
+   * new one `fl-large-input`), and a box whose own inline size is what it shows (the font viewer's
+   * sample).
    */
   @supports (-webkit-touch-callout: none) {
     :is(
       input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file']),
       textarea,
       select
-    ):not([style*='font-size'], .ts-code, .la-field *, .input-row *, .sp-tokens *, .sa-field *, .pd-name-editor *) {
+    ):not(
+      [style*='font-size'],
+      .fl-large-input,
+      .ts-code,
+      .la-field *,
+      .input-row *,
+      .sp-tokens *,
+      .sa-field *,
+      .pd-name-editor *
+    ) {
       font-size: 16px !important;
     }
   }

@@ -11,5 +11,7 @@ describe('page zoom (FL-2123)', () => {
     const css = readFileSync('src/app.css', 'utf8');
     const rule = css.slice(css.indexOf('@supports (-webkit-touch-callout: none)'));
     expect(rule.slice(0, rule.indexOf('}'))).toContain('font-size: 16px !important');
+    // a title edited in place (a tag, an album, an automation) is larger already and keeps its size
+    expect(rule.slice(0, rule.indexOf('{', rule.indexOf('{') + 1))).toContain('.fl-large-input');
   });
 });

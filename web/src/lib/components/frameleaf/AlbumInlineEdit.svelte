@@ -126,7 +126,7 @@
   {:else}
     <input
       bind:this={field}
-      class="field title"
+      class="field title fl-large-input"
       type="text"
       maxlength="120"
       aria-label={label}

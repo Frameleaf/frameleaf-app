@@ -59,7 +59,7 @@
     <input
       bind:this={headingInput}
       id="{id}-heading"
-      class="heading"
+      class="heading fl-large-input"
       maxlength={HEADING_MAX}
       placeholder={$t('frameleaf_album_text_card_heading')}
       bind:value={heading}
