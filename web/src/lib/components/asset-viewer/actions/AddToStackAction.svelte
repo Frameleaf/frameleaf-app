@@ -1,5 +1,4 @@
 <script lang="ts">
-  import StackPhotoPicker from '$lib/components/frameleaf/StackPhotoPicker.svelte';
   import MenuOption from '$lib/components/shared-components/context-menu/MenuOption.svelte';
   import { AssetAction } from '$lib/constants';
   import { authManager } from '$lib/managers/auth-manager.svelte';
@@ -21,12 +20,14 @@
   let { asset, stack, onAction, text }: Props = $props();
 
   const handleAddToStack = async () => {
+    const photo = asset;
     const primaryAssetId = stack?.primaryAssetId ?? asset.id;
     const handleAction = onAction;
     const isCurrentSession = authManager.captureSession();
     try {
       // chosen in the library, or uploaded from there (FL-2126)
-      const newAssetIds = (await modalManager.show(StackPhotoPicker, { asset })) ?? [];
+      const { default: StackPhotoPicker } = await import('$lib/components/frameleaf/StackPhotoPicker.svelte');
+      const newAssetIds = (await modalManager.show(StackPhotoPicker, { asset: photo })) ?? [];
       if (newAssetIds.length === 0 || !isCurrentSession()) {
         return;
       }

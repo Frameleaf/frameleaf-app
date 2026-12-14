@@ -8,7 +8,6 @@
   import DateFixDialog from '$lib/components/frameleaf/DateFixDialog.svelte';
   import BulkCreditsDialog from './BulkCreditsDialog.svelte';
   import BulkDescriptionDialog from '$lib/components/frameleaf/BulkDescriptionDialog.svelte';
-  import BulkLocationDialog from '$lib/components/frameleaf/BulkLocationDialog.svelte';
   import BulkOperationStatus from '$lib/components/frameleaf/BulkOperationStatus.svelte';
   import BulkTagDialog from '$lib/components/frameleaf/BulkTagDialog.svelte';
   import { dockLift } from '$lib/frameleaf/panel-dock.svelte';
@@ -827,7 +826,13 @@
 {:else if dialog === 'change-credits'}
   <BulkCreditsDialog {count} bind:open={dialogOpen} onSubmit={(payload) => submitDialog('change-credits', payload)} />
 {:else if dialog === 'change-location'}
-  <BulkLocationDialog {count} bind:open={dialogOpen} onSubmit={(payload) => submitDialog('change-location', payload)} />
+  {#await import('$lib/components/frameleaf/BulkLocationDialog.svelte') then { default: BulkLocationDialog }}
+    <BulkLocationDialog
+      {count}
+      bind:open={dialogOpen}
+      onSubmit={(payload) => submitDialog('change-location', payload)}
+    />
+  {/await}
 {:else if dialog === 'tag'}
   <BulkTagDialog
     {count}
