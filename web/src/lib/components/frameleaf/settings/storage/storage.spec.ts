@@ -135,6 +135,15 @@ describe('Storage & originals (FL-365)', () => {
   });
 
   it('only says what is free at 92% with the warning at 95%, and calls 8 GB left nearly full', async () => {
+    const report = analyticsReportFixture();
+    const measured = report.series.at(-1)!;
+    sdk.getAnalyticsReport.mockResolvedValue({
+      ...report,
+      series: [
+        { ...measured, through: '2026-01-01', physicalBytes: 1e12 },
+        { ...measured, through: '2026-09-19', physicalBytes: 1.01e12 },
+      ],
+    });
     const at95 = () => ({ ...config(), storageWarning: { percent: 95 } });
     draft.store = { draft: at95(), baseline: at95() };
     const disk = (diskUsagePercentage: number, diskAvailableRaw: number) => ({

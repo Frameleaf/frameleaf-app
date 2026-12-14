@@ -278,8 +278,8 @@
         })
       : null,
   );
-  /** FL-2125: too little room to say how long it lasts. */
   const warnAt = $derived(settings?.baseline?.storageWarning?.percent);
+  /** FL-2125: too little room to say how long it lasts. */
   const low = $derived(!!storage && spaceLow(storage, warnAt));
   const aiOff = $derived(settings?.baseline?.machineLearning?.enabled === false);
   const aiState = $derived(aiOff ? 'off' : ml ? mlEndpointState(ml.destinations, ml.routes) : null);
