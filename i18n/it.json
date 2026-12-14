@@ -24733,6 +24733,7 @@
   "frameleaf_trash_hero_title_both": "{items} sono nel tuo cestino",
   "frameleaf_trash_hero_title_links": "{count, plural, one {# link salvato è} other {# link salvati sono}} nel tuo cestino",
   "frameleaf_trash_in_your_trash": "Nel tuo cestino",
+  "frameleaf_trash_kind_file": "File {format}",
   "frameleaf_trash_kind_photo": "Foto",
   "frameleaf_trash_kind_video": "Video",
   "frameleaf_trash_label": "Il tuo cestino",

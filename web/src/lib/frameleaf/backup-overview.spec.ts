@@ -239,7 +239,7 @@ describe('how a moment is said (FL-362)', () => {
   it('uses today and yesterday, then the day, with the year once it is another one', () => {
     expect(at(new Date(2026, 9, 10, 2, 29).toISOString())).toEqual({
       key: 'frameleaf_backup_when_today',
-      values: { time: '2:29 a.m.', day: 'Oct 10' },
+      values: { time: '2:29 am', day: 'Oct 10' },
     });
     expect(at(new Date(2026, 9, 9, 23, 59).toISOString()).key).toBe('frameleaf_backup_when_yesterday');
     expect(at(new Date(2026, 9, 8, 2).toISOString()).key).toBe('frameleaf_backup_when_day');
@@ -247,9 +247,8 @@ describe('how a moment is said (FL-362)', () => {
     expect(at(new Date(2026, 9, 10, 2).toISOString(), true).key).toBe('frameleaf_backup_when_today_sentence');
   });
 
-  it('leaves the period after "a.m." to the sentence it ends (FL-737)', () => {
-    expect(at(new Date(2026, 9, 10, 4, 55).toISOString(), true).values?.time).toBe('4:55 a.m');
-    expect(at(new Date(2026, 9, 10, 4, 55).toISOString()).values?.time).toBe('4:55 a.m.');
+  it('leaves the full stop to the sentence the time ends (FL-737)', () => {
+    expect(at(new Date(2026, 9, 10, 4, 55).toISOString(), true).values?.time).toBe('4:55 am');
   });
 });
 

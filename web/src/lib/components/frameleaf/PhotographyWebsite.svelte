@@ -1,7 +1,7 @@
 <script lang="ts">
   import { withBase } from '$lib/utils/base-path';
   import { appOrigin } from '$lib/utils/base-path';
-  import { formatLuxon } from '$lib/frameleaf/date-format';
+  import { formatDate, formatLuxon } from '$lib/frameleaf/date-format';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import { photographyErrorKey } from '$lib/components/frameleaf/PhotographyStatus.svelte';
   import StudioDomainStatus from '$lib/components/frameleaf/StudioDomainStatus.svelte';
@@ -874,7 +874,7 @@
                       <a href={`mailto:${item.email}`}>{item.email}</a>
                     {:else}
                       <strong>{item.name}</strong>{item.type ? ` · ${item.type}` : ''}{item.date
-                        ? ` · ${item.date}`
+                        ? ` · ${formatDate(`${item.date}T00:00:00Z`, { dateStyle: 'medium', timeZone: 'UTC' }, $locale) || item.date}`
                         : ''}
                       <a href={`mailto:${item.email}`}>{item.email}</a>
                       <small>{item.message}</small>

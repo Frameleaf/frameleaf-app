@@ -427,6 +427,6 @@ export const backupWhen = (
   const kind = days === 0 ? 'today' : days === 1 ? 'yesterday' : 'day';
   return {
     key: `frameleaf_backup_when_${kind}${sentence ? '_sentence' : ''}` as Translations,
-    values: { time: sentence ? time.replace(/\.$/, '') : time, day },
+    values: { time, day },
   };
 };

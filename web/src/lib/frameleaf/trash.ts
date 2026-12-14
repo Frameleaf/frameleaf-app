@@ -5,6 +5,8 @@ import {
   type TrashReviewResponseDto,
 } from '@frameleaf/sdk';
 import type { Translations } from 'svelte-i18n';
+import { isFontName } from '$lib/frameleaf/boards-fonts';
+import { isDesignFileName, isRawFileName } from '$lib/frameleaf/raw-file-names';
 import { filmstripPlaceholder } from '$lib/frameleaf/viewer-filmstrip';
 import type { TimelineAsset } from '$lib/managers/timeline-manager/types';
 
@@ -36,7 +38,9 @@ export const trashGoingWithin = (media: TrashMediaFilter) => (media === 'soon' ?
 
 /**
  * FL-519: how long an item has before it is removed for good, `keepDays` after it was trashed:
- * whole days left (0 = goes tonight) and the day it goes. Null when the date is unknown.
+ * the days between today and the day it goes (0 = goes tonight), and that day. Counted on the local
+ * calendar, as the page's dates are: deleted today with 30 days to go is 30 days left (FL-2128). Null when
+ * the date is unknown.
  */
 export const trashTimeLeft = (
   trashedAt: string | null | undefined,
@@ -48,7 +52,30 @@ export const trashTimeLeft = (
     return null;
   }
   const removedOn = new Date(at + keepDays * 86_400_000);
-  return { daysLeft: Math.max(0, Math.floor((removedOn.getTime() - now) / 86_400_000)), removedOn };
+  const midnight = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  // rounded, because a day the clocks change on is 23 or 25 hours
+  const days = Math.round((midnight(removedOn) - midnight(new Date(now))) / 86_400_000);
+  return { daysLeft: Math.max(0, days), removedOn };
+};
+
+/**
+ * What an item in the Trash is, as the message that says it (FL-2128). The server keeps fonts, design
+ * files and RAW as images, so its type alone called them all "Photo".
+ */
+export const trashKind = ({
+  type,
+  originalFileName: name,
+}: Pick<TrashItemResponseDto, 'type' | 'originalFileName'>): { key: Translations; values?: { format: string } } => {
+  if (type === AssetTypeEnum.Video) {
+    return { key: 'frameleaf_trash_kind_video' };
+  }
+  if (isFontName(name)) {
+    return { key: 'frameleaf_boards_font' };
+  }
+  if (isRawFileName(name) || isDesignFileName(name)) {
+    return { key: 'frameleaf_trash_kind_file', values: { format: name.split('.').pop()!.toUpperCase() } };
+  }
+  return { key: 'frameleaf_trash_kind_photo' };
 };
 
 /** The server's type filter for the Media select. */
