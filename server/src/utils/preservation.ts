@@ -727,6 +727,7 @@ export const restoredAlbumParent = (
 /**
  * A short, human description of what an export selected, stored with the package and written into
  * its manifest. It names the kinds of condition, never an asset or album name.
+ * The web app translates this exact wording (`scopeLabelKey`), so change the two together.
  */
 export const describePreservationScope = (scope: {
   assetIds?: readonly string[];

@@ -21,6 +21,7 @@ import {
   reasonKey,
   restoreState,
   restoreStep,
+  scopeLabelKey,
   PRESERVATION_MAX_SELECTED,
   scopeToRequest,
   searchScope,
@@ -74,6 +75,31 @@ describe('scopeToRequest', () => {
     expect(defaultPackageName({ ...emptyScope(), kind: 'dates', from: '2024-01-01', to: '2024-12-31' }, today)).toBe(
       'Photos 2024-01-01 to 2024-12-31',
     );
+  });
+
+  it('dates a package by the day where the person is, not by UTC (FL-2096)', () => {
+    vi.stubEnv('TZ', 'America/Edmonton');
+    const evening = new Date('2026-12-14T03:00:00.000Z');
+    expect(defaultPackageName({ ...emptyScope(), kind: 'albums' }, evening)).toBe('Albums 2026-12-13');
+    vi.stubEnv('TZ', 'Pacific/Auckland');
+    expect(defaultPackageName(emptyScope(), new Date('2026-12-13T20:00:00.000Z'))).toBe('Library 2026-12-14');
+    vi.unstubAllEnvs();
+  });
+
+  it.each([
+    ['Whole library', 'library'],
+    ['Library items matching: albumIds', 'albums'],
+    ['Library items matching: isFavorite', 'favorites'],
+    ['Library items matching: localDateTime', 'dates'],
+    ['Library items matching: personIds', 'search'],
+    ['Library items matching: albumIds, isFavorite', 'search'],
+    ['12 chosen items', 'selection'],
+  ])('says “%s” in plain words (FL-2096)', (description, kind) => {
+    expect(scopeLabelKey(description)).toBe(`frameleaf_preservation_scope_${kind}`);
+  });
+
+  it('leaves a description it does not know as it is', () => {
+    expect(scopeLabelKey('Search')).toBeNull();
   });
 });
 
