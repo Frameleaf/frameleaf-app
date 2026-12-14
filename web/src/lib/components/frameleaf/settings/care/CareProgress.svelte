@@ -35,7 +35,7 @@
   import { aboutTime, FEATURE_WORKLOAD, waitingFor } from '$lib/frameleaf/library-progress';
   import { backupWhen } from '$lib/frameleaf/backup-overview';
   import { locale } from '$lib/stores/preferences.store';
-  import { pausedTitle, queueFacts, workStatus } from '$lib/frameleaf/work-status';
+  import { pausedTitle, queueFacts, queueLeft, workStatus } from '$lib/frameleaf/work-status';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { requireSystemConfigDraft } from '$lib/frameleaf/system-config-draft.svelte';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
@@ -238,6 +238,8 @@
     const found = (queues ?? []).filter((queue) => feature.queues.includes(queue.name) && !isOffQueue(queue.name));
     // The first task is the feature itself; the others may hang on a switch of their own.
     const off = isOffQueue(feature.queues[0]);
+    const pets = found.find((queue) => queue.name === QueueName.PetRecognition);
+    const petsLeft = pets ? queueLeft(pets) : 0;
     let left = 0;
     let active = 0;
     let failed = 0;
@@ -251,12 +253,14 @@
     if (feature.id === 'details') {
       left = Math.max(left, detailsPending);
     }
-    const counted = feature.counted ? reading?.features.find((item) => item.feature === feature.counted) : undefined;
+    // Pet recognition has a switch and a computer of its own, so it still counts with faces switched off.
+    const isOff = off && left === 0 && feature.id !== 'details';
+    const counted =
+      feature.counted && !off ? reading?.features.find((item) => item.feature === feature.counted) : undefined;
     if (counted) {
       // The server's count includes what nothing has queued yet.
       left = Math.max(left, counted.total - counted.done);
     }
-    const isOff = off && feature.id !== 'details';
     const held = workStatus(queueFacts(found));
     // What nothing has queued yet starts with the feature's first task, so it waits on that one's pause.
     const first = found.find((queue) => queue.name === feature.queues[0] && queue.isPaused);
@@ -273,7 +277,9 @@
       total: counted?.total,
       secondsLeft: counted?.secondsLeft,
       waiting:
-        feature.counted && !isOff && left > 0 ? waitingFor(capabilities, FEATURE_WORKLOAD[feature.counted]) : undefined,
+        feature.counted && !off && left > petsLeft
+          ? waitingFor(capabilities, FEATURE_WORKLOAD[feature.counted])
+          : undefined,
     };
   };
 

@@ -597,7 +597,7 @@
     );
     if (pausedWork) {
       // said mid-sentence, so without the title's capital
-      const { title } = attentionView(pausedWork, say);
+      const title = words(attentionView(pausedWork, say).title);
       phrases.push({ wrong: true, text: title.charAt(0).toLocaleLowerCase() + title.slice(1) });
     }
     const version = itemOf('version');
