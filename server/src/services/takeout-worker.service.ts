@@ -7,7 +7,14 @@ import { StorageCore } from 'src/cores/storage.core.js';
 import { OnEvent } from 'src/decorators.js';
 import { BulkIdErrorReason } from 'src/dtos/asset-ids.response.dto.js';
 import { AssetMediaStatus } from 'src/dtos/asset-media-response.dto.js';
-import { AssetVisibility, FrameleafWorker, MediaOperationKind, MediaOperationStatus, StorageFolder } from 'src/enum.js';
+import {
+  AssetVisibility,
+  FrameleafWorker,
+  JobName,
+  MediaOperationKind,
+  MediaOperationStatus,
+  StorageFolder,
+} from 'src/enum.js';
 import { type ChatStaged, joinChatExport } from 'src/import-connectors/chat-export.js';
 import { isFlickrDetailsJson, joinFlickrExport, parseFlickrJson } from 'src/import-connectors/flickr-export.js';
 import {
@@ -24,6 +31,7 @@ import {
   whatsappMediaKind,
 } from 'src/import-connectors/whatsapp-export.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
+import { JobRepository } from 'src/repositories/job.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import {
   MediaOperation,
@@ -242,6 +250,7 @@ export class TakeoutWorkerService {
     private connectors: ImportConnectorWorkerService,
     private tags: TagService,
     private metadata: MetadataRepository,
+    private jobs: JobRepository,
   ) {
     this.logger.setContext(TakeoutWorkerService.name);
   }
@@ -251,6 +260,25 @@ export class TakeoutWorkerService {
     this.stopping = false;
     this.tickHandle ??= setInterval(() => this.tick(), TAKEOUT_TICK_MS);
     this.tick();
+    void this.releaseUtcDates();
+  }
+
+  /**
+   * FL-2092: imports up to 1.3.12 left every photo in UTC. Letting that zone go reads the file again for the right
+   * one. A photo stops matching once its sidecar job has run, so a restart only repeats what is unfinished.
+   */
+  async releaseUtcDates(): Promise<void> {
+    try {
+      const ids = await this.repository.assetsLeftInUtc();
+      if (ids.length > 0) {
+        await this.jobs.queueAll(
+          ids.map((id) => ({ name: JobName.SidecarWrite, data: { id, releaseDateLock: ['timeZone'] } })),
+        );
+        this.logger.log(`Google Photos import: correcting the time zone of ${ids.length} imported photos`);
+      }
+    } catch (error) {
+      this.logger.warn(`Google Photos import time zones could not be corrected: ${errorMessage(error)}`);
+    }
   }
 
   /**
@@ -1191,7 +1219,10 @@ export class TakeoutWorkerService {
     let filled = true;
     if (Object.keys(update).length > 0) {
       if (resultKind === 'created') {
-        await this.assets.update(auth, asset.id, update);
+        // FL-2092: Google's date is an instant. Another source's is the clock time its export shows, kept as it is.
+        await (update.dateTimeOriginal && !options.format
+          ? this.assets.update(auth, asset.id, update, { dateIsInstant: true })
+          : this.assets.update(auth, asset.id, update));
       } else if (!(await this.assets.fillMissingMetadata(auth, asset.id, update))) {
         skipAlbums = true;
         filled = false;

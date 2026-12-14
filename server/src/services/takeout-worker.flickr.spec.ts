@@ -230,6 +230,7 @@ describe(`${TakeoutWorkerService.name} (Flickr export, FL-1045)`, () => {
       {} as never,
       tags as never,
       metadata as never,
+      {} as never,
     );
   });
 

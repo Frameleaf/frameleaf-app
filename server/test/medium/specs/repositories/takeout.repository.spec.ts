@@ -865,4 +865,48 @@ describe(TakeoutRepository.name, () => {
       notIncluded: 4,
     });
   });
+
+  it('finds only photos that still carry exactly what an import up to 1.3.12 wrote (FL-2092)', async () => {
+    const { ctx, sut } = setup();
+    const { user } = await ctx.newUser();
+    const takenAt = '2025-08-18T01:45:00.000Z';
+    const seed = async (
+      exif: { dateTimeOriginal?: Date; timeZone?: string; lockedProperties?: ('dateTimeOriginal' | 'timeZone')[] } = {},
+      { resultKind = 'created' as const, format }: { resultKind?: 'created' | 'matched'; format?: string } = {},
+    ) => {
+      const { row, source } = await seedImport(sut, user.id);
+      const itemId = await seedItem(sut, row.id, source.id);
+      const { asset } = await ctx.newAsset({ ownerId: user.id });
+      await ctx.newExif({
+        assetId: asset.id,
+        dateTimeOriginal: new Date(takenAt),
+        timeZone: 'UTC',
+        lockedProperties: ['dateTimeOriginal', 'timeZone'],
+        ...exif,
+      });
+      await sut.itemAsset(itemId, asset.id, resultKind);
+      await defaultDatabase
+        .updateTable('takeout_item')
+        .set({ metadata: { title: 'IMG_1.jpg', takenAt } })
+        .where('id', '=', itemId)
+        .execute();
+      if (format) {
+        await defaultDatabase
+          .updateTable('takeout_import')
+          .set({ options: { ...TAKEOUT_DEFAULT_OPTIONS, format } })
+          .where('id', '=', row.id)
+          .execute();
+      }
+      return asset.id;
+    };
+
+    const left = await seed();
+    await seed({ timeZone: 'America/Edmonton' }); // the owner chose a zone
+    await seed({ dateTimeOriginal: new Date('2025-08-18T02:45:00.000Z') }); // the owner moved the date
+    await seed({ lockedProperties: ['dateTimeOriginal'] }); // already corrected
+    await seed({}, { resultKind: 'matched' }); // in the library before the import
+    await seed({}, { format: 'flickr' }); // a clock time, kept as Flickr shows it
+
+    await expect(sut.assetsLeftInUtc()).resolves.toEqual([left]);
+  });
 });

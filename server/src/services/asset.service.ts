@@ -370,7 +370,16 @@ export class AssetService extends BaseService {
     return problem ? { findingId: problem.id, missing: problem.category === MediaHealthCategory.Missing } : null;
   }
 
-  async update(auth: AuthDto, id: string, dto: UpdateAssetDto): Promise<AssetResponseDto> {
+  /**
+   * `dateIsInstant`: the date says when, not in which zone (FL-2092, Google's). Its zone is let go once the date is
+   * in the sidecar, so the metadata read that follows takes the zone of the file or of the place.
+   */
+  async update(
+    auth: AuthDto,
+    id: string,
+    dto: UpdateAssetDto,
+    { dateIsInstant = false }: { dateIsInstant?: boolean } = {},
+  ): Promise<AssetResponseDto> {
     // FL-786: a heart on an item shared with the caller is theirs alone and changes nothing of the owner's
     if (isFavoriteOnly(dto) && (await this.setSharedFavorites(auth, [id], dto.isFavorite!)).length === 0) {
       const data = await this.readAsset(auth, id);
@@ -456,7 +465,9 @@ export class AssetService extends BaseService {
       return { ...result, visibilityIds, scopeIds };
     });
     const { asset } = result;
-    for (const id of result.sidecarIds) await this.jobRepository.queue({ name: JobName.SidecarWrite, data: { id } });
+    const release = dateIsInstant ? { releaseDateLock: ['timeZone' as const] } : {};
+    for (const id of result.sidecarIds)
+      await this.jobRepository.queue({ name: JobName.SidecarWrite, data: { id, ...release } });
     if (result.locked.length > 0) {
       await this.afterAssetsLocked(result.locked);
       await this.notifyAssetsUpdated(

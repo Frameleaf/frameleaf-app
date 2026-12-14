@@ -91,7 +91,7 @@ describe(PreservationWorkerService.name, () => {
       fileModifiedAt: '2024-06-01T10:00:00.000Z',
       localDateTime: null,
       dateTimeOriginal: '2024-06-01T10:00:00.000Z',
-      timeZone: null,
+      timeZone: 'Europe/Rome',
     },
     isFavorite: false,
     visibility: 'timeline',
@@ -1017,7 +1017,8 @@ describe(PreservationWorkerService.name, () => {
       expect(assets.update).toHaveBeenCalledWith(
         expect.anything(),
         created,
-        expect.objectContaining({ description: 'Our first trip', dateTimeOriginal: '2024-06-01T10:00:00.000Z' }),
+        // FL-2092: in the zone the package names, not in UTC
+        expect.objectContaining({ description: 'Our first trip', dateTimeOriginal: '2024-06-01T12:00:00.000+02:00' }),
       );
       expect(repository.updateRestoreItem).toHaveBeenLastCalledWith(
         item.id,

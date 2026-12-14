@@ -43,6 +43,7 @@ import { AlbumService } from 'src/services/album.service.js';
 import { AssetMediaService } from 'src/services/asset-media.service.js';
 import { AssetService } from 'src/services/asset.service.js';
 import { StackService } from 'src/services/stack.service.js';
+import { mergeTimeZone } from 'src/utils/date.js';
 import { cropBoxOf, isRegionInsideCrop } from 'src/utils/documents.js';
 import {
   advanceExecutionProgress,
@@ -1858,7 +1859,10 @@ export class PreservationWorkerService {
       else findings.push('library_workspace_kept');
     }
     if (fields.has('date') && sidecar.dates.dateTimeOriginal) {
-      patch.dateTimeOriginal = sidecar.dates.dateTimeOriginal;
+      // FL-2092: the date is written in UTC beside its zone; without the zone it would be restored as a UTC one
+      const { dateTimeOriginal, timeZone } = sidecar.dates;
+      const zoned = timeZone ? mergeTimeZone(dateTimeOriginal, timeZone) : undefined;
+      patch.dateTimeOriginal = (zoned?.isValid && zoned.toISO()) || dateTimeOriginal;
     }
     const description = manualDescription(sidecar);
     if (fields.has('description') && description) {

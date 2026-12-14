@@ -1054,6 +1054,23 @@ describe(AssetService.name, () => {
       expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.SidecarWrite, data: { id: asset.id } });
     });
 
+    it('lets the zone of an imported instant go once the sidecar holds the date (FL-2092)', async () => {
+      const asset = AssetFactory.create();
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset.id]));
+      mocks.asset.getById.mockResolvedValue(getForAsset(asset));
+      mocks.asset.update.mockResolvedValue(getForAsset(asset));
+      await sut.update(
+        authStub.admin,
+        asset.id,
+        { dateTimeOriginal: '2025-08-18T01:45:00.000Z' },
+        { dateIsInstant: true },
+      );
+      expect(mocks.job.queue).toHaveBeenCalledWith({
+        name: JobName.SidecarWrite,
+        data: { id: asset.id, releaseDateLock: ['timeZone'] },
+      });
+    });
+
     beforeEach(() => {
       mocks.asset.withLivePhotoUpdate.mockImplementation((_id, _motion, write) =>
         write(mocks.asset as never, mocks.access as never),

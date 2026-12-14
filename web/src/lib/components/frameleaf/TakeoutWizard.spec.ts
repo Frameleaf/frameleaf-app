@@ -10,6 +10,7 @@ import userEvent from '@testing-library/user-event';
 import { addMessages } from 'svelte-i18n';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import TakeoutWizard from '$lib/components/frameleaf/TakeoutWizard.svelte';
+import { formatBytes } from '$lib/frameleaf/format-bytes';
 import en from '../../../../../i18n/en.json';
 
 /**
@@ -208,6 +209,59 @@ describe('TakeoutWizard', () => {
       '/user-settings?area=backup&section=takeout&workflow=import&import=created',
       expect.objectContaining({ reset: false }),
     );
+  });
+
+  describe('while ZIP files upload', () => {
+    /** An import whose archives the server registers as they are added; the first chunk never finishes. */
+    const startUpload = async () => {
+      const row = (): TakeoutResponseDto => ({
+        ...reviewImport(),
+        phase: TakeoutPhase.Sources,
+        state: TakeoutState.Sources,
+        sources: [...sources],
+      });
+      const sources: TakeoutResponseDto['sources'] = [];
+      sdkMock.getTakeoutImport.mockImplementation(() => Promise.resolve(row()));
+      sdkMock.createTakeoutArchive.mockImplementation(({ takeoutArchiveCreateDto: { name, size } }) => {
+        const added = { ...archive(name), name, size, received: 0, scanned: false };
+        sources.push(added);
+        return Promise.resolve(added);
+      });
+      sdkMock.uploadTakeoutArchiveChunk.mockImplementation(
+        (_request, options) =>
+          new Promise((_resolve, reject) =>
+            options?.signal?.addEventListener('abort', () => reject(new DOMException('stopped', 'AbortError'))),
+          ),
+      );
+      const { container } = render(TakeoutWizard, { current: row() });
+      const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+      await userEvent.upload(input, [
+        new File(['a'.repeat(1000)], 'takeout-001.zip', { type: 'application/zip' }),
+        new File(['b'.repeat(3000)], 'takeout-002.zip', { type: 'application/zip' }),
+      ]);
+      await vi.waitFor(() => expect(sdkMock.uploadTakeoutArchiveChunk).toHaveBeenCalledOnce());
+    };
+
+    it('counts every chosen file before the first one is in (FL-2093)', async () => {
+      await startUpload();
+      expect(screen.getByRole('progressbar')).toBeInTheDocument();
+      expect(screen.getByText('2 ZIP files')).toBeInTheDocument();
+      expect(screen.getByText(`${formatBytes(0)} of ${formatBytes(4000)} uploaded`)).toBeInTheDocument();
+      expect(screen.queryByText(en.frameleaf_takeout_archives_help)).toBeNull();
+    });
+
+    it('cancels at once from the confirmation, without pausing first (FL-2094)', async () => {
+      await startUpload();
+      await userEvent.click(screen.getByRole('button', { name: en.frameleaf_takeout_cancel_import }));
+      const dialog = await screen.findByRole('dialog');
+      const confirm = within(dialog).getByRole('button', { name: en.frameleaf_takeout_cancel_import });
+      expect(confirm).toBeEnabled();
+      await userEvent.click(confirm);
+      expect(sdkMock.uploadTakeoutArchiveChunk.mock.calls[0][1]?.signal?.aborted).toBe(true);
+      expect(sdkMock.deleteTakeoutImport).toHaveBeenCalledWith({ id: 'import-1' });
+      expect(sdkMock.scanTakeoutImport).not.toHaveBeenCalled();
+      expect(state.goto).toHaveBeenCalled();
+    });
   });
 
   it('closes the dialog with Cancel', async () => {

@@ -1,7 +1,7 @@
 import { StorageCore } from 'src/cores/storage.core.js';
 import { BulkIdErrorReason } from 'src/dtos/asset-ids.response.dto.js';
 import { AssetMediaStatus } from 'src/dtos/asset-media-response.dto.js';
-import { AssetVisibility, MediaOperationKind, MediaOperationStatus } from 'src/enum.js';
+import { AssetVisibility, JobName, MediaOperationKind, MediaOperationStatus } from 'src/enum.js';
 import { MediaOperation } from 'src/repositories/media-operation.repository.js';
 import { TakeoutFile, TakeoutImport, TakeoutItem, TakeoutSource } from 'src/repositories/takeout.repository.js';
 import { TakeoutWorkerService } from 'src/services/takeout-worker.service.js';
@@ -101,6 +101,7 @@ describe(TakeoutWorkerService.name, () => {
   let livePhoto: Record<string, any>;
   let tags: Record<string, any>;
   let users: Record<string, any>;
+  let jobs: Record<string, any>;
   let importRoots: string[];
   let pending: TakeoutItem[][];
 
@@ -126,6 +127,7 @@ describe(TakeoutWorkerService.name, () => {
       getById: vi.fn().mockResolvedValue(rowOf('importing')),
       claimRun: vi.fn().mockResolvedValue(true),
       advancePhase: vi.fn().mockResolvedValue(true),
+      assetsLeftInUtc: vi.fn().mockResolvedValue([]),
       sources: vi.fn().mockResolvedValue([]),
       counts: vi.fn().mockResolvedValue({ files: 0 }),
       isOriginalPath: vi.fn().mockResolvedValue(false),
@@ -191,6 +193,7 @@ describe(TakeoutWorkerService.name, () => {
     };
     livePhoto = { relinkOne: vi.fn().mockResolvedValue({ success: true }) };
     tags = { upsert: vi.fn().mockResolvedValue([{ id: 'tag-1' }]), bulkTagAssets: vi.fn() };
+    jobs = { queueAll: vi.fn() };
     users = { get: vi.fn().mockResolvedValue({ ...authStub.user1.user }) };
     const logger = { setContext: vi.fn(), log: vi.fn(), warn: vi.fn(), error: vi.fn() };
 
@@ -208,6 +211,7 @@ describe(TakeoutWorkerService.name, () => {
       {} as never,
       tags as never,
       {} as never,
+      jobs as never,
     );
   });
 
@@ -471,6 +475,21 @@ describe(TakeoutWorkerService.name, () => {
     );
   });
 
+  describe('photos left in UTC (FL-2092)', () => {
+    it('lets the zone go, so the next metadata read finds the right one', async () => {
+      repository.assetsLeftInUtc.mockResolvedValue([assetId]);
+      await sut.releaseUtcDates();
+      expect(jobs.queueAll).toHaveBeenCalledWith([
+        { name: JobName.SidecarWrite, data: { id: assetId, releaseDateLock: ['timeZone'] } },
+      ]);
+    });
+
+    it('queues nothing when no photo is left', async () => {
+      await sut.releaseUtcDates();
+      expect(jobs.queueAll).not.toHaveBeenCalled();
+    });
+  });
+
   describe('run', () => {
     it.each([true, false])(
       'settles cancellation when an interrupted pause cannot requeue (requeued: %s)',
@@ -581,13 +600,18 @@ describe(TakeoutWorkerService.name, () => {
         { origin: 'import', label: 'Google Photos' },
       );
       expect(repository.itemAsset).toHaveBeenCalledWith(itemOf().id, assetId, 'created');
-      expect(assets.update).toHaveBeenCalledWith(expect.anything(), assetId, {
-        description: 'From Google',
-        dateTimeOriginal: '2020-01-01T00:00:00.000Z',
-        latitude: 1,
-        longitude: 2,
-        isFavorite: true,
-      });
+      expect(assets.update).toHaveBeenCalledWith(
+        expect.anything(),
+        assetId,
+        {
+          description: 'From Google',
+          dateTimeOriginal: '2020-01-01T00:00:00.000Z',
+          latitude: 1,
+          longitude: 2,
+          isFavorite: true,
+        },
+        { dateIsInstant: true },
+      );
       expect(albums.create).toHaveBeenCalledWith(expect.anything(), { albumName: 'Trip' });
       expect(albums.addAssets).toHaveBeenCalledWith(expect.anything(), 'album-1', { ids: [assetId] });
       expect(repository.itemDone).toHaveBeenCalledWith(itemOf().id, 'imported');

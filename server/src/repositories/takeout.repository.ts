@@ -1229,6 +1229,24 @@ export class TakeoutRepository {
       return existing.length > 0 ? existing[0].albumId : albumId;
     });
   }
+  /**
+   * FL-2092: photos a Google Photos import created that still carry exactly what it wrote up to 1.3.12: Google's
+   * instant, locked in UTC. A date or zone a person changed no longer matches.
+   */
+  async assetsLeftInUtc(): Promise<string[]> {
+    const { rows } = await sql<{ assetId: string }>`
+      select distinct item."assetId"
+      from takeout_item item
+      join takeout_import import on import.id = item."importId"
+      join asset_exif exif on exif."assetId" = item."assetId"
+      where item."resultKind" = 'created'
+        and (import.options ->> 'format' is null or import."connectionId" is not null)
+        and exif."timeZone" = 'UTC'
+        and exif."lockedProperties" @> array['dateTimeOriginal', 'timeZone']::varchar[]
+        and exif."dateTimeOriginal" = (item.metadata ->> 'takenAt')::timestamptz
+    `.execute(this.db);
+    return rows.map((row) => row.assetId);
+  }
   async getAssetState(assetId: string): Promise<TakeoutAssetState | undefined> {
     const { rows } = await sql<Record<string, unknown>>`
       select asset.id, asset."ownerId", asset."deletedAt", asset."isFavorite", asset.visibility, asset."livePhotoVideoId",

@@ -641,48 +641,52 @@ describe('sidecar writes (FL-195)', () => {
   }, 60_000);
 });
 
+/** The service with real files, sidecars included, in a media folder of its own. */
+const setupWithSidecars = async () => {
+  const media = await mkdtemp(join(tmpdir(), 'partner-copy-sidecar-'));
+  let previousMediaLocation: string | undefined;
+  try {
+    previousMediaLocation = StorageCore.getMediaLocation();
+  } catch {
+    // no media location configured for this run
+  }
+  StorageCore.reset();
+  StorageCore.setMediaLocation(media);
+  onTestFinished(async () => {
+    StorageCore.reset();
+    if (previousMediaLocation !== undefined) {
+      StorageCore.setMediaLocation(previousMediaLocation);
+    }
+    await rm(media, { recursive: true, force: true });
+  });
+  const { sut, ctx } = newMediumService(MetadataService, {
+    database: defaultDatabase,
+    real: [
+      AssetRepository,
+      AssetJobRepository,
+      ConfigRepository,
+      DatabaseRepository,
+      MetadataRepository,
+      PartnerOriginRepository,
+      PhysicalFileRepository,
+      SystemMetadataRepository,
+      TagRepository,
+    ],
+    mock: [EventRepository, JobRepository, StorageRepository, LoggingRepository, MapRepository],
+  });
+  ctx.getMock(EventRepository).emit.mockResolvedValue();
+  ctx.getMock(MapRepository).reverseGeocode.mockResolvedValue({ country: 'Canada', state: 'Alberta', city: 'Calgary' });
+  ctx
+    .getMock(StorageRepository)
+    .stat.mockResolvedValue({ size: 1, mtime: new Date(0), mtimeMs: 0, birthtimeMs: 0 } as Stats);
+  ctx.getMock(StorageRepository).checkFileExists.mockResolvedValue(true);
+  ctx.getMock(StorageRepository).mkdirSync.mockImplementation((path) => void mkdirSync(path, { recursive: true }));
+  return { sut, ctx, media };
+};
+
 describe('partner copy sidecar writes', () => {
   it("keep the source's time zone and local time when the copy's owner edits it", async () => {
-    const media = await mkdtemp(join(tmpdir(), 'partner-copy-sidecar-'));
-    let previousMediaLocation: string | undefined;
-    try {
-      previousMediaLocation = StorageCore.getMediaLocation();
-    } catch {
-      // no media location configured for this run
-    }
-    StorageCore.reset();
-    StorageCore.setMediaLocation(media);
-    onTestFinished(async () => {
-      StorageCore.reset();
-      if (previousMediaLocation !== undefined) {
-        StorageCore.setMediaLocation(previousMediaLocation);
-      }
-      await rm(media, { recursive: true, force: true });
-    });
-    const { sut, ctx } = newMediumService(MetadataService, {
-      database: defaultDatabase,
-      real: [
-        AssetRepository,
-        AssetJobRepository,
-        ConfigRepository,
-        DatabaseRepository,
-        MetadataRepository,
-        PartnerOriginRepository,
-        PhysicalFileRepository,
-        SystemMetadataRepository,
-        TagRepository,
-      ],
-      mock: [EventRepository, JobRepository, StorageRepository, LoggingRepository, MapRepository],
-    });
-    ctx.getMock(EventRepository).emit.mockResolvedValue();
-    ctx
-      .getMock(MapRepository)
-      .reverseGeocode.mockResolvedValue({ country: 'Canada', state: 'Alberta', city: 'Calgary' });
-    ctx
-      .getMock(StorageRepository)
-      .stat.mockResolvedValue({ size: 1, mtime: new Date(0), mtimeMs: 0, birthtimeMs: 0 } as Stats);
-    ctx.getMock(StorageRepository).checkFileExists.mockResolvedValue(true);
-    ctx.getMock(StorageRepository).mkdirSync.mockImplementation((path) => void mkdirSync(path, { recursive: true }));
+    const { sut, ctx, media } = await setupWithSidecars();
     const metadata = ctx.get(MetadataRepository);
     const assets = ctx.get(AssetRepository);
 
@@ -740,5 +744,92 @@ describe('partner copy sidecar writes', () => {
         .where('assetId', '=', copyId!)
         .executeTakeFirstOrThrow(),
     ).resolves.toEqual({ description: 'Cake time' });
+  });
+});
+
+describe('a date imported as an instant (FL-2092)', () => {
+  const jasper = { latitude: 52.8737, longitude: -118.0814 };
+
+  it.each([
+    {
+      name: 'the EXIF offset, wherever the photo was placed',
+      file: { DateTimeOriginal: '2025:08:17 19:45:00', OffsetTimeOriginal: '-06:00' },
+      place: { latitude: 48.8566, longitude: 2.3522 },
+      timeZone: 'UTC-6',
+      local: '2025-08-17T19:45:00.000Z',
+    },
+    {
+      name: 'the place from the export, without EXIF',
+      file: {},
+      place: jasper,
+      timeZone: 'America/Edmonton',
+      local: '2025-08-17T19:45:00.000Z',
+    },
+    {
+      name: 'the place in EXIF',
+      file: { GPSLatitude: jasper.latitude, GPSLongitude: jasper.longitude, GPSLongitudeRef: 'W', GPSLatitudeRef: 'N' },
+      place: undefined,
+      timeZone: 'America/Edmonton',
+      local: '2025-08-17T19:45:00.000Z',
+    },
+    {
+      name: 'UTC when the photo says neither',
+      file: {},
+      place: undefined,
+      timeZone: 'UTC',
+      local: '2025-08-18T01:45:00.000Z',
+    },
+  ])('is shown in $name', async ({ file, place, timeZone, local }) => {
+    const { sut, ctx, media } = await setupWithSidecars();
+    const instant = new Date('2025-08-18T01:45:00.000Z');
+    const originalPath = join(media, `${randomUUID()}.png`);
+    await writeFile(originalPath, newRandomImage());
+    if (Object.keys(file).length > 0) {
+      await ctx.get(MetadataRepository).writeTags(originalPath, file as never);
+    }
+    const { user } = await ctx.newUser();
+    const { asset } = await ctx.newAsset({
+      ownerId: user.id,
+      originalPath,
+      fileCreatedAt: instant,
+      localDateTime: instant,
+    });
+    // What the import writes, and what 1.3.12 left behind.
+    await ctx.newExif({
+      assetId: asset.id,
+      dateTimeOriginal: instant,
+      timeZone: 'UTC',
+      ...place,
+      lockedProperties: ['dateTimeOriginal', 'timeZone', ...(place ? (['latitude', 'longitude'] as const) : [])],
+    });
+    const read = () =>
+      ctx.database
+        .selectFrom('asset')
+        .innerJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
+        .select(['localDateTime', 'fileCreatedAt', 'dateTimeOriginal', 'timeZone', 'lockedProperties'])
+        .where('asset.id', '=', asset.id)
+        .executeTakeFirstOrThrow();
+
+    await expect(sut.handleSidecarWrite({ id: asset.id, releaseDateLock: ['timeZone'] })).resolves.toBe(
+      JobStatus.Success,
+    );
+    await sut.handleMetadataExtraction({ id: asset.id });
+
+    const expected = {
+      dateTimeOriginal: instant,
+      fileCreatedAt: instant,
+      localDateTime: new Date(local),
+      lockedProperties: ['dateTimeOriginal'],
+    };
+    const first = await read();
+    expect(first).toMatchObject(expected);
+    expect(first.timeZone?.replace(/\+0$/, '')).toBe(timeZone);
+
+    // A later edit writes the sidecar again, this time with the zone found; nothing moves.
+    await sut.handleSidecarWrite({ id: asset.id });
+    await sut.handleMetadataExtraction({ id: asset.id });
+    const second = await read();
+    expect(second).toMatchObject(expected);
+    expect(second.timeZone?.replace(/\+0$/, '')).toBe(timeZone);
   });
 });
