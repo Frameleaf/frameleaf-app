@@ -1,4 +1,5 @@
 import { goto } from '$app/navigation';
+import { page } from '$app/state';
 import { Route } from '$lib/route';
 
 /**
@@ -11,8 +12,10 @@ class AddToAlbumTarget {
   /** Opens the Library to pick photos for this album. */
   async pick(album: { id: string; name: string }) {
     await goto(Route.photos());
-    // Set on arrival: leaving the Library clears it.
-    this.current = album;
+    // Set on arrival, when the person did not go elsewhere meanwhile: leaving the Library clears it.
+    if (page.url.pathname.endsWith(Route.photos())) {
+      this.current = album;
+    }
   }
 
   clear() {

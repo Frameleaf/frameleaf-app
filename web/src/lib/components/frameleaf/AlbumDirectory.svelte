@@ -55,12 +55,7 @@
   import { getAlbumDragData, isAlbumDrag } from '$lib/utils/album-drag';
   import { openFileUploadDialog } from '$lib/utils/file-uploader';
   import { getAssetMediaUrl } from '$lib/utils';
-  import {
-    AlbumKind,
-    AssetMediaSize,
-    type AlbumResponseDto,
-    type AlbumTreeResponseDto,
-  } from '@frameleaf/sdk';
+  import { AlbumKind, AssetMediaSize, type AlbumResponseDto, type AlbumTreeResponseDto } from '@frameleaf/sdk';
   import { debounce } from 'lodash-es';
   import { Icon, toastManager } from '@frameleaf/ui';
   import {

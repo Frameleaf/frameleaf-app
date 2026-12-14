@@ -491,7 +491,10 @@ describe('albums shared with someone (FL-2121)', () => {
     albumFactory.build({
       id,
       updatedAt: '2026-01-01T00:00:00.000Z',
-      albumUsers: [{ user: me, role }, ...(role === AlbumUserRole.Owner ? [] : [{ user: owner, role: AlbumUserRole.Owner }])],
+      albumUsers: [
+        { user: me, role },
+        ...(role === AlbumUserRole.Owner ? [] : [{ user: owner, role: AlbumUserRole.Owner }]),
+      ],
       ...partial,
     });
 
@@ -514,6 +517,7 @@ describe('albums shared with someone (FL-2121)', () => {
       },
       'me',
     );
-    expect(result.map(({ id }) => id)).toEqual(['newest', 'family', 'filed-by-me']);
+    expect(result.map(({ album: { id } }) => id)).toEqual(['newest', 'family', 'filed-by-me']);
+    expect(result[1]).toMatchObject({ inside: 1 });
   });
 });

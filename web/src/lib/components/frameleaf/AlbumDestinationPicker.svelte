@@ -28,6 +28,8 @@
     refusal?: (album: AlbumResponseDto) => string | null;
     name?: string;
     label?: string;
+    /** These are Boards collections. Told by the albums themselves unless there may be none yet. */
+    boards?: boolean;
     /**
      * Large libraries: before anything is typed, list only this many most recently changed albums
      * (and the current choice) instead of the whole tree; typing searches every album.
@@ -47,12 +49,13 @@
     refusal = () => null,
     name = 'album-destination',
     label,
+    boards: inBoards,
     recent,
   }: Props = $props();
 
   let query = $state('');
   /** Boards files things in collections; everywhere else these are albums (FL-2121). */
-  const boards = $derived(albums.some(({ libraryScope }) => libraryScope === LibraryScope.Design));
+  const boards = $derived(inBoards ?? albums.some(({ libraryScope }) => libraryScope === LibraryScope.Design));
   const searchLabel = $derived(
     boards ? $t('frameleaf_boards_find_collection') : $t('frameleaf_album_cleanup_find_album'),
   );
@@ -154,13 +157,7 @@
 <div class="picker">
   <label class="search">
     <Icon icon={mdiMagnify} size="16" aria-hidden={true} />
-    <input
-      type="search"
-      bind:value={query}
-      placeholder={searchLabel}
-      aria-label={searchLabel}
-      autocomplete="off"
-    />
+    <input type="search" bind:value={query} placeholder={searchLabel} aria-label={searchLabel} autocomplete="off" />
   </label>
   <fieldset class="list">
     <legend class="sr-only">{label ?? $t('frameleaf_albums_move_to')}</legend>

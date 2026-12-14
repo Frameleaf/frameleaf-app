@@ -15,12 +15,12 @@
   let { data }: Props = $props();
 
   // The Shared spaces workspace (FL-55): every top-level shared space plus the
-  // account's partners, then the albums and single items shared with you (FL-83 AL-30b, FL-2121). Mutations go through the album service and re-run this
-  // route's loader, the same pattern the Albums page (FL-52) uses.
+  // account's partners, then the albums and single items shared with you (FL-83 AL-30b, FL-2121).
+  // Mutations go through the album service and re-run this route's loader, the same pattern the Albums page (FL-52) uses.
   const refresh = () => invalidate('spaces:data');
 
   // A space just joined gets its count and dates in the background, and shows them when they arrive (FL-2121).
-  pollAlbumStats(() => [...data.spaces, ...data.sharedAlbums], refresh);
+  pollAlbumStats(() => [...data.spaces, ...data.sharedAlbums.map(({ album }) => album)], refresh);
 </script>
 
 <UserPageLayout>

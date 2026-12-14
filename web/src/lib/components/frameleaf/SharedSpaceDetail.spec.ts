@@ -6,6 +6,7 @@ import {
   type SharedSpaceActivityResponseDto,
 } from '@frameleaf/sdk';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import { init, register, waitLocale } from 'svelte-i18n';
 import { get } from 'svelte/store';
 import { goto, replaceState } from '$app/navigation';
@@ -177,9 +178,19 @@ describe('SharedSpaceDetail header (FL-83 AL-42)', () => {
     await fireEvent.click(screen.getByRole('menuitem', { name: 'Upload from computer' }));
     expect(openFileUploadDialog).toHaveBeenCalledWith({ albumId: 'space-1' });
 
+    // Going somewhere else before the Library opens picks for no album.
     await fireEvent.click(screen.getByRole('button', { name: 'Add photos' }));
     await fireEvent.click(screen.getByRole('menuitem', { name: 'Select from library' }));
     expect(goto).toHaveBeenCalledWith('/photos');
+    await tick();
+    expect(addToAlbumTarget.current).toBeUndefined();
+
+    vi.mocked(goto).mockImplementationOnce(() => {
+      app.page.url = new URL('http://localhost/photos');
+      return Promise.resolve();
+    });
+    await fireEvent.click(screen.getByRole('button', { name: 'Add photos' }));
+    await fireEvent.click(screen.getByRole('menuitem', { name: 'Select from library' }));
     // The Library's selection bar adds straight to this space (FL-2121).
     await waitFor(() => expect(addToAlbumTarget.current?.id).toBe('space-1'));
     addToAlbumTarget.clear();

@@ -5,6 +5,7 @@
   import EmptyRow from '$lib/components/frameleaf/EmptyRow.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
   import Portal from '$lib/elements/Portal.svelte';
+  import type { SharedAlbum } from '$lib/frameleaf/album-directory';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
   import { websocketEvents } from '$lib/stores/websocket';
@@ -16,7 +17,6 @@
     AssetTypeEnum,
     getReceivedItemShares,
     NotificationType,
-    type AlbumResponseDto,
     type AssetResponseDto,
     type ItemShareReceivedDto,
   } from '@frameleaf/sdk';
@@ -37,7 +37,7 @@
    * `?section=shared-with-you`.
    */
   /** Albums people shared with this person (FL-2121); the route loads them with the shared spaces. */
-  let { albums = [] }: { albums?: AlbumResponseDto[] } = $props();
+  let { albums = [] }: { albums?: SharedAlbum[] } = $props();
 
   let items = $state<ItemShareReceivedDto[]>([]);
   let loaded = $state(false);
@@ -167,8 +167,8 @@
 
   {#if albums.length > 0}
     <ul class="swy-albums" aria-label={$t('albums')}>
-      {#each albums as album (album.id)}
-        <li><AlbumTile {album} currentUserId={authManager.user.id} /></li>
+      {#each albums as { album, inside, total } (album.id)}
+        <li><AlbumTile {album} {inside} {total} currentUserId={authManager.user.id} /></li>
       {/each}
     </ul>
   {/if}

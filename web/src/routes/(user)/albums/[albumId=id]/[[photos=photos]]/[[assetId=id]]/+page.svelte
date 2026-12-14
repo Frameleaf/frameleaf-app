@@ -458,8 +458,12 @@
    * The prototype's "Select from library" (App.jsx `onAddPhotos`): the Library is where photos are
    * picked, and its selection bar's "Add to (this album)" adds them, so the album keeps no picking mode.
    */
-  const addPhotosFromLibrary = () =>
-    addToAlbumTarget.pick({ id: album.id, name: album.albumName || $t('unnamed_album') });
+  const addPhotosFromLibrary = () => {
+    pickingPhotos = true;
+    return addToAlbumTarget.pick({ id: album.id, name: album.albumName || $t('unnamed_album') });
+  };
+  /** Leaving to pick photos for this album, so an album still empty and unnamed is not an abandoned draft. */
+  let pickingPhotos = false;
 
   const handleEscape = async () => {
     if (timelineManager) {
@@ -670,6 +674,7 @@
    */
   onNavigate(async ({ to }) => {
     if (
+      !pickingPhotos &&
       !isAlbumsRoute(to?.route.id) &&
       album.kind === AlbumKind.Album &&
       album.assetCount === 0 &&
