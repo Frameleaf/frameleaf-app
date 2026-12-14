@@ -59,6 +59,13 @@ describe('locked access (FL-2107)', () => {
     expect(show).not.toHaveBeenCalled();
   });
 
+  it('says so, and answers no, when the prompt cannot be shown', async () => {
+    sdkMock.getAuthStatus.mockResolvedValue({ pinCode: false } as never);
+    show.mockRejectedValueOnce(new Error('not loaded'));
+    await expect(ensureLockedPin()).resolves.toBe(false);
+    expect(handleError).toHaveBeenCalled();
+  });
+
   it('asks for a PIN before photos join a locked album, and only then', async () => {
     sdkMock.getAuthStatus.mockResolvedValue({ pinCode: false } as never);
     sdkMock.getAlbumInfo.mockResolvedValue(albumFactory.build({ isLocked: false }));

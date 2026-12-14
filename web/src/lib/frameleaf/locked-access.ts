@@ -26,7 +26,7 @@ import { getFormatter } from '$lib/utils/i18n';
 /**
  * Whether the account has a Locked PIN, after asking for one when it has none. Without a PIN nothing can open
  * Locked, so photos locked then would seem to be gone. False when the person cancels, or when the account could
- * not be read (which is reported here): lock nothing.
+ * not be read or the prompt not shown (which is reported here): lock nothing.
  */
 export const ensureLockedPin = async (): Promise<boolean> => {
   const $t = await getFormatter();
@@ -35,12 +35,13 @@ export const ensureLockedPin = async (): Promise<boolean> => {
     if (pinCode) {
       return true;
     }
+    // in here too: a prompt that cannot load must lock nothing, and leave the page usable
+    const { default: PinDialog } = await import('$lib/components/frameleaf/access/PinDialog.svelte');
+    return !!(await modalManager.show(PinDialog, { mode: 'create', reason: $t('frameleaf_lock_needs_pin') }));
   } catch (error) {
     handleError(error, $t('frameleaf_locked_dialog_offline'));
     return false;
   }
-  const { default: PinDialog } = await import('$lib/components/frameleaf/access/PinDialog.svelte');
-  return !!(await modalManager.show(PinDialog, { mode: 'create', reason: $t('frameleaf_lock_needs_pin') }));
 };
 
 /**
