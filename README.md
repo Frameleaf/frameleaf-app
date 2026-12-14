@@ -239,7 +239,7 @@ Photos are a forty-year project. Frameleaf looks after the files and the people 
   </tr>
   <tr>
     <td width="50%"><img src="https://frameleaf.app/shots/docs/library-care-2026-12.jpg" alt="The Library care page"><br><sub><b>Library care</b> — file checks, things to fix, tidy up and duplicates in one place</sub></td>
-    <td width="50%"><img src="https://frameleaf.app/shots/docs/date-and-time-doctor-2026-11.jpg" alt="Date and Time Doctor"><br><sub><b>Date & Time Doctor</b> — the old time crossed out, the right one below</sub></td>
+    <td width="50%"><img src="https://frameleaf.app/shots/docs/date-and-time-doctor-2026-12.jpg" alt="Date and Time Doctor"><br><sub><b>Date & Time Doctor</b> — the old time crossed out, the right one below</sub></td>
   </tr>
 </table>
 
@@ -262,7 +262,7 @@ A server that looks after itself, with settings written for people, not operator
   </tr>
   <tr>
     <td width="50%"><img src="https://frameleaf.app/shots/docs/background-work-2026-12.jpg" alt="The Background work page"><br><sub><b>Background work</b> — pace, overnight work and each feature's state</sub></td>
-    <td width="50%"><img src="https://frameleaf.app/shots/docs/activity-log-2026-11.jpg" alt="The Activity log for administrators"><br><sub><b>Activity log</b> — sign-ins, sharing and connected apps for every account</sub></td>
+    <td width="50%"><img src="https://frameleaf.app/shots/docs/activity-log-2026-12.jpg" alt="The Activity log for administrators"><br><sub><b>Activity log</b> — sign-ins, sharing and connected apps for every account</sub></td>
   </tr>
 </table>
 
