@@ -1,4 +1,4 @@
-import { UnauthorizedException } from '@nestjs/common';
+import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import type { UserAdmin } from 'src/database.js';
 import type { CryptoRepository } from 'src/repositories/crypto.repository.js';
 import type { SessionRepository } from 'src/repositories/session.repository.js';
@@ -23,6 +23,18 @@ export const passwordChangeRequired = (auth: AuthDto) =>
   mustChangePassword(auth.user) &&
   auth.session?.signIn?.source === 'local' &&
   auth.session.signIn.methods.includes('pwd');
+
+/** FL-2100: a person whose administrator asked for a new password, before they chose one. */
+export const PASSWORD_CHANGE_REQUIRED = 'password_change_required';
+export const PASSWORD_CHANGE_REQUIRED_MESSAGE =
+  'Your administrator asked you to choose a new password. Open this server in a web browser, sign in and choose one, then come back here.';
+export const passwordChangeRefusal = () =>
+  new ForbiddenException({
+    message: PASSWORD_CHANGE_REQUIRED_MESSAGE,
+    error: 'Forbidden',
+    statusCode: 403,
+    code: PASSWORD_CHANGE_REQUIRED,
+  });
 
 /** How a session was made (unified sign-in): the methods used, where, and when it last reached its level. */
 export type SessionSignIn = {

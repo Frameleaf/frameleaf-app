@@ -109,6 +109,17 @@ describe('AuthService unified sign-in rule', () => {
       await expect(sut.authenticate(request(null))).resolves.toMatchObject({ user: { id: flagged.id } });
     });
 
+    it('asks for the new password first, then the authenticator, when both are due', async () => {
+      config({ signInPolicy: { require: 'everyone', applyToOlderApps: true } });
+      who = flagged;
+      signIn = password();
+      await expect(sut.authenticate(exempt())).resolves.toMatchObject({ user: { id: flagged.id } });
+      await expect(refusal(sut.authenticate(request(null)))).resolves.toMatchObject({ statusCode: 403 });
+
+      who = { ...flagged, shouldChangePassword: false };
+      await expect(refusal(sut.authenticate(exempt()))).resolves.toMatchObject({ code: 'two_factor_setup_required' });
+    });
+
     it('never holds an administrator back', async () => {
       who = UserFactory.create({ isAdmin: true, password: PASSWORD_HASH, shouldChangePassword: true });
       signIn = password();

@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { UserAdmin } from 'src/database.js';
+import { AuthDto } from 'src/dtos/auth.dto.js';
 import { UserVisibility } from 'src/dtos/config.dto.js';
 import {
   AssetVisibility,
@@ -251,6 +252,36 @@ describe(UserService.name, () => {
       );
       expect(mocks.crypto.hashBcrypt).not.toHaveBeenCalled();
       expect(mocks.user.update).not.toHaveBeenCalled();
+    });
+
+    describe('while a password change is due (FL-2100)', () => {
+      const due = {
+        ...authStub.user1,
+        user: { ...authStub.user1.user, shouldChangePassword: true },
+        session: { ...authStub.user1.session!, signIn: { source: 'local', methods: ['pwd'] } },
+      } as AuthDto;
+
+      it.each([{ name: 'New name' }, { email: 'new@example.com' }, { password: 'new-password', name: 'New name' }])(
+        'refuses a profile change: %j',
+        async (dto) => {
+          await expect(sut.updateMe(due, dto)).rejects.toBeInstanceOf(ForbiddenException);
+          expect(mocks.user.update).not.toHaveBeenCalled();
+        },
+      );
+
+      it('still sets the password', async () => {
+        mocks.user.get.mockResolvedValue({ ...userStub.user1, shouldChangePassword: true });
+        mocks.crypto.hashBcrypt.mockResolvedValue('hashed');
+        mocks.user.update.mockResolvedValue(userStub.user1);
+        await expect(sut.updateMe(due, { password: 'new-password' })).resolves.toBeDefined();
+      });
+
+      it('reports the account as just read, not as it was when the request was authenticated', async () => {
+        mocks.user.get.mockResolvedValue({ ...userStub.user1, shouldChangePassword: false });
+        await expect(sut.getMe(due)).resolves.not.toHaveProperty('passwordChangeRequired');
+        mocks.user.get.mockResolvedValue({ ...userStub.user1, shouldChangePassword: true });
+        await expect(sut.getMe(due)).resolves.toMatchObject({ passwordChangeRequired: true });
+      });
     });
 
     it('sets the password a required change asks for (FL-1767)', async () => {

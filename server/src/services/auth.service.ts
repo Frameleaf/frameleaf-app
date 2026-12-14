@@ -105,6 +105,7 @@ import {
   VERIFICATION_CAPABILITY,
   createSession,
   mustChangePassword,
+  passwordChangeRefusal,
   passwordChangeRequired,
   withCapabilities,
 } from 'src/utils/session.js';
@@ -227,10 +228,6 @@ export const FRAMELEAF_SIGN_IN_REQUIRED_MESSAGE =
 export const TWO_FACTOR_REQUIRED = 'two_factor_required';
 export const TWO_FACTOR_REQUIRED_MESSAGE =
   'This account uses two-step sign-in. Update the Frameleaf app, or sign in with your Frameleaf account.';
-/** FL-2100: a person whose administrator asked for a new password, before they chose one. */
-export const PASSWORD_CHANGE_REQUIRED = 'password_change_required';
-export const PASSWORD_CHANGE_REQUIRED_MESSAGE =
-  'Your administrator asked you to choose a new password. Open this server in a web browser, sign in and choose one, then come back here.';
 /** FL-161: the error code of an original, archive or database backup refused over the relay. */
 export const RELAY_ORIGINALS_REFUSED = 'frameleaf_relay_originals_refused';
 export const RELAY_ORIGINALS_REFUSED_MESSAGE =
@@ -242,14 +239,6 @@ const frameleafSignInRequired = () =>
     error: 'Forbidden',
     statusCode: 403,
     code: FRAMELEAF_SIGN_IN_REQUIRED,
-  });
-
-const passwordChangeRefusal = () =>
-  new ForbiddenException({
-    message: PASSWORD_CHANGE_REQUIRED_MESSAGE,
-    error: 'Forbidden',
-    statusCode: 403,
-    code: PASSWORD_CHANGE_REQUIRED,
   });
 
 /** The state a `verification_required` transaction stands for (signed, 10 minutes). */
@@ -1241,7 +1230,12 @@ export class AuthService extends BaseService {
     }
 
     if (!metadata.remoteSignInExempt) {
-      await this.applySessionPolicy(authDto, { via: metadata.via, adminRoute: !!adminRoute, uri });
+      await this.applySessionPolicy(authDto, {
+        via: metadata.via,
+        adminRoute: !!adminRoute,
+        uri,
+        passwordChangeExempt: metadata.passwordChangeExempt,
+      });
     }
 
     if (!metadata.passwordChangeExempt && passwordChangeRequired(authDto)) {
@@ -1384,7 +1378,12 @@ export class AuthService extends BaseService {
    */
   private async applySessionPolicy(
     auth: AuthDto,
-    { via, adminRoute, uri }: { via: FrameleafVia | null | undefined; adminRoute: boolean; uri: string },
+    {
+      via,
+      adminRoute,
+      uri,
+      passwordChangeExempt,
+    }: { via: FrameleafVia | null | undefined; adminRoute: boolean; uri: string; passwordChangeExempt?: boolean },
   ): Promise<void> {
     const away = isRemoteVia(via);
     if (auth.sharedLink) {
@@ -1445,7 +1444,8 @@ export class AuthService extends BaseService {
       throw frameleafSignInRequired();
     }
     if (decision.code === 'two_factor_setup_required') {
-      if (SETUP_ROUTES.test(uri)) {
+      // FL-2100: with both due the new password comes first, then the authenticator
+      if (SETUP_ROUTES.test(uri) || (passwordChangeExempt && passwordChangeRequired(auth))) {
         return;
       }
       throw twoFactorSetupRequired();

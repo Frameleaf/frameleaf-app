@@ -353,7 +353,7 @@ const UserMeResponseSchema = UserAdminResponseSchema.extend({
     .boolean()
     .optional()
     .describe(
-      'True while this password sign-in can only choose the new password an administrator required; every other request is refused (403, code password_change_required)',
+      'True while this password sign-in can only choose the new password an administrator required. Reading the account and signing out still work; every other request is refused (403, code password_change_required)',
     )
     .meta(new HistoryBuilder().added('v3').getExtensions()),
 }).meta({ id: 'UserMeResponseDto' });

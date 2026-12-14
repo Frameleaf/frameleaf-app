@@ -85,7 +85,7 @@ import {
 } from 'src/utils/preferences.js';
 import { generateProfileImage } from 'src/utils/profile-image.js';
 import { canUploadWith, getServerRole } from 'src/utils/server-role.js';
-import { passwordChangeRequired } from 'src/utils/session.js';
+import { mustChangePassword, passwordChangeRefusal, passwordChangeRequired } from 'src/utils/session.js';
 
 /** FL-67: an account sees its own Locked people, pets and tags only while its session is unlocked. */
 const preferencesAudience = (auth: AuthDto): PreferencesAudience =>
@@ -194,7 +194,8 @@ export class UserService extends BaseService {
       ...mapUserAdmin({ ...user, guardianIds, lockedEncryption }),
       serverRole,
       canUpload: canUploadWith(auth.apiKey?.permissions),
-      ...(passwordChangeRequired(auth) && { passwordChangeRequired: true }),
+      // the account as just read: it may have changed since the request was authenticated
+      ...(mustChangePassword(user) && passwordChangeRequired(auth) && { passwordChangeRequired: true }),
     };
   }
 
@@ -203,7 +204,14 @@ export class UserService extends BaseService {
     return getCalendarHeatmap(auth.user.id, dto, { asset: this.assetRepository }, getLockedVisibilityOptions(auth));
   }
 
-  async updateMe({ user }: AuthDto, dto: UserUpdateMeDto): Promise<UserAdminResponseDto> {
+  async updateMe(auth: AuthDto, dto: UserUpdateMeDto): Promise<UserAdminResponseDto> {
+    const { user } = auth;
+    // FL-2100: this route stays open to set the new password, and for nothing else
+    const { password, ...profile } = dto;
+    if (passwordChangeRequired(auth) && (!password || Object.values(profile).some((value) => value !== undefined))) {
+      throw passwordChangeRefusal();
+    }
+
     if (dto.email) {
       const duplicate = await this.userRepository.getByEmail(dto.email, { withDeleted: true });
       if (duplicate && duplicate.id !== user.id) {
