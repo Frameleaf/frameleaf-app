@@ -15,6 +15,7 @@
   import { goto } from '$app/navigation';
   import { formatDate } from '$lib/frameleaf/date-format';
   import { formatCount } from '$lib/frameleaf/number-format';
+  import { isGoogleTakeout } from '$lib/frameleaf/service-imports';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import ImportConnectorTiles from '$lib/components/frameleaf/settings/imports/drives/ImportConnectorTiles.svelte';
   import Hero from '$lib/components/frameleaf/settings/kit/Hero.svelte';
@@ -59,7 +60,8 @@
 
   onMount(() => {
     void listTakeoutImports()
-      .then((value) => (imports = value))
+      // FL-1045, FL-1048: Flickr and chat exports have their own pages; this row is Google Photos.
+      .then((value) => (imports = value.filter((item) => isGoogleTakeout(item))))
       .catch(() => (imports = null));
     void listICloudConnections()
       .then((value) => (icloud = value))

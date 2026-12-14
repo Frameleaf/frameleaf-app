@@ -1,7 +1,13 @@
 import { BadRequestException } from '@nestjs/common';
 import { Kysely } from 'kysely';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { AssetVisibility, MediaOperationDestination, MediaOperationKind, MediaOperationStatus } from 'src/enum.js';
+import {
+  AssetStatus,
+  AssetVisibility,
+  MediaOperationDestination,
+  MediaOperationKind,
+  MediaOperationStatus,
+} from 'src/enum.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { MediaOperationRepository } from 'src/repositories/media-operation.repository.js';
 import { TakeoutConflict, TakeoutRepository } from 'src/repositories/takeout.repository.js';
@@ -409,7 +415,22 @@ describe(TakeoutRepository.name, () => {
     await seedItem(sut, row.id, source.id, { name: 'IMG_2.jpg', checksum: elsewhere });
     await seedItem(sut, row.id, source.id, { name: 'IMG_3.jpg' });
 
-    await expect(sut.matchSummary(user.id, row.id)).resolves.toEqual({ matchedOriginals: 1, newAssets: 2 });
+    await expect(sut.matchSummary(user.id, row.id)).resolves.toEqual({ matchedOriginals: 1, inTrash: 0, newAssets: 2 });
+  });
+
+  it('counts a photo only the trash holds apart from what the library already has', async () => {
+    const { ctx, sut } = setup();
+    const { user } = await ctx.newUser();
+    const { row, source } = await seedImport(sut, user.id);
+    const kept = randomBytes(32);
+    const trashed = randomBytes(32);
+    await ctx.newAsset({ ownerId: user.id, checksum: kept });
+    await ctx.newAsset({ ownerId: user.id, checksum: trashed, deletedAt: new Date(), status: AssetStatus.Trashed });
+    await seedItem(sut, row.id, source.id, { name: 'IMG_1.jpg', checksum: kept });
+    await seedItem(sut, row.id, source.id, { name: 'IMG_2.jpg', checksum: trashed });
+    await seedItem(sut, row.id, source.id, { name: 'IMG_3.jpg' });
+
+    await expect(sut.matchSummary(user.id, row.id)).resolves.toEqual({ matchedOriginals: 1, inTrash: 1, newAssets: 1 });
   });
 
   it('counts an album copy of a photo once, as the importer adds it once (FL-658)', async () => {
@@ -427,7 +448,7 @@ describe(TakeoutRepository.name, () => {
     await seedItem(sut, row.id, source.id, { folder: 'Photos from 2024', name: 'IMG_3.jpg', checksum: owned });
     await seedItem(sut, row.id, source.id, { folder: 'Beach', name: 'IMG_3.jpg', checksum: owned });
 
-    await expect(sut.matchSummary(user.id, row.id)).resolves.toEqual({ matchedOriginals: 1, newAssets: 2 });
+    await expect(sut.matchSummary(user.id, row.id)).resolves.toEqual({ matchedOriginals: 1, inTrash: 0, newAssets: 2 });
   });
 
   it('counts the photos a run still imports once each, as the check step does (FL-668)', async () => {

@@ -112,6 +112,8 @@
     display: block;
     font-size: var(--fl-font-size);
     font-weight: 600;
+    /* A file name has no spaces to break at. */
+    overflow-wrap: anywhere;
   }
   .tag {
     display: inline-flex;

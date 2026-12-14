@@ -3,6 +3,7 @@
   import { page } from '$app/state';
   import { formatDate } from '$lib/frameleaf/date-format';
   import { formatCount } from '$lib/frameleaf/number-format';
+  import { isGoogleTakeout } from '$lib/frameleaf/service-imports';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
@@ -83,7 +84,8 @@
     listFailed = false;
     try {
       const list = await listTakeoutImports();
-      imports = [...list].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      // FL-1045, FL-1048: Flickr and chat exports are listed on their own pages, not with Google Photos.
+      imports = list.filter((item) => isGoogleTakeout(item)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     } catch {
       listFailed = true;
     }

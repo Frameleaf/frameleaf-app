@@ -31,6 +31,7 @@ const counts = (overrides: Partial<TakeoutCountsDto> = {}): TakeoutCountsDto => 
   hiddenLocked: 0,
   imported: 0,
   importing: 0,
+  inTrash: 0,
   items: 0,
   matched: 0,
   matchedOriginals: 0,

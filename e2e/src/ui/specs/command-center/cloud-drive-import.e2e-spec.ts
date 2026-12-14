@@ -24,6 +24,7 @@ const counts = (values: Record<string, number> = {}) => ({
   hiddenLocked: 0,
   imported: 0,
   importing: 0,
+  inTrash: 0,
   items: 0,
   matched: 0,
   matchedOriginals: 0,
@@ -183,9 +184,9 @@ test.describe('Cloud-drive import (FL-1016)', () => {
     const drives = page.getByRole('region', { name: 'From a cloud drive' });
     await expect(drives.getByRole('link')).toHaveCount(4);
     await expect(page.getByRole('region', { name: 'Your connected drives' })).toHaveCount(0);
-    const later = page.getByRole('list', { name: 'Planned for later' });
-    await expect(later.getByRole('listitem')).toHaveCount(3);
-    await expect(later.getByRole('link')).toHaveCount(0);
+    // FL-1045, FL-1048: Flickr and chat exports have their own tiles.
+    const services = page.getByRole('region', { name: 'From a photo service or chat app' });
+    await expect(services.getByRole('link')).toHaveCount(2);
 
     await drives.getByRole('link', { name: /Nextcloud/ }).click();
     await expect(page).toHaveURL(/section=cloud-drive&source=webdav&step=connect/);

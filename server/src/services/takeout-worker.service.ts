@@ -1305,7 +1305,9 @@ export class TakeoutWorkerService {
         { id: 'sha1', checksum: item.legacyChecksum.toString('hex') },
       ],
     });
-    const match = results.find((result) => result.assetId);
+    // Each digest can name a photo of its own; one the library keeps comes before one in the trash.
+    const matches = results.filter((result) => result.assetId);
+    const match = matches.find((result) => !result.isTrashed) ?? matches[0];
     return match?.assetId ? { assetId: match.assetId, isTrashed: !!match.isTrashed } : undefined;
   }
 

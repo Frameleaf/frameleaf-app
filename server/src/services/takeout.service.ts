@@ -662,7 +662,7 @@ export class TakeoutService {
       detail ? listAlbums(!!getLockedOwnerId(auth)) : Promise.resolve([]),
       detail && !busy && row.phase !== 'sources' && row.phase !== 'scanning'
         ? this.repository.matchSummary(auth.user.id, row.id)
-        : Promise.resolve({ newAssets: 0, matchedOriginals: 0 }),
+        : Promise.resolve({ newAssets: 0, matchedOriginals: 0, inTrash: 0 }),
       detail && options.format ? this.repository.report(row.id) : undefined,
       // FL-1048: what the chats held that is left out
       detail && isTakeoutChatFormat(options.format) ? this.repository.chatSkipped(row.id) : undefined,
@@ -687,6 +687,7 @@ export class TakeoutService {
         hiddenLocked: getLockedOwnerId(auth) ? 0 : counts.hiddenLocked,
         newAssets: summary.newAssets,
         matchedOriginals: summary.matchedOriginals + counts.matched,
+        inTrash: summary.inTrash,
       },
       sources: sources.map((source) => sourceDto(source)),
       options,

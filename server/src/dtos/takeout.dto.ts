@@ -326,6 +326,11 @@ const TakeoutCountsSchema = z
     failed: z.int(),
     newAssets: z.int().describe('Items still to import that are not in the library yet'),
     matchedOriginals: z.int().describe('Items already in the library, whose album memberships are restored'),
+    inTrash: z
+      .int()
+      .describe(
+        'Items still to import whose only copy in the library is in the trash; they are not added until restored',
+      ),
     suggestedPairs: z.int().describe('Possible Live Photo pairs awaiting a decision'),
     unresolvedPairs: z.int().describe('Live Photo pairs that could not be linked'),
     hiddenLocked: z.int().describe('Items going into Locked, not listed until Locked is unlocked'),

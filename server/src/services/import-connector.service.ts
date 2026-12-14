@@ -517,6 +517,8 @@ export class ImportConnectorService {
         // Whether a file is already in the library is only known once it has been downloaded and hashed.
         newAssets: count('ready'),
         matchedOriginals: count('matched'),
+        // One found in the trash fails with a message that says so.
+        inTrash: 0,
         suggestedPairs: 0,
         unresolvedPairs: 0,
         hiddenLocked: getLockedOwnerId(auth) ? 0 : hiddenLocked,

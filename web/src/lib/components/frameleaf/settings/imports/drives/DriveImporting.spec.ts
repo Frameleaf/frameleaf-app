@@ -41,6 +41,12 @@ describe('A cloud-drive import at work (FL-1016)', () => {
     expect(screen.getByText('Nothing is deleted at the source.')).toBeInTheDocument();
   });
 
+  it('names the server itself, not Nextcloud, when it is another WebDAV server', () => {
+    const connection = driveConnection({ provider: 'webdav', displayName: 'WebDAV (taylor on files.example.test)' });
+    show(importing(), DRIVE_SOURCES.webdav, connection);
+    expect(screen.getByRole('heading', { name: 'Importing from WebDAV' })).toBeInTheDocument();
+  });
+
   it('pauses, and carries on from a pause', async () => {
     const { unmount } = show();
     await fireEvent.click(screen.getByRole('button', { name: 'Pause' }));

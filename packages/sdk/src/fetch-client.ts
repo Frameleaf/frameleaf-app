@@ -12969,6 +12969,8 @@ export type TakeoutCountsDto = {
     hiddenLocked: number;
     imported: number;
     importing: number;
+    /** Items still to import whose only copy in the library is in the trash; they are not added until restored */
+    inTrash: number;
     /** Photos and videos */
     items: number;
     matched: number;

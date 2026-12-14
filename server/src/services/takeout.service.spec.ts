@@ -169,7 +169,7 @@ describe(TakeoutService.name, () => {
       includeTrashed: vi.fn(),
       counts: vi.fn().mockResolvedValue({ ...emptyCounts }),
       albums: vi.fn().mockResolvedValue([]),
-      matchSummary: vi.fn().mockResolvedValue({ newAssets: 0, matchedOriginals: 0 }),
+      matchSummary: vi.fn().mockResolvedValue({ newAssets: 0, matchedOriginals: 0, inTrash: 0 }),
       items: vi.fn().mockResolvedValue({ items: [], total: 0 }),
       lockItem: vi.fn(),
       getItem: vi.fn(),

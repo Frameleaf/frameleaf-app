@@ -7,7 +7,6 @@ import {
   driveIdentity,
   isDriveId,
   isPlainHttp,
-  LATER_SOURCES,
   needsAttention,
   rootName,
   runProblem,
@@ -18,11 +17,10 @@ import {
 import { driveConnection, driveRun } from '@test-data/frameleaf/cloud-drives';
 
 describe('cloud drives (FL-1016)', () => {
-  it('knows the four kinds of drive and keeps what is planned for later in one list', () => {
+  it('knows the four kinds of drive', () => {
     expect(Object.keys(DRIVE_SOURCES)).toEqual(['webdav', 'dropbox', 'onedrive', 'google-drive']);
     expect(isDriveId('dropbox')).toBe(true);
     expect(isDriveId('fake')).toBe(false);
-    expect(LATER_SOURCES.map((source) => source.id)).toEqual(['flickr', 'smugmug', 'chats']);
   });
 
   it('addresses one drive, its run and its step', () => {

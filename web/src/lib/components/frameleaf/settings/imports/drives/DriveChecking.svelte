@@ -9,13 +9,14 @@
   import DriveProgress from '$lib/components/frameleaf/settings/imports/drives/DriveProgress.svelte';
   import Notice from '$lib/components/frameleaf/settings/kit/Notice.svelte';
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
-  import type { DriveSource, RunProblem } from '$lib/frameleaf/cloud-drives';
-  import type { TakeoutResponseDto } from '@frameleaf/sdk';
+  import { driveName, type DriveSource, type RunProblem } from '$lib/frameleaf/cloud-drives';
+  import type { ImportConnectionResponseDto, TakeoutResponseDto } from '@frameleaf/sdk';
   import { mdiLaptop } from '@mdi/js';
   import { t } from 'svelte-i18n';
 
   let {
     source,
+    connection,
     run,
     problem,
     busy = false,
@@ -24,6 +25,7 @@
     onBack,
   }: {
     source: DriveSource;
+    connection: ImportConnectionResponseDto;
     run: TakeoutResponseDto;
     /** Why the check stopped, when it did. */
     problem?: RunProblem;
@@ -34,7 +36,7 @@
     onBack: () => void;
   } = $props();
 
-  const name = $derived(source.name);
+  const name = $derived(driveName(source, connection));
   const found = $derived(Math.max(run.counts.files, run.total ?? 0, run.processed));
 </script>
 
