@@ -407,6 +407,8 @@ describe('SearchPalette', () => {
     await type(input, 'summer');
     expect(await screen.findByRole('option', { name: /Summer trip/ })).toBeInTheDocument();
     expect(screen.queryByRole('option', { name: /Set up my theme rules/ })).toBeNull();
+    await type(input, 'album');
+    await waitFor(() => expect(screen.queryByRole('option', { name: /Summer trip/ })).toBeNull());
 
     await type(input, 'max');
     await fireEvent.click(await screen.findByRole('option', { name: /Max/ }));
@@ -423,6 +425,15 @@ describe('SearchPalette', () => {
 
     await type(input, 'beach');
     expect(await screen.findByRole('button', { name: /^Show / })).toBeInTheDocument();
+  });
+
+  it('still applies after the last filter of a search is taken off (FL-2114)', async () => {
+    const { input, onClose } = setup({ ...emptyDiscoveryQuery(), filter: { city: { eq: 'Banff' } } });
+    await fireEvent.click(await screen.findByRole('button', { name: 'Remove Banff' }));
+    expect(await screen.findByRole('button', { name: /^Show / })).toBeInTheDocument();
+    await fireEvent.keyDown(input, { key: 'Enter', metaKey: true });
+    expect(goto).toHaveBeenCalledWith('/search');
+    expect(onClose).toHaveBeenCalled();
   });
 
   it('hands a leading ">" to the command palette', async () => {

@@ -116,7 +116,9 @@ describe('ResultsToolbar chip wording', () => {
   });
 
   it('draws a chip for the Text & descriptions and Sensitivity review choices', () => {
-    expect(chipText({}, ImageEnrichmentFilter.MissingImageDescription)).toEqual(['Description: No generated description']);
+    expect(chipText({}, ImageEnrichmentFilter.MissingImageDescription)).toEqual([
+      'Description: No generated description',
+    ]);
     expect(chipText({}, ImageEnrichmentFilter.NsfwReview)).toEqual(['Review status: Needs review']);
   });
 });

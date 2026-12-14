@@ -102,6 +102,8 @@ describe('parseSearchInput', () => {
     expect({ text, filter }).toEqual({ text: 'lake', filter: { type: { eq: AssetTypeEnum.Video } } });
     expect(tokenLabel(((key: string) => key) as never, tokens[0])).toBe('videos');
     expect(parseSearchInput('-is:photo', catalog).filter).toEqual({ type: { ne: AssetTypeEnum.Image } });
+    // the chip is the one the side panel's Videos toggle adds and takes off
+    expect(commitCompletedTokens('is:videos ', catalog).tokens).toEqual(['type:video']);
   });
 
   it('compiles every operator to the structured search filter', () => {

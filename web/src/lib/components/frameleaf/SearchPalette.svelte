@@ -416,7 +416,8 @@
         icon: mdiPawOutline,
         href: Route.viewPet({ id: pet.id }),
       })),
-    }),
+      // found by name alone: "album" is not every album
+    }).map((item) => ({ ...item, haystack: '' })),
   );
   const destinations = $derived(
     text.trim().length >= 2 && !isCommandQuery(text) && !/\S:/.test(text)
@@ -948,11 +949,14 @@
   };
 
   /**
-   * FL-2114: nothing is asked for, so there are no results to show. A palette opened for a page's filters
-   * still applies, which is how its last filter is taken off.
+   * FL-2114: nothing is asked for, so there are no results to show. A palette opened on a search or for a
+   * page's filters still applies, which is how the last filter is taken off.
    */
+  const openedBlank = untrack(
+    () => !section && unsupported.length === 0 && isEmptyDiscoverySearch(withoutPaletteScope(initialQuery, scope)),
+  );
   const isBlank = (query: DiscoveryQuery) =>
-    !section && isEmptyDiscoverySearch(query) && query.filter.libraryScope !== LibraryViewScope.Design;
+    openedBlank && isEmptyDiscoverySearch(query) && query.filter.libraryScope !== LibraryViewScope.Design;
   const blank = $derived(isBlank(next));
 
   const run = () => {
