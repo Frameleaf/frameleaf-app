@@ -288,52 +288,52 @@
         message={$t('campaign_empty')}
         action={{ label: $t('campaign_new'), onClick: () => edit(), disabled: busy }}
       />{:else}<ul class="list">
-      {#each data.items as campaign (campaign.id)}<li>
-          <div>
-            <strong>{campaign.name}</strong>
-            {#if campaign.scheduledFor}<small
-                ><time datetime={campaign.scheduledFor}
-                  >{formatDateTime(
-                    new Date(campaign.scheduledFor),
-                    { dateStyle: 'medium', timeStyle: 'short' },
-                    $locale,
-                  )}</time
-                ></small
+        {#each data.items as campaign (campaign.id)}<li>
+            <div>
+              <strong>{campaign.name}</strong>
+              {#if campaign.scheduledFor}<small
+                  ><time datetime={campaign.scheduledFor}
+                    >{formatDateTime(
+                      new Date(campaign.scheduledFor),
+                      { dateStyle: 'medium', timeStyle: 'short' },
+                      $locale,
+                    )}</time
+                  ></small
+                >{/if}
+              {#if campaign.status !== 'draft'}<small>
+                  {$t('campaign_results', {
+                    values: {
+                      sent: campaign.sentCount,
+                      failed: campaign.failedCount,
+                      pending: campaign.pendingCount,
+                      unsubscribed: campaign.unsubscribedCount,
+                    },
+                  })}
+                </small>
+                {#if campaign.uncertainCount > 0}<small role="status">
+                    {$t('campaign_uncertain', { values: { count: campaign.uncertainCount } })}
+                  </small>{/if}{/if}
+            </div>
+            <span class="pill">{$t(`campaign_status_${campaign.status}`)}</span>
+            {#if campaign.status !== 'draft'}<Button
+                disabled={busy}
+                onclick={() =>
+                  run(async () => {
+                    await loadResults(campaign.id);
+                  })}>{$t('campaign_view_results')}</Button
               >{/if}
-            {#if campaign.status !== 'draft'}<small>
-                {$t('campaign_results', {
-                  values: {
-                    sent: campaign.sentCount,
-                    failed: campaign.failedCount,
-                    pending: campaign.pendingCount,
-                    unsubscribed: campaign.unsubscribedCount,
-                  },
-                })}
-              </small>
-              {#if campaign.uncertainCount > 0}<small role="status">
-                  {$t('campaign_uncertain', { values: { count: campaign.uncertainCount } })}
-                </small>{/if}{/if}
-          </div>
-          <span class="pill">{$t(`campaign_status_${campaign.status}`)}</span>
-          {#if campaign.status !== 'draft'}<Button
-              disabled={busy}
-              onclick={() =>
-                run(async () => {
-                  await loadResults(campaign.id);
-                })}>{$t('campaign_view_results')}</Button
-            >{/if}
-          {#if campaign.status === 'draft'}<Button disabled={busy} onclick={() => edit(campaign)}>{$t('edit')}</Button
-            >{/if}
-          {#if ['draft', 'scheduled'].includes(campaign.status)}<Button
-              disabled={busy}
-              onclick={() =>
-                run(async () => {
-                  await photographyCancelCampaign({ id: campaign.id });
-                  await reload();
-                })}>{$t('cancel')}</Button
-            >{/if}
-        </li>{/each}
-    </ul>{/if}
+            {#if campaign.status === 'draft'}<Button disabled={busy} onclick={() => edit(campaign)}>{$t('edit')}</Button
+              >{/if}
+            {#if ['draft', 'scheduled'].includes(campaign.status)}<Button
+                disabled={busy}
+                onclick={() =>
+                  run(async () => {
+                    await photographyCancelCampaign({ id: campaign.id });
+                    await reload();
+                  })}>{$t('cancel')}</Button
+              >{/if}
+          </li>{/each}
+      </ul>{/if}
   {/if}
   {#if results}
     <Dialog
@@ -346,10 +346,10 @@
       }}
     >
       {#if results.items.length > 0}<ul class="list">
-        {#each results.items as item (item.email)}<li>
-            {item.name} · {item.email} · {$t(`campaign_delivery_${item.status}`)}
-          </li>{/each}
-      </ul>{:else}<p>{$t('campaign_recipients', { values: { count: 0 } })}</p>{/if}
+          {#each results.items as item (item.email)}<li>
+              {item.name} · {item.email} · {$t(`campaign_delivery_${item.status}`)}
+            </li>{/each}
+        </ul>{:else}<p>{$t('campaign_recipients', { values: { count: 0 } })}</p>{/if}
     </Dialog>
   {/if}
 </section>
