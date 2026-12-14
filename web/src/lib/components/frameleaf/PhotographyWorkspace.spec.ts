@@ -197,7 +197,11 @@ describe('PhotographyWorkspace', () => {
 
   it('never saves a stage the gallery has since moved, after the brief was saved (FL-2116)', async () => {
     vi.mocked(loadWorkspace).mockResolvedValue({ revision: 'r1', shoots: [{ ...shoot, stage: 'Delivered' }] });
-    vi.mocked(loadBrand).mockResolvedValue({ revision: null, logoUnavailable: false, brand: { name: 'North' } } as never);
+    vi.mocked(loadBrand).mockResolvedValue({
+      revision: null,
+      logoUnavailable: false,
+      brand: { name: 'North' },
+    } as never);
     vi.mocked(workflowRequest).mockResolvedValueOnce({
       revision: 'g1',
       shootId: 'shoot',
