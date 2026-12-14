@@ -3,6 +3,7 @@
  * facts the server already keeps and says how the check came out and what, if anything, to list.
  * `AttentionService` reads the facts; nothing here touches a repository.
  */
+import type { JobCounts, VersionCheckMetadata } from 'src/types.js';
 import {
   ATTENTION_BACKUP_PLACES,
   ATTENTION_KINDS,
@@ -12,7 +13,6 @@ import {
   type AttentionStorageDrive,
 } from 'src/dtos/attention.dto.js';
 import { QueueName } from 'src/enum.js';
-import type { JobCounts, VersionCheckMetadata } from 'src/types.js';
 
 /** How a check came out, and what it lists. */
 export type SignalResult = { state: AttentionCheckState; items: AttentionItem[] };
