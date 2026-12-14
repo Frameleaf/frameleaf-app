@@ -725,7 +725,12 @@
       if (disposed || current !== generation) {
         return false;
       }
+      const before = active?.stage;
       workspace = saved;
+      // As refreshProgress does: an untouched choice follows the gallery, or the next save would send the old one.
+      if (active && details.stage === before) {
+        details.stage = active.stage;
+      }
       message = $t('frameleaf_photography_saved');
       return true;
     } catch (error_) {

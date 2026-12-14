@@ -54,6 +54,8 @@
   } from '@mdi/js';
   import { onDestroy, onMount } from 'svelte';
   import { t } from 'svelte-i18n';
+  import { isClientsEnabled } from '$lib/frameleaf/navigation';
+  import { authManager } from '$lib/managers/auth-manager.svelte';
   import { beforeNavigate, goto } from '$app/navigation';
   import { confirmFrameleaf } from '$lib/frameleaf/confirm';
   import '$lib/frameleaf/photography/studio-site-editor.css';
@@ -109,10 +111,14 @@
   let disposed = false;
 
   const dirty = $derived(!!stored && !!draft && JSON.stringify(stored.site) !== JSON.stringify(draft));
-  /** Asks before another page, or a notification opened here, takes unsaved edits with it (FL-2116). */
+  /**
+   * Asks before a notification opened here, or a page outside Clients, takes unsaved edits with it (FL-2116). Not
+   * after "Stop using Clients": the workspace closes with it, so there would be nothing left to keep editing.
+   */
   let leaving = false;
+  const stopped = () => authManager.authenticated && !isClientsEnabled(authManager.preferences);
   beforeNavigate(({ cancel, to, type }) => {
-    if (leaving || !to || type === 'leave' || !dirty) {
+    if (leaving || !to || type === 'leave' || !dirty || stopped()) {
       return;
     }
     cancel();
@@ -394,6 +400,14 @@
     disposed = true;
   });
 </script>
+
+<svelte:window
+  onbeforeunload={(event) => {
+    if (dirty && !leaving) {
+      event.preventDefault();
+    }
+  }}
+/>
 
 <div class="phd" aria-busy={busy}>
   <!-- The page header names the page (approved design, 2026-11-04); this row publishes and saves it. -->
