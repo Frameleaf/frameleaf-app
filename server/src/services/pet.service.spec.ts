@@ -172,12 +172,13 @@ describe(PetService.name, () => {
   });
 
   it('follows photos that iCloud edits order, and those that come back (FL-2127)', () => {
-    sut.onAssetLocalEffects({
-      assets: [
-        { assetId: 'gone', status: AssetStatus.Trashed },
-        { assetId: 'back', status: AssetStatus.Active },
-      ],
-    } as never);
+    const assets = [
+      { assetId: 'gone', status: AssetStatus.Trashed },
+      { assetId: 'back', status: AssetStatus.Active },
+    ];
+    sut.onAssetLocalEffects({ assets: assets.slice(1), origin: { kind: 'stack' } } as never);
+    expect(petRepository.fillCovers).not.toHaveBeenCalled();
+    sut.onAssetLocalEffects({ assets, origin: { kind: 'restore' } } as never);
     sut.onAssetRestoreAll({ assetIds: ['restored'], userId: ownerId });
     expect(vi.mocked(petRepository.releaseTrashedCovers).mock.calls).toEqual([[['gone']]]);
     expect(vi.mocked(petRepository.fillCovers).mock.calls).toEqual([[['back']], [['restored']]]);

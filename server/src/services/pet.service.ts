@@ -81,14 +81,15 @@ export class PetService {
 
   /** Photos edited in iCloud go to the Trash, and come back, in their own ordered stream. */
   @OnEvent({ name: 'AssetLocalEffects' })
-  onAssetLocalEffects({ assets }: ArgOf<'AssetLocalEffects'>) {
+  onAssetLocalEffects({ assets, origin }: ArgOf<'AssetLocalEffects'>) {
     const withStatus = (status: AssetStatus) =>
       assets.filter((asset) => asset.status === status).map(({ assetId }) => assetId);
     const trashed = withStatus(AssetStatus.Trashed);
     if (trashed.length > 0) {
       handlePromiseError(this.petRepository.releaseTrashedCovers(trashed), this.logger);
     }
-    const active = withStatus(AssetStatus.Active);
+    // a new stack or edit lists active photos too, and brings nothing back
+    const active = origin.kind === 'restore' ? withStatus(AssetStatus.Active) : [];
     if (active.length > 0) {
       handlePromiseError(this.petRepository.fillCovers(active), this.logger);
     }
