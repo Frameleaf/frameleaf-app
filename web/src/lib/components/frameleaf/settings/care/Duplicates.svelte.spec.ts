@@ -142,7 +142,8 @@ describe('Library care › Duplicates (FL-366)', () => {
     expect(sdkMock.checkIdenticalFiles).toHaveBeenCalled();
     expect(await screen.findByText(en.frameleaf_dupes_check_started)).toBeInTheDocument();
     expect(await block.findByRole('button', { name: en.frameleaf_dupes_checking })).toBeDisabled();
-    expect(block.getByText(en.frameleaf_dupes_checking_now)).toBeInTheDocument();
+    // both lines of the check: when it ran, and what it found
+    expect(block.getAllByText(en.frameleaf_dupes_checking_now)).toHaveLength(2);
   });
 
   it('lists the three kinds of files the check skipped, and warns (FL-416)', async () => {
@@ -308,6 +309,8 @@ describe('Library care › Duplicates (FL-366)', () => {
       queues: [],
       freed: { bytes: 0, since: null, inTrashBytes: 0 },
     } as never);
+    sdkMock.getTidyRewind.mockResolvedValue({ totals: { total: 0, years: [], decided: 0 }, items: [] } as never);
+    sdkMock.getTidyLane.mockResolvedValue({ total: 0, bytes: 0, available: true, items: [], nextPage: null } as never);
     makeDraft();
 
     const tidy = render(TidyHub);

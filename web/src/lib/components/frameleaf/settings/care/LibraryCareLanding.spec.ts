@@ -142,7 +142,9 @@ describe('Library care landing (FL-366)', () => {
     user.isAdmin = true;
     vi.mocked(getServerStatistics).mockResolvedValue({ photos: 900, videos: 100 } as never);
     vi.mocked(getAssetStatistics).mockResolvedValue({ images: 40, videos: 2, total: 42 });
-    vi.mocked(getIdenticalFilesStatus).mockResolvedValue(importCheck({ trigger: 'manual', status: 'completed' }));
+    vi.mocked(getIdenticalFilesStatus).mockResolvedValue(
+      importCheck({ trigger: 'manual', status: 'completed', finishedAt: new Date().toISOString() }),
+    );
     vi.mocked(getQueue).mockResolvedValue({ isPaused: false } as never);
     vi.mocked(getDateDoctorFindings).mockResolvedValue({ groups: [] } as never);
     vi.mocked(getAnalyticsReport).mockResolvedValue({ summary: { savedBytes: 3_200_000_000 } } as never);
