@@ -1,12 +1,12 @@
 {
-  "sourceCommit": "31a6103f89fda16e9e9e911beb2f1838a52af8f5",
+  "sourceCommit": "e34cc8b74300802ea0496080bb8f8ac4a42f40d0",
   "sourceHashes": {
     "src/enum.ts": "544b0612a56b3eedddbb36c3ded0a2cf7c7431a6a3eb9ff59798ddd1d8eb141c",
     "src/immich-import/state.ts": "0c553f994130d9f6a37600aab0a4a3c51a5785783dc658fa6bb638d1acb86092",
     "src/library-import/state-schema.ts": "b4d13d8e68b85c68a14257f56062df1f4efdd7a929918f21af225fa6b4998408",
     "src/queue/schema.ts": "81e2bc3e189cf18d9bc9791929b576a1458e5547e2c0432b476acbe8f2e75562",
     "src/schema/enums.ts": "3c355b0611a7ee3413946504318563801b71f71de2e006e53d9603a6045f0e6c",
-    "src/schema/frameleaf-feature-schema.ts": "82528caed3b4d9cd16cf02890be96fb5e2a70ed9ec8a9140ccbf542cefa1acc0",
+    "src/schema/frameleaf-feature-schema.ts": "a342777a035454d90e5e4601776ccab207a22aa268acb9b88b49c94ab266decb",
     "src/schema/functions.ts": "061a495783b0e103aaf544bb8e63711375014aa533fc420eb3911cda9790219c",
     "src/schema/index.ts": "fe32933a8df40d9207506e499450df6eb7f3d4e90d130f0e4afe07ebf69c5a69",
     "src/schema/shared-services-schema.ts": "080b0c250c7045cfc4ab07f7e044bb8f41efe5b739663c95cea14162f3b4a8a4",
@@ -236,6 +236,6 @@
   },
   "serverVersion": 190000,
   "baselineSha256": "b57bd944096b45f516bb29a336033410d24b145e89b708575786aa09e1a6bfbf",
-  "dumpSha256": "84edf4bf5c08e920bab94d1b0b362c80d4b33de1182e84e001e08d2c0262984b",
+  "dumpSha256": "5f9598fc6103284f130c6b2fc8cb11d27b3e57411d01ec5c35df1992f014860f",
   "rawMetadataSha256": "bff2e0b2f65009bec6f1e7601df2d4707b784807fc0f40c3da11127720210974"
 }
