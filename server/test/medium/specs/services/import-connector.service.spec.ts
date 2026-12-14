@@ -189,6 +189,7 @@ const setup = async () => {
     connectors,
     { upsert: vi.fn().mockResolvedValue([]), bulkTagAssets: vi.fn() } as never,
     {} as never,
+    {} as never,
   );
 
   const remote = (file: Partial<FakeRemoteFile> & { path: string }): FakeRemoteFile => ({

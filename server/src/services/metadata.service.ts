@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ContainerDirectoryItem, ExifDateTime } from 'exiftool-vendored';
+import geotz from 'geo-tz';
 import { Insertable, Kysely } from 'kysely';
 import { isUndefined, omitBy, pick } from 'lodash-es';
 import { DateTime, Duration } from 'luxon';
@@ -77,6 +78,9 @@ import { detectVideoProjection, isStitchedVideoProjection, planVideoStitch } fro
 
 /** FL-1284: videos the nightly capture-kind rescan reads per night. */
 const MEDIA_KIND_RESCAN_BATCH = 2000;
+
+/** Where exiftool-vendored got a zone the file does not record: its GPS position, or videos being UTC by default. */
+const INFERRED_ZONE_SOURCES = new Set(['GeolocationTimeZone', 'GPSLatitude/GPSLongitude', 'defaultVideosToUTC']);
 
 const POSTGRES_INT_MAX = 2_147_483_647;
 const POSTGRES_INT_MIN = -2_147_483_648;
@@ -501,11 +505,16 @@ export class MetadataService extends BaseService {
     // LIB-02: a time zone set in Frameleaf stays locked (the sidecar holds only an offset), and the file's
     // date is read in it rather than in the zone its GPS position suggests
     const lockedTimeZone = lockedProperties.includes('timeZone') ? previous?.timeZone : undefined;
+    // FL-2092: a date that is kept without a zone is an instant (Google's), shown where the photo was taken
+    const dateIsInstant = lockedProperties.includes('dateTimeOriginal') && !lockedProperties.includes('timeZone');
+    const instantTimeZone = dateIsInstant
+      ? this.getInstantTimeZone(originalTags, lockedProperties.includes('latitude') ? previous : exifTags)
+      : undefined;
     const dates = this.getDates(
       asset,
       exifTags,
       stats,
-      lockedTimeZone,
+      lockedTimeZone ?? instantTimeZone,
       previous?.timeZone,
       metadata.dateFromFileName ?? true,
     );
@@ -770,6 +779,10 @@ export class MetadataService extends BaseService {
       // EXIF locks and revisions also protect the capture clocks stored on the asset row.
       const preserveCaptureTime =
         imported || lockedProperties.includes('dateTimeOriginal') || currentMetadata?.updateId !== previous?.updateId;
+      const instantLocalDateTime =
+        dateIsInstant && dates.timeZone && !imported && currentMetadata?.updateId === previous?.updateId
+          ? DateTime.fromJSDate(current.fileCreatedAt, { zone: dates.timeZone }).setZone('UTC', { keepLocalTime: true })
+          : undefined;
       const tasks = [
         () =>
           this.assetRepository.update({
@@ -779,6 +792,7 @@ export class MetadataService extends BaseService {
               localDateTime: dates.localDateTime,
               fileCreatedAt: dates.dateTimeOriginal ?? undefined,
             }),
+            ...(instantLocalDateTime?.isValid && { localDateTime: instantLocalDateTime.toJSDate() }),
             fileModifiedAt: imported ? undefined : stats.mtime,
 
             // Keep unedited assets in sync with the file on disk, but don't overwrite edited dimensions.
@@ -1966,7 +1980,21 @@ export class MetadataService extends BaseService {
     };
   }
 
-  private hasGeo(tags: ImmichTags) {
+  /** FL-2092: the zone to show an instant in: the one the file records itself, else the one of the photo's place. */
+  private getInstantTimeZone(
+    originalTags: ImmichTags,
+    place?: { GPSLatitude?: unknown; GPSLongitude?: unknown; latitude?: number | null; longitude?: number | null },
+  ): string | undefined {
+    if (originalTags.zone && !INFERRED_ZONE_SOURCES.has(originalTags.zoneSource ?? '')) {
+      return originalTags.zone;
+    }
+    const GPSLatitude = Number(place?.latitude ?? place?.GPSLatitude ?? NaN);
+    const GPSLongitude = Number(place?.longitude ?? place?.GPSLongitude ?? NaN);
+    // eslint-disable-next-line import-x/no-named-as-default-member
+    return this.hasGeo({ GPSLatitude, GPSLongitude }) ? geotz.find(GPSLatitude, GPSLongitude)[0] : undefined;
+  }
+
+  private hasGeo(tags: Pick<ImmichTags, 'GPSLatitude' | 'GPSLongitude'>) {
     const lat = Number(tags.GPSLatitude);
     const lng = Number(tags.GPSLongitude);
     return !Number.isNaN(lat) && !Number.isNaN(lng) && (lat !== 0 || lng !== 0);

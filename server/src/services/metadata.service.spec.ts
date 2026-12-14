@@ -2461,6 +2461,63 @@ describe(MetadataService.name, () => {
       expect(mocks.asset.update.mock.calls[0][0]).not.toHaveProperty('localDateTime');
     });
 
+    it.each([
+      {
+        from: 'the file’s own offset, before the place',
+        media: { zone: 'UTC-6', zoneSource: 'OffsetTimeOriginal' },
+        sidecar: {
+          GPSLatitude: 48.85,
+          GPSLongitude: 2.35,
+          zone: 'Europe/Paris',
+          zoneSource: 'GPSLatitude/GPSLongitude',
+        },
+        timeZone: 'UTC-6',
+        local: '2025-08-17T19:45:00.000Z',
+      },
+      {
+        from: 'the place when the file records no offset',
+        media: { zone: 'UTC', zoneSource: 'defaultVideosToUTC' },
+        sidecar: { GPSLatitude: 52.87, GPSLongitude: -118.08, zone: 'UTC' },
+        timeZone: 'America/Edmonton',
+        local: '2025-08-17T19:45:00.000Z',
+      },
+      {
+        from: 'UTC when neither is known',
+        media: {},
+        sidecar: { zone: 'UTC' },
+        timeZone: 'UTC',
+        local: '2025-08-18T01:45:00.000Z',
+      },
+    ])('shows a date kept without a zone (Google’s instant) in $from (FL-2092)', async (test) => {
+      const instant = new Date('2025-08-18T01:45:00.000Z');
+      const asset = AssetFactory.from({ fileCreatedAt: instant, localDateTime: instant })
+        .file({ type: AssetFileType.Sidecar })
+        .build();
+      mocks.assetJob.getForMetadataExtraction.mockResolvedValue(getForMetadataExtraction(asset));
+      mocks.assetJob.getLockedPropertiesForMetadataExtraction.mockResolvedValue(['dateTimeOriginal']);
+      mocks.asset.getForMetadataExtractionTags.mockResolvedValue({
+        ...noPlace,
+        tags: null,
+        updateId: 'revision',
+        timeZone: 'UTC',
+      });
+      mocks.job.isImportedMetadataJob.mockResolvedValue(false);
+      mocks.map.reverseGeocode.mockResolvedValue({ country: null, state: null, city: null });
+      mockReadTags(
+        { DateTimeOriginal: ExifDateTime.fromISO('2025-08-17T19:45:00'), ...test.media },
+        { DateTimeOriginal: ExifDateTime.fromISO('2025-08-18T01:45:00Z'), ...test.sidecar },
+      );
+
+      await sut.handleMetadataExtraction({ id: asset.id });
+
+      expect(mocks.asset.upsertExif).toHaveBeenCalledWith(
+        expect.objectContaining({ exif: expect.objectContaining({ timeZone: test.timeZone }) }),
+      );
+      const written = mocks.asset.update.mock.calls[0][0];
+      expect(written).not.toHaveProperty('fileCreatedAt');
+      expect(written.localDateTime).toEqual(new Date(test.local));
+    });
+
     it('keeps a locked time zone over the one the file suggests', async () => {
       const asset = AssetFactory.create();
       mocks.assetJob.getForMetadataExtraction.mockResolvedValue(getForMetadataExtraction(asset));

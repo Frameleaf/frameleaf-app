@@ -210,6 +210,7 @@ describe(`${TakeoutWorkerService.name} (chat exports, FL-1048)`, () => {
       {} as never,
       tags as never,
       metadata as never,
+      {} as never,
     );
   });
 

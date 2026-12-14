@@ -318,19 +318,30 @@
       const signal = uploadController.signal;
       const importId = current.id;
       try {
+        if (files.some((file) => !file.name.toLowerCase().endsWith('.zip'))) {
+          throw new TakeoutUploadError('frameleaf_takeout_error_not_zip');
+        }
+        upload = { phase: 'uploading', name: '', bytes: 0, total: 0 };
+        await refresh();
+        // Every chosen file is registered before the first is sent, so the bar counts all of them (FL-2093).
         for (const file of files) {
           signal.throwIfAborted();
-          if (!file.name.toLowerCase().endsWith('.zip')) {
-            throw new TakeoutUploadError('frameleaf_takeout_error_not_zip');
-          }
-          await refresh();
-          uploadStarted ??= { at: Date.now(), bytes: uploaded };
-          const archive =
-            findStagedArchive(current?.sources ?? [], file) ??
-            (await createTakeoutArchive({
+          if (!findStagedArchive(current?.sources ?? [], file)) {
+            await createTakeoutArchive({
               id: importId,
               takeoutArchiveCreateDto: { name: file.name, size: file.size },
-            }));
+            });
+          }
+        }
+        await refresh();
+        uploadStarted = { at: Date.now(), bytes: uploaded };
+        for (const file of files) {
+          signal.throwIfAborted();
+          const archive = findStagedArchive(current?.sources ?? [], file);
+          if (!archive) {
+            throw new TakeoutUploadError('frameleaf_takeout_error_generic');
+          }
+          upload = { phase: 'uploading', name: file.name, bytes: archive.received, total: file.size };
           await resumeTakeoutArchive(
             file,
             archive,
@@ -823,7 +834,10 @@
   <p>{$t('frameleaf_takeout_cancel_confirm_body')}</p>
   <div class="dialog-actions">
     <Button onclick={() => (cancelOpen = false)}>{$t('frameleaf_takeout_keep_going')}</Button>
-    <Button variant="danger" disabled={busy} onclick={cancelImport}>{$t('frameleaf_takeout_cancel_import')}</Button>
+    <!-- An upload keeps the page busy; cancelling stops it (FL-2094). -->
+    <Button variant="danger" disabled={busy && !upload} onclick={cancelImport}
+      >{$t('frameleaf_takeout_cancel_import')}</Button
+    >
   </div>
 </Dialog>
 
