@@ -12,7 +12,7 @@
   // FL-1771: when the server could not end the session, the person is still signed in; leave the
   // "Signing out" page rather than wait on it or pretend the sign-out happened
   const requested = Route.continue(page.url.searchParams.get('continue'), '');
-  const destination = requested ? Route.setupContinue(requested, page.url) : undefined;
+  const destination = requested ? Route.setupContinue(requested, page.url.href) : undefined;
   void authManager.logout({ continue: destination }).then((signedOut) => {
     if (signedOut) {
       return;

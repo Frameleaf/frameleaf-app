@@ -100,11 +100,13 @@ export const HomeNetworkOnly = (): MethodDecorator & ClassDecorator => SetMetada
  */
 export const RemoteSignInExempt = (): MethodDecorator => SetMetadata(MetadataKey.RemoteSignInExempt, true);
 
+const PASSWORD_CHANGE_EXEMPT = 'password_change_exempt';
+
 /**
  * FL-2100: keeps a route open to a password sign-in whose account must choose a new password first. Only
  * for what that takes: reading the person's own account, setting the password and signing out.
  */
-export const PasswordChangeExempt = (): MethodDecorator => SetMetadata(MetadataKey.PasswordChangeExempt, true);
+export const PasswordChangeExempt = (): MethodDecorator => SetMetadata(PASSWORD_CHANGE_EXEMPT, true);
 
 export const Auth = createParamDecorator((data, context: ExecutionContext): AuthDto => {
   return context.switchToHttp().getRequest<AuthenticatedRequest>().user;
@@ -234,7 +236,7 @@ export class AuthGuard implements CanActivate {
         via,
         remoteSignInExempt,
         passwordChangeExempt:
-          this.reflector.get<boolean | undefined>(MetadataKey.PasswordChangeExempt, context.getHandler()) === true,
+          this.reflector.get<boolean | undefined>(PASSWORD_CHANGE_EXEMPT, context.getHandler()) === true,
         media: this.reflector.get<boolean | undefined>(MetadataKey.RemoteMediaCeiling, context.getHandler()) === true,
       },
     });

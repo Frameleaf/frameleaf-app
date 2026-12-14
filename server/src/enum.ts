@@ -2114,8 +2114,6 @@ export enum MetadataKey {
   RemoteMediaCeiling = 'remote_media_ceiling',
   /** FL-161: a route any valid session may reach through remote access (signing out). */
   RemoteSignInExempt = 'remote_sign_in_exempt',
-  /** FL-2100: a route open to a person who must choose a new password first. */
-  PasswordChangeExempt = 'password_change_exempt',
 }
 
 /**
