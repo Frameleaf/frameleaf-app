@@ -586,6 +586,52 @@ describe('QuickEditor', () => {
     expect(save).toBeEnabled();
   });
 
+  it('treats an untouched HDR photo as the original, and resets back to it (FL-2111)', async () => {
+    const hdr = {
+      ...photo,
+      imageEncoding: { dynamicRange: DynamicRange.Hdr, gainMap: 'ultra-hdr', reconstructionAvailable: true },
+    };
+    render(QuickEditor, { asset: hdr, onClose: vi.fn() });
+    await ready();
+    const save = screen.getByRole('button', { name: 'frameleaf_editor_save_version' });
+    const reset = async () => {
+      await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_editor_more_actions' }));
+      return screen.findByRole('menuitem', { name: 'frameleaf_editor_reset_all' });
+    };
+    expect(await reset()).toHaveAttribute('aria-disabled', 'true');
+    await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_editor_more_actions' }));
+
+    await fireEvent.input(screen.getByRole('slider', { name: 'frameleaf_editor_param_contrast' }), {
+      target: { value: '25' },
+    });
+    expect(save).toBeEnabled();
+    await fireEvent.click(await reset());
+    expect(save).toBeDisabled();
+  });
+
+  it('reverts and saves over a version another app made, which has no settings of its own (FL-2111)', async () => {
+    const external = revision({
+      assetId: photo.id,
+      kind: AssetDevelopRevisionKind.External,
+      recipe: { version: 1 },
+      isCurrent: true,
+    });
+    vi.mocked(getAssetDevelop).mockResolvedValue({
+      assetId: photo.id,
+      currentRevisionId: external.id,
+      revisions: [external],
+    });
+    render(QuickEditor, { asset: photo, onClose: vi.fn() });
+    await ready();
+    const save = screen.getByRole('button', { name: 'frameleaf_editor_save_version' });
+    expect(save).toBeDisabled();
+    await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_editor_more_actions' }));
+    const revert = await screen.findByRole('menuitem', { name: 'frameleaf_editor_reset_all' });
+    expect(revert).not.toHaveAttribute('aria-disabled');
+    await fireEvent.click(revert);
+    expect(save).toBeEnabled();
+  });
+
   it('discards unsaved edits at once with a toast, and closes quietly when clean', async () => {
     const onClose = vi.fn();
     render(QuickEditor, { asset: photo, onClose });

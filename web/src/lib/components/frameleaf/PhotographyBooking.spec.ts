@@ -3,8 +3,11 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import en from '$i18n/en.json';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import { confirmFrameleaf } from '$lib/frameleaf/confirm';
 import PhotographyBookingTypes from './PhotographyBookingTypes.svelte';
 import PhotographyStudioBooking from './PhotographyStudioBooking.svelte';
+
+vi.mock('$lib/frameleaf/confirm', () => ({ confirmFrameleaf: vi.fn() }));
 
 const type = {
   id: '00000000-0000-4000-8000-000000000001',
@@ -79,5 +82,58 @@ describe('PhotographyBookingTypes', () => {
         photographyBookingTypeSaveDto: expect.objectContaining({ name: 'Mini', price: 15_050, deposit: 0, addOns: [] }),
       }),
     );
+  });
+
+  describe('deleting (FL-2115)', () => {
+    const listed = { ...type, active: true, order: 0, createdAt: '2027-01-01T00:00:00.000Z' };
+    beforeEach(() => {
+      vi.clearAllMocks();
+      vi.mocked(confirmFrameleaf).mockReset();
+      sdkMock.isHttpError.mockImplementation((error) => typeof (error as { status?: number })?.status === 'number');
+      sdkMock.photographyBookingTypes.mockResolvedValue({ types: [listed] } as never);
+    });
+
+    it('asks first, then removes the type', async () => {
+      sdkMock.photographyDeleteBookingType.mockResolvedValue(undefined as never);
+      vi.mocked(confirmFrameleaf).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+      render(PhotographyBookingTypes);
+      await fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+      expect(sdkMock.photographyDeleteBookingType).not.toHaveBeenCalled();
+      await fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+      expect(await screen.findByText('No booking types yet')).toBeInTheDocument();
+      expect(sdkMock.photographyDeleteBookingType).toHaveBeenCalledExactlyOnceWith({ id: type.id });
+    });
+
+    it('explains why a booked type stays, archives it instead, and can restore it', async () => {
+      sdkMock.photographyDeleteBookingType.mockRejectedValue({ status: 409 });
+      sdkMock.photographyUpdateBookingType.mockImplementation(
+        async ({ photographyBookingTypeSaveDto: dto }) => ({ ...listed, ...dto }) as never,
+      );
+      vi.mocked(confirmFrameleaf).mockResolvedValue(true);
+      render(PhotographyBookingTypes);
+      await fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+      expect(await screen.findByText('Archived')).toBeInTheDocument();
+      expect(confirmFrameleaf).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          title: '“Family session” can’t be deleted',
+          prompt: expect.stringContaining('Archive it instead'),
+          confirmText: 'Archive booking type',
+        }),
+      );
+      expect(sdkMock.photographyUpdateBookingType).toHaveBeenCalledExactlyOnceWith({
+        id: type.id,
+        photographyBookingTypeSaveDto: expect.objectContaining({
+          name: listed.name,
+          price: listed.price,
+          active: false,
+        }),
+      });
+      const [{ photographyBookingTypeSaveDto: saved }] = sdkMock.photographyUpdateBookingType.mock.lastCall!;
+      // The server refuses fields it did not ask for.
+      expect(saved).not.toHaveProperty('id');
+      expect(saved).not.toHaveProperty('createdAt');
+      await fireEvent.click(screen.getByRole('button', { name: 'Restore' }));
+      await waitFor(() => expect(screen.queryByText('Archived')).not.toBeInTheDocument());
+    });
   });
 });

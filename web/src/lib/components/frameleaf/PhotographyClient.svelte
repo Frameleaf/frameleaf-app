@@ -1258,11 +1258,7 @@
             gallery.pricing.selectionDeadline
               ? $t('frameleaf_photography_client_choose_by', {
                   values: {
-                    date: formatDate(
-                      new Date(gallery.pricing.selectionDeadline),
-                      { year: 'numeric', month: 'numeric', day: 'numeric' },
-                      $locale,
-                    ),
+                    date: formatDate(new Date(gallery.pricing.selectionDeadline), undefined, $locale),
                   },
                 })
               : '',
@@ -1429,11 +1425,7 @@
               {$t('frameleaf_photography_client_round_sent', {
                 values: {
                   count: round.captureIds.length,
-                  date: formatDate(
-                    new Date(round.createdAt),
-                    { year: 'numeric', month: 'numeric', day: 'numeric' },
-                    $locale,
-                  ),
+                  date: formatDate(new Date(round.createdAt), undefined, $locale),
                 },
               })}
             </p>{/each}{#each gallery.orders as order (order.id)}<article class="pc-order">

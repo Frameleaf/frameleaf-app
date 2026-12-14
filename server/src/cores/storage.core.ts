@@ -26,6 +26,17 @@ import { StorageRepository } from 'src/repositories/storage.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { getAssetFile } from 'src/utils/asset.util.js';
 
+/**
+ * FL-2140: the one file a sidecar's move may replace: the asset's own former sidecar. Both run while the move
+ * holds the locks of its paths, and neither throws.
+ */
+export interface DisplacedFile {
+  /** Checks that the file at the new path is the former sidecar and copies it aside; false keeps it there. */
+  backUp: () => Promise<boolean>;
+  /** The move did not go through: the former sidecar is at the new path again, and its copy is gone. */
+  restore: () => Promise<void>;
+}
+
 export interface MoveRequest {
   entityId: string;
   /** a person is owned, so the owner is needed to save the new path */
@@ -37,6 +48,7 @@ export interface MoveRequest {
     sizeInBytes: number;
     checksum: Buffer;
   };
+  displaces?: DisplacedFile;
 }
 
 export type ThumbnailPathEntity = { id: string; ownerId: string };
@@ -269,7 +281,7 @@ export class StorageCore {
 
   /** Whether the file is at `newPath` and recorded there when this returns. */
   async moveFile(request: MoveRequest): Promise<boolean> {
-    const { entityId, ownerId, pathType, oldPath, newPath, assetInfo } = request;
+    const { entityId, ownerId, pathType, oldPath, newPath, assetInfo, displaces } = request;
     if (!oldPath) {
       return false;
     }
@@ -351,11 +363,16 @@ export class StorageCore {
         if (source === newPath) {
           return true;
         }
-        const renamed = await this.rename(source, newPath, replace);
+        const renamed = await this.renameOrDisplace(source, newPath, replace, displaces);
         state.crossDevice = renamed === 'cross-device';
         return renamed === 'renamed';
       },
-      undo: () => (source === newPath ? Promise.resolve() : this.undoRename(newPath, source, replace)),
+      undo: async () => {
+        if (source !== newPath) {
+          await this.undoRename(newPath, source, replace);
+          await displaces?.restore();
+        }
+      },
       finish: () => Promise.resolve(),
     });
 
@@ -367,13 +384,14 @@ export class StorageCore {
       try {
         result = await this.assetRepository.moveFile(moveArgs, {
           rename: async () => {
-            state.placed = await this.placeStaged(staged, newPath, replace);
+            state.placed = await this.placeStaged(staged, newPath, replace, displaces);
             return state.placed;
           },
           // the source is untouched until the new path is saved
           undo: async () => {
             state.placed = false;
             await this.undoRename(newPath, staged, replace);
+            await displaces?.restore();
           },
           finish: () => this.removeSource(source),
         });
@@ -485,6 +503,19 @@ export class StorageCore {
     }
   }
 
+  /** `rename`, which may also replace the file `displaces` vouches for, once that file has a copy (FL-2140). */
+  private async renameOrDisplace(from: string, to: string, replace: boolean, displaces?: DisplacedFile) {
+    const result = await this.rename(from, to, replace);
+    if (result !== 'exists' || !displaces || !(await displaces.backUp())) {
+      return result;
+    }
+    const replaced = await this.rename(from, to, true);
+    if (replaced !== 'renamed') {
+      await displaces.restore();
+    }
+    return replaced;
+  }
+
   /**
    * Removing `from`, once the file was linked at `to`, failed. An unclear failure (a network drive that timed
    * out after removing the name) may have removed it anyway, leaving `to` the file's only name, and the check
@@ -550,7 +581,7 @@ export class StorageCore {
       }
     }
     if (replace) {
-      this.logger.log(`Replacing ${to}, a leftover file that can be made again`);
+      this.logger.log(`Replacing ${to}, a leftover file that can be made again or has a copy`);
       return this.renameInPlace(from, to);
     }
     this.logger.warn(`Unable to move ${from} to ${to}: another file is already there and is never replaced`);
@@ -643,8 +674,8 @@ export class StorageCore {
    * Renames a staged copy to its new path and flushes the new directory entries. When they cannot be flushed the
    * copy is taken back, so the source is only ever removed once its copy would survive a power cut.
    */
-  private async placeStaged(staged: string, to: string, replace: boolean): Promise<boolean> {
-    if ((await this.rename(staged, to, replace)) !== 'renamed') {
+  private async placeStaged(staged: string, to: string, replace: boolean, displaces?: DisplacedFile): Promise<boolean> {
+    if ((await this.renameOrDisplace(staged, to, replace, displaces)) !== 'renamed') {
       return false;
     }
     try {
@@ -654,6 +685,7 @@ export class StorageCore {
     } catch (error: any) {
       this.logger.warn(`Unable to complete move. Error flushing ${dirname(to)} to disk: ${error}`);
       await this.undoRename(to, staged, replace);
+      await displaces?.restore();
       return false;
     }
   }
