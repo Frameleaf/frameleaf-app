@@ -36,6 +36,13 @@ describe('Cloud Backup account cover', () => {
       });
     }
   });
+  it('asks for the link, not another check, on a server that is not linked', () => {
+    expect(backupLicenceCoverage(null, 'en', false)).toMatchObject({
+      known: false,
+      key: 'admin.frameleaf_cloud_ml_gate_title',
+      body: 'frameleaf_lic_cover_unlinked_body',
+    });
+  });
   it('distinguishes confirmed none from all', () => {
     expect(backupLicenceCoverage({ scope: CloudBackupLicenceScope.None, accounts: [] }, 'en')).toMatchObject({
       known: true,

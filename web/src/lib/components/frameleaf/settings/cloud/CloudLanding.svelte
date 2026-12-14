@@ -54,7 +54,7 @@
   const hasPlan = $derived(plan === 'active' || plan === 'grace');
   const planNeedsAttention = $derived(['grace', 'expired', 'invalid'].includes(plan));
   const licenceKind = $derived(license?.key?.kind ?? null);
-  const backupCover = $derived(backupLicenceCoverage(cloudManager.backupCoverage, $locale));
+  const backupCover = $derived(backupLicenceCoverage(cloudManager.backupCoverage, $locale, !status || linked));
   const date = (iso: string | null | undefined) =>
     iso ? formatDate(new Date(iso), { dateStyle: 'long' }, $locale) : '';
 
@@ -212,7 +212,7 @@
       detail: $t('frameleaf_cloud_landing_backups_detail'),
       tone: backupCover.tone,
       status: $t(backupCover.key, { values: backupCover.values }),
-      note: $t(backupCover.known ? 'frameleaf_lic_cover_confirmed_body' : 'frameleaf_lic_cover_unknown_body'),
+      note: $t(backupCover.body),
       href: commandCenterUrl('backups'),
       action: $t('frameleaf_cloud_landing_open'),
     },

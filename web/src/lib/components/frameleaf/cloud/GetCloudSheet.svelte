@@ -65,6 +65,9 @@
   };
   let { feature, onDone, topUpUrl = null, creditNeeded = null, consentFeature = null, close }: Props = $props();
 
+  /** AI work needs only a link, the terms and credit: no plan and no licence (FL-2106). */
+  type JobStep = Exclude<CloudLack, 'cloud' | 'licence'>;
+
   /** The sheet polls this often while the store tab is open. */
   const POLL_MS = 5000;
   /** A checkout page is valid for 30 minutes; polling stops with it. */
@@ -170,7 +173,8 @@
   });
 
   /** The step the job is waiting on now; null once nothing is missing. */
-  const jobStep = $derived(forJob && lacks ? (lacks.find((step) => !stepDone(step)) ?? null) : null);
+  const jobSteps = $derived(forJob ? (lacks as JobStep[] | null) : null);
+  const jobStep = $derived(jobSteps?.find((step) => !stepDone(step)) ?? null);
   let hadLink = false;
 
   // Linked in this sheet: the Cloud status is only known from here on (its terms, the credit).
@@ -262,10 +266,7 @@
     }
   };
 
-  /** The Server licence's price, and the first credit amount that covers what the job needs held. */
-  const licenceForJob = $derived(
-    formatUsd(cloudManager.products?.products.find((p) => p.id === 'supporter-server')?.priceUsd ?? 0),
-  );
+  /** The first credit amount that covers what the job needs held. */
   $effect(() => {
     if (jobStep === 'credit' && creditNeeded) {
       const needed = Math.max(0, creditNeeded - (wallet?.availableUsd ?? 0));
@@ -290,7 +291,7 @@
   const buysLicence = $derived(!!lacks?.includes('licence') && !bought.licence && !bought.cloud);
   const buysCredit = $derived(!!lacks?.includes('credit') && !bought.credit);
   /** The store trip at hand: licence and plan first, AI credit on its own trip after. */
-  const buyingStore = $derived(forJob ? jobStep === 'licence' : (buysCloud && !bought.cloud) || buysLicence);
+  const buyingStore = $derived((buysCloud && !bought.cloud) || buysLicence);
 
   const price = (id: string) => cloudManager.products?.products.find((product) => product.id === id)?.priceUsd ?? 0;
   const share = $derived(
@@ -318,7 +319,7 @@
   const continueToStore = async () => {
     failure = '';
     if (buyingStore && !buysCloud) {
-      // a licence alone (cloud processing, Buddy Backup): the store's own page, never the plan checkout
+      // a licence alone (Buddy Backup): the store's own page, never the plan checkout
       checkoutUrl =
         cloudManager.products?.products.find((product) => product.id === 'supporter-server')?.storeUrl ?? null;
       if (!checkoutUrl) {
@@ -419,7 +420,6 @@
       credit: bought.credit || (!payingStore && buysCredit),
     };
     const remaining = feature ? missing(feature, have).filter((item) => item !== 'link') : [];
-    // AI credit is a second store trip, after the licence that it needs
     stage = remaining.length > 0 || forJob ? 'needs' : 'done';
   };
   onDestroy(() => {
@@ -442,15 +442,10 @@
   const canChooseMe = $derived(feature !== 'buddy');
 
   /* Each step of the set-up sheet, in words. */
-  const stepsLeft = $derived(lacks && jobStep ? lacks.length - lacks.indexOf(jobStep) : 0);
-  const jobStepTitle = (step: CloudLack) => $t(`frameleaf_cs_${step === 'cloud' ? 'licence' : step}_title`);
-  const jobStepBody = (step: CloudLack) =>
-    step === 'licence'
-      ? $t('frameleaf_cs_licence_body', { values: { price: licenceForJob } })
-      : $t(`frameleaf_cs_${step === 'cloud' ? 'licence' : step}_body`);
-  const jobUnavailable = $derived(
-    (jobStep === 'licence' && !have.store) || (jobStep === 'credit' && !wallet?.topUpUrl),
-  );
+  const stepsLeft = $derived(jobSteps && jobStep ? jobSteps.length - jobSteps.indexOf(jobStep) : 0);
+  const jobStepTitle = (step: JobStep) => $t(`frameleaf_cs_${step}_title`);
+  const jobStepBody = (step: JobStep) => $t(`frameleaf_cs_${step}_body`);
+  const jobUnavailable = $derived(jobStep === 'credit' && !wallet?.topUpUrl);
 </script>
 
 <Dialog {title} closeLabel={$t('close')} open={true} onRequestClose={close} size="medium">
@@ -469,10 +464,10 @@
   {:else if lacks === null}
     <p class="gc-lead" aria-busy="true">{$t('frameleaf_gc_intro')}</p>
   {:else if forJob}
-    {#if jobStep}
+    {#if jobSteps && jobStep}
       <p class="gc-lead">{$t('frameleaf_cs_lead', { values: { count: stepsLeft } })}</p>
       <ol class="cs-steps">
-        {#each lacks as step, position (step)}
+        {#each jobSteps as step, position (step)}
           {@const done = stepDone(step)}
           {@const now = step === jobStep}
           <li class:is-done={done} class:is-now={now}>
@@ -804,10 +799,6 @@
         {#if jobStep === 'link' && status?.state !== 'pending'}
           <Button variant="primary" disabled={busy || !have.configured} onclick={() => void cloudManager.startLink()}
             >{$t('frameleaf_cs_link_action')}</Button
-          >
-        {:else if jobStep === 'licence' && !jobUnavailable}
-          <Button variant="primary" disabled={busy} onclick={() => void continueToStore()}
-            >{$t('frameleaf_cs_licence_action')}</Button
           >
         {:else if jobStep === 'terms'}
           <Button variant="primary" disabled={!agreed || !terms || busy} onclick={() => void agreeAndTurnOn()}

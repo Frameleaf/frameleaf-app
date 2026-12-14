@@ -236,13 +236,8 @@ describe('GetCloudSheet (FL-544: one sheet on every gate)', () => {
       render(GetCloudSheet, { feature: 'processing', close: vi.fn() });
 
       await screen.findByText('Link this server');
-      expect(titles()).toEqual([
-        'Link this server',
-        'Get a Server licence',
-        'Agree how your photos are handled',
-        'Add AI credit',
-      ]);
-      expect(screen.getByText('4 things left, then your job carries on and shows its price.')).toBeInTheDocument();
+      expect(titles()).toEqual(['Link this server', 'Agree how your photos are handled', 'Add AI credit']);
+      expect(screen.getByText('3 things left, then your job carries on and shows its price.')).toBeInTheDocument();
     });
 
     it('leaves out what the server already has', async () => {
@@ -255,19 +250,16 @@ describe('GetCloudSheet (FL-544: one sheet on every gate)', () => {
       expect(screen.getByText('One thing left, then your job carries on and shows its price.')).toBeInTheDocument();
     });
 
-    it('needs no plan for AI work: a licence is bought alone, from the store', async () => {
-      sdkMock.getCloudMlStatus.mockResolvedValue(agreed(5));
-      render(GetCloudSheet, { feature: 'processing', close: vi.fn() });
+    it('needs no plan and no licence for AI work: AI credit alone opens the job (FL-2106)', async () => {
+      sdkMock.getCloudMlStatus.mockResolvedValue(agreed(0));
+      const onDone = vi.fn();
+      render(GetCloudSheet, { feature: 'processing', onDone, close: vi.fn() });
 
-      expect(await screen.findByText(/\$100(\.00)? once\. No plan needed for AI work\./)).toBeInTheDocument();
-      await fireEvent.click(screen.getByRole('button', { name: 'Buy licence' }));
-      await waitFor(() =>
-        expect(open).toHaveBeenCalledWith(
-          'https://frameleaf.cloud.test/store?product=supporter-server',
-          '_blank',
-          'noopener,noreferrer',
-        ),
-      );
+      await fireEvent.click(await screen.findByRole('button', { name: 'Add $25' }));
+      expect(open).toHaveBeenCalledWith(`${TOP_UP}?amount=25`, '_blank', 'noopener,noreferrer');
+      sdkMock.getCloudMlStatus.mockResolvedValue(agreed(25));
+      await vi.advanceTimersByTimeAsync(5000);
+      await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
       expect(sdkMock.startLicenseCheckout).not.toHaveBeenCalled();
     });
 
@@ -422,20 +414,6 @@ describe('GetCloudSheet (FL-544: one sheet on every gate)', () => {
           }),
         }),
       );
-    });
-
-    it('moves on from paying when the licence arrives, with credit still to add', async () => {
-      sdkMock.getCloudMlStatus.mockResolvedValue(agreed(0));
-      render(GetCloudSheet, { feature: 'processing', close: vi.fn() });
-
-      await fireEvent.click(await screen.findByRole('button', { name: 'Buy licence' }));
-      expect(await screen.findByRole('button', { name: 'Open the store again' })).toBeInTheDocument();
-
-      sdkMock.refreshLicense.mockResolvedValue(cloudLicense());
-      await vi.advanceTimersByTimeAsync(5000);
-
-      expect(await screen.findByRole('button', { name: 'Add $25' })).toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Open the store again' })).toBeNull();
     });
 
     it('goes straight back to the job when nothing is missing', async () => {

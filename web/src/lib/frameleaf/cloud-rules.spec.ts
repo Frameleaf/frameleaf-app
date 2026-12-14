@@ -23,18 +23,19 @@ describe('Frameleaf Cloud rules (FL-544: one table for every gate)', () => {
     const unlinked = have({ linked: false, licence: 'none', plan: false, credit: false });
     expect(missing('remote', unlinked)).toEqual(['link', 'cloud']);
     expect(missing('backup', unlinked)).toEqual(['link', 'cloud']);
-    expect(missing('processing', unlinked)).toEqual(['link', 'licence', 'credit']);
+    expect(missing('processing', unlinked)).toEqual(['link', 'credit']);
     expect(missing('buddy', unlinked)).toEqual(['link', 'licence']);
   });
 
-  it('asks a linked server with nothing bought for Frameleaf Cloud, or the licence and credit', () => {
+  it('asks a linked server with nothing bought for Frameleaf Cloud, or only for credit (FL-2106)', () => {
     const linked = have({ licence: 'none', plan: false, credit: false });
     expect(missing('remote', linked)).toEqual(['cloud']);
     expect(missing('signin', linked)).toEqual(['cloud']);
-    expect(missing('processing', linked)).toEqual(['licence', 'credit']);
+    expect(missing('processing', linked)).toEqual(['credit']);
   });
 
-  it('treats a licence-only server as ready for processing once it has credit, and not for the plan features', () => {
+  it('treats a server without a licence as ready for processing once it has credit, and not for the plan features', () => {
+    expect(missing('processing', have({ licence: 'none', plan: false }))).toEqual([]);
     expect(missing('processing', have({ plan: false }))).toEqual([]);
     expect(missing('processing', have({ plan: false, credit: false }))).toEqual(['credit']);
     expect(missing('remote', have({ plan: false }))).toEqual(['cloud']);

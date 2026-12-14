@@ -100,9 +100,8 @@ export const missing = (feature: CloudFeature, have: CloudHave): CloudLack[] => 
   if (needs === 'cloud' && !have.plan) {
     lacks.push('cloud');
   }
-  // Buddy Backup is the one feature an Individual licence never covers
-  const licensed = feature === 'buddy' ? have.licence === 'server' : have.licence !== 'none';
-  if (needs !== 'cloud' && !licensed) {
+  // Buddy Backup is the one feature an Individual licence never covers. AI credit needs no licence (FL-2106).
+  if (needs === 'licence' && have.licence !== 'server') {
     lacks.push('licence');
   }
   if (feature === 'processing' && have.terms === false) {

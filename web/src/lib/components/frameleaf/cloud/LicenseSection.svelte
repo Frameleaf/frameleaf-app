@@ -36,7 +36,7 @@
   import { locale } from '$lib/stores/preferences.store';
   import { copyToClipboard } from '$lib/utils';
   import { getServerErrorMessage } from '$lib/utils/handle-error';
-  import { deleteUserLicense, getMyUser, setUserLicense } from '@frameleaf/sdk';
+  import { CloudLinkState, deleteUserLicense, getMyUser, setUserLicense } from '@frameleaf/sdk';
   import {
     mdiBackupRestore,
     mdiCertificateOutline,
@@ -63,7 +63,13 @@
   const me = $derived(authManager.user.name);
   const offered = $derived(cloudManager.products?.licensedDiscount ?? 0);
   const offer = $derived(discountOffer(cloudManager.products));
-  const backupCover = $derived(backupLicenceCoverage(cloudManager.backupCoverage, $locale));
+  const backupCover = $derived(
+    backupLicenceCoverage(
+      cloudManager.backupCoverage,
+      $locale,
+      !cloudManager.status || cloudManager.status.state === CloudLinkState.Linked,
+    ),
+  );
   const backupCoverLabel = $derived($t(backupCover.key, { values: backupCover.values }));
 
   let keyValue = $state('');
@@ -156,7 +162,7 @@
   const hero = $derived({
     tone: backupCover.tone === 'off' ? ('quiet' as const) : backupCover.tone,
     title: $t('frameleaf_lic_hero_accounts', { values: { accounts: backupCoverLabel } }),
-    body: $t(backupCover.known ? 'frameleaf_lic_cover_confirmed_body' : 'frameleaf_lic_cover_unknown_body'),
+    body: $t(backupCover.body),
   });
 
   const coverage = $derived<CoverageRow[]>([
