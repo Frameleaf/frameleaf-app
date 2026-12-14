@@ -11,6 +11,7 @@ import { MemoryRepository } from 'src/repositories/memory.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { MediaOperationService } from 'src/services/media-operation.service.js';
 import { QUEUE_FEATURES } from 'src/services/queue.service.js';
+import { isAllWorkPaused, UNPAUSABLE_QUEUES } from 'src/utils/attention.js';
 import { isGranted } from 'src/utils/access.js';
 import { getConfig } from 'src/utils/config.js';
 import { quietHoursHolds } from 'src/utils/overnight.js';
@@ -44,8 +45,7 @@ const unavailableQueue = (name: QueueName): QueueRunDto => ({
   noDispatchBacklog: false,
 });
 
-/** Queues whose pause the queue service refuses; the panel shows their control disabled. */
-const UNPAUSABLE_QUEUES: ReadonlySet<QueueName> = new Set([QueueName.BackgroundTask]);
+type QueueRuns = { queues: QueueRunDto[]; allPaused: boolean };
 
 /**
  * The one summary the notifications panel polls (FL-104, owner request September 23, 2026; FL-72).
@@ -62,7 +62,7 @@ const UNPAUSABLE_QUEUES: ReadonlySet<QueueName> = new Set([QueueName.BackgroundT
  */
 @Injectable()
 export class RunningJobService {
-  private queueRunsInFlight?: Promise<QueueRunDto[]>;
+  private queueRunsInFlight?: Promise<QueueRuns>;
 
   constructor(
     private logger: LoggingRepository,
@@ -80,19 +80,20 @@ export class RunningJobService {
     const canReadJobRuns = auth.user.isAdmin && this.isGranted(auth, Permission.JobRead);
     const canReadMemoryExports = this.isGranted(auth, Permission.MemoryRead);
 
-    const [operations, memoryExports, queues, durable] = await Promise.all([
+    const [operations, memoryExports, work, durable] = await Promise.all([
       this.mediaOperationService.listUnfinished(auth, RUNNING_OPERATIONS_LIMIT),
       canReadMemoryExports
         ? this.memoryRepository.searchExports(auth.user.id, { status: RUNNING_MEMORY_EXPORT_STATUSES })
         : Promise.resolve([]),
-      canManageQueues ? this.getQueueRuns() : Promise.resolve([]),
+      canManageQueues ? this.getQueueRuns() : undefined,
       canReadJobRuns ? this.getDurableRuns() : Promise.resolve({ runs: [], unavailable: false }),
     ]);
 
     return {
       operations,
       memoryExports: memoryExports.map((run) => mapMemoryExport(run)),
-      queues,
+      queues: work?.queues ?? [],
+      ...(work && { allPaused: work.allPaused }),
       canManageQueues,
       canReadJobRuns,
       durableRuns: durable.runs,
@@ -109,7 +110,7 @@ export class RunningJobService {
    * Jobs page does: reading every queue at once queued ~50 reads on the 10-connection pool per summary, and two
    * panels polling together went past its waiter cap, so unrelated requests failed with 500.
    */
-  private getQueueRuns(): Promise<QueueRunDto[]> {
+  private getQueueRuns(): Promise<QueueRuns> {
     // The rows are server-wide and the same for every administrator: summaries polled at the same moment
     // (several tabs or administrators) share one read instead of each queuing their own.
     this.queueRunsInFlight ??= this.readQueueRuns().finally(() => {
@@ -118,7 +119,7 @@ export class RunningJobService {
     return this.queueRunsInFlight;
   }
 
-  private async readQueueRuns(): Promise<QueueRunDto[]> {
+  private async readQueueRuns(): Promise<QueueRuns> {
     const [holds, featureOff] = await Promise.all([this.getQuietHoursHolds(), this.getFeatureOff()]);
     const names = Object.values(QueueName);
     let paused: Set<string> | undefined;
@@ -142,7 +143,10 @@ export class RunningJobService {
       runs.push(...(await Promise.all(batch.map((name) => this.getQueueRun(name, paused, holds, featureOff)))));
     }
 
-    return runs.filter((run): run is QueueRunDto => run !== null);
+    return {
+      queues: runs.filter((run): run is QueueRunDto => run !== null),
+      allPaused: !!paused && isAllWorkPaused(paused),
+    };
   }
 
   private async getQueueRun(

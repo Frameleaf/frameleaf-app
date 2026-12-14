@@ -198,6 +198,11 @@ describe('what needs attention, in words (FL-421)', () => {
       }),
       say,
     );
+    // FL-2108: one paused task is not "Background work is paused"
+    expect(paused.title).toEqual({
+      key: 'frameleaf_bgwork_some_paused',
+      values: { count: 1, names: 'frameleaf_work_face_detection' },
+    });
     expect(paused.detail).toEqual({
       key: 'frameleaf_attention_work_paused',
       values: { work: 'frameleaf_work_face_detection', count: 42 },

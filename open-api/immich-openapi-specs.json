@@ -109418,6 +109418,10 @@
       },
       "AttentionWorkDto": {
         "properties": {
+          "allPaused": {
+            "description": "For paused work: every kind of work that can be paused is",
+            "type": "boolean"
+          },
           "count": {
             "description": "Items that failed, or that wait behind a pause, across these kinds of work",
             "maximum": 9007199254740991,
@@ -186345,6 +186349,10 @@
       },
       "RunningJobsResponseDto": {
         "properties": {
+          "allPaused": {
+            "description": "Every job queue that can be paused is; administrators only",
+            "type": "boolean"
+          },
           "canManageQueues": {
             "description": "Whether the viewer may see and pause the server job queues",
             "type": "boolean"

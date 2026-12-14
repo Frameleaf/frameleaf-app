@@ -150,6 +150,8 @@ export type AttentionWorkQueueDto = {
     name: QueueName;
 };
 export type AttentionWorkDto = {
+    /** For paused work: every kind of work that can be paused is */
+    allPaused?: boolean;
     /** Items that failed, or that wait behind a pause, across these kinds of work */
     count: number;
     /** Each kind of work involved, most items first */
@@ -13506,6 +13508,8 @@ export type QueueRunDto = {
     waiting: number;
 };
 export type RunningJobsResponseDto = {
+    /** Every job queue that can be paused is; administrators only */
+    allPaused?: boolean;
     /** Whether the viewer may see and pause the server job queues */
     canManageQueues: boolean;
     canReadJobRuns?: boolean;

@@ -29,12 +29,16 @@
   import { wrongDatesCount } from '$lib/frameleaf/date-doctor';
   import { processingFailureCounts } from '$lib/frameleaf/processing-failures';
   import { fileProblemCounts } from '$lib/frameleaf/library-care';
+  import { isFeatureOff, jobQueue } from '$lib/frameleaf/job-queues';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
+  import { queueFacts, workStatus } from '$lib/frameleaf/work-status';
+  import { FEATURE_WORK } from '$lib/components/frameleaf/settings/intelligence/presets';
   import { formatBytes } from '$lib/frameleaf/format-bytes';
   import { getSystemConfigDraft } from '$lib/frameleaf/system-config-draft.svelte';
   import { unusedFilesAccess } from '$lib/frameleaf/unused-files.svelte';
   import { utilitiesUrl } from '$lib/frameleaf/utilities';
   import { authManager } from '$lib/managers/auth-manager.svelte';
+  import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { Route } from '$lib/route';
   import { locale } from '$lib/stores/preferences.store';
   import { handleError } from '$lib/utils/handle-error';
@@ -56,10 +60,12 @@
     getTidyUp,
     getUtilitiesSummary,
     getQueue,
+    getQueues,
     getServerStatistics,
     getSummary,
     ManualJobName,
     QueueName,
+    type QueueResponseDto,
     updateQueue,
     type AlbumChangeRunResponseDto,
     type AlbumCleanupStatusResponseDto,
@@ -198,7 +204,8 @@
         : getAssetStatistics({})
             .then((stats) => stats.total)
             .catch(() => undefined),
-    ]).then(([care, reports, checks, count]) => {
+      admin ? getQueues().catch(() => undefined) : Promise.resolve(undefined),
+    ]).then(([care, reports, checks, count, queues]) => {
       if (!current) {
         return;
       }
@@ -206,6 +213,7 @@
       integrity = reports;
       runs = checks;
       total = count;
+      queueList = queues;
       loaded = true;
     });
     return () => {
@@ -396,16 +404,56 @@
    */
   const savedSettings = getSystemConfigDraft();
   const readingOff = $derived(savedSettings?.baseline?.machineLearning?.enabled === false);
+  /** FL-2108: the recognition tasks' own queues, as Search & intelligence counts them; `waiting` is only photo details. */
+  let queueList = $state<QueueResponseDto[]>();
+  const recognition = $derived.by(() => {
+    let flags: typeof featureFlagsManager.value | undefined;
+    try {
+      flags = featureFlagsManager.value;
+    } catch {
+      // not read yet: nothing is called off
+    }
+    const names = Object.values(FEATURE_WORK)
+      .flat()
+      .filter((name) => {
+        const queue = jobQueue(name);
+        return queue && !(flags && isFeatureOff(queue, flags));
+      });
+    return workStatus(queueFacts(queueList ?? [], names));
+  });
   const readingFact = $derived.by((): { tone: KitTone; value: string; note: string } =>
     readingOff
       ? { tone: 'off', value: $t('frameleaf_attention_state_off'), note: '' }
-      : waiting > 0
+      : recognition.pausedLeft > 0
         ? {
-            tone: 'good',
-            value: $t('frameleaf_carehome_reading_waiting', { values: { count: waiting } }),
-            note: $t('frameleaf_carehome_reading_waiting_note'),
+            tone: 'warn',
+            value: $t('frameleaf_bgwork_state_left', {
+              values: { state: $t('frameleaf_bgwork_state_paused'), count: recognition.pausedLeft },
+            }),
+            note: '',
           }
-        : { tone: 'good', value: $t('frameleaf_carehome_reading_done'), note: $t('frameleaf_carehome_reading_none') },
+        : recognition.left > 0
+          ? {
+              tone: 'good',
+              value: $t('frameleaf_carehome_reading_waiting', { values: { count: recognition.left } }),
+              note:
+                recognition.state === 'running'
+                  ? $t('frameleaf_intel_feature_waiting_note')
+                  : $t('frameleaf_care_prog_waiting_turn'),
+            }
+          : waiting > 0
+            ? {
+                tone: 'good',
+                value: $t('frameleaf_carehome_reading_waiting', { values: { count: waiting } }),
+                note: $t('frameleaf_carehome_reading_waiting_note'),
+              }
+            : queueList
+              ? {
+                  tone: 'good',
+                  value: $t('frameleaf_carehome_reading_done'),
+                  note: $t('frameleaf_carehome_reading_none'),
+                }
+              : { tone: 'off', value: $t('frameleaf_computers_cover_unknown'), note: '' },
   );
 
   /**

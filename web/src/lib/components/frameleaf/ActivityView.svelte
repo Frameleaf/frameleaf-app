@@ -46,6 +46,7 @@
     tonightLabel,
     workEtaSeconds,
   } from '$lib/frameleaf/background-work';
+  import { cardFacts, pausedTitle, workStatus } from '$lib/frameleaf/work-status';
   import { cloudWorkSession } from '$lib/frameleaf/cloud-work-session.svelte';
   import { cloudCostFacts } from '$lib/frameleaf/cloud-jobs';
   import { JOB_QUEUES, jobQueue } from '$lib/frameleaf/job-queues';
@@ -261,6 +262,13 @@
   const stale = $derived(
     activitySession.unreachable || runningJobsSession.unreachable || (isAdmin && cloudWorkSession.unreachable),
   );
+  /** The features' tasks, not the runs that are no feature's (`otherWork`). */
+  const work = $derived(
+    workStatus(
+      cardFacts(serverWork.filter((card) => !otherWork.includes(card))),
+      runningJobsSession.summary.allPaused === true,
+    ),
+  );
   const status = $derived.by(() => {
     const known = activityWorkStatus({
       rows: features,
@@ -285,14 +293,25 @@
       arrivals.length === 0,
   );
   const banner = $derived.by(() => {
-    const left = features.reduce((sum, row) => sum + row.left, 0);
+    // FL-2108: paused items are not being worked on, so "Working on" leaves them out.
+    const left = features.reduce((sum, row) => sum + row.left, 0) - work.pausedLeft;
     switch (status) {
       case 'paused': {
+        const allPaused = work.state === 'all-paused';
+        const title = pausedTitle(
+          { paused: work.paused, allPaused },
+          {
+            words: ({ key, values }) => $t(key, { values }),
+            list: (names) => new Intl.ListFormat($locale ?? undefined, { type: 'conjunction' }).format(names),
+          },
+        );
         return {
           warn: true,
           icon: mdiPauseCircleOutline,
-          title: $t('frameleaf_bgwork_all_paused'),
-          body: $t('frameleaf_bgwork_all_paused_body'),
+          title: $t(title.key, { values: title.values }),
+          body: allPaused
+            ? $t('frameleaf_bgwork_all_paused_body')
+            : $t('frameleaf_bgwork_paused_body', { values: { count: work.pausedLeft } }),
         };
       }
       case 'attention': {

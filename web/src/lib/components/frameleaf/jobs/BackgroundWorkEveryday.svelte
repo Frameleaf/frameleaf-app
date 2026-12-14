@@ -18,6 +18,7 @@
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
   import type { KitTone } from '$lib/components/frameleaf/settings/kit/Pill.svelte';
   import { summariseWork, workLeft, workState, type WorkRow } from '$lib/frameleaf/computers';
+  import { pausedTitle, queueFacts, workStatus } from '$lib/frameleaf/work-status';
   import type { JobTab } from '$lib/frameleaf/job-queues';
   import type { SystemConfigDraftStore } from '$lib/frameleaf/system-config-draft.svelte';
   import { applyPreset, presetOf, type WorkNumbers, type WorkPreset } from '$lib/frameleaf/work-presets';
@@ -50,7 +51,7 @@
     mdiRefresh,
     mdiShieldCheckOutline,
   } from '@mdi/js';
-  import { t, type Translations } from 'svelte-i18n';
+  import { locale, t, type Translations } from 'svelte-i18n';
 
   export type FeatureAction = 'pause' | 'resume' | 'run' | 'force';
 
@@ -100,6 +101,9 @@
   // a task that can't be paused (the background task) never counts against "all paused"
   const pausableRows = $derived(rows.filter((row) => row.definition.canPause));
   const allPaused = $derived(pausableRows.length > 0 && pausableRows.every((row) => row.queue.isPaused));
+  const work = $derived(
+    workStatus(queueFacts(rows.filter((row) => !unknown?.has(row.definition.name)).map((row) => row.queue)), allPaused),
+  );
 
   const hero = $derived.by(() => {
     if (allPaused) {
@@ -118,12 +122,27 @@
         body: $t('frameleaf_bgwork_failed_everyday_body'),
       };
     }
-    if (summary.left > 0) {
+    if (work.left > 0) {
       return {
         tone: 'good' as const,
         icon: mdiProgressClock,
-        title: $t('frameleaf_bgwork_working', { values: { count: summary.left } }),
+        title: $t('frameleaf_bgwork_working', { values: { count: work.left } }),
         body: $t('frameleaf_bgwork_working_everyday_body'),
+      };
+    }
+    if (work.state === 'paused') {
+      const title = pausedTitle(
+        { paused: work.paused, allPaused },
+        {
+          words: ({ key, values }) => $t(key, { values }),
+          list: (names) => new Intl.ListFormat($locale ?? undefined, { type: 'conjunction' }).format(names),
+        },
+      );
+      return {
+        tone: 'warn' as const,
+        icon: mdiPauseCircleOutline,
+        title: $t(title.key, { values: title.values }),
+        body: $t('frameleaf_bgwork_paused_body', { values: { count: work.pausedLeft } }),
       };
     }
     if (rows.some((row) => unknown?.has(row.definition.name))) {
@@ -206,7 +225,8 @@
         return state;
       }
     }
-    return 'up-to-date';
+    // FL-2108: what is left waits on a paused task
+    return workStatus(queueFacts(own.map((row) => row.queue))).state === 'paused' ? 'paused' : 'up-to-date';
   };
   const stateWords = (state: string) =>
     state === 'failed'

@@ -710,11 +710,36 @@ describe('Frameleaf Activity page', () => {
     }
   });
 
-  it('says background work is paused, and resumes it, when every busy feature is paused (FL-1388)', async () => {
+  it('names what is paused when other work is not (FL-2108)', async () => {
     sdkMock.getRunningJobs.mockResolvedValue({
       operations: [],
       memoryExports: [],
       canManageQueues: true,
+      allPaused: false,
+      queues: [
+        queue(QueueName.SmartSearch, { isPaused: true, waiting: 122, total: 122 }),
+        queue(QueueName.DuplicateDetection, { isPaused: true, waiting: 4, total: 4 }),
+      ],
+    });
+    try {
+      await mount([]);
+
+      expect(
+        await screen.findByRole('heading', { name: 'Visual search and Finding duplicate photos are paused' }),
+      ).toBeInTheDocument();
+      expect(screen.getByText(/^126 items are waiting/)).toBeInTheDocument();
+      expect(screen.queryByText('Background work is paused')).toBeNull();
+    } finally {
+      runningJobsSession.summary = idle;
+    }
+  });
+
+  it('says background work is paused, and resumes it, when all of it is (FL-1388)', async () => {
+    sdkMock.getRunningJobs.mockResolvedValue({
+      operations: [],
+      memoryExports: [],
+      canManageQueues: true,
+      allPaused: true,
       queues: [queue(QueueName.FaceDetection, { isPaused: true, waiting: 52, total: 52 })],
     });
     try {

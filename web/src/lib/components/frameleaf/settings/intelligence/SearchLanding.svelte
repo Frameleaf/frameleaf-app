@@ -27,18 +27,25 @@
   import Figure from '$lib/components/frameleaf/settings/intelligence/Figure.svelte';
   import { FEATURE_WORK, workWaiting, type FeatureKey } from '$lib/components/frameleaf/settings/intelligence/presets';
   import { aiState } from '$lib/frameleaf/computers';
+  import { pausedTitle, queueFacts, workStatus } from '$lib/frameleaf/work-status';
   import { commandCenterUrl, type SettingsHostSection } from '$lib/frameleaf/settings-areas';
   import { requireSystemConfigDraft } from '$lib/frameleaf/system-config-draft.svelte';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { queueManager } from '$lib/managers/queue-manager.svelte';
   import { Icon } from '@frameleaf/ui';
-  import { getWorkerInventory, type AdminConfigDto, type WorkerInventoryResponseDto } from '@frameleaf/sdk';
+  import {
+    getWorkerInventory,
+    type AdminConfigDto,
+    type QueueName,
+    type WorkerInventoryResponseDto,
+  } from '@frameleaf/sdk';
   import {
     mdiCommentTextOutline,
     mdiChevronRight,
     mdiFaceRecognition,
     mdiImageSearchOutline,
     mdiLanDisconnect,
+    mdiPauseCircleOutline,
     mdiPower,
     mdiShapeOutline,
     mdiShieldLockOutline,
@@ -46,7 +53,7 @@
     mdiTrashCanOutline,
   } from '@mdi/js';
   import { onMount } from 'svelte';
-  import { t, type Translations } from 'svelte-i18n';
+  import { locale, t, type Translations } from 'svelte-i18n';
 
   let { sections }: { sections: SettingsHostSection[] } = $props();
 
@@ -136,11 +143,11 @@
 
   const silent = $derived(aiState(inventory) === 'not-answering');
   const waitingFor = (feature: Feature) => workWaiting(queueManager.queues, FEATURE_WORK[feature.key]);
-  const waiting = $derived(
-    features
-      .filter((feature) => feature.on(settingsDraft.draft))
-      .reduce((sum, feature) => sum + waitingFor(feature), 0),
+  const workOf = (names: readonly QueueName[]) => workStatus(queueFacts(queueManager.queues, names));
+  const work = $derived(
+    workOf(features.filter((feature) => feature.on(settingsDraft.draft)).flatMap(({ key }) => FEATURE_WORK[key])),
   );
+  const waiting = $derived(work.left + work.pausedLeft);
 
   const hero = $derived.by(() => {
     if (!ml.enabled) {
@@ -157,6 +164,21 @@
         icon: mdiLanDisconnect,
         title: $t('frameleaf_intel_landing_paused'),
         body: $t('frameleaf_intel_landing_paused_body', { values: { count: waiting } }),
+      };
+    }
+    if (work.state === 'paused') {
+      const title = pausedTitle(
+        { paused: work.paused, allPaused: false },
+        {
+          words: ({ key, values }) => $t(key, { values }),
+          list: (names) => new Intl.ListFormat($locale ?? undefined, { type: 'conjunction' }).format(names),
+        },
+      );
+      return {
+        tone: 'warn' as const,
+        icon: mdiPauseCircleOutline,
+        title: $t(title.key, { values: title.values }),
+        body: $t('frameleaf_bgwork_paused_body', { values: { count: work.pausedLeft } }),
       };
     }
     return {
@@ -187,11 +209,21 @@
         note: $t('frameleaf_intel_feature_paused_note'),
       };
     }
+    const { state, pausedLeft } = workOf(FEATURE_WORK[feature.key]);
+    if (pausedLeft > 0) {
+      return {
+        tone: 'warn' as const,
+        status: $t('frameleaf_bgwork_state_left', {
+          values: { state: $t('frameleaf_bgwork_state_paused'), count: pausedLeft },
+        }),
+        note: undefined,
+      };
+    }
     if (count > 0) {
       return {
         tone: 'good' as const,
         status: $t('frameleaf_intel_feature_waiting', { values: { count } }),
-        note: $t('frameleaf_intel_feature_waiting_note'),
+        note: state === 'running' ? $t('frameleaf_intel_feature_waiting_note') : $t('frameleaf_care_prog_waiting_turn'),
       };
     }
     return { tone: 'good' as const, status: $t('frameleaf_intel_feature_ready'), note: undefined };

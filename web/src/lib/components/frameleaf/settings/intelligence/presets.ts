@@ -7,6 +7,7 @@
  * default (`server/src/dtos/config.dto.ts`).
  */
 import { QueueName, Style, type QueueResponseDto } from '@frameleaf/sdk';
+import { queueFacts, workStatus } from '$lib/frameleaf/work-status';
 
 export type Choice<Id extends string, Values> = { id: Id; values: Values };
 
@@ -142,10 +143,10 @@ export const FEATURE_WORK: Record<FeatureKey, readonly QueueName[]> = {
 };
 
 /** How many items of these kinds of work are running, waiting or paused (as Computers counts them). */
-export const workWaiting = (queues: readonly QueueResponseDto[], names: readonly QueueName[]) =>
-  queues
-    .filter((queue) => names.includes(queue.name))
-    .reduce((sum, { statistics }) => sum + statistics.active + statistics.waiting + statistics.paused, 0);
+export const workWaiting = (queues: readonly QueueResponseDto[], names: readonly QueueName[]) => {
+  const { left, pausedLeft } = workStatus(queueFacts(queues, names));
+  return left + pausedLeft;
+};
 
 /** Splits a word list into the two lists a smart album keeps: single words are tags, phrases are descriptions. */
 export const splitAlbumWords = (words: readonly string[]) => ({

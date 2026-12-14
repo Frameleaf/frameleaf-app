@@ -19,7 +19,9 @@ vi.mock('$lib/frameleaf/activity', async (importOriginal) => ({
     count: state.indicator.running ?? state.indicator.count,
     progress: state.indicator.progress,
   }),
-  activityInProgressCount: (items: unknown[], background: number) => state.indicator.count + items.length + background,
+  activityInProgressCount: (items: unknown[], background: unknown[]) =>
+    state.indicator.count + items.length + background.length,
+  ACTIVITY_STAGE_KEYS: (await importOriginal<typeof import('$lib/frameleaf/activity')>()).ACTIVITY_STAGE_KEYS,
   isShownAsCloudWork: (await importOriginal<typeof import('$lib/frameleaf/activity')>()).isShownAsCloudWork,
 }));
 vi.mock('$lib/frameleaf/cloud-work-session.svelte', () => ({
@@ -34,7 +36,14 @@ vi.mock('$lib/frameleaf/activity-session.svelte', () => ({
   activitySession: { operations: [], watch: () => () => {} },
 }));
 vi.mock('$lib/frameleaf/background-work', () => ({
-  buildBackgroundWorkCards: () => Array.from({ length: state.cards }),
+  buildBackgroundWorkCards: () =>
+    Array.from({ length: state.cards }, (_, index) => ({
+      id: `queue:${index}`,
+      queueName: ['smartSearch', 'ocr'][index],
+      stage: 'queued',
+      progress: null,
+      statusKey: 'frameleaf_activity_stage_queued',
+    })),
 }));
 vi.mock('$lib/frameleaf/running-jobs-session.svelte', () => ({
   runningJobsSession: { summary: {}, watch: state.watchRunningJobs },
@@ -103,6 +112,12 @@ describe('ActivityIndicator', () => {
     // One job runs; the two background cards make three in progress.
     expect(screen.getByRole('button', { name: 'frameleaf_activity_indicator_in_progress' })).toHaveTextContent('3');
     expect(container.querySelector('.fl-activity-arc')).toHaveClass('is-indeterminate');
+
+    // FL-2108: the panel lists that work, and never says everything is up to date beside a count
+    await fireEvent.click(screen.getByTestId('frameleaf-activity-indicator'));
+    expect(screen.getByText('frameleaf_work_smart_search')).toBeInTheDocument();
+    expect(screen.getByText('frameleaf_work_ocr')).toBeInTheDocument();
+    expect(screen.queryByText('frameleaf_status_no_tasks')).toBeNull();
   });
 
   it('counts the cloud backup Activity shows, even one another administrator owns', async () => {
@@ -137,7 +152,7 @@ describe('ActivityIndicator', () => {
     expect(screen.getByRole('button', { name: 'frameleaf_activity_indicator' })).toHaveTextContent('1');
   });
 
-  it('says "in progress" and holds the arc still when nothing counted is running (paused work)', async () => {
+  it('says "in progress" and holds the arc still when nothing counted is running (waiting work)', async () => {
     const { container } = render(ActivityIndicator);
     await report({ count: 1, progress: null, running: 0 });
 

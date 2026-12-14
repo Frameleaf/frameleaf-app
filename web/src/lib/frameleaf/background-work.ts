@@ -314,7 +314,7 @@ export type WorkFeatureRow = {
   /** Items finished and in all across its counted tasks; null when none is counted. */
   done: number | null;
   total: number | null;
-  /** Items still running or waiting. */
+  /** Items still running or waiting, those a pause holds included. */
   left: number;
   /** FL-711: when quiet hours start its saved work again (the earliest of its tasks). */
   tonight?: { startsAt: string | null };

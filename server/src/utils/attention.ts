@@ -241,6 +241,13 @@ export type QueueFacts = {
 
 const byCount = (a: { count: number }, b: { count: number }) => b.count - a.count;
 
+/** Queues whose pause the queue service refuses. */
+export const UNPAUSABLE_QUEUES: ReadonlySet<QueueName> = new Set([QueueName.BackgroundTask]);
+
+/** FL-2108: every queue that can be paused is, so "background work is paused" is true of all of it. */
+export const isAllWorkPaused = (paused: ReadonlySet<string>) =>
+  Object.values(QueueName).every((name) => UNPAUSABLE_QUEUES.has(name) || paused.has(name));
+
 /**
  * Work that stopped and cannot carry on by itself: items that failed (they stay failed until someone
  * retries or clears them), and work paused with items waiting behind the pause. A pause a library
@@ -275,7 +282,11 @@ export const workSignal = (queues: QueueFacts[]): SignalResult => {
         kind: 'work',
         reason: 'work-paused',
         level: 'soon',
-        work: { count: paused.reduce((sum, queue) => sum + queue.count, 0), queues: paused },
+        work: {
+          count: paused.reduce((sum, queue) => sum + queue.count, 0),
+          queues: paused,
+          allPaused: isAllWorkPaused(new Set(queues.filter((queue) => queue.paused).map(({ name }) => name))),
+        },
       }),
     );
   }
