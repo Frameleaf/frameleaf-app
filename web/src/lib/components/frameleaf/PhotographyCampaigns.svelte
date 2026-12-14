@@ -283,18 +283,7 @@
             <h3>{campaign.name}</h3>
             <p>{$t(`campaign_status_${campaign.status}`)}</p>
             {#if campaign.scheduledFor}<time datetime={campaign.scheduledFor}
-                >{formatDateTime(
-                  new Date(campaign.scheduledFor),
-                  {
-                    year: 'numeric',
-                    month: 'numeric',
-                    day: 'numeric',
-                    hour: 'numeric',
-                    minute: 'numeric',
-                    second: 'numeric',
-                  },
-                  $locale,
-                )}</time
+                >{formatDateTime(new Date(campaign.scheduledFor), undefined, $locale)}</time
               >{/if}
             {#if campaign.status !== 'draft'}<p>
                 {$t('campaign_results', {

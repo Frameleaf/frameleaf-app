@@ -50,6 +50,10 @@ import {
 } from 'src/utils/misc.js';
 import { unfinishedProcessing } from 'src/utils/unfinished-processing.js';
 
+/** The event goes to the owner's own pages; without a viewer `mapAsset` reports every item as not a favorite. */
+const forOwner = (asset: Parameters<typeof mapAsset>[0]) =>
+  mapAsset(asset, { auth: { user: { id: asset.ownerId } } as AuthDto });
+
 const asJobItem = (dto: JobCreateDto): JobItem => {
   switch (dto.name) {
     case ManualJobName.TagCleanup: {
@@ -458,7 +462,7 @@ export class JobService extends BaseService {
                 await this.getOwnAssetAudience(updatedAsset.ownerId, [updatedAsset]),
                 updatedAsset.libraryScope === LibraryScope.Design ? 'LibraryAssetUpdateV1' : 'on_asset_update',
                 updatedAsset.id,
-                await this.withNamedPlace(await this.withLandmarks(mapAsset(updatedAsset)), updatedAsset.ownerId),
+                await this.withNamedPlace(await this.withLandmarks(forOwner(updatedAsset)), updatedAsset.ownerId),
               );
             }
           }
@@ -557,7 +561,7 @@ export class JobService extends BaseService {
             const audience = await this.getOwnAssetAudience(asset.ownerId, [asset]);
             const uploadRoom = audience.withheld.has(asset.id) ? audience.elevatedSessionIds : asset.ownerId;
             if (!asset.deletedAt) {
-              this.websocketRepository.clientSend('on_upload_success', uploadRoom, mapAsset(asset));
+              this.websocketRepository.clientSend('on_upload_success', uploadRoom, forOwner(asset));
             }
             if (asset.exifInfo) {
               const exif = asset.exifInfo;

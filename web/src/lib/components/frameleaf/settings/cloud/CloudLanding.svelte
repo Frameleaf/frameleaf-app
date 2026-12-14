@@ -61,7 +61,7 @@
   // FL-2030: check-ins that fail come first, since nothing else here works without them.
   const checkin = new CloudCheckin();
   const silent = $derived(!!checkin.state && checkin.state !== 'worked');
-  const heard = $derived(lastHeard(status, { locale: $locale, sentence: 'open' }));
+  const heard = $derived(lastHeard(status, { locale: $locale, sentence: true }));
 
   const hero = $derived.by(() => {
     // a check-in that worked does not put a plan that needs attention right

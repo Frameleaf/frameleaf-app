@@ -409,12 +409,11 @@ export const backupSummary = (places: BackupPlaces, say: BackupSayings): BackupS
 /**
  * A moment as the Backup pages say it: "Today, 2:29 AM", "Yesterday, 2:31 AM", "8 Oct, 2:28 AM", with
  * the year once it is not this one; `sentence` gives the form that sits inside one ("today at 2:29 AM").
- * Such a sentence ends on the moment, so a time that ends in a period ("4:55 a.m.") gives it up to the
- * sentence's own, never "4:55 a.m.."; `'open'` keeps it, for words no period follows. In the viewer's own time zone, as every other time in the app.
+ * In the viewer's own time zone, as every other time in the app.
  */
 export const backupWhen = (
   date: Date,
-  { locale, now = new Date(), sentence = false }: { locale?: string; now?: Date; sentence?: boolean | 'open' } = {},
+  { locale, now = new Date(), sentence = false }: { locale?: string; now?: Date; sentence?: boolean } = {},
 ): Words => {
   const time = formatTime(date, { hour: 'numeric', minute: '2-digit' }, locale ?? 'default');
   const dayOf = (value: Date) => new Date(value.getFullYear(), value.getMonth(), value.getDate()).getTime();
@@ -427,6 +426,6 @@ export const backupWhen = (
   const kind = days === 0 ? 'today' : days === 1 ? 'yesterday' : 'day';
   return {
     key: `frameleaf_backup_when_${kind}${sentence ? '_sentence' : ''}` as Translations,
-    values: { time: sentence === true ? time.replace(/\.$/, '') : time, day },
+    values: { time, day },
   };
 };

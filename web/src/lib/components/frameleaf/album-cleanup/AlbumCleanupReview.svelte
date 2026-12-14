@@ -212,7 +212,7 @@
     if (!computedAt) {
       return '';
     }
-    const said = backupWhen(new Date(computedAt), { locale: $locale, sentence: 'open' });
+    const said = backupWhen(new Date(computedAt), { locale: $locale, sentence: true });
     return $t('frameleaf_album_cleanup_checked', { values: { when: $t(said.key, { values: said.values }) } });
   });
 

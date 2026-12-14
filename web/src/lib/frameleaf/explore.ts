@@ -9,6 +9,7 @@ import {
 } from '@frameleaf/sdk';
 import { mdiCameraOutline, mdiHeartOutline, mdiImageSearchOutline, mdiMovieOpenOutline } from '@mdi/js';
 import type { Translations } from 'svelte-i18n';
+import { formatDate } from '$lib/frameleaf/date-format';
 import { MEDIA_KINDS, mediaKindSearchHref } from '$lib/frameleaf/media-kinds';
 import { Route } from '$lib/route';
 
@@ -387,6 +388,12 @@ export const captureDay = (asset: Pick<AssetResponseDto, 'localDateTime'>): stri
     return null;
   }
   return `${match[1]}-${match[2]}-${match[3]}`;
+};
+
+/** That day as people read it: "Aug 22, 2026", in the person's own date format. */
+export const captureDayLabel = (asset: Pick<AssetResponseDto, 'localDateTime'>): string | null => {
+  const day = captureDay(asset);
+  return day && formatDate(`${day}T00:00:00Z`, { dateStyle: 'medium', timeZone: 'UTC' });
 };
 
 export const isVideoAsset = (asset: Pick<AssetResponseDto, 'type'>) => asset.type === AssetTypeEnum.Video;

@@ -77,7 +77,7 @@
   const visible = $derived(runs.filter((run) => matchesRunFilter(run, filter)));
   const number = (value: number) => formatCount(value, $locale ?? null);
   /** As the rest of the app says a moment: "today at 4:06 AM", "Nov 9, 4:06 AM", the year only when it isn't this one. */
-  const when = (iso: string, sentence: boolean | 'open' = 'open') => {
+  const when = (iso: string, sentence = true) => {
     const words = backupWhen(new Date(iso), { locale: $locale ?? undefined, sentence });
     return $t(words.key, { values: words.values });
   };

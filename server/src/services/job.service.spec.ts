@@ -146,7 +146,7 @@ describe(JobService.name, () => {
     });
 
     it.each(['save', 'revert'] as const)('publishes a global asset update after a ready video %s', async (purpose) => {
-      const asset = getForAsset(AssetFactory.create({ type: AssetType.Video }));
+      const asset = getForAsset(AssetFactory.create({ type: AssetType.Video, isFavorite: true }));
       const versionId = newUuid();
       mocks.job.run.mockResolvedValue(JobStatus.Success);
       mocks.asset.getById.mockResolvedValue(asset);
@@ -165,7 +165,11 @@ describe(JobService.name, () => {
         }),
       ).resolves.toBeUndefined();
 
-      expect(mocks.websocket.clientSend).toHaveBeenCalledWith('on_asset_update', asset.ownerId, mapAsset(asset));
+      // FL-2083: the update is built for the owner it is sent to, so a favorite keeps its heart
+      expect(mocks.websocket.clientSend).toHaveBeenCalledWith('on_asset_update', asset.ownerId, {
+        ...mapAsset(asset),
+        isFavorite: true,
+      });
       expect(mocks.websocket.clientSend).toHaveBeenCalledWith('AssetEditReadyV2', asset.ownerId, expect.anything());
     });
 
@@ -806,6 +810,24 @@ describe(JobService.name, () => {
       });
 
       expect(mocks.websocket.clientSend).toHaveBeenCalledWith('on_upload_success', asset.ownerId, expect.anything());
+    });
+
+    it('announces an upload that is already a favorite with its heart (FL-2083)', async () => {
+      const asset = AssetFactory.create({ id: 'asset-1', type: AssetType.Image, isFavorite: true });
+      mocks.asset.getById.mockResolvedValue(asset as never);
+      mocks.asset.getByIdsWithAllRelationsButStacks.mockResolvedValue([asset as never]);
+      mocks.job.run.mockResolvedValue(JobStatus.Success);
+
+      await sut.onJobRun(QueueName.BackgroundTask, {
+        name: JobName.AssetGenerateThumbnails,
+        data: { id: asset.id, source: 'upload' },
+      });
+
+      expect(mocks.websocket.clientSend).toHaveBeenCalledWith(
+        'on_upload_success',
+        asset.ownerId,
+        expect.objectContaining({ id: asset.id, isFavorite: true }),
+      );
     });
 
     it('never announces an upload trashed before its thumbnails were ready (FL-169)', async () => {

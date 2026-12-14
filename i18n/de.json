@@ -24734,6 +24734,7 @@
   "frameleaf_trash_hero_title_both": "{items} befinden sich in deinem Papierkorb",
   "frameleaf_trash_hero_title_links": "{count, plural, one {# gespeicherter Link befindet sich} other {# gespeicherte Links befinden sich}} in deinem Papierkorb",
   "frameleaf_trash_in_your_trash": "In deinem Papierkorb",
+  "frameleaf_trash_kind_file": "{format}-Datei",
   "frameleaf_trash_kind_photo": "Foto",
   "frameleaf_trash_kind_video": "Video",
   "frameleaf_trash_label": "Dein Papierkorb",

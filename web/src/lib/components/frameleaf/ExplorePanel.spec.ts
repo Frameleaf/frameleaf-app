@@ -155,7 +155,7 @@ describe('ExplorePanel', () => {
     const video = recent.getByRole('button', { name: 'Open IMG_0042.MOV' });
     expect(video).toHaveTextContent('IMG_0042.MOV');
     expect(video).toHaveTextContent('Video');
-    expect(video).toHaveTextContent('2026-08-02');
+    expect(video).toHaveTextContent('Aug 2, 2026');
     expect(recent.getByRole('button', { name: 'Open IMG_0041.HEIC' })).not.toHaveTextContent('Video');
 
     await fireEvent.click(video);

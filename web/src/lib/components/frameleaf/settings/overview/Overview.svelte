@@ -264,7 +264,7 @@
   const studioNeedsComputer = $derived(!!compatibility && compatibility.unavailable.length > 0);
   // FL-2030: Frameleaf Cloud has stopped hearing from this server.
   const checkin = new CloudCheckin();
-  const heard = $derived(lastHeard(cloudManager.status, { locale: $locale, sentence: 'open' }));
+  const heard = $derived(lastHeard(cloudManager.status, { locale: $locale, sentence: true }));
   const heardWhen = $derived(heard ? $t(heard.key, { values: heard.values }) : '');
   const silent = $derived(!!checkin.state && checkin.state !== 'worked');
   // FL-2032: the library after the last update.
