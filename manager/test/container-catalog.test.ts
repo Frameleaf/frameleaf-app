@@ -79,7 +79,7 @@ test('recovery folders take labels and semicolons, as the server reads them', ()
   assert.equal(valueIssue(name, 'Old drive=/old;/second'), null);
   assert.match(valueIssue(name, '/old,/second')!, /semicolon/);
   assert.match(valueIssue(name, 'Old=relative')!, /inside the container/);
-  for (const value of ['Root=/', '/old/..', 'First=/old;Second=/old/.', '/old;/old/']) {
+  for (const value of ['Root=/', '/old/..', 'First=/old;Second=/old/.', 'First=/old/a=foo/../x;Second=/old/x', '/old;/old/']) {
     assert.throws(() => parseRecoveryRoots(value), value);
     assert.ok(valueIssue(name, value), value);
   }

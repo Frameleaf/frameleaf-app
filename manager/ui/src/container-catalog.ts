@@ -188,10 +188,11 @@ export function valueIssue(name: string, value: string, environment: [string, st
   }
   if (name === 'FRAMELEAF_LOCAL_URL' && !(/^https?:\/\/[^\s/]/.test(value) && URL.canParse(value))) return 'An address such as http://192.168.1.10:2283.';
   if (name === 'FRAMELEAF_RECOVERY_ROOTS') {
-    const roots = value.split(/[;\n]/).filter((root) => root.trim()).map((root) => root.slice(root.indexOf('=') + 1).trim());
+    const entries = value.split(/[;\n]/).filter((entry) => entry.trim());
+    const roots = entries.map((entry) => entry.slice(entry.indexOf('=') + 1).trim());
     if (roots.some((root) => /,\s*\//.test(root))) return 'Separate folders with a semicolon (;).';
     if (roots.some((root) => !root.startsWith('/'))) return 'Folders inside the container, such as /old-library.';
-    const paths = roots.map((root) => rootPath(root, ';'));
+    const paths = entries.map((entry) => rootPath(entry, ';'));
     if (paths.includes('/')) return 'A folder, not the whole container (/).';
     const twice = paths.find((path, i) => paths.indexOf(path) !== i);
     if (twice) return `${twice} is listed twice.`;
