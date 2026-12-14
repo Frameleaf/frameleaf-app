@@ -1187,6 +1187,8 @@ export class Operations {
     } else if (!input.mediaPath) throw new Refusal('media_path_required');
     const checks = await this.installChecks(input, 'review', managerPort, common, source);
     const { compatibility, databaseStorage } = checks;
+    await this.hostNotes(checks, compatibility?.memory, input.ml);
+    // Last: downloading and verifying the signed release is the slow check, so the list waits on its own row.
     const release = !checks.blocked && compatibility
       ? await checks.run('release', async () => {
           if (input.kind === 'adopt' && source && compareReleases(input.tag, `frameleaf-${source.version}`) < 0)
@@ -1199,7 +1201,6 @@ export class Operations {
           return { value, outcome: { facts: { tag: value.nas.tag } } };
         })
       : undefined;
-    await this.hostNotes(checks, compatibility?.memory, input.ml);
     const host = this.checkHost();
     if (!release || checks.blocked) {
       // A photo-app import has already prepared its bundle: it keeps refusing on the first problem.
@@ -3598,6 +3599,8 @@ export class Operations {
       thumbnailsMissing && !fallback ? { missing: thumbnails!.source, folder } : undefined,
     );
     const { compatibility, databaseStorage } = checks;
+    await this.hostNotes(checks, compatibility?.memory, recovery.installation.ml);
+    // Last: downloading and verifying the signed release is the slow check, so the list waits on its own row.
     const release = !checks.blocked && compatibility
       ? await checks.run('release', async () => {
           const value = await this.releases.acquire(recovery.installation.release);
@@ -3608,7 +3611,6 @@ export class Operations {
           return { value, outcome: { facts: { tag: value.nas.tag } } };
         })
       : undefined;
-    await this.hostNotes(checks, compatibility?.memory, recovery.installation.ml);
     const host = this.checkHost();
     if (!release || !databaseStorage || checks.blocked) {
       await rm(checkpoint, { recursive: true, force: true });
