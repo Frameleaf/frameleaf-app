@@ -2110,7 +2110,8 @@
   grid-column: 1;
   margin: 0;
 }
-/* VIEWER-P6: the Enhance & upscale card stacks its parts in one column (editor.css .ed-toggle.ed-cloud). */
+/* VIEWER-P6: the Enhance & upscale card and, under it, Repair & suggested colours (FL-2111) stack their
+   parts in one column (editor.css .ed-toggle.ed-cloud); two columns don't fit the panel. */
 .ed-toggle.ed-cloud {
   grid-template-columns: minmax(0, 1fr);
   gap: var(--fl-space-2);

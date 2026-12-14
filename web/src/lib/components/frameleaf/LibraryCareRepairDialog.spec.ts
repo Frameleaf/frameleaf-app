@@ -6,6 +6,7 @@ import en from '../../../../../i18n/en.json';
 
 vi.mock('@frameleaf/sdk', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@frameleaf/sdk')>()),
+  isHttpError: (error: unknown) => error instanceof Error && 'data' in error,
   previewRepair: vi.fn(),
   repair: vi.fn(),
 }));
@@ -81,6 +82,33 @@ describe('LibraryCareRepairDialog', () => {
       mediaHealthRepairDto: { findingId: 'health-9', checksum: preview.checksum },
     });
     await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+
+  describe('opened from the viewer on a photo nobody called damaged (FL-2111)', () => {
+    const open = () =>
+      render(LibraryCareRepairDialog, { assetId: 'asset-1', name: 'IMG_0001.JPG', onRepaired: vi.fn() });
+    const noDamageClaimed = () => {
+      expect(screen.queryByText('Damaged original')).toBeNull();
+      expect(screen.queryByText('Nothing could be recovered')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Replace with repaired photo' })).toBeNull();
+    };
+
+    it('says a healthy photo is fine', async () => {
+      const refusal = { code: 'nothing_to_repair', message: 'This photo isn’t damaged, so there is nothing to repair' };
+      vi.mocked(previewRepair).mockRejectedValue(Object.assign(new Error('400'), { data: refusal }));
+      open();
+      noDamageClaimed();
+      expect(await screen.findByText('This photo is fine. Nothing to repair.')).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).toBeNull();
+      noDamageClaimed();
+    });
+
+    it('says that the check failed, not that the photo is damaged', async () => {
+      vi.mocked(previewRepair).mockRejectedValue(new Error('offline'));
+      open();
+      expect(await screen.findByRole('alert')).toHaveTextContent("Frameleaf couldn't check this photo");
+      noDamageClaimed();
+    });
   });
 
   it('says when nothing could be recovered and offers no replacement', async () => {

@@ -194,7 +194,7 @@
   };
 </script>
 
-<section class="ed-toggle rc-card" data-testid="repair-colourise" aria-labelledby="repair-colourise-title">
+<section class="ed-toggle ed-cloud rc-card" data-testid="repair-colourise" aria-labelledby="repair-colourise-title">
   <strong id="repair-colourise-title">
     <Icon icon={mdiAutoFix} size="16" />
     {$t('frameleaf_repair_title')}

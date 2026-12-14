@@ -270,6 +270,8 @@
   const recipe = $derived(draft.recipe);
   const values = $derived(Object.fromEntries(DEVELOP_KEYS.map((key) => [key, recipe[key]])) as DevelopValues);
   const dirty = $derived(!sameRecipe(recipe, opened));
+  /** FL-2111: nothing to revert while the original is on screen. */
+  const isOriginal = $derived(sameRecipe(recipe, { ...initialRecipe(), opaqueRecipe: undefined }));
   const change = (patch: Partial<EditorRecipe>) => {
     draft = changeDraft(draft, patch);
   };
@@ -1355,7 +1357,13 @@
             disabled: !settingsClipboard,
             onSelect: pasteSettings,
           },
-          { id: 'revert', label: $t('frameleaf_editor_reset_all'), icon: mdiRestore, onSelect: revertDraft },
+          {
+            id: 'revert',
+            label: $t('frameleaf_editor_reset_all'),
+            icon: mdiRestore,
+            disabled: isOriginal,
+            onSelect: revertDraft,
+          },
         ]),
     // The Versions popover leaves the phone's single row; its list is one step away here.
     ...(mediaQueryManager.maxMd
@@ -1593,6 +1601,7 @@
               class="ed-tool labelled"
               aria-label={$t('frameleaf_editor_reset_all')}
               title={$t('frameleaf_editor_reset_all')}
+              disabled={isOriginal}
               onclick={revertDraft}
             >
               <Icon icon={mdiRestore} size={ICON_SIZE.xl} />
@@ -1636,7 +1645,11 @@
           <button
             type="button"
             class="ed-tool primary labelled"
-            disabled={saving || !!developError || !!studioAfter || generate.phase === 'working'}
+            disabled={saving ||
+              !!developError ||
+              !!studioAfter ||
+              generate.phase === 'working' ||
+              (!dirty && !generateResult)}
             onclick={() => (generateResult ? saveGenerated() : saveVersion())}
             title={$t('frameleaf_editor_save_version_title')}
           >

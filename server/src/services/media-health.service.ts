@@ -473,6 +473,13 @@ const unverified = (id: string, message: string) =>
 const transient = (id: string, message: string) =>
   outcome(id, MediaOperationItemStatus.Failed, 'frameleaf_bulk_reason_failed', message);
 
+/** The dialog reads the code to say the photo is fine, not that a repair failed (FL-2111). */
+const nothingToRepair = () =>
+  new BadRequestException({
+    message: 'This photo isn’t damaged, so there is nothing to repair',
+    code: 'nothing_to_repair',
+  });
+
 @Injectable()
 export class MediaHealthService {
   constructor(
@@ -1517,7 +1524,7 @@ export class MediaHealthService {
       throw new BadRequestException('The original file is missing');
     }
     if (result?.status !== MediaHealthStatus.CorruptConfirmed && result?.status !== MediaHealthStatus.CorruptSuspect) {
-      throw new BadRequestException('This photo isn’t damaged, so there is nothing to repair');
+      throw nothingToRepair();
     }
     const cause = await this.causeOf(asset, this.decoderMessage(result), await this.matchesStoredChecksum(asset));
     const finding = await this.ensureFinding(asset, MediaHealthCategory.Corrupt, checkedStep(cause), result);
@@ -1635,7 +1642,7 @@ export class MediaHealthService {
         this.cryptoRepository.hashFileDigests(asset.originalPath),
       ]);
       if (repaired.sha1.equals(original.sha1)) {
-        throw new BadRequestException('This photo isn’t damaged, so there is nothing to repair');
+        throw nothingToRepair();
       }
       const { metadataLost, ...outcome } = result;
       let metadataKept = true;
