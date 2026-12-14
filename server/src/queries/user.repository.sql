@@ -392,7 +392,7 @@ select
 from
   "user"
 where
-  lower("user"."username") = lower($1)
+  lower("user"."username") = $1
   and "user"."deletedAt" is null
 
 -- UserRepository.getByStorageLabel

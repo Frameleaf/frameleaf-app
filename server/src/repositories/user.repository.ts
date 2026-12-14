@@ -694,7 +694,7 @@ export class UserRepository {
       .select(columns.userAdmin)
       .select(withMetadata)
       .$if(!!options?.withPassword, (eb) => eb.select('password'))
-      .where(sql<string>`lower("user"."username")`, '=', sql<string>`lower(${username})`)
+      .where(sql<string>`lower("user"."username")`, '=', username.toLowerCase())
       .$if(!options?.withDeleted, (qb) => qb.where('user.deletedAt', 'is', null))
       .executeTakeFirst();
   }

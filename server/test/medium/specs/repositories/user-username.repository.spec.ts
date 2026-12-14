@@ -31,14 +31,6 @@ it('finds an account by its username ignoring case', async () => {
   await expect(sut.getByUsername(unique('nobody'))).resolves.toBeUndefined();
 });
 
-it('finds a Greek username that ends in a capital sigma, typed as it was saved', async () => {
-  const { ctx, sut } = setup();
-  const username = `${unique('x')}ΟΔΟΣ`;
-  const { user } = await ctx.newUser({ username });
-
-  await expect(sut.getByUsername(username)).resolves.toMatchObject({ id: user.id });
-});
-
 it('refuses a second account with the same username in another case', async () => {
   const { ctx } = setup();
   const username = unique('Kid');

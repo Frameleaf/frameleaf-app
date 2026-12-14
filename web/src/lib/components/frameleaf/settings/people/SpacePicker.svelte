@@ -50,7 +50,10 @@
       max={1_000_000}
       value={Math.round(value ?? 300)}
       {disabled}
-      onChange={(gb) => onChange(gb)}
+      onChange={(gb) => {
+        other = true; // "50" on the way to "500" must not close the field
+        onChange(gb);
+      }}
     />
   {/if}
   <Select {label} value={choice} {options} {disabled} onChange={choose} />

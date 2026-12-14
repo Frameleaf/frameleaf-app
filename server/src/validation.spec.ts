@@ -87,8 +87,8 @@ describe('Validation', () => {
   });
 
   describe('toEmailOrUsername (FL-790)', () => {
-    it('takes a username as typed, for the database to match ignoring case', () => {
-      expect(toEmailOrUsername.parse('Grandma')).toBe('Grandma');
+    it('takes a username and matches it lower-case', () => {
+      expect(toEmailOrUsername.parse('Grandma')).toBe('grandma');
     });
 
     it('takes an email address and matches it lower-case', () => {

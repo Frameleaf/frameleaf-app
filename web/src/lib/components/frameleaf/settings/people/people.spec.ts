@@ -74,6 +74,9 @@ describe('Users as People (FL-516)', () => {
     // typing the number shown asks for exactly that many GB
     await fireEvent.input(screen.getByRole('spinbutton'), { target: { value: '537' } });
     expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+    // a listed size typed on the way to another number keeps the field open
+    await fireEvent.input(screen.getByRole('spinbutton'), { target: { value: '50' } });
+    expect(screen.getByRole('spinbutton')).toHaveValue(50);
   });
 
   it('opens one person in three parts and saves only what changed in About', async () => {

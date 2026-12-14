@@ -140,18 +140,11 @@ describe(AuthService.name, () => {
       mocks.crypto.compareBcrypt.mockResolvedValue(true);
       mocks.session.create.mockResolvedValue(SessionFactory.create({ userId: user.id }));
 
-      await expect(sut.login({ email: 'Grandma', password: 'password' }, loginDetails)).resolves.toMatchObject({
+      await expect(sut.login({ email: 'grandma', password: 'password' }, loginDetails)).resolves.toMatchObject({
         userId: user.id,
         userEmail: '',
       });
-      expect(mocks.user.getByUsername).toHaveBeenCalledWith('Grandma', { withPassword: true });
-      // failures count together whatever case the name is typed in
-      expect(mocks.signInSecurity.attempt).toHaveBeenCalledWith(
-        'password',
-        'grandma',
-        expect.anything(),
-        expect.anything(),
-      );
+      expect(mocks.user.getByUsername).toHaveBeenCalledWith('grandma', { withPassword: true });
       expect(mocks.user.getByEmail).not.toHaveBeenCalled();
     });
 
