@@ -36,6 +36,7 @@
     pollDelay,
     reasonKey,
     restoreState,
+    scopeLabelKey,
   } from '$lib/frameleaf/preservation';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { authManager } from '$lib/managers/auth-manager.svelte';
@@ -78,6 +79,7 @@
   let itemsOpen = $state(false);
   let itemsOf = $state<PreservationPackageDto | null>(null);
   let restoreOpen = $state(false);
+  let restoreSource = $state<'package' | 'upload'>('package');
   let restoreOf = $state<PreservationRestoreDto | null>(null);
   let restorePackageId = $state<string | null>(null);
   let managingId = $state<string | null>(null);
@@ -270,10 +272,14 @@
         : '';
     return [line, links].filter(Boolean).join(' · ');
   };
-  const detail = (item: PreservationPackageDto) =>
-    [item.scopeDescription || $t(`frameleaf_preservation_origin_${item.origin}`), formatDate(item.createdAt)].join(
-      ' · ',
-    );
+  const scopeLabel = (item: PreservationPackageDto) => {
+    if (!item.scopeDescription) {
+      return $t(`frameleaf_preservation_origin_${item.origin}`);
+    }
+    const key = scopeLabelKey(item.scopeDescription);
+    return key ? $t(key) : item.scopeDescription;
+  };
+  const detail = (item: PreservationPackageDto) => [scopeLabel(item), formatDate(item.createdAt)].join(' · ');
 
   const hero = $derived.by(() => {
     if (!latest) {
@@ -387,10 +393,11 @@
     itemsOpen = true;
   };
 
-  const startRestore = (item: PreservationPackageDto | null) => {
+  const startRestore = (item: PreservationPackageDto | null, source: 'package' | 'upload' = 'package') => {
     manageOpen = false;
     restoreOf = null;
     restorePackageId = item?.id ?? null;
+    restoreSource = source;
     restoreOpen = true;
   };
 
@@ -540,7 +547,7 @@
           icon: mdiLaptop,
           title: $t('frameleaf_preservation_restore_on_computer'),
           body: $t('frameleaf_preservation_restore_on_computer_body'),
-          onSelect: () => startRestore(null),
+          onSelect: () => startRestore(null, 'upload'),
         },
       ]}
     />
@@ -668,6 +675,7 @@
   bind:restore={restoreOf}
   {packages}
   packageId={restorePackageId}
+  initialSource={restoreSource}
   {isAdmin}
   onChanged={() => void load()}
 />

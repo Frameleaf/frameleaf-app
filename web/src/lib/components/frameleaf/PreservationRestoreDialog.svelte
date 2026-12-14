@@ -66,6 +66,8 @@
     packages: PreservationPackageDto[];
     /** The chosen package when started from a package row. */
     packageId?: string | null;
+    /** The tab a new restoration opens on. */
+    initialSource?: 'package' | 'upload';
     isAdmin?: boolean;
     onChanged?: () => void;
   };
@@ -75,6 +77,7 @@
     restore = $bindable(null),
     packages,
     packageId = null,
+    initialSource = 'package',
     isAdmin = false,
     onChanged,
   }: Props = $props();
@@ -318,7 +321,7 @@
       untrack(() => {
         requestKey = newRequestKey();
         chosenPackage = packageId ?? restorable[0]?.id ?? null;
-        source = 'package';
+        source = initialSource;
         skip = 0;
         filter =
           restore?.status === PreservationRestoreStatus.Ready

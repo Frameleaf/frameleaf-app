@@ -23,6 +23,7 @@ import {
   type PreservationSupportDto,
   type SearchFilter,
 } from '@frameleaf/sdk';
+import { DateTime } from 'luxon';
 import type { Translations } from 'svelte-i18n';
 import type { BulkAsset } from '$lib/frameleaf/bulk-actions';
 import {
@@ -216,7 +217,8 @@ export const scopeToRequest = (choice: ScopeChoice): PreservationScopeDto | null
 
 /** A default package name from the selection, so a person can start without typing. */
 export const defaultPackageName = (choice: ScopeChoice, today = new Date()): string => {
-  const stamp = today.toISOString().slice(0, 10);
+  // The day where the person is: `toISOString` would name tomorrow on an evening west of UTC.
+  const stamp = DateTime.fromJSDate(today).toISODate();
   switch (choice.kind) {
     case 'favorites': {
       return `Favorites ${stamp}`;
@@ -237,6 +239,33 @@ export const defaultPackageName = (choice: ScopeChoice, today = new Date()): str
       return `Library ${stamp}`;
     }
   }
+};
+
+/** The filter fields the export dialog's own scopes use, alone; any other condition is a search. */
+const SCOPE_FIELD_KIND: Record<string, ScopeKind> = {
+  albumIds: 'albums',
+  isFavorite: 'favorites',
+  localDateTime: 'dates',
+};
+
+/**
+ * The translated name of a package's stored scope, from the server's `describePreservationScope` text
+ * (also written into each package, so older and uploaded ones read the same). Null for any other text.
+ *
+ * ponytail: that text names fields, not values, so a typed search on one of these fields alone
+ * (`-is:favorite`) reads as that field. Return the scope's kind from the server if that matters.
+ */
+export const scopeLabelKey = (description: string): Translations | null => {
+  let kind: ScopeKind | undefined;
+  const fields = /^Library items matching: (.+)$/.exec(description)?.[1];
+  if (fields) {
+    kind = SCOPE_FIELD_KIND[fields] ?? 'search';
+  } else if (description === 'Whole library') {
+    kind = 'library';
+  } else if (/^\d+ chosen items$/.test(description)) {
+    kind = 'selection';
+  }
+  return kind ? (`frameleaf_preservation_scope_${kind}` as Translations) : null;
 };
 
 /** Media operation statuses that are still the server's problem. */

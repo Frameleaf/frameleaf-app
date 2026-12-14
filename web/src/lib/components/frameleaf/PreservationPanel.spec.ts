@@ -4,10 +4,11 @@ import {
   PreservationPackageStatus,
   type PreservationPackageDto,
 } from '@frameleaf/sdk';
-import { render, screen, within } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { init, register, waitLocale } from 'svelte-i18n';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import en from '../../../../../i18n/en.json';
 import PreservationPanel from './PreservationPanel.svelte';
 
 const { location } = vi.hoisted(() => ({ location: { url: new URL('https://photos.example.test/') } }));
@@ -103,6 +104,30 @@ describe('PreservationPanel (FL-74)', () => {
     const { unmount } = render(PreservationPanel);
     expect(await screen.findByText('Family archive')).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).toBeNull();
+    unmount();
+  });
+
+  it('says what a package holds in plain words, never a filter field (FL-2096)', async () => {
+    sdkMock.getPreservationPackages.mockResolvedValue([
+      { ...exporting, operation: null, scopeDescription: 'Library items matching: albumIds' },
+    ]);
+    const { unmount } = render(PreservationPanel);
+    expect((await screen.findAllByText(/Albums · /)).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/albumIds/)).toBeNull();
+    unmount();
+  });
+
+  it.each([
+    [en.frameleaf_preservation_restore_on_computer, en.frameleaf_preservation_restore_source_upload],
+    [en.frameleaf_preservation_restore_on_server, en.frameleaf_preservation_restore_source_package],
+  ])('opens the restore window from “%s” on its own tab (FL-2096)', async (card, tab) => {
+    sdkMock.getPreservationPackages.mockResolvedValue([{ ...exporting, operation: null, restorable: true }]);
+    const { unmount } = render(PreservationPanel);
+    const row = () => screen.getByRole('button', { name: new RegExp(card) });
+    await waitFor(() => expect(row()).toBeEnabled());
+    await fireEvent.click(row());
+    const dialog = await screen.findByRole('dialog', { name: en.frameleaf_preservation_restore_title });
+    expect(within(dialog).getByRole('button', { name: tab })).toHaveAttribute('aria-pressed', 'true');
     unmount();
   });
 
