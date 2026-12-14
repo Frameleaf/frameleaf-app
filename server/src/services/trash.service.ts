@@ -36,6 +36,7 @@ import {
   TRASH_REVIEW_NAME_LIMIT,
   TrashReviewAction,
   bookmarkName,
+  bookmarksHeldUntil,
   summarizeTrashReview,
   toByteCount,
   trashReviewToken,
@@ -96,12 +97,20 @@ export class TrashService extends BaseService {
       return { ...summary, nextGoesAt, freesBytes };
     }
     const bookmarks = await this.trashRepository.getBookmarkSummary(auth);
+    const bookmarksGoAt = goesAt(bookmarks.oldestDeletedAt);
+    const heldUntil = bookmarksGoAt && !trash.enabled && (await this.bookmarksHeld());
     return {
       ...summary,
       nextGoesAt,
       freesBytes,
-      bookmarks: { count: bookmarks.count, nextGoesAt: goesAt(bookmarks.oldestDeletedAt) },
+      bookmarks: { count: bookmarks.count, nextGoesAt: heldUntil ? heldUntil.toISOString() : bookmarksGoAt },
     };
+  }
+
+  /** FL-2026: with the Trash off, until when saved links are still kept; null once they go like the rest. */
+  private async bookmarksHeld(): Promise<Date | null> {
+    const until = bookmarksHeldUntil(await this.trashRepository.startBookmarkClock());
+    return until.getTime() > Date.now() ? until : null;
   }
 
   /**
@@ -112,7 +121,8 @@ export class TrashService extends BaseService {
     const config = await this.getConfig({ withCache: false });
     const days = dto.days ?? (config.trash.enabled ? config.trash.days : 0);
     const before = DateTime.now().minus({ days }).toJSDate();
-    const rows = await this.trashRepository.getEveryone(before);
+    const holdBookmarks = dto.days === undefined && !config.trash.enabled && !!(await this.bookmarksHeld());
+    const rows = await this.trashRepository.getEveryone(before, holdBookmarks);
     const accounts = rows.map((row) => ({
       userId: row.userId,
       name: row.name,
@@ -147,18 +157,31 @@ export class TrashService extends BaseService {
     return new Date(Date.now() + (withinDays - trash.days) * 86_400_000);
   }
 
+  /** FL-2026: whether the Trash is off and saved links are still kept for longer than `withinDays`. */
+  private async keptPast(withinDays: number | undefined): Promise<boolean> {
+    if (withinDays === undefined || (await this.getConfig({ withCache: true })).trash.enabled) {
+      return false;
+    }
+    const until = await this.bookmarksHeld();
+    return !!until && until.getTime() > Date.now() + withinDays * 86_400_000;
+  }
+
   async getItems(auth: AuthDto, dto: TrashItemsDto): Promise<TrashItemsResponseDto> {
     const page = dto.page ?? 1;
     const size = dto.size ?? 200;
     if (dto.bookmarks) {
       this.requireBookmarks(auth, Permission.BookmarkRead);
     }
+    // a link is neither a photo nor a video, and with the Trash off it may be kept past the days asked for
+    const withBookmarks = !!dto.bookmarks && !dto.type && !(await this.keptPast(dto.goingWithinDays));
+    if (dto.bookmarks === TrashBookmarkFilter.Only && !withBookmarks) {
+      return { items: [], total: 0, nextPage: null };
+    }
     const { items, hasNextPage, total } = await this.trashRepository.getItems(auth.user.id, {
       ...this.scopeOf(auth),
       terms: trashSearchTerms(dto.query),
       type: dto.type,
-      // a link is neither a photo nor a video
-      ...(dto.bookmarks && !dto.type && { bookmarks: { auth, only: dto.bookmarks === TrashBookmarkFilter.Only } }),
+      ...(withBookmarks && { bookmarks: { auth, only: dto.bookmarks === TrashBookmarkFilter.Only } }),
       deletedBefore: await this.goingBy(dto.goingWithinDays),
       order: dto.sort ?? TrashItemSort.Recent,
       page,
@@ -293,7 +316,6 @@ export class TrashService extends BaseService {
     const ids = await this.chosenIds(auth, dto.action, dto.ids, bookmarks?.ids?.length ?? 0);
     let sequenced: string[] = [];
     let changedBookmarks: string[] = [];
-    let pictures: string[] = [];
     const changed = await this.trashRepository.applyReviewed(
       auth.user.id,
       dto.action,
@@ -315,9 +337,8 @@ export class TrashService extends BaseService {
       bookmarks && {
         auth,
         ids: bookmarks.ids,
-        changed: (ids, pictureIds) => {
+        changed: (ids) => {
           changedBookmarks = ids;
-          pictures = pictureIds;
         },
       },
     );
@@ -326,8 +347,7 @@ export class TrashService extends BaseService {
       throw new ConflictException(CHANGED_MESSAGE);
     }
 
-    // The pictures deleted with their links are files to remove, not items the person chose.
-    await this.afterChange(auth, dto.action, [...changed, ...pictures], sequenced);
+    await this.afterChange(auth, dto.action, changed, sequenced);
     await this.recordUtilityActivity(auth, dto, changed);
     return { count: changed.length + changedBookmarks.length };
   }

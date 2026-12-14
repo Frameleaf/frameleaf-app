@@ -688,6 +688,7 @@
       count === 1 && name
         ? $t('frameleaf_boards_trashed_one', { values: { name } })
         : $t('frameleaf_boards_trashed', { values: { count } });
+    organizationFailed = moved.failed;
     toastUndo(message, async () => {
       try {
         await restoreLibraryItems(moved);
@@ -801,7 +802,8 @@
   const setScope = (scope: LibraryScope) =>
     runSelection((keys, owner, current) => setLibraryItemsScope(results.items, keys, owner, scope, current));
   const trash = () => {
-    const only = results.items.find((row) => keyOf(row) === session.selection[0]);
+    const only =
+      session.selection.length === 1 ? results.items.find((row) => keyOf(row) === session.selection[0]) : undefined;
     let moved: Awaited<ReturnType<typeof trashLibraryItems>> | undefined;
     return runSelection(
       async (keys, owner, current) => {

@@ -357,6 +357,7 @@ describe('saved links in the Trash', () => {
     await expect(list({ bookmarks: TrashBookmarkFilter.Include, type: AssetType.Image })).resolves.toMatchObject({
       ids: [asset.id],
     });
+    await expect(list({ ...only, type: AssetType.Image })).resolves.toMatchObject({ ids: [], total: 0 });
     await expect(list({ bookmarks: TrashBookmarkFilter.Include, goingWithinDays: 7 })).resolves.toMatchObject({
       ids: [soon.id],
     });
@@ -553,7 +554,14 @@ describe('saved links in the Trash', () => {
 
     // only once: from then on a link keeps the day it was trashed
     const later = await newLink(user.id, { deletedAt: ago(10) });
-    await trash.startBookmarkClock();
+    const startedAt = await trash.startBookmarkClock();
+    expect(startedAt.getTime()).toBeGreaterThan(Date.now() - 60_000);
+    await expect(trash.startBookmarkClock()).resolves.toEqual(startedAt);
+    // with the Trash off, the links still kept are not counted as going tonight
+    const mine = async (hold: boolean) =>
+      (await trash.getEveryone(new Date(), hold)).find(({ userId }) => userId === user.id);
+    await expect(mine(true)).resolves.toMatchObject({ count: 2, older: 0 });
+    await expect(mine(false)).resolves.toMatchObject({ count: 2, older: 2 });
     await expect(linkOf(later.id)).resolves.toMatchObject({ deletedAt: later.deletedAt });
   });
 
@@ -579,46 +587,26 @@ describe('saved links in the Trash', () => {
     await expect(linkOf(theirs.id)).resolves.toBeUndefined();
     await expect(linkOf(recent.id)).resolves.toBeDefined();
     await expect(linkOf(live.id)).resolves.toBeDefined();
-    await expect(trash.deleteExpiredBookmarks(cutoff)).resolves.toEqual({ count: 0, pictureIds: [] });
+    await expect(trash.deleteExpiredBookmarks(cutoff)).resolves.toBe(0);
   });
 
-  it('removes the picture Save a link made, and never a photo a link only points at', async () => {
+  it('never deletes a picture with its link, not even the one Save a link made', async () => {
     const ctx = setup();
     const { user } = await ctx.newUser();
-    const picture = async (originalFileName: string, values: Record<string, unknown> = {}) => {
-      const { asset } = await ctx.newAsset({
-        ownerId: user.id,
-        originalFileName,
-        libraryScope: LibraryScope.Design,
-        ...values,
-      });
-      return asset.id;
-    };
-    const card = 'example.org-preview.jpg';
-    const own = await picture(card);
-    const photo = await picture('IMG_3156.jpg');
-    const personal = await picture(card, { libraryScope: LibraryScope.Personal });
-    const favorite = await picture(card, { isFavorite: true });
-    const filed = await picture(card);
-    await ctx.newAlbum({ ownerId: user.id, libraryScope: LibraryScope.Design }, [filed]);
-    const rated = await picture(card);
-    await ctx.newExif({ assetId: rated, rating: 5 });
-    const shared = await picture(card);
-    await newLink(user.id, { previewAssetId: shared });
-    const kept = [photo, personal, favorite, filed, rated, shared];
-    const links = [];
-    for (const previewAssetId of [own, ...kept]) {
-      links.push((await newLink(user.id, { previewAssetId, deletedAt: ago(1) })).id);
-    }
-
-    await expect(
-      run(factory.auth({ user }), { action: TrashReviewAction.Delete, bookmarkIds: links }),
-    ).resolves.toEqual({
-      count: links.length,
+    const { asset } = await ctx.newAsset({
+      ownerId: user.id,
+      originalFileName: 'example.org-preview.jpg',
+      libraryScope: LibraryScope.Design,
     });
-    await expect(statusOf(own)).resolves.toEqual({ status: AssetStatus.Deleted });
-    for (const id of kept) {
-      await expect(statusOf(id)).resolves.toEqual({ status: AssetStatus.Active });
-    }
+    const chosen = await newLink(user.id, { previewAssetId: asset.id, deletedAt: ago(1) });
+    const expired = await newLink(user.id, { previewAssetId: asset.id, deletedAt: ago(40) });
+    const trash = new TrashRepository(db);
+    await trash.startBookmarkClock();
+
+    await run(factory.auth({ user }), { action: TrashReviewAction.Delete, bookmarkIds: [chosen.id] });
+    await trash.deleteExpiredBookmarks(ago(30));
+    await expect(linkOf(chosen.id)).resolves.toBeUndefined();
+    await expect(linkOf(expired.id)).resolves.toBeUndefined();
+    await expect(statusOf(asset.id)).resolves.toEqual({ status: AssetStatus.Active });
   });
 });

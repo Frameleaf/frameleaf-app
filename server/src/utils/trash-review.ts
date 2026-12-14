@@ -127,20 +127,14 @@ export const trashReviewTokenWithBookmarks = (
   return hash.digest('hex');
 };
 
+/**
+ * FL-2026: with the Trash off everything in it goes tonight, which would take links trashed before this
+ * release unseen. While it is off, no link is cleaned out until this long after the links' clock started.
+ */
+export const bookmarksHeldUntil = (clockStartedAt: Date) => new Date(clockStartedAt.getTime() + 30 * 86_400_000);
+
 /** FL-2026: what a saved link is called in the Trash: its title, or its address when it has none. */
 export const bookmarkName = (bookmark: { title: string; url: string }) => bookmark.title.trim() || bookmark.url;
-
-/**
- * FL-2026: whether `fileName` is the picture Save a link uploaded for `url` ("example.org-preview.jpg"),
- * which is only ever shown on the link's card. Any other picture a link points at is the owner's own.
- */
-export const isLinkPictureName = (url: string, fileName: string) => {
-  if (!URL.canParse(url)) {
-    return false;
-  }
-  const prefix = `${new URL(url).hostname}-preview.`;
-  return fileName.startsWith(prefix) && /^[a-z0-9+.-]+$/i.test(fileName.slice(prefix.length));
-};
 
 /** A byte count from a bigint column, which may arrive as a string. Unknown counts as zero. */
 export const toByteCount = (value: number | string | null | undefined) => {

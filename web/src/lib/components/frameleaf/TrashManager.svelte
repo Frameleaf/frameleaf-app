@@ -150,6 +150,11 @@
       .filter((at): at is string => !!at)
       .sort((a, b) => Date.parse(a) - Date.parse(b))[0],
   );
+  /** FL-2026: with the Trash off photos go tonight, but saved links may be kept longer: until then, or null. */
+  const linksKeptUntil = $derived.by(() => {
+    const at = summary?.bookmarks?.nextGoesAt;
+    return !trashEnabled && at && Date.parse(at) > Date.now() + 86_400_000 ? at : null;
+  });
   /** "8 photos and videos and 2 saved links", leaving out whichever there are none of. */
   const inWords = (count: number, links: number) => {
     const media = $t('frameleaf_trash_count_media', { values: { count: count - links } });
@@ -746,7 +751,14 @@
         label={$t('frameleaf_trash_hero_label')}
         icon={mdiDeleteOutline}
         title={$t('frameleaf_trash_off_title')}
-        body={$t('frameleaf_trash_off_body', { values: { count: actionable } })}
+        body={[
+          linksKeptUntil && actionable <= linkCount
+            ? ''
+            : $t('frameleaf_trash_off_body', { values: { count: actionable - (linksKeptUntil ? linkCount : 0) } }),
+          linksKeptUntil ? $t('frameleaf_trash_off_links', { values: { date: dayOf(linksKeptUntil) } }) : '',
+        ]
+          .filter(Boolean)
+          .join(' ')}
       >
         {#snippet actions()}
           <Button variant="primary" disabled={busy} onclick={() => void restore(null)}>
@@ -945,7 +957,9 @@
           <small>{ageText(row)}</small>
           {#if !row.isOffline}
             {@const left = leftOf(row)}
-            {#if !trashEnabled}
+            {#if row.bookmark && linksKeptUntil}
+              <small>{removedText(new Date(linksKeptUntil))}</small>
+            {:else if !trashEnabled}
               <Pill tone="bad">{$t('frameleaf_trash_goes_tonight')}</Pill>
             {:else if left}
               <Pill tone={left.daysLeft <= TRASH_SOON_DAYS ? 'warn' : 'good'}>{leftText(left.daysLeft)}</Pill>

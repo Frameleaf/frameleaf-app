@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
-import { TrashItemSort, UtilityActivityAction, UtilityActivityTool } from 'src/dtos/trash.dto.js';
+import { TrashBookmarkFilter, TrashItemSort, UtilityActivityAction, UtilityActivityTool } from 'src/dtos/trash.dto.js';
 import { AssetStatus, AssetType, JobName, JobStatus } from 'src/enum.js';
 import { TrashService } from 'src/services/trash.service.js';
 import {
@@ -57,7 +57,7 @@ describe(TrashService.name, () => {
     );
 
   it('starts the days of older saved links when the server starts (FL-2026)', async () => {
-    mocks.trash.startBookmarkClock.mockResolvedValue();
+    mocks.trash.startBookmarkClock.mockResolvedValue(new Date());
     await sut.onBootstrap();
     expect(mocks.trash.startBookmarkClock).toHaveBeenCalledOnce();
   });
@@ -91,6 +91,25 @@ describe(TrashService.name, () => {
       mocks.trash.getEveryone.mockResolvedValue([]);
       await expect(sut.getEveryone({})).resolves.toEqual(expect.objectContaining({ days: 30, count: 0 }));
     });
+
+    it('with the Trash off, leaves out saved links that are still kept (FL-2026)', async () => {
+      mocks.systemMetadata.get.mockResolvedValue({ trash: { enabled: false, days: 30 } });
+      mocks.trash.getEveryone.mockResolvedValue([]);
+      mocks.trash.startBookmarkClock.mockResolvedValue(new Date());
+      await sut.getEveryone({});
+      expect(mocks.trash.getEveryone).toHaveBeenLastCalledWith(expect.any(Date), true);
+      mocks.trash.startBookmarkClock.mockResolvedValue(new Date(Date.now() - 31 * 86_400_000));
+      await sut.getEveryone({});
+      expect(mocks.trash.getEveryone).toHaveBeenLastCalledWith(expect.any(Date), false);
+    });
+  });
+
+  it('with the Trash off, leaves saved links that are kept longer out of "going this week" (FL-2026)', async () => {
+    mocks.systemMetadata.get.mockResolvedValue({ trash: { enabled: false, days: 30 } });
+    mocks.trash.startBookmarkClock.mockResolvedValue(new Date());
+    const only = { page: 1, bookmarks: TrashBookmarkFilter.Only, goingWithinDays: 7 };
+    await expect(sut.getItems(authStub.user1, only as never)).resolves.toEqual({ items: [], total: 0, nextPage: null });
+    expect(mocks.trash.getItems).not.toHaveBeenCalled();
   });
 
   describe('restoreAssets', () => {
@@ -250,6 +269,26 @@ describe(TrashService.name, () => {
       // counted in the database, never by reading every row of the trash
       expect(mocks.trash.getFreedBytes).toHaveBeenCalledWith('user-id', TrashReviewAction.Empty, { privacy: {} });
       expect(mocks.trash.getReviewRows).not.toHaveBeenCalled();
+    });
+
+    it('with the Trash off, says until when saved links are still kept (FL-2026)', async () => {
+      const startedAt = new Date(Date.now() - 86_400_000);
+      mocks.trash.getSummary.mockResolvedValue({
+        count: 0,
+        offline: 0,
+        bytes: 0,
+        pendingDeletion: 0,
+        oldestDeletedAt: null,
+      });
+      mocks.trash.getBookmarkSummary.mockResolvedValue({ count: 1, oldestDeletedAt: startedAt });
+      mocks.trash.startBookmarkClock.mockResolvedValue(startedAt);
+      mocks.systemMetadata.get.mockResolvedValue({ trash: { enabled: false, days: 30 } });
+
+      const summary = await sut.getSummary(authStub.user1);
+      expect(summary.bookmarks).toEqual({
+        count: 1,
+        nextGoesAt: new Date(startedAt.getTime() + 30 * 86_400_000).toISOString(),
+      });
     });
 
     it('should never widen an ordinary session to Locked media', async () => {

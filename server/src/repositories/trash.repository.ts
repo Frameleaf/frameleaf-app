@@ -40,7 +40,6 @@ import {
   TrashReviewAction,
   bookmarkName,
   escapeLikeTerm,
-  isLinkPictureName,
   toByteCount,
   trashActionSourceStatus,
   trashActionTargetStatus,
@@ -63,8 +62,8 @@ export type TrashBookmarkChange = {
   auth: AuthDto;
   /** The chosen links; without it every link in the trash the session can see. */
   ids?: string[];
-  /** Told, inside the transaction, what changed: the links, and the pictures deleted with them. */
-  changed: (bookmarkIds: string[], pictureIds: string[]) => void;
+  /** Told, inside the transaction, which links changed. */
+  changed: (bookmarkIds: string[]) => void;
 };
 export type TrashItemsOptions = TrashScopeOptions & {
   terms: string[];
@@ -196,7 +195,7 @@ export class TrashRepository {
    * FL-365: what waits in every account's trash, per account (counts and sizes only, never the
    * items), and how many were deleted before `before`: what a shorter keep time removes tonight.
    */
-  getEveryone(before: Date) {
+  getEveryone(before: Date, holdBookmarks = false) {
     // FL-2026: saved links wait here too; they take next to no space.
     const waiting = this.db
       .selectFrom('asset')
@@ -204,12 +203,22 @@ export class TrashRepository {
       .where('asset.status', '=', AssetStatus.Trashed)
       .where('asset.deletedAt', 'is not', null)
       .where('asset.visibility', '!=', AssetVisibility.Hidden)
-      .select(['asset.ownerId', 'asset.deletedAt', sql<string>`coalesce(asset_exif."fileSizeInByte", 0)`.as('bytes')])
+      .select([
+        'asset.ownerId',
+        'asset.deletedAt',
+        sql<string>`coalesce(asset_exif."fileSizeInByte", 0)`.as('bytes'),
+        sql<boolean>`asset."deletedAt" < ${before}`.as('goes'),
+      ])
       .unionAll(
         this.db
           .selectFrom('bookmark')
           .where('bookmark.deletedAt', 'is not', null)
-          .select(['bookmark.ownerId', 'bookmark.deletedAt', sql<string>`0::bigint`.as('bytes')]),
+          .select([
+            'bookmark.ownerId',
+            'bookmark.deletedAt',
+            sql<string>`0::bigint`.as('bytes'),
+            (holdBookmarks ? sql<boolean>`false` : sql<boolean>`bookmark."deletedAt" < ${before}`).as('goes'),
+          ]),
       );
     return this.db
       .selectFrom(waiting.as('item'))
@@ -221,7 +230,7 @@ export class TrashRepository {
         eb.fn.countAll<string>().as('count'),
         sql<string>`coalesce(sum(item.bytes), 0)`.as('bytes'),
         sql<Date | null>`min(item."deletedAt")`.as('oldestDeletedAt'),
-        sql<string>`count(*) filter (where item."deletedAt" < ${before})`.as('older'),
+        sql<string>`count(*) filter (where item.goes)`.as('older'),
       ])
       .orderBy(sql`count(*)`, 'desc')
       .execute();
@@ -448,67 +457,30 @@ export class TrashRepository {
   private async changeBookmarks(trx: Transaction<DB>, action: TrashReviewAction, rows: TrashBookmarkRow[]) {
     const ids = rows.map((row) => row.id);
     if (ids.length === 0) {
-      return { ids, pictureIds: [] };
+      return ids;
     }
     if (trashActionTargetStatus(action) === AssetStatus.Deleted) {
-      return { ids, pictureIds: await this.deleteBookmarks(trx, ids) };
+      // Notes, tags and places in collections go with a link (the database cascades). Its picture stays:
+      // an upload of the same bytes is answered "duplicate" and leaves no trace on it, so the server
+      // cannot know that this copy is not the only one its owner has.
+      await trx.deleteFrom('bookmark').where('id', '=', anyUuid(ids)).execute();
+      return ids;
     }
     await trx
       .updateTable('bookmark')
       .set({ deletedAt: action === TrashReviewAction.Trash ? new Date() : null })
       .where('id', '=', anyUuid(ids))
       .execute();
-    return { ids, pictureIds: [] };
-  }
-
-  /**
-   * Remove links for good, with their notes, tags and places in collections (the database cascades).
-   * The picture Save a link stored for a card goes too: it is never shown on its own, and would
-   * turn up in Boards as a file nobody added. Only that picture: one the owner filed, tagged,
-   * rated, shared or locked apart from its link, or that any other link shows, is left alone.
-   */
-  private async deleteBookmarks(trx: Transaction<DB>, ids: string[]): Promise<string[]> {
-    const pictures = await trx
-      .selectFrom('bookmark')
-      .innerJoin('asset', (join) =>
-        join.onRef('asset.id', '=', 'bookmark.previewAssetId').onRef('asset.ownerId', '=', 'bookmark.ownerId'),
-      )
-      .where('bookmark.id', '=', anyUuid(ids))
-      .where('asset.status', '=', AssetStatus.Active)
-      .where('asset.deletedAt', 'is', null)
-      .where('asset.libraryScope', '=', LibraryScope.Design)
-      .where('asset.isFavorite', '=', false)
-      .where('asset.stackId', 'is', null)
-      .where(
-        sql<boolean>`not exists (select 1 from bookmark other where other."previewAssetId" = asset.id and not (other.id = ${anyUuid(ids)}))
-          and not exists (select 1 from album_asset where album_asset."assetId" = asset.id)
-          and not exists (select 1 from tag_asset where tag_asset."assetId" = asset.id)
-          and not exists (select 1 from shared_link_asset where shared_link_asset."assetId" = asset.id)
-          and not exists (select 1 from asset_exif where asset_exif."assetId" = asset.id and asset_exif.rating is not null)
-          and (bookmark."isLocked" or not exists (select 1 from asset_lock where asset_lock."assetId" = asset.id))`,
-      )
-      .select(['asset.id', 'asset.originalFileName', 'bookmark.url'])
-      .execute();
-    const pictureIds = [
-      ...new Set(pictures.filter((row) => isLinkPictureName(row.url, row.originalFileName)).map((row) => row.id)),
-    ];
-    await trx.deleteFrom('bookmark').where('id', '=', anyUuid(ids)).where('deletedAt', 'is not', null).execute();
-    if (pictureIds.length > 0) {
-      await trx
-        .updateTable('asset')
-        .set({ status: AssetStatus.Deleted, deletedAt: new Date() })
-        .where('id', '=', anyUuid(pictureIds))
-        .execute();
-    }
-    return pictureIds;
+    return ids;
   }
 
   /**
    * FL-2026: before this release a trashed link could not be seen or restored, and nothing cleaned it
    * out. Those links start their days in the Trash now, once per library, so none goes before its owner
-   * could have seen it. A plain key, as `frameleaf-served`: src/enum.ts is pinned by the schema catalog.
+   * could have seen it. Returns when that was. A plain key, as `frameleaf-served`: src/enum.ts is pinned
+   * by the schema catalog.
    */
-  async startBookmarkClock(): Promise<void> {
+  async startBookmarkClock(): Promise<Date> {
     await sql`with started as (
         insert into system_metadata (key, value)
         values ('bookmark-trash-clock', jsonb_build_object('startedAt', now()))
@@ -516,26 +488,23 @@ export class TrashRepository {
       )
       update bookmark set "deletedAt" = now()
       where "deletedAt" is not null and exists (select 1 from started)`.execute(this.db);
+    // its own statement: the one above cannot see the row it has just written
+    const { rows } = await sql<{ startedAt: Date }>`
+      select (value->>'startedAt')::timestamptz as "startedAt" from system_metadata where key = 'bookmark-trash-clock'`.execute(
+      this.db,
+    );
+    return new Date(rows[0].startedAt);
   }
 
   /**
    * FL-2026: the automatic clean-out. Removes every account's saved links trashed at or before
-   * `cutoff` for good; a link restored since is not in the trash and is never touched. Returns the
-   * pictures that went with them, whose files the caller removes.
+   * `cutoff` for good; a link restored since is not in the trash and is never touched. Returns
+   * how many went.
    */
-  async deleteExpiredBookmarks(cutoff: Date): Promise<{ count: number; pictureIds: string[] }> {
+  async deleteExpiredBookmarks(cutoff: Date): Promise<number> {
     await this.startBookmarkClock();
-    return this.db.transaction().execute(async (trx) => {
-      const expired = await trx
-        .selectFrom('bookmark')
-        .where('deletedAt', '<=', cutoff)
-        .select('id')
-        .orderBy('id')
-        .forUpdate()
-        .execute();
-      const ids = expired.map((row) => row.id);
-      return { count: ids.length, pictureIds: ids.length > 0 ? await this.deleteBookmarks(trx, ids) : [] };
-    });
+    const result = await this.db.deleteFrom('bookmark').where('deletedAt', '<=', cutoff).executeTakeFirst();
+    return Number(result.numDeletedRows);
   }
 
   /** FL-518: items in every account's Trash deleted before `cutoff` (what the tidy-up removes), saved links included. */
@@ -907,8 +876,7 @@ export class TrashRepository {
       return null;
     }
     if (bookmarks) {
-      const { ids: changed, pictureIds } = await this.changeBookmarks(trx, action, links);
-      bookmarks.changed(changed, pictureIds);
+      bookmarks.changed(await this.changeBookmarks(trx, action, links));
     }
     if (rows.length === 0) {
       return [];

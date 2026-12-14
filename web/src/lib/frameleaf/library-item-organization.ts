@@ -226,35 +226,75 @@ export const setLibraryItemsScope = async (
   assertCurrent();
 };
 
-/** Move the selected files and links to the trash, and say what moved; both can be restored from there. */
-export const trashLibraryItems = async (items: LibraryItemDto[], keys: string[], ownerId: string, current: Current) => {
+export type TrashedLibraryItems = { assets: string[]; bookmarks: string[]; failed: boolean };
+/**
+ * Move the selected files and links to the trash, and say what moved; both can be restored from there.
+ * One that cannot move does not hold back the rest, so Undo covers exactly what did. Throws when nothing moved.
+ */
+export const trashLibraryItems = async (
+  items: LibraryItemDto[],
+  keys: string[],
+  ownerId: string,
+  current: Current,
+): Promise<TrashedLibraryItems> => {
   const assertCurrent = guard(current);
   assertCurrent();
   const { assets, bookmarks } = splitLibrarySelection(items, keys, ownerId);
+  const moved: TrashedLibraryItems = { assets: [], bookmarks: [], failed: false };
+  let failure: unknown;
   for (const ids of chunk(assets)) {
     assertCurrent();
-    await deleteAssets({ assetBulkDeleteDto: { ids } });
+    try {
+      await deleteAssets({ assetBulkDeleteDto: { ids } });
+      moved.assets.push(...ids);
+    } catch (error) {
+      moved.failed = true;
+      failure = error;
+    }
   }
   for (const id of bookmarks) {
     assertCurrent();
-    await trashBookmark({ id });
+    try {
+      await trashBookmark({ id });
+      moved.bookmarks.push(id);
+    } catch (error) {
+      moved.failed = true;
+      failure = error;
+    }
   }
   assertCurrent();
-  return { assets, bookmarks };
+  if (moved.failed && moved.assets.length + moved.bookmarks.length === 0) {
+    throw failure;
+  }
+  return moved;
 };
 
-/** FL-2026: take that move back. Nothing about the items changed in the trash, so this is all there is to it. */
-export const restoreLibraryItems = async (moved: { assets: string[]; bookmarks: string[] }) => {
-  for (const ids of chunk(moved.assets)) {
-    await restoreAssets({ bulkIdsDto: { ids } });
+/**
+ * FL-2026: take that move back. Nothing about the items changed in the trash, so this is all there is to
+ * it. Every item is tried; throws at the end when any is still in the trash.
+ */
+export const restoreLibraryItems = async (moved: Pick<TrashedLibraryItems, 'assets' | 'bookmarks'>) => {
+  const restores = [
+    ...chunk(moved.assets).map((ids) => () => restoreAssets({ bulkIdsDto: { ids } })),
+    ...moved.bookmarks.map((id) => () => restoreBookmark({ id })),
+  ];
+  let failure: unknown;
+  for (const restore of restores) {
+    try {
+      await restore();
+    } catch (error) {
+      failure = error ?? new Error('restore failed');
+    }
   }
-  for (const id of moved.bookmarks) {
-    await restoreBookmark({ id });
+  if (failure) {
+    throw failure;
   }
 };
 
-/** What an item is called: a file's name, or a link's title or address. */
-export const libraryItemName = (item: LibraryItemDto) =>
+/** What an item is called: a file's name (when the server gives it), or a link's title or address. */
+export const libraryItemName = (item: LibraryItemDto): string | undefined =>
   item.kind === LibraryAssetItemKind.Asset
-    ? item.asset.originalFileName
+    ? 'originalFileName' in item.asset
+      ? item.asset.originalFileName
+      : undefined
     : item.bookmark.title.trim() || item.bookmark.url;

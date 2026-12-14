@@ -60,7 +60,7 @@ const undoFromToast = async () => {
       { timeout: 8000 },
     ),
   );
-  sdkMock.restoreBookmark.mockResolvedValue(bookmark);
+  sdkMock.restoreBookmark.mockResolvedValue(undefined as never);
   const toast = show.mock.lastCall?.[0] as unknown as { button: { label: string; onclick: () => Promise<void> } };
   expect(toast.button.label).toBe('Undo');
   await toast.button.onclick();

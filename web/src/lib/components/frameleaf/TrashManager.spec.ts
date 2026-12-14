@@ -157,6 +157,30 @@ describe('TrashManager (FL-47)', () => {
     }
   });
 
+  it('with the Trash off, says which saved links are kept longer and until when (FL-2026)', async () => {
+    flags.value.trash = false;
+    const until = new Date(Date.now() + 20 * 86_400_000).toISOString();
+    const link = { ...item('cabins'), originalFileName: 'Quiet cabins', bookmark: { url: 'https://are.na/1' } };
+    serve([item('a'), link as never]);
+    vi.mocked(getTrashSummary).mockResolvedValue({
+      count: 1,
+      offline: 0,
+      bytes: 100,
+      pendingDeletion: 0,
+      bookmarks: { count: 1, nextGoesAt: until },
+    } as never);
+    try {
+      render(TrashManager);
+      expect(
+        await screen.findByText(/This item will be removed for good tonight\..*Saved links are kept until/),
+      ).toBeInTheDocument();
+      expect(await screen.findAllByText('Goes tonight')).toHaveLength(1);
+      expect(screen.getByText(/^Removed for good on/)).toBeInTheDocument();
+    } finally {
+      flags.value.trash = true;
+    }
+  });
+
   it('shows the empty trash once, with no controls that have nothing to act on', async () => {
     serve([]);
 
