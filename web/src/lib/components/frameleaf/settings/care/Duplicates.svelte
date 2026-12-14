@@ -397,7 +397,11 @@
     />
   </Hero>
 
-  <Section title={$t('frameleaf_dupes_once_title')} description={$t('frameleaf_dupes_exact_description')}>
+  <!-- FL-2130: "stored once" is a result, so it waits for a finished check -->
+  <Section
+    title={$t(finishedAt ? 'frameleaf_dupes_once_title' : 'frameleaf_dupes_exact')}
+    description={$t('frameleaf_dupes_exact_description')}
+  >
     {#snippet action()}
       <Button disabled={disabled || checking || running} onclick={checkAgain}>
         <Icon icon={mdiRefresh} size="1em" aria-hidden />
@@ -453,7 +457,9 @@
       label={$t('frameleaf_dupes_recent')}
       help={merges > 0
         ? $t('frameleaf_dupes_recent_help', { values: { count: merges } })
-        : $t(finishedAt ? 'frameleaf_dupes_recent_none' : 'frameleaf_dupes_not_checked')}
+        : finishedAt
+          ? $t('frameleaf_dupes_recent_none')
+          : lastChecked}
     >
       <Button onclick={openReview}>
         {$t('frameleaf_dupes_see_merges')}

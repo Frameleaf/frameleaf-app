@@ -277,6 +277,9 @@ describe('Library care › Duplicates (FL-366)', () => {
     expect(hero().queryByText(en.frameleaf_dupes_exact_stored_once)).not.toBeInTheDocument();
     expect(hero().queryByText(/stored once/)).not.toBeInTheDocument();
     expect(hero().getByText('2 groups to review')).toBeInTheDocument();
+    // nor anywhere else on the page
+    expect(screen.getByRole('region', { name: en.frameleaf_dupes_exact })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /stored once/i })).not.toBeInTheDocument();
   });
 
   it('claims nothing while a check runs, even after it has skipped a file (FL-2130)', async () => {
