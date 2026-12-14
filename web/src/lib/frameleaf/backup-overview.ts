@@ -409,8 +409,7 @@ export const backupSummary = (places: BackupPlaces, say: BackupSayings): BackupS
 /**
  * A moment as the Backup pages say it: "Today, 2:29 AM", "Yesterday, 2:31 AM", "8 Oct, 2:28 AM", with
  * the year once it is not this one; `sentence` gives the form that sits inside one ("today at 2:29 AM").
- * Such a sentence ends on the moment, so a time that ends in a period ("4:55 a.m.") gives it up to the
- * sentence's own, never "4:55 a.m..". In the viewer's own time zone, as every other time in the app.
+ * In the viewer's own time zone, as every other time in the app.
  */
 export const backupWhen = (
   date: Date,
