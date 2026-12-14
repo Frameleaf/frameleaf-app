@@ -900,6 +900,19 @@ describe(PartnerCopyService.name, () => {
         status, progress, "isCurrent", "masterPath", "previewPath")
         VALUES (${primary.id}::uuid, ${alice.id}::uuid, 1, 1, '{}'::jsonb, 'rendered', 100, true,
           '/versions/master.jpg', '/versions/preview.jpg')`.execute(db);
+      // FL-2099: the owner is trying a Generate edit over that version and has not saved it
+      const { rows: versions } = await sql<{ id: string }>`
+        UPDATE public.asset_develop_revision SET "isCurrent" = false WHERE "assetId" = ${primary.id}::uuid RETURNING id
+      `.execute(db);
+      const { rows: tries } = await sql<{ id: string }>`
+        INSERT INTO public.asset_develop_revision ("assetId", "ownerId", revision, "recipeVersion", recipe,
+          status, progress, "isCurrent", "masterPath", "previewPath")
+        VALUES (${primary.id}::uuid, ${alice.id}::uuid, 2, 1, '{}'::jsonb, 'rendered', 100, true,
+          '/versions/try.jpg', '/versions/try-preview.jpg') RETURNING id`.execute(db);
+      await sql`INSERT INTO public.asset_generative_edit ("assetId", "ownerId", "revisionId", mode, prompt, params, seed,
+          "unsavedAt", "baselineRevisionId")
+        VALUES (${primary.id}::uuid, ${alice.id}::uuid, ${tries[0].id}::uuid, 'instruct', 'warmer', '{}'::jsonb, 1,
+          now(), ${versions[0].id}::uuid)`.execute(db);
       const artifactId = 'a'.repeat(64);
       await sql`INSERT INTO public.asset_develop_artifact ("assetId", "ownerId", id, kind, path, bytes, width, height)
         VALUES (${primary.id}::uuid, ${alice.id}::uuid, ${artifactId}, 'mask', '/versions/mask.png', 100, 10, 10)`.execute(
@@ -934,11 +947,11 @@ describe(PartnerCopyService.name, () => {
         .where('id', '=', rows[0].stackId!)
         .executeTakeFirstOrThrow();
       expect(stack).toMatchObject({ ownerId: bob.id, primaryAssetId: primaryCopy });
-      const { rows: revisions } = await sql<{ ownerId: string; masterPath: string }>`
-        SELECT "ownerId", "masterPath" FROM public.asset_develop_revision WHERE "assetId" = ${primaryCopy}::uuid`.execute(
+      const { rows: revisions } = await sql<{ ownerId: string; masterPath: string; isCurrent: boolean }>`
+        SELECT "ownerId", "masterPath", "isCurrent" FROM public.asset_develop_revision WHERE "assetId" = ${primaryCopy}::uuid`.execute(
         db,
       );
-      expect(revisions).toEqual([{ ownerId: bob.id, masterPath: '/versions/master.jpg' }]);
+      expect(revisions).toEqual([{ ownerId: bob.id, masterPath: '/versions/master.jpg', isCurrent: true }]);
       const { rows: artifacts } = await sql<{ ownerId: string; id: string; path: string }>`
         SELECT "ownerId", id, path FROM public.asset_develop_artifact WHERE "assetId" = ${primaryCopy}::uuid`.execute(
         db,

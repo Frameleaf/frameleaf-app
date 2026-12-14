@@ -18,6 +18,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { Updateable } from 'kysely';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { SearchFilter } from 'src/dtos/search.dto.js';
+import { savedDevelopId } from 'src/utils/saved-develop.js';
 import type { CameraIdentification } from 'src/utils/camera-identification.js';
 import type { FontFacts } from 'src/utils/font-file.js';
 import type { HiddenContentFilter, HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
@@ -2770,11 +2771,12 @@ export class AssetRepository {
       previewPath: string | null;
       hdrMasterPath: string | null;
       hdrPreviewPath: string | null;
+      thumbnailPath: string | null;
     }>`
-      SELECT "masterPath", "previewPath", "hdrMasterPath", "hdrPreviewPath" FROM public.asset_develop_revision WHERE "assetId" = ${id}::uuid
+      SELECT "masterPath", "previewPath", "hdrMasterPath", "hdrPreviewPath", "thumbnailPath" FROM public.asset_develop_revision WHERE "assetId" = ${id}::uuid
     `.execute(db);
     return rows
-      .flatMap((row) => [row.masterPath, row.previewPath, row.hdrMasterPath, row.hdrPreviewPath])
+      .flatMap((row) => [row.masterPath, row.previewPath, row.hdrMasterPath, row.hdrPreviewPath, row.thumbnailPath])
       .filter((path): path is string => !!path);
   }
   private async deleteDevelopRevisions(id: string, db: Kysely<DB>): Promise<string[]> {
@@ -2785,9 +2787,10 @@ export class AssetRepository {
       previewPath: string | null;
       hdrMasterPath: string | null;
       hdrPreviewPath: string | null;
+      thumbnailPath: string | null;
     }>`
       DELETE FROM public.asset_develop_revision WHERE "assetId" = ${id}::uuid
-      RETURNING "masterPath", "previewPath", "hdrMasterPath", "hdrPreviewPath","ownerId","batchChargedBytes"
+      RETURNING "masterPath", "previewPath", "hdrMasterPath", "hdrPreviewPath", "thumbnailPath","ownerId","batchChargedBytes"
     `.execute(db);
     for (const row of rows)
       if (Number(row.batchChargedBytes) > 0)
@@ -2797,7 +2800,7 @@ export class AssetRepository {
           .where('id', '=', row.ownerId)
           .execute();
     return rows
-      .flatMap((row) => [row.masterPath, row.previewPath, row.hdrMasterPath, row.hdrPreviewPath])
+      .flatMap((row) => [row.masterPath, row.previewPath, row.hdrMasterPath, row.hdrPreviewPath, row.thumbnailPath])
       .filter((path): path is string => !!path);
   }
   /**
@@ -4862,10 +4865,26 @@ export class AssetRepository {
         'asset.originalPath',
         'asset.originalFileName',
         'asset.thumbhash',
-        'asset_file.path as path',
         'asset_file.renditionIdentity',
         'asset_exif.imageEncoding',
       ])
+      .select(
+        // FL-2099, FL-2104: as shown, the saved version's own picture; until it has a small one, its preview
+        isEdited && !hdr
+          ? sql<string | null>`coalesce((
+              SELECT ${
+                type === AssetFileType.FullSize
+                  ? sql`saved."masterPath"`
+                  : type === AssetFileType.Thumbnail
+                    ? sql`coalesce(saved."thumbnailPath", saved."previewPath")`
+                    : sql`saved."previewPath"`
+              }
+              FROM public.asset_develop_revision saved
+              WHERE saved.id = ${savedDevelopId(sql`asset.id`)} AND saved."ownerId" = asset."ownerId"
+                AND (saved.status = 'rendered' OR saved."hdrRenditionChecksum" IS NOT NULL)
+            ), asset_file.path)`.as('path')
+          : sql<string | null>`asset_file.path`.as('path'),
+      )
       .orderBy('asset_file.isEdited', isEdited ? 'desc' : 'asc')
       .executeTakeFirstOrThrow();
   }
@@ -4902,6 +4921,35 @@ export class AssetRepository {
       LIMIT 1
     `.execute(this.db);
     return rows[0];
+  }
+  /**
+   * FL-2099: the saved version of each of these assets that has one, as everyone it is shared with is shown it:
+   * never a generative try its owner has not saved (`getCurrentDevelops` is what the owner sees).
+   */
+  async getSavedDevelops(ids: string[]) {
+    if (ids.length === 0) {
+      return [];
+    }
+    const { rows } = await sql<{
+      id: string;
+      assetId: string;
+      ownerId: string;
+      status: AssetDevelopRevisionStatus;
+      previewPath: string | null;
+      masterPath: string | null;
+      hdrMasterPath?: string | null;
+      hdrPreviewPath?: string | null;
+      hdrRenditionChecksum?: Buffer | null;
+      renderedAt?: Date | null;
+      thumbnailPath: string | null;
+    }>`
+      SELECT saved.id, saved."assetId", saved."ownerId", saved.status, saved."previewPath", saved."masterPath",
+        saved."hdrMasterPath", saved."hdrPreviewPath", saved."hdrRenditionChecksum", saved."renderedAt",
+        saved."thumbnailPath"
+      FROM public.asset JOIN public.asset_develop_revision saved ON saved.id = ${savedDevelopId(sql`asset.id`)}
+      WHERE asset.id = ANY(${ids}::uuid[]) AND saved."ownerId" = asset."ownerId"
+    `.execute(this.db);
+    return rows;
   }
   /** The current develop version of each of these assets that has one, for a download of them as shown. */
   async getCurrentDevelops(ids: string[]) {

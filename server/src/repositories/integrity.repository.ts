@@ -345,6 +345,7 @@ export class IntegrityRepository {
       SELECT "masterPath" AS path FROM public.asset_develop_revision WHERE "masterPath" = ANY(${paths}::text[])
       UNION
       SELECT "previewPath" AS path FROM public.asset_develop_revision WHERE "previewPath" = ANY(${paths}::text[])
+      UNION SELECT "thumbnailPath" AS path FROM public.asset_develop_revision WHERE "thumbnailPath" = ANY(${paths}::text[])
       UNION SELECT "hdrMasterPath" AS path FROM public.asset_develop_revision WHERE "hdrMasterPath" = ANY(${paths}::text[])
       UNION SELECT "hdrPreviewPath" AS path FROM public.asset_develop_revision WHERE "hdrPreviewPath" = ANY(${paths}::text[])
       UNION

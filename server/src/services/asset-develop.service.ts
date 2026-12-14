@@ -47,6 +47,7 @@ import {
 import { CloudMlJobEstimateResponseDto } from 'src/dtos/cloud-ml-job.dto.js';
 import { AssetDevelopImportDto, DevelopExportResponseDto } from 'src/dtos/photo-tools.dto.js';
 import {
+  AssetFileType,
   AssetType,
   AssetVisibility,
   CacheControl,
@@ -103,6 +104,7 @@ import {
   renderDarktable,
   renderDarktableHistory,
 } from 'src/utils/darktable-renderer.js';
+import { getDimensions } from 'src/utils/asset.util.js';
 import { asDateTimeString } from 'src/utils/date.js';
 import {
   ARTIFACT_ID,
@@ -161,6 +163,7 @@ import { mimeTypes } from 'src/utils/mime-types.js';
 import { handlePromiseError } from 'src/utils/misc.js';
 import { homeMlDestinationId, selectMlDestination } from 'src/utils/ml-destination.js';
 import { renderRawWithLibRaw } from 'src/utils/raw-renderer.js';
+import { getOutputDimensions } from 'src/utils/transform.js';
 
 /** The edited master keeps the source resolution and is encoded well above the playback previews. */
 const MASTER_MIN_QUALITY = 92;
@@ -235,6 +238,7 @@ const GENERATIVE_MAX_EDGE = 8192;
 export const GENERATIVE_TRY_GRACE_MS = 24 * 60 * 60 * 1000;
 /** FL-1903: photos cleaned a pass; the rest wait for the next hour. */
 const GENERATIVE_CLEANUP_BATCH = 100;
+const VERSION_THUMBNAIL_BATCH = 500;
 const GENERATIVE_CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
 const GENERATIVE_HEARTBEAT_MS = 60_000;
 /** FL-945: the longest a Move in cut-out waits for the worker (a first cut-out loads the model). */
@@ -383,6 +387,7 @@ export class AssetDevelopService {
         discarded.previewPath,
         discarded.hdrMasterPath,
         discarded.hdrPreviewPath,
+        discarded.thumbnailPath,
       ].filter((file): file is string => !!file);
       if (files.length > 0) await this.queueFileDelete([...new Set(files)]);
       removed++;
@@ -834,6 +839,11 @@ export class AssetDevelopService {
             ),
           );
       publication.sourceAssetId = motion?.id ?? source.id;
+      // FL-2104: grids show the version too, from a small thumbnail of its own
+      Object.assign(
+        publication,
+        await this.makeVersionThumbnail(publication.previewPath ?? outputs.preview, outputs.thumbnail, image),
+      );
       // FL-43: the version becomes the working one only under its job's claim. A run that lost its
       // claim, or was cancelled at the last moment, leaves the previous working version current.
       if (run && !(await run.validate())) {
@@ -874,9 +884,16 @@ export class AssetDevelopService {
             publication.previewPath,
             publication.hdrMasterPath,
             publication.hdrPreviewPath,
+            publication.thumbnailPath,
           ]);
           const replaced = [
-            ...new Set([revision.masterPath, revision.previewPath, revision.hdrMasterPath, revision.hdrPreviewPath]),
+            ...new Set([
+              revision.masterPath,
+              revision.previewPath,
+              revision.hdrMasterPath,
+              revision.hdrPreviewPath,
+              revision.thumbnailPath,
+            ]),
           ].filter((path): path is string => !!path && !accepted.has(path));
           if (replaced.length > 0) await this.queueFileDelete(replaced);
         }
@@ -898,10 +915,10 @@ export class AssetDevelopService {
       }
       await this.discard(
         external
-          ? [tmp.preview]
+          ? [tmp.preview, outputs.thumbnail]
           : [3, 4, 5, 6].includes(revision.recipeVersion)
             ? [...Object.values(tmp), ...Object.values(outputs)]
-            : [tmp.master, tmp.preview, outputs.master, outputs.preview],
+            : [tmp.master, tmp.preview, outputs.master, outputs.preview, outputs.thumbnail],
       );
       if (external && Number(revision.batchChargedBytes) > 0) await this.queueFileDelete([outputs.preview]);
       jobSignal()?.throwIfAborted();
@@ -1073,10 +1090,10 @@ export class AssetDevelopService {
   @OnEvent({ name: 'AppBootstrap', workers: [FrameleafWorker.Microservices] })
   onBootstrapGenerativeCleanup(): void {
     this.generativeCleanup ??= globalThis
-      .setInterval(
-        () => handlePromiseError(this.removeAbandonedGenerativeTries(), this.logger),
-        GENERATIVE_CLEANUP_INTERVAL_MS,
-      )
+      .setInterval(() => {
+        handlePromiseError(this.removeAbandonedGenerativeTries(), this.logger);
+        handlePromiseError(this.addMissingVersionThumbnails(), this.logger);
+      }, GENERATIVE_CLEANUP_INTERVAL_MS)
       .unref();
   }
 
@@ -2509,7 +2526,89 @@ export class AssetDevelopService {
       preview: attemptOutputPath(
         path.join(base, `${source.id}_develop_${renditionId}_preview.${hdr ? 'jpeg' : image.preview.format}`),
       ),
+      thumbnail: attemptOutputPath(
+        path.join(base, `${source.id}_develop_${renditionId}_thumbnail.${image.thumbnail.format}`),
+      ),
     };
+  }
+
+  /** FL-2104: the small thumbnail of a version and its thumbhash, from its (plain) preview. */
+  private async makeVersionThumbnail(previewPath: string, thumbnailPath: string, image: SystemConfig['image']) {
+    this.storageRepository.mkdirSync(path.dirname(thumbnailPath));
+    const { format, quality, size, progressive } = image.thumbnail;
+    const options = { colorspace: image.colorspace, processInvalidImages: false };
+    await this.mediaRepository.generateThumbnail(
+      previewPath,
+      { ...options, format, quality, size, progressive: !!progressive && format !== ImageFormat.Webp },
+      thumbnailPath,
+    );
+    return { thumbnailPath, thumbhash: await this.mediaRepository.generateThumbhash(thumbnailPath, options) };
+  }
+
+  /**
+   * FL-2099, FL-2102, FL-2104: another version (or the original) is the current one. Its size and thumbhash become
+   * the photo's, so every page shows the new picture in its own shape. `JobService` then tells the owner's open pages.
+   */
+  @OnEvent({ name: 'AssetDevelopCurrentChanged', workers: [FrameleafWorker.Api, FrameleafWorker.Microservices] })
+  async showSavedVersion({ assetId }: ArgOf<'AssetDevelopCurrentChanged'>): Promise<void> {
+    const [saved] = await this.assetRepository.getSavedDevelops([assetId]);
+    await (saved?.previewPath && hasPublishedDevelopRendition(saved)
+      ? this.showVersion(assetId, saved.id, saved.previewPath, saved.thumbnailPath)
+      : this.showOriginal(assetId));
+  }
+
+  private async showVersion(assetId: string, id: string, previewPath: string, thumbnailPath: string | null) {
+    const source = thumbnailPath ? undefined : await this.assetRepository.getById(assetId);
+    if (source) {
+      const { image } = await this.getConfig();
+      const output = this.getOutputPaths(source, { id, recipeVersion: 1 }, image).thumbnail;
+      // FL-721: a sealed preview is read from a plain copy, and the new file is sealed after
+      const made = await withPlainCopy(previewPath, (plain) => this.makeVersionThumbnail(plain, output, image));
+      if (await this.assetDevelopRepository.keepVersionThumbnail(id, previewPath, output, made.thumbhash)) {
+        await queueLockedSealFor({ asset: this.assetRepository, job: this.jobRepository, logger: this.logger }, [
+          assetId,
+        ]);
+      } else {
+        await this.discard([output]);
+      }
+    }
+    await this.assetDevelopRepository.applySavedVersion(assetId);
+  }
+
+  /** The size and thumbhash of the original, or of the older edit made before versions, read from its own files. */
+  private async showOriginal(assetId: string) {
+    const asset = await this.assetJobRepository.getForGenerateThumbnailJob(assetId);
+    if (!asset || asset.type !== AssetType.Image) {
+      return;
+    }
+    const { width, height } = getOutputDimensions(asset.edits, getDimensions(asset.exifInfo));
+    const file = [AssetFileType.Thumbnail, AssetFileType.Preview]
+      .map((type) => asset.files.find((item) => item.type === type && item.isEdited === asset.edits.length > 0))
+      .find(Boolean);
+    const { image } = await this.getConfig();
+    const thumbhash =
+      file &&
+      (await withPlainCopy(file.path, (plain) =>
+        this.mediaRepository.generateThumbhash(plain, { colorspace: image.colorspace, processInvalidImages: false }),
+      ));
+    await this.assetRepository.update({
+      id: assetId,
+      ...(width > 0 && height > 0 && { width, height }),
+      ...(thumbhash && { thumbhash }),
+    });
+    // a version saved while those files were read is the one shown
+    await this.assetDevelopRepository.applySavedVersion(assetId);
+  }
+
+  /** FL-2104: versions saved before versions had a thumbnail get one, a few photos a pass. */
+  async addMissingVersionThumbnails(): Promise<void> {
+    for (const assetId of await this.assetDevelopRepository.getAssetsMissingVersionThumbnail(VERSION_THUMBNAIL_BATCH)) {
+      try {
+        await this.showSavedVersion({ assetId });
+      } catch (error) {
+        this.logger.warn(`No thumbnail yet for the saved version of ${assetId}: ${error}`);
+      }
+    }
   }
 
   private async decodeSource(

@@ -76,12 +76,12 @@ describe('formatDuration', () => {
 });
 
 describe('dimensionsLabel', () => {
-  it('prefers the EXIF dimensions', () => {
-    expect(dimensionsLabel(still())).toBe('6,000 × 4,000');
+  it('gives the size of the picture as shown, not of the original beside a saved version (FL-2102)', () => {
+    expect(dimensionsLabel(still({ width: 3000, height: 3000 }))).toBe('3,000 × 3,000');
   });
 
-  it('falls back to the asset dimensions', () => {
-    expect(dimensionsLabel(still({ exifInfo: { fileSizeInByte: 10 } }))).toBe('6,000 × 4,000');
+  it('falls back to the EXIF dimensions', () => {
+    expect(dimensionsLabel(still({ width: null, height: null }))).toBe('6,000 × 4,000');
   });
 
   it('is null when nothing is known', () => {

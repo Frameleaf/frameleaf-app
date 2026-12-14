@@ -783,6 +783,9 @@ export class MetadataService extends BaseService {
         dateIsInstant && dates.timeZone && !imported && currentMetadata?.updateId === previous?.updateId
           ? DateTime.fromJSDate(current.fileCreatedAt, { zone: dates.timeZone }).setZone('UTC', { keepLocalTime: true })
           : undefined;
+      // FL-2102: a photo shown as its saved version keeps that version's size, like an edited one
+      const keepsSize =
+        current.isEdited || ((await this.assetRepository.getSavedDevelops([asset.id]))?.length ?? 0) > 0;
       const tasks = [
         () =>
           this.assetRepository.update({
@@ -796,8 +799,8 @@ export class MetadataService extends BaseService {
             fileModifiedAt: imported ? undefined : stats.mtime,
 
             // Keep unedited assets in sync with the file on disk, but don't overwrite edited dimensions.
-            width: editedSize?.width ?? (!current.isEdited || current.width === null ? assetWidth : undefined),
-            height: editedSize?.height ?? (!current.isEdited || current.height === null ? assetHeight : undefined),
+            width: editedSize?.width ?? (!keepsSize || current.width === null ? assetWidth : undefined),
+            height: editedSize?.height ?? (!keepsSize || current.height === null ? assetHeight : undefined),
           }),
         async () => {
           await this.assetRepository.upsertExif({

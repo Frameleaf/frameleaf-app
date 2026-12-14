@@ -107,3 +107,16 @@ describe('holding the full-size requests', () => {
     view.unmount();
   });
 });
+
+describe('the shape of the picture (FL-2102)', () => {
+  it('takes the shape of a saved version, not of the original in the EXIF details', async () => {
+    const exifInfo = { exifImageWidth: 4000, exifImageHeight: 3000 };
+    const original = assetFactory.build({ type: AssetTypeEnum.Image, width: 4000, height: 3000, exifInfo });
+    const container = { width: 400, height: 400 };
+    const view = render(AdaptiveImage, { asset: original, container });
+    const frame = () => (view.container.querySelector('[style*="width: "]') as HTMLElement).style;
+    expect([frame().width, frame().height]).toEqual(['400px', '300px']);
+    await view.rerender({ asset: { ...original, width: 1500, height: 3000, thumbhash: 'AAAA' }, container });
+    expect([frame().width, frame().height]).toEqual(['200px', '400px']);
+  });
+});

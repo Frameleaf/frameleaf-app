@@ -12,6 +12,7 @@ import { Permission } from 'src/enum.js';
 import { publicationDatabase, publicationTransaction } from 'src/queue/transaction.js';
 import { countPathReferences, lockFilePath } from 'src/repositories/physical-file.repository.js';
 import { DB } from 'src/schema/index.js';
+import { applySavedDevelop } from 'src/utils/saved-develop.js';
 import { liveBatchGrant } from 'src/utils/develop-batch-grant.js';
 import { assertRenderableDevelopRecipe, developEnvelope, preserveDevelopEnvelope } from 'src/utils/develop-envelope.js';
 import { hdrRecipeFor } from 'src/utils/develop-hdr-upgrade.js';
@@ -35,6 +36,9 @@ export type AssetDevelopRevision = {
   hdrMasterPath?: string | null;
   hdrPreviewPath?: string | null;
   hdrRenditionChecksum?: Buffer | null;
+  /** FL-2104: the small thumbnail of this version and its thumbhash; null until made. */
+  thumbnailPath?: string | null;
+  thumbhash?: Buffer | null;
   width: number | null;
   height: number | null;
   isCurrent: boolean;
@@ -65,6 +69,8 @@ export type AssetDevelopRevisionUpdate = Partial<
     | 'hdrMasterPath'
     | 'hdrPreviewPath'
     | 'hdrRenditionChecksum'
+    | 'thumbnailPath'
+    | 'thumbhash'
     | 'width'
     | 'height'
     | 'renderedAt'
@@ -330,13 +336,13 @@ export class AssetDevelopRepository {
     queue: (files: string[]) => Promise<void>,
   ): Promise<string[] | 'missing' | 'in-use'> {
     const { rows } = await sql<
-      Pick<AssetDevelopRevision, 'masterPath' | 'previewPath' | 'hdrMasterPath' | 'hdrPreviewPath'>
+      Pick<AssetDevelopRevision, 'masterPath' | 'previewPath' | 'hdrMasterPath' | 'hdrPreviewPath' | 'thumbnailPath'>
     >`
       DELETE FROM ${TABLE} WHERE id = ${revisionId}::uuid AND "assetId" = ${assetId}::uuid AND NOT "isCurrent"
         AND status IN (${AssetDevelopRevisionStatus.Rendered}, ${AssetDevelopRevisionStatus.Failed},
           ${AssetDevelopRevisionStatus.Cancelled})
         AND EXISTS (SELECT 1 FROM ${GENERATIVE} WHERE "revisionId" = ${revisionId}::uuid)
-      RETURNING "masterPath", "previewPath", "hdrMasterPath", "hdrPreviewPath"
+      RETURNING "masterPath", "previewPath", "hdrMasterPath", "hdrPreviewPath", "thumbnailPath"
     `.execute(trx);
     if (rows.length === 0) {
       // under the lock: a try removed meanwhile is gone, one that is current or still being made is in use
@@ -347,7 +353,9 @@ export class AssetDevelopRepository {
     }
     await sql`DELETE FROM ${GENERATIVE} WHERE "revisionId" = ${revisionId}::uuid`.execute(trx);
     const row = rows[0];
-    const files = [...new Set([row.masterPath, row.previewPath, row.hdrMasterPath, row.hdrPreviewPath])]
+    const files = [
+      ...new Set([row.masterPath, row.previewPath, row.hdrMasterPath, row.hdrPreviewPath, row.thumbnailPath]),
+    ]
       .filter((file): file is string => !!file)
       .toSorted();
     if (files.length > 0) {
@@ -827,12 +835,34 @@ export class AssetDevelopRepository {
         await sql`UPDATE ${GENERATIVE} SET "unsavedAt" = NULL WHERE "revisionId" = ${revisionId}::uuid`.execute(trx);
       }
     }
+    await applySavedDevelop(trx, assetId);
     return true;
   }
   private async invalidateBatchConfirmations(tx: Kysely<DB>, assetId: string, except?: string) {
     await sql`UPDATE develop_batch_return r SET "activationInvalidated"=true FROM develop_batch_item item WHERE item.id=r."itemId" AND item."assetId"=${assetId}::uuid AND r.status IN ('confirmed','imported','failed') ${except ? sql`AND r.id<>${except}::uuid` : sql``}`.execute(
       tx,
     );
+  }
+  /** FL-2104: photos whose current version was saved before versions had a thumbnail (or copied without one). */
+  async getAssetsMissingVersionThumbnail(limit: number): Promise<string[]> {
+    const { rows } = await sql<{ assetId: string }>`
+      SELECT "assetId" FROM ${TABLE}
+      WHERE "isCurrent" AND "thumbnailPath" IS NULL AND "previewPath" IS NOT NULL
+        AND status = ${AssetDevelopRevisionStatus.Rendered}
+      ORDER BY random() LIMIT ${limit}
+    `.execute(this.db);
+    return rows.map(({ assetId }) => assetId);
+  }
+  /** Keeps a thumbnail made for an existing version, unless another was kept meanwhile; false: the file is spare. */
+  async keepVersionThumbnail(id: string, previewPath: string, thumbnailPath: string, thumbhash: Buffer) {
+    const { rows } = await sql`
+      UPDATE ${TABLE} SET "thumbnailPath" = ${thumbnailPath}, thumbhash = ${thumbhash}
+      WHERE id = ${id}::uuid AND "previewPath" = ${previewPath} AND "thumbnailPath" IS NULL RETURNING id
+    `.execute(this.db);
+    return rows.length > 0;
+  }
+  applySavedVersion(assetId: string) {
+    return applySavedDevelop(this.db, assetId);
   }
   /** A moved master remains discoverable even if the process dies before inserting its version. */
   async reserveBatchMaster(
@@ -1118,6 +1148,7 @@ export class AssetDevelopRepository {
             tx,
           );
           await sql`UPDATE ${TABLE} SET "isCurrent"=true,"updatedAt"=now() WHERE id=${revision.id}::uuid`.execute(tx);
+          await applySavedDevelop(tx, revision.assetId);
         }
         await tx
           .updateTable('develop_batch_return')
@@ -1179,11 +1210,12 @@ export class AssetDevelopRepository {
         previewPath: string | null;
         hdrMasterPath: string | null;
         hdrPreviewPath: string | null;
+        thumbnailPath: string | null;
       }>`
         DELETE FROM ${TABLE} revision
         WHERE NOT EXISTS (SELECT 1 FROM public.asset asset WHERE asset.id = revision."assetId")
         ${assetId ? sql`AND revision."assetId" = ${assetId}::uuid` : sql``}
-        RETURNING revision."masterPath", revision."previewPath", revision."hdrMasterPath", revision."hdrPreviewPath",revision."ownerId",revision."batchChargedBytes"
+        RETURNING revision."masterPath", revision."previewPath", revision."hdrMasterPath", revision."hdrPreviewPath",revision."thumbnailPath",revision."ownerId",revision."batchChargedBytes"
       `.execute(tx);
       for (const row of rows)
         if (Number(row.batchChargedBytes) > 0)
@@ -1195,7 +1227,13 @@ export class AssetDevelopRepository {
       const files = [
         ...new Set(
           rows
-            .flatMap((row) => [row.masterPath, row.previewPath, row.hdrMasterPath, row.hdrPreviewPath])
+            .flatMap((row) => [
+              row.masterPath,
+              row.previewPath,
+              row.hdrMasterPath,
+              row.hdrPreviewPath,
+              row.thumbnailPath,
+            ])
             .filter((path): path is string => !!path),
         ),
       ];

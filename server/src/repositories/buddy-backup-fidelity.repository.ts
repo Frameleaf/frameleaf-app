@@ -1,5 +1,6 @@
 import { type Kysely, type Transaction, sql } from 'kysely';
 import type { DB } from 'src/schema/index.js';
+import { applySavedDevelop } from 'src/utils/saved-develop.js';
 import type { CloudBackupManifestFile } from 'src/utils/cloud-backup.js';
 import { AssetType } from 'src/enum.js';
 import { DEVELOP_ARTIFACT_PER_ASSET } from 'src/repositories/asset-develop.repository.js';
@@ -341,6 +342,7 @@ export class BuddyBackupFidelityRepository {
       if (current)
         await sql`UPDATE public.asset_develop_revision SET "isCurrent"=true
         WHERE id=${current.id}::uuid AND "assetId"=${asset.id}::uuid AND "ownerId"=${ownerId}::uuid`.execute(trx);
+      await applySavedDevelop(trx, asset.id);
     }
     if (mode === 'replace' || previousRestorations.length === 0) {
       const current = state.restorations.find(

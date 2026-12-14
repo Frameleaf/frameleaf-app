@@ -35,12 +35,15 @@ import { OriginalLocationPolicy, getOriginalLocationPolicies } from 'src/utils/p
 import { getPreferences } from 'src/utils/preferences.js';
 
 /** Whether the archive holds the edited file rather than the original. */
-const usesEditedFile = (asset: { editedPath?: string | null }, dto: DownloadArchiveDto) =>
-  !!dto.edited && !!asset.editedPath;
+const usesEditedFile = (asset: { editedPath?: string | null; asShown?: boolean }, dto: DownloadArchiveDto) =>
+  (!!dto.edited || !!asset.asShown) && !!asset.editedPath;
 
 type ConversionSourceRow = Awaited<ReturnType<DownloadRepository['getConversionSources']>>[number];
 
-const archiveFileName = (asset: { originalFileName: string; editedPath?: string | null }, dto: DownloadArchiveDto) =>
+const archiveFileName = (
+  asset: { originalFileName: string; editedPath?: string | null; asShown?: boolean },
+  dto: DownloadArchiveDto,
+) =>
   usesEditedFile(asset, dto) && asset.editedPath
     ? `${parse(asset.originalFileName).name}${parse(asset.editedPath).ext}`
     : asset.originalFileName;
@@ -160,9 +163,17 @@ export class DownloadService extends BaseService {
 
     const dto = await this.withDownloadPreferences(auth, request);
     const format = dto.format ?? 'original';
-    const assets =
+    const found =
       dto.assetIds.length === 0 ? [] : await this.assetRepository.getForOriginals(dto.assetIds, dto.edited ?? false);
-    const developed = dto.edited ? await this.getShownDevelopMasters(auth, assets) : new Map<string, string>();
+    // FL-2099: what someone else shared is given as its saved version whatever is asked: the original is the owner's
+    const developed = await this.getShownDevelopMasters(
+      auth,
+      dto.edited ? found : found.filter(({ ownerId }) => ownerId !== auth.user.id),
+    );
+    const assets = found.map((asset) => {
+      const editedPath = developed.get(asset.id);
+      return editedPath ? { ...asset, editedPath, asShown: true } : asset;
+    });
     // FL-826: which photos go as a JPEG or web-size JPEG instead of their file, and what each renders from
     const sources =
       format === 'original' || assets.length === 0
@@ -174,13 +185,12 @@ export class DownloadService extends BaseService {
             ]),
           );
     const conversions = new Map<string, { maxEdge: number | null }>();
-    for (const found of assets) {
-      const source = sources.get(found.id);
-      const asset = { ...found, editedPath: developed.get(found.id) ?? found.editedPath };
+    for (const asset of assets) {
+      const source = sources.get(asset.id);
       const shownPath = usesEditedFile(asset, dto) && asset.editedPath ? asset.editedPath : asset.originalPath;
       const conversion = source && downloadConversionFor(source, shownPath, format);
       if (conversion) {
-        conversions.set(found.id, conversion);
+        conversions.set(asset.id, conversion);
       }
     }
     // FL-54: the archive holds each file's bytes, embedded location included, so apply the same policy
@@ -231,13 +241,11 @@ export class DownloadService extends BaseService {
 
     try {
       for (const assetId of dto.assetIds) {
-        const found = assetMap.get(assetId);
-        if (!found) {
+        const asset = assetMap.get(assetId);
+        if (!asset) {
           continue;
         }
 
-        // As shown: the owner's current develop version takes the place of any other edited file.
-        const asset = { ...found, editedPath: developed.get(assetId) ?? found.editedPath };
         const conversion = conversions.get(assetId);
         const name =
           manifestNames.get(assetId) ??
@@ -335,20 +343,22 @@ export class DownloadService extends BaseService {
   }
 
   /**
-   * The rendered master of the current develop version of each asset the requester owns: what their
-   * viewer shows, so what an archive of them as shown holds. Nobody else sees an owner's working version.
+   * The rendered master of the develop version of each asset the requester is shown, so what an archive of them as
+   * shown holds: the owner's working version for the owner, the saved one for everyone else (FL-2099).
    */
   private async getShownDevelopMasters(
     auth: AuthDto,
     assets: { id: string; ownerId: string }[],
   ): Promise<Map<string, string>> {
     const masters = new Map<string, string>();
-    const owned = auth.sharedLink ? [] : assets.filter(({ ownerId }) => ownerId === auth.user.id).map(({ id }) => id);
-    if (owned.length === 0) {
-      return masters;
-    }
-    for (const current of await this.assetRepository.getCurrentDevelops(owned)) {
-      if (current.ownerId === auth.user.id && current.masterPath && hasPublishedDevelopRendition(current)) {
+    const isOwn = ({ ownerId }: { ownerId: string }) => !auth.sharedLink && ownerId === auth.user.id;
+    const owned = assets.filter((asset) => isOwn(asset)).map(({ id }) => id);
+    const shared = assets.filter((asset) => !isOwn(asset)).map(({ id }) => id);
+    for (const current of [
+      ...(owned.length > 0 ? await this.assetRepository.getCurrentDevelops(owned) : []),
+      ...(shared.length > 0 ? await this.assetRepository.getSavedDevelops(shared) : []),
+    ]) {
+      if (current.masterPath && hasPublishedDevelopRendition(current)) {
         masters.set(current.assetId, current.masterPath);
       }
     }
@@ -396,10 +406,11 @@ export class DownloadService extends BaseService {
   }
 
   private async resolveArchivePath(
-    { originalPath, editedPath }: { originalPath: string; editedPath?: string | null },
+    asset: { originalPath: string; editedPath?: string | null; asShown?: boolean },
     dto: DownloadArchiveDto,
   ) {
-    let realpath = usesEditedFile({ editedPath }, dto) && editedPath ? editedPath : originalPath;
+    const { originalPath, editedPath } = asset;
+    let realpath = usesEditedFile(asset, dto) && editedPath ? editedPath : originalPath;
 
     try {
       realpath = await this.storageRepository.realpath(realpath);
