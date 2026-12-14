@@ -2,9 +2,9 @@ import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { goto } from '$app/navigation';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
-import TidyHub from '$lib/components/frameleaf/tidy/TidyHub.svelte';
 import Duplicates from '$lib/components/frameleaf/settings/care/Duplicates.svelte';
 import { alikeChoiceOf } from '$lib/components/frameleaf/settings/care/duplicates';
+import TidyHub from '$lib/components/frameleaf/tidy/TidyHub.svelte';
 import { unusedFilesAccess } from '$lib/frameleaf/unused-files.svelte';
 import en from '../../../../../../../i18n/en.json';
 

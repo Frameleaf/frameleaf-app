@@ -1271,20 +1271,22 @@
         {#if operations.length === 0}
           <p>{$t('frameleaf_album_cleanup_nothing_to_apply')}</p>
         {:else}
-        <p>
-          {$t('frameleaf_album_cleanup_footer', {
-            values: {
-              collections: summary.collections,
-              moved: summary.albumsMoved,
-              combined: number(summary.albumsCombined),
-            },
-          })}{summary.datesHealed > 0
-            ? $t('frameleaf_album_cleanup_footer_healed', { values: { healed: number(summary.datesHealed) } })
-            : ''}{$t('frameleaf_album_cleanup_footer_undo')}
-        </p>
+          <p>
+            {$t('frameleaf_album_cleanup_footer', {
+              values: {
+                collections: summary.collections,
+                moved: summary.albumsMoved,
+                combined: number(summary.albumsCombined),
+              },
+            })}{summary.datesHealed > 0
+              ? $t('frameleaf_album_cleanup_footer_healed', { values: { healed: number(summary.datesHealed) } })
+              : ''}{$t('frameleaf_album_cleanup_footer_undo')}
+          </p>
         {/if}
         <Button onclick={() => goto(Route.albums())}>{$t('cancel')}</Button>
-        <Button variant="primary" disabled={operations.length === 0} onclick={apply}>{$t('frameleaf_album_cleanup_apply')}</Button>
+        <Button variant="primary" disabled={operations.length === 0} onclick={apply}
+          >{$t('frameleaf_album_cleanup_apply')}</Button
+        >
       {/if}
     </footer>
     {#if moving}
