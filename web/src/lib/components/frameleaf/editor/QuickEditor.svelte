@@ -270,8 +270,7 @@
   const recipe = $derived(draft.recipe);
   const values = $derived(Object.fromEntries(DEVELOP_KEYS.map((key) => [key, recipe[key]])) as DevelopValues);
   const dirty = $derived(!sameRecipe(recipe, opened));
-  /** FL-2111: nothing to revert while the original is on screen. */
-  const isOriginal = $derived(sameRecipe(recipe, { ...initialRecipe(), opaqueRecipe: undefined }));
+  const hdrSource = $derived(asset.imageEncoding?.dynamicRange === 'hdr' && !isRawName(asset.originalFileName));
   const change = (patch: Partial<EditorRecipe>) => {
     draft = changeDraft(draft, patch);
   };
@@ -302,8 +301,12 @@
   /**
    * FL-2111: Save version needs something to save: a recipe other than the one opened, or a deliberate
    * return to it when the newest version holds something else (a saved edit this server cannot show yet).
+   * A version made by Generate or another app has no settings, so leaving it shows only in the source.
    */
   const canSave = $derived.by(() => {
+    if (currentRevision?.kind === AssetDevelopRevisionKind.External && sourceRevisionId !== currentRevision.id) {
+      return true;
+    }
     if (dirty || draft.undo.length === 0) {
       return dirty;
     }
@@ -361,10 +364,7 @@
       develop = loaded;
       baseCurrentRevisionId = loaded.currentRevisionId ?? null;
       sourceRevisionId = loaded.currentRevisionId ?? undefined;
-      const start = openingRecipe(
-        loaded,
-        asset.imageEncoding?.dynamicRange === 'hdr' && !isRawName(asset.originalFileName),
-      );
+      const start = openingRecipe(loaded, hdrSource);
       draft = rebaseDraft(draft, start, false);
       opened = start;
       // FL-113: back from Studio (or a reload) with the draft the person left, when it was built on
@@ -607,6 +607,8 @@
         revision.hasPreview,
     ) ?? null,
   );
+  /** FL-2111: nothing to revert while the original is on screen. */
+  const isOriginal = $derived(!externalBase && sameRecipe(recipe, openingRecipe(null, hdrSource)));
   const serverShown = $derived((!identityTone || hdrEditing) && !!serverPreview && (previewMatches || hdrEditing));
   // ponytail: an External base is shown as made; adjusting on top of it still renders from the original
   const baseShown = $derived(!!externalBase && !serverShown && !showingOriginal);
@@ -903,7 +905,8 @@
   };
   const revertDraft = () => {
     sourceRevisionId = undefined;
-    change({ ...initialRecipe(), opaqueRecipe: undefined });
+    // The same Original the editor opens on: an HDR photo's carries its HDR policy.
+    change({ opaqueRecipe: undefined, ...openingRecipe(null, hdrSource) });
   };
   const copySettings = () => {
     settingsClipboard = pickSettings(recipe);
@@ -1175,10 +1178,7 @@
     // A recipe with no opaque part (Original, or a plain version) must not keep the one loaded before it.
     change({
       opaqueRecipe: undefined,
-      ...openingRecipe(
-        revision ? { currentRevisionId: revision.id, revisions: [revision] } : null,
-        asset.imageEncoding?.dynamicRange === 'hdr' && !isRawName(asset.originalFileName),
-      ),
+      ...openingRecipe(revision ? { currentRevisionId: revision.id, revisions: [revision] } : null, hdrSource),
     });
     if (tool === 'versions') {
       tool = 'adjust';
@@ -1290,7 +1290,7 @@
       id: 'original',
       label: $t('frameleaf_editor_version_original'),
       icon: mdiImageOutline,
-      checked: sameRecipe(recipe, initialRecipe()),
+      checked: isOriginal,
       note: develop && !develop.currentRevisionId ? $t('frameleaf_editor_current') : undefined,
       onSelect: () => loadRevision(null),
     },
