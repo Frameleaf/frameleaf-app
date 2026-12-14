@@ -190465,7 +190465,7 @@
             "type": "boolean"
           },
           "allowUpload": {
-            "description": "Allow uploads",
+            "description": "Allow uploads. Left out: off, unless the link is upload-only",
             "type": "boolean"
           },
           "askUploaderName": {

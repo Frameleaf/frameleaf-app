@@ -666,6 +666,13 @@ describe(PetService.name, () => {
         }),
       );
       expect(petRepository.deleteCandidates).toHaveBeenCalledWith(detectionId, [petId]);
+      // no change of the photo: no pet is confirmed in it or taken off it
+      expect(mocks.event.emit).toHaveBeenCalledExactlyOnceWith('AssetAnalysed', { assetId });
+    });
+
+    it('keeps a saved rejection when the automations waiting for it can not be checked', async () => {
+      mocks.event.emit.mockRejectedValue(new Error('queue unavailable'));
+      await expect(sut.rejectCandidate(authStub.user1, candidateId)).resolves.toBeDefined();
     });
 
     it('refuses with 409 when the original changed since the photo was opened', async () => {

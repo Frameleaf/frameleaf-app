@@ -22427,7 +22427,7 @@ export type SharedLinkCreateDto = {
     albumId?: string;
     /** Allow downloads */
     allowDownload?: boolean;
-    /** Allow uploads */
+    /** Allow uploads. Left out: off, unless the link is upload-only */
     allowUpload?: boolean;
     /** FL-887: the upload page asks visitors for their name, shown beside what they add. Left out: off */
     askUploaderName?: boolean;

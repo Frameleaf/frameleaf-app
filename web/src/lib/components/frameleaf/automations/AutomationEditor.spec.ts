@@ -1,6 +1,6 @@
 import { WorkflowTrigger, WorkflowType, type PluginMethodResponseDto, type WorkflowResponseDto } from '@frameleaf/sdk';
 import { toastManager } from '@frameleaf/ui';
-import { fireEvent, screen, waitFor, within } from '@testing-library/svelte';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { get } from 'svelte/store';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
@@ -561,6 +561,14 @@ describe('AutomationEditor', () => {
       expect(within(which).queryByText(en.automation_looks_like_added_help)).toBeNull();
       await fireEvent.input(field(which), { target: { value: 'a receipt' } });
       expect(await within(which).findByText(en.automation_looks_like_added_help)).toBeInTheDocument();
+    });
+
+    it('says the same for a condition on what Frameleaf finds in the photo, and not for others', async () => {
+      const which = await openWhich(workflow({ source: { filter: { or: [{ hasPeople: { eq: true } }] } } }));
+      expect(within(which).getByText(en.automation_looks_like_added_help)).toBeInTheDocument();
+      cleanup();
+      const plain = await openWhich(workflow({ source: { filter: { isFavorite: { eq: true } } } }));
+      expect(within(plain).queryByText(en.automation_looks_like_added_help)).toBeNull();
     });
 
     it('counts it in the sentence and sends it to the preview', async () => {

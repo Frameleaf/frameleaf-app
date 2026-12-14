@@ -11,6 +11,7 @@ import AsyncLock from 'async-lock';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
+import type { SystemConfig } from 'src/dtos/config.dto.js';
 import type { ArgOf } from 'src/repositories/event.repository.js';
 import type { WorkflowRepository, WorkflowRunLog, WorkflowRunWait } from 'src/repositories/workflow.repository.js';
 import type { JobItem, JobOf } from 'src/types.js';
@@ -44,7 +45,14 @@ import { normalizePresetSettings } from 'src/services/photo-tools.service.js';
 import { StackService } from 'src/services/stack.service.js';
 import { TagService } from 'src/services/tag.service.js';
 import { WorkflowService } from 'src/services/workflow.service.js';
-import { isSensitiveAnalysisEnabled, isSmartSearchEnabled } from 'src/utils/misc.js';
+import {
+  isFacialRecognitionEnabled,
+  isImageDescriptionEnabled,
+  isNsfwDetectionEnabled,
+  isOcrEnabled,
+  isSensitiveAnalysisEnabled,
+  isSmartSearchEnabled,
+} from 'src/utils/misc.js';
 import { fetchAutomationHop, readAutomationAnswer, sendWebhook } from 'src/utils/public-fetch.js';
 import { inheritWorkflowCausation, workflowCausation, workflowOwnership } from 'src/utils/workflow-context.js';
 import {
@@ -77,9 +85,11 @@ import {
   toEventPayload,
 } from 'src/utils/workflow-event.js';
 import {
+  type WorkflowAnalysis,
   isWorkflowDefinition,
   nextWorkflowOccurrence,
   resolveWorkflowSource,
+  workflowAnalyses,
   workflowDefinitionHash,
 } from 'src/utils/workflow-source.js';
 
@@ -169,10 +179,31 @@ const ownerAnswer = (values?: Record<string, string>) => values?.[OWNER_ANSWER] 
 
 type SearchedWorkflow = Awaited<ReturnType<WorkflowRepository['search']>>[number];
 
-/** A photo-contents ("looks like") condition needs the photo's smart search embedding to be judged. */
-const matchesByContents = (workflow: SearchedWorkflow) =>
-  !!workflow.definition?.source?.semantic ||
-  workflowBlocks(workflow.definition?.steps ?? []).some((block) => block.paths.some((path) => !!path.source?.semantic));
+/** FL-1970, FL-2025: the analyses the workflow's conditions need before a photo can be judged. */
+const analysesOf = (workflow: SearchedWorkflow) =>
+  workflowAnalyses([
+    workflow.definition?.source,
+    ...workflowBlocks(workflow.definition?.steps ?? []).flatMap((block) => block.paths.map((path) => path.source)),
+  ]);
+
+/** The analyses every added photo waits for while they are on (`waitableAnalyses`). */
+const SENSITIVE_CHECKS = new Set<WorkflowAnalysis>(['description', 'sensitive']);
+
+/** The jobs whose end can finish an analysis, beside the ones that count as a change of the photo. */
+const ANALYSIS_JOBS = new Set<JobName>([
+  JobName.ImageDescription,
+  JobName.NsfwDetection,
+  JobName.ImageEnrichmentPostprocess,
+  JobName.SmartSearch,
+  JobName.SmartSearchPostprocess,
+  JobName.AssetDetectFaces,
+  JobName.Ocr,
+  JobName.PetRecognition,
+  JobName.BestPhotosScore,
+  JobName.LandmarkInfer,
+  JobName.AssetPaletteExtract,
+  JobName.PartnerPropagate,
+]);
 
 type PreparedBranchSource = Awaited<ReturnType<WorkflowService['prepareSource']>>;
 type BatchRunContext = {
@@ -233,6 +264,13 @@ export class WorkflowExecutionService extends BaseService {
       expression: '* * * * *',
       onTick: () => {
         void this.runWorkflowPass().catch((error) => this.logger.error('Workflow scheduler failed', error));
+      },
+    });
+    this.cronRepository.create({
+      name: 'workflowHeldPhotos',
+      expression: '40 3 * * *',
+      onTick: () => {
+        void this.releaseHeldPhotos().catch((error) => this.logger.error('Held automations were not checked', error));
       },
     });
   }
@@ -421,7 +459,10 @@ export class WorkflowExecutionService extends BaseService {
 
   @OnEvent({ name: 'JobSuccess' })
   async onWorkflowEnrichment({ job, response }: ArgOf<'JobSuccess'>) {
-    if (response === JobStatus.Skipped || response === JobStatus.Failed) return;
+    if (response === JobStatus.Failed) return;
+    // a skipped job ends an analysis too: a face that matched no one, a folder left out of face recognition
+    await this.onAnalysisJob(job);
+    if (response === JobStatus.Skipped) return;
     if (job.name === JobName.FacialRecognition) {
       if ((await this.enabledWorkflows(WorkflowTrigger.AssetChanged)).size === 0) return;
       const assetId = await this.workflowRepository.getAssetIdForFace(job.data.id);
@@ -442,34 +483,118 @@ export class WorkflowExecutionService extends BaseService {
       return;
     const data = job.data as { id?: string; causation?: string[] } | undefined;
     if (!data?.id) return;
-    if (job.name === JobName.SmartSearch || job.name === JobName.SmartSearchPostprocess) {
-      await this.onAssetLookedAt(data.id);
-    }
     await this.onAssetChanged({ assetId: data.id, causation: data.causation });
   }
 
+  private async onAnalysisJob(job: JobItem) {
+    // a partner copy takes its faces from its source, and then passes them on in a job of its own
+    const id =
+      job.name === JobName.PartnerPropagate ? job.data.sourceId : (job.data as { id?: string } | undefined)?.id;
+    const isFace = job.name === JobName.FacialRecognition;
+    if (!id || (!isFace && !ANALYSIS_JOBS.has(job.name)) || !(await this.mayHoldPhotos())) return;
+    const assetId = isFace ? await this.workflowRepository.getAssetIdForFace(id) : id;
+    if (assetId) await this.releaseAnalysed(assetId);
+  }
+
+  /** FL-2025: the owner confirmed a pet, or changed the photo in another way. */
+  @OnEvent({ name: 'AssetChanged' })
+  async onHeldAssetChanged({ assetId }: { assetId: string }) {
+    if (await this.mayHoldPhotos()) await this.releaseAnalysed(assetId);
+  }
+
+  /** FL-2025: an analysis was switched off: nothing will announce the photos held for it. */
+  @OnEvent({ name: 'ConfigUpdate', workers: [FrameleafWorker.Microservices], server: true })
+  onHeldConfigUpdate({ oldConfig, newConfig }: ArgOf<'ConfigUpdate'>) {
+    if (this.waitableAnalyses(oldConfig).isSubsetOf(this.waitableAnalyses(newConfig))) return;
+    // not awaited: there can be many, and the other listeners should not wait for them
+    void this.releaseHeldPhotos().catch((error) => this.logger.error('Held automations were not checked', error));
+  }
+
+  /** FL-2025: looks at every held photo again, also once a day for one whose announcement was lost. */
+  async releaseHeldPhotos() {
+    for (const assetId of await this.workflowRepository.getHeldPhotos()) {
+      try {
+        await this.releaseAnalysed(assetId);
+      } catch (error) {
+        this.logger.warn(`The automations held for photo ${assetId} were not checked: ${error}`);
+      }
+    }
+  }
+
+  /** FL-2025: faces stored, by whichever job found them (a photo with none has no later job), or a pet rejected. */
+  @OnEvent({ name: 'AssetAnalysed' })
+  onAssetAnalysed({ assetId }: ArgOf<'AssetAnalysed'>) {
+    return this.onHeldAssetChanged({ assetId });
+  }
+
+  /** Whether anyone has a "when added" workflow, which can wait for an analysis: without one nothing is looked up. */
+  private async mayHoldPhotos() {
+    for (const trigger of ADDED_TRIGGERS) {
+      const byOwner = await this.enabledWorkflows(trigger);
+      if (byOwner.size > 0) return true;
+    }
+    return false;
+  }
+
   /**
-   * FL-1970: the photo has been looked at (its smart search embedding is stored). The "when added"
-   * workflows with a photo-contents condition that were held for it when it was added run now, each once:
-   * the hold is released after they are queued, and every run of one of them for this photo claims the
-   * same causal chain, so a second look, or a queue that was cut short by a restart, adds no second run.
-   * A photo nobody held (an old photo looked at again, for example after a model change) runs nothing.
+   * The analyses a photo can wait for on this server. One that is switched off is not waited for: its conditions
+   * are judged by what is there, such as the people named in the file itself.
    */
-  private async onAssetLookedAt(assetId: string) {
+  private waitableAnalyses({
+    machineLearning,
+    reverseGeocoding,
+  }: Pick<SystemConfig, 'machineLearning' | 'reverseGeocoding'>): Set<WorkflowAnalysis> {
+    const search = isSmartSearchEnabled(machineLearning);
+    const describes = isImageDescriptionEnabled(machineLearning);
+    const analyses: Array<[WorkflowAnalysis, boolean]> = [
+      // with descriptions on, a new photo is checked as it is described (by a detector too when that is on)
+      ['description', describes],
+      ['sensitive', !describes && isNsfwDetectionEnabled(machineLearning)],
+      ['search', search],
+      ['faces', isFacialRecognitionEnabled(machineLearning)],
+      ['text', isOcrEnabled(machineLearning)],
+      ['quality', true],
+      ['pets', search],
+      ['landmarks', search && reverseGeocoding.enabled],
+      ['colors', true],
+    ];
+    return new Set(analyses.flatMap(([analysis, on]) => (on ? [analysis] : [])));
+  }
+
+  /**
+   * FL-1970, FL-2025: an analysis of the photo ended. The "when added" workflows held for it that now have all
+   * they need run, each once: the hold is released after they are queued, and every run of one of them for this
+   * photo claims the same causal chain, so a second look, or a queue that was cut short by a restart, adds no
+   * second run. A photo nobody held (an old photo looked at again, for example after a model change) runs nothing.
+   * ponytail: a photo whose analysis fails for good stays held, as its conditions can not be judged
+   */
+  private async releaseAnalysed(assetId: string) {
     const chainId = heldForContentsChainId(assetId);
     const held = await this.workflowRepository.getHeldForContents(chainId, assetId);
-    if (held.length === 0 || !(await this.workflowRepository.hasEmbedding(assetId))) return;
+    if (held.length === 0) return;
     const userId = await this.workflowRepository.getAssetOwner(assetId);
+    const workflows: SearchedWorkflow[] = [];
     if (userId) {
-      const workflows: SearchedWorkflow[] = [];
       for (const trigger of ADDED_TRIGGERS) {
-        workflows.push(...((await this.enabledWorkflows(trigger)).get(userId) ?? []));
+        // not `enabledWorkflows`: a run queued with a definition edited seconds ago would be skipped, its hold gone
+        workflows.push(...(await this.workflowRepository.search({ trigger, enabled: true, userId })));
       }
-      // one turned off, edited away from a photo-contents condition or deleted since then is not run
-      const ready = workflows.filter((workflow) => held.includes(workflow.id) && matchesByContents(workflow));
-      await this.jobRepository.queueAll(this.contentsTriggerJobs(ready, assetId));
     }
-    await this.workflowRepository.releaseHeldForContents(chainId, assetId, held);
+    // one turned off or deleted since then is let go without a run
+    const current = workflows.filter((workflow) => held.includes(workflow.id));
+    const waitable = this.waitableAnalyses(await this.getConfig({ withCache: true }));
+    const finished = new Set(await this.workflowRepository.getFinishedAnalyses(assetId));
+    const waiting = current.filter(
+      (workflow) => !analysesOf(workflow).union(SENSITIVE_CHECKS).intersection(waitable).isSubsetOf(finished),
+    );
+    // smart search was switched off meanwhile: a "looks like" condition can not match
+    const ready = current.filter(
+      (workflow) => !waiting.includes(workflow) && (waitable.has('search') || !analysesOf(workflow).has('search')),
+    );
+    await this.jobRepository.queueAll(this.contentsTriggerJobs(ready, assetId));
+    const waitingIds = new Set(waiting.map(({ id }) => id));
+    const over = held.filter((id) => !waitingIds.has(id));
+    if (over.length > 0) await this.workflowRepository.releaseHeldForContents(chainId, assetId, over);
   }
 
   // FL-179: the missing step table is reported once per process
@@ -922,47 +1047,49 @@ export class WorkflowExecutionService extends BaseService {
     // never fires before the NSFW signal lands.
     const { machineLearning } = await this.getConfig({ withCache: true });
     const requireEnrichment = isSensitiveAnalysisEnabled(machineLearning);
-    if (!(await this.workflowRepository.isWorkflowEligible(assetId, { requireEnrichment }))) {
+    if (!(await this.workflowRepository.isWorkflowEligible(assetId, { requireEnrichment: false }))) {
       return;
     }
 
-    const smartSearch = isSmartSearchEnabled(machineLearning);
+    // FL-2025: "when added" workflows are held until that check is over, as nothing announces the photo again then
     for (const trigger of ADDED_TRIGGERS) {
-      await this.onAddedTrigger({ userId, assetId, trigger }, smartSearch);
+      await this.onAddedTrigger({ userId, assetId, trigger });
+    }
+    if (requireEnrichment && !(await this.workflowRepository.isWorkflowEligible(assetId, { requireEnrichment }))) {
+      return;
     }
     await this.onAssetChanged({ assetId });
   }
 
   /**
-   * FL-1970: a photo was added. A workflow with a photo-contents condition can only judge the photo once
-   * it has been looked at, which normally happens after this: it is held for the photo until then
-   * (`onAssetLookedAt`), or queued now when the photo was already looked at. With smart search off it
-   * can never match, so it is neither held nor run. Every other workflow is queued now, as before.
+   * FL-1970, FL-2025: a photo was added. A workflow with a condition on what Frameleaf finds in the photo (what it
+   * looks like, who is in it, its text, quality, pets, landmarks or colors) can only judge it once that is known,
+   * which normally happens after this: it is held for the photo until then, or queued now when it is known already.
+   * With smart search off a "looks like" condition can never match, so it is neither held nor run. Every other
+   * workflow is queued now, as before, unless the photo has yet to be checked for sensitive content: then all wait.
    */
-  private async onAddedTrigger({ userId, assetId, trigger }: AssetTrigger, smartSearch: boolean) {
+  private async onAddedTrigger({ userId, assetId, trigger }: AssetTrigger) {
     const workflows = (await this.enabledWorkflows(trigger)).get(userId) ?? [];
     if (workflows.length === 0) return;
-    const byContents = workflows.filter((workflow) => matchesByContents(workflow));
+    const waitable = this.waitableAnalyses(await this.getConfig({ withCache: true }));
+    const checks = SENSITIVE_CHECKS.intersection(waitable);
+    const unchecked =
+      checks.size > 0 && !checks.isSubsetOf(new Set(await this.workflowRepository.getFinishedAnalyses(assetId)));
+    const byContents = workflows.filter((workflow) => unchecked || analysesOf(workflow).size > 0);
     await this.jobRepository.queueAll(
       this.assetTriggerJobs(
-        workflows.filter((workflow) => !matchesByContents(workflow)),
+        workflows.filter((workflow) => !byContents.includes(workflow)),
         assetId,
       ),
     );
-    if (byContents.length === 0 || !smartSearch) return;
-    if (await this.workflowRepository.hasEmbedding(assetId)) {
-      await this.jobRepository.queueAll(this.contentsTriggerJobs(byContents, assetId));
-      return;
-    }
-    const chainId = heldForContentsChainId(assetId);
-    const ids = byContents.map(({ id }) => id);
-    await this.workflowRepository.holdForContents(chainId, assetId, ids);
-    // looked at while it was being held: `onAssetLookedAt` may have found no hold, so run it here; the
-    // shared chain runs it once even when both do
-    if (await this.workflowRepository.hasEmbedding(assetId)) {
-      await this.jobRepository.queueAll(this.contentsTriggerJobs(byContents, assetId));
-      await this.workflowRepository.releaseHeldForContents(chainId, assetId, ids);
-    }
+    const ids = byContents
+      .filter((workflow) => waitable.has('search') || !analysesOf(workflow).has('search'))
+      .map(({ id }) => id);
+    if (ids.length === 0) return;
+    // held first, then looked at: an analysis that ends at any moment finds the hold, or is found here; the shared
+    // chain runs the workflow once even when both do
+    await this.workflowRepository.holdForContents(heldForContentsChainId(assetId), assetId, ids);
+    await this.releaseAnalysed(assetId);
   }
 
   /** FL-1970: runs of workflows with a photo-contents condition for a photo just added, all on one chain. */

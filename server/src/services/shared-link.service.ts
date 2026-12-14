@@ -233,8 +233,8 @@ export class SharedLinkService extends BaseService {
         description: dto.description || null,
         password: await this.hashPassword(dto.password),
         expiresAt: dto.expiresAt || (dto.useDefaultExpiry ? await this.defaultExpiresAt(auth) : null),
-        // FL-887: an upload-only link takes uploads and never hands anything out
-        allowUpload: dto.uploadOnly ? true : (dto.allowUpload ?? true),
+        // FL-887: an upload-only link takes uploads and never hands anything out. Any other link takes them only when asked
+        allowUpload: dto.uploadOnly ? true : (dto.allowUpload ?? false),
         allowDownload: dto.uploadOnly || dto.showMetadata === false ? false : (dto.allowDownload ?? true),
         showExif: dto.uploadOnly ? false : (dto.showMetadata ?? true),
         slug: dto.slug || null,

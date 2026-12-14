@@ -2062,6 +2062,7 @@ export class PersonService extends BaseService {
       // with the faces, so a copy never takes the set they replace
       await this.propagateFaces([id]);
     });
+    await afterJobCommit(() => this.eventRepository.emit('AssetAnalysed', { assetId: id }));
   }
 
   /**

@@ -60,3 +60,35 @@ export const websocketOriginAllowed = (
   }
   return origins.includes(normalized) || hosts.includes(new URL(normalized).host);
 };
+
+/**
+ * Whether a request signed in by its cookie alone may go ahead. `SameSite=Lax` keeps the cookie from other
+ * sites' writes, but to a browser another port or subdomain is the same site, so another app on the same
+ * home server could act as the visitor. A browser sends `Origin` with every write, and a page cannot change it
+ * or `Sec-Fetch-Site`:
+ *
+ * - the browser's own "same origin" (or an address typed in) is taken at its word, so a proxy that rewrites `Host`
+ *   does not lock anyone out over HTTPS;
+ * - otherwise an `Origin` must be allowed as for the websocket;
+ * - following a link from another site, and apps and scripts that send neither header, still work.
+ */
+export const cookieRequestAllowed = (headers: IncomingHttpHeaders, origins: string[]): boolean => {
+  const site = first(headers['sec-fetch-site']);
+  if (site === 'same-origin' || site === 'none') {
+    return true;
+  }
+  const origin = first(headers.origin);
+  if (origin === undefined) {
+    return site !== 'cross-site' || first(headers['sec-fetch-mode']) === 'navigate';
+  }
+  const hosts = requestHosts(headers);
+  if (websocketOriginAllowed(origin, { hosts, origins })) {
+    return true;
+  }
+  // Over plain HTTP browsers send no `Sec-Fetch-Site`, and proxies often drop the port (nginx's `$host`): a host
+  // without a port then matches on its name alone, but only behind a proxy. A page can not add the proxy's header to
+  // a form, and asking to add it to a script's request is refused. Without it, no port means port 80.
+  const normalized = originOf(origin);
+  const proxied = headers['x-forwarded-for'] !== undefined;
+  return site === undefined && proxied && !!normalized && hosts.includes(new URL(normalized).hostname);
+};

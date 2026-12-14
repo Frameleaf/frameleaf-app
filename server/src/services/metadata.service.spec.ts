@@ -1789,6 +1789,33 @@ describe(MetadataService.name, () => {
       expect(mocks.job.queueAll).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ['longer than the file', 123_457, 0],
+      ['padded past the start of the file', 100_000, 23_457],
+      ['negative', -1, 0],
+      ['not a whole number', 1.5, 0],
+      ['negatively padded', 1000, -2000],
+    ])('never reads an embedded video whose stated length is %s, and keeps the photo', async (_, Length, Padding) => {
+      const asset = AssetFactory.create();
+      mocks.assetJob.getForMetadataExtraction.mockResolvedValue(getForMetadataExtraction(asset));
+      mocks.storage.stat.mockResolvedValue({
+        size: 123_456,
+        mtime: asset.fileModifiedAt,
+        mtimeMs: asset.fileModifiedAt.valueOf(),
+        birthtimeMs: asset.fileCreatedAt.valueOf(),
+      } as Stats);
+      mockReadTags({
+        MotionPhoto: 1,
+        ContainerDirectory: [{ Item: { Mime: 'video/mp4', Semantic: 'MotionPhoto', Length, Padding } }],
+      });
+
+      await expect(sut.handleMetadataExtraction({ id: asset.id })).resolves.not.toBe(JobStatus.Failed);
+
+      expect(mocks.storage.readFile).not.toHaveBeenCalled();
+      expect(mocks.storage.createFile).not.toHaveBeenCalled();
+      expect(mocks.asset.upsertExif).toHaveBeenCalled();
+    });
+
     it('extracts the same motion bytes from a sealed MicroVideo as from the plain one (FL-721)', async () => {
       const asset = AssetFactory.create();
       const motionAsset = AssetFactory.create({ type: AssetType.Video, visibility: AssetVisibility.Hidden });

@@ -7,11 +7,15 @@
       "img-src": ["'self'", "data:", "blob:"],
       "font-src": ["'self'"],
       "media-src": ["'self'", "data:", "blob:"],
-      "connect-src": ["'self'", "blob:", "https://tiles.frameleaf.cloud"],
+      "connect-src": ["'self'", "blob:", "https:", "http:"],
       "worker-src": ["'self'", "blob:"],
-      "frame-src": ["'none'"],
+      "frame-src": ["'self'"],
       "object-src": ["'none'"],
-      "base-uri": ["'self'"]
+      "base-uri": ["'self'"],
+      "upgrade-insecure-requests": null
     }
-  }
+  },
+  "crossOriginResourcePolicy": false,
+  "referrerPolicy": { "policy": "strict-origin-when-cross-origin" },
+  "strictTransportSecurity": false
 }

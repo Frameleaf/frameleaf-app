@@ -1600,6 +1600,10 @@ export class MetadataService extends BaseService {
       }
       // Default video extraction
       else {
+        // The file states this length itself: never set memory aside for more than the file holds.
+        if ([length, padding].some((value) => !(Number.isSafeInteger(value) && value >= 0)) || position < 0) {
+          throw new Error(`embedded video of ${length} bytes does not fit in a file of ${stats.size} bytes`);
+        }
         video = await this.storageRepository.readFile(asset.originalPath, {
           buffer: Buffer.alloc(length),
           position,

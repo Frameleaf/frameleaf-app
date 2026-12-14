@@ -6,6 +6,8 @@ Workflows apply your installed actions to matching photos and videos in your own
 
 Choose **After every matching change** to run again after supported metadata, tag, rating, people, pet, or completed-enrichment changes while the item still matches. Workflow-generated changes carry their ancestry, so the same workflow cannot process the same item twice within one causal chain. Other legacy triggers remain available.
 
+An automation for added photos waits until Frameleaf has found what its conditions need, such as the people or text in the photo. While **image descriptions** or the **sensitive content check** are on, every automation for added photos also waits for that check, then runs once. A photo found to be sensitive is skipped, and one whose check failed waits until the check succeeds. Videos do not wait for it.
+
 Choose **Scheduled only**, or add a schedule to a change-driven workflow. Hourly, daily, weekly, and five-field cron schedules use the displayed server timezone. The saved workflow shows its next occurrence. Missed occurrences coalesce into one catch-up batch; batches of the same workflow do not overlap. **Run now** runs the saved, enabled definition against all eligible matches.
 
 ## Conditions and preview

@@ -1,6 +1,6 @@
 import { WorkflowTrigger } from '@frameleaf/plugin-sdk';
 import { ConflictException, Injectable } from '@nestjs/common';
-import { Insertable, Kysely, Updateable, sql } from 'kysely';
+import { Insertable, Kysely, type RawBuilder, Updateable, sql } from 'kysely';
 import { jsonArrayFrom, jsonObjectFrom } from 'kysely/helpers/postgres';
 import { InjectKysely } from 'nestjs-kysely';
 import { isDeepStrictEqual } from 'node:util';
@@ -9,7 +9,16 @@ import type { WorkflowDefinitionDocument } from 'src/schema/tables/workflow-defi
 import { columns } from 'src/database.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { WorkflowGetLogsDto, WorkflowSearchDto } from 'src/dtos/workflow.dto.js';
-import { AssetMetadataKey, AssetVisibility, WorkflowRunErrorCode } from 'src/enum.js';
+import {
+  AssetMetadataKey,
+  AssetType,
+  AssetVisibility,
+  JobName,
+  LibraryScope,
+  QueueName,
+  UserMetadataKey,
+  WorkflowRunErrorCode,
+} from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
 import { WorkflowLogTable } from 'src/schema/tables/workflow-log.table.js';
 import { WorkflowStepTable } from 'src/schema/tables/workflow-step.table.js';
@@ -18,7 +27,7 @@ import { anyUuid, nsfwAssetIdExists, searchAssetBuilder, withTags } from 'src/ut
 import { withDatabaseCleanup } from 'src/utils/execution-database.js';
 import { effectiveVisibility } from 'src/utils/locked.js';
 import { mapWorkflowActions, workflowActions } from 'src/utils/workflow-definition.js';
-import { type WorkflowSource, workflowDefinitionHash } from 'src/utils/workflow-source.js';
+import { type WorkflowAnalysis, type WorkflowSource, workflowDefinitionHash } from 'src/utils/workflow-source.js';
 
 /** The EXIF fields a workflow plugin receives with an asset (AssetV1). */
 const workflowExif = [
@@ -174,9 +183,10 @@ export class WorkflowRepository {
       .where('asset.ownerId', '=', ownerId)
       .where('asset.deletedAt', 'is', null)
       .where(effectiveVisibility('asset'), 'not in', [AssetVisibility.Hidden, AssetVisibility.Locked]);
+    // as in isWorkflowEligible: only photos are checked as they arrive
     if (requireEnrichment)
       query = query.where(
-        sql<boolean>`EXISTS(SELECT 1 FROM asset_metadata WHERE "assetId"=asset.id AND key=${AssetMetadataKey.MlEnrichment})`,
+        sql<boolean>`(asset.type <> ${sql.lit(AssetType.Image)} OR EXISTS(SELECT 1 FROM asset_metadata WHERE "assetId"=asset.id AND key=${AssetMetadataKey.MlEnrichment}))`,
       );
     if (source.semantic) {
       if (!embedding) throw new Error('Semantic workflow source requires an embedding');
@@ -902,7 +912,7 @@ export class WorkflowRepository {
     return row?.runId === runId;
   }
   /**
-   * FL-1970: the workflows that wait for a photo to be looked at (its smart search embedding) before
+   * FL-1970: the workflows that wait for what their conditions read of a photo (`getFinishedAnalyses`) before
    * they run for it, kept as causation rows under a chain of their own, so a restart keeps them.
    */
   async holdForContents(chainId: string, assetId: string, workflowIds: string[]): Promise<void> {
@@ -910,7 +920,8 @@ export class WorkflowRepository {
     await this.db
       .insertInto('workflow_causation')
       .values(
-        workflowIds.map((workflowId) => ({ chainId, workflowId, assetId, runId: sql<string>`gen_random_uuid()` })),
+        // the chain as its own run marks the row as a hold (`getHeldPhotos`)
+        workflowIds.map((workflowId) => ({ chainId, workflowId, assetId, runId: chainId })),
       )
       .onConflict((oc) => oc.doNothing())
       .execute();
@@ -924,6 +935,17 @@ export class WorkflowRepository {
       .execute();
     return rows.map(({ workflowId }) => workflowId);
   }
+  /** FL-2025: every photo a workflow is held for. ponytail: reads the whole table; index it if this runs often */
+  @GenerateSql()
+  async getHeldPhotos(): Promise<string[]> {
+    const rows = await this.db
+      .selectFrom('workflow_causation')
+      .select('assetId')
+      .distinct()
+      .whereRef('runId', '=', 'chainId')
+      .execute();
+    return rows.map(({ assetId }) => assetId);
+  }
   async releaseHeldForContents(chainId: string, assetId: string, workflowIds: string[]): Promise<void> {
     if (workflowIds.length === 0) return;
     await this.db
@@ -933,13 +955,70 @@ export class WorkflowRepository {
       .where('workflowId', '=', anyUuid(workflowIds))
       .execute();
   }
-  /** FL-1970: whether the photo has been looked at (it has a smart search embedding). */
-  async hasEmbedding(assetId: string): Promise<boolean> {
-    return !!(await this.db
-      .selectFrom('smart_search')
-      .select('assetId')
-      .where('assetId', '=', assetId)
-      .executeTakeFirst());
+  /**
+   * FL-1970, FL-2025: which of `analyses` are over for the photo, whatever they found: a photo with no face or no
+   * text in it is done too. One that never gets an analysis (no design has its faces read, a font has nothing to
+   * read; Best Photos is off for its owner; a video is not checked for sensitive content as it arrives) does not
+   * wait for it. Follow-up work still queued for the photo counts as not done yet, and so does a pet suggestion its
+   * owner has not answered, since only a confirmed pet matches, and a check for sensitive content that failed.
+   */
+  @GenerateSql({ params: [DummyValue.UUID] })
+  async getFinishedAnalyses(assetId: string): Promise<WorkflowAnalysis[]> {
+    // the expression of `job_live_asset_step`
+    const live = (
+      queue: QueueName,
+      name: JobName,
+      ids: RawBuilder<unknown> = sql`array[asset.id::text]`,
+    ) => sql<boolean>`exists (
+      select 1 from job where job.queue = ${sql.lit(queue)} and job.name = ${sql.lit(name)}
+        and job.state in ('pending', 'waiting', 'active') and lower(job.data->>'id') collate "C" = any(${ids})
+    )`;
+    const embedded = sql<boolean>`exists (select 1 from smart_search where smart_search."assetId" = asset.id)`;
+    const embeddingRead = sql<boolean>`not ${live(QueueName.SmartSearch, JobName.SmartSearchPostprocess)}`;
+    const design = sql<boolean>`asset."libraryScope" = ${sql.lit(LibraryScope.Design)}`;
+    const other = sql<boolean>`asset.type = ${sql.lit(AssetType.Other)}`;
+    const checked = (
+      task: 'description' | 'nsfwDetection',
+    ) => sql<boolean>`${sql.ref('asset.type')} <> ${sql.lit(AssetType.Image)} or exists (
+      select 1 from asset_metadata where asset_metadata."assetId" = asset.id
+        and asset_metadata.key = ${sql.lit(AssetMetadataKey.MlEnrichment)}
+        and asset_metadata.value -> ${sql.lit(task)} ->> 'status' = 'success'
+    )`;
+    const row = await this.db
+      .selectFrom('asset')
+      .leftJoin('asset_job_status as status', 'status.assetId', 'asset.id')
+      .select([
+        checked('description').as('description'),
+        checked('nsfwDetection').as('sensitive'),
+        embedded.as('search'),
+        sql<boolean>`${other} or ${design} or (status."facesRecognizedAt" is not null and not ${live(
+          QueueName.FacialRecognition,
+          JobName.FacialRecognition,
+          sql`array(select asset_face.id::text from asset_face where asset_face."assetId" = asset.id)`,
+        )})`.as('faces'),
+        sql<boolean>`${other} or status."ocrAt" is not null`.as('text'),
+        sql<boolean>`${other} or ${design}
+          or exists (select 1 from asset_best_photo_score score where score."assetId" = asset.id)
+          or exists (
+            select 1 from user_metadata where user_metadata."userId" = asset."ownerId"
+              and user_metadata.key = ${sql.lit(UserMetadataKey.Preferences)}
+              and user_metadata.value -> 'bestPhotos' ->> 'enabled' = 'false'
+          )`.as('quality'),
+        sql<boolean>`${other} or ${design} or (${embedded} and ${embeddingRead}
+          and not ${live(QueueName.PetRecognition, JobName.PetRecognition)}
+          and not exists (
+            select 1 from pet_detection inner join pet_candidate on pet_candidate."detectionId" = pet_detection.id
+            where pet_detection."assetId" = asset.id
+          ))`.as('pets'),
+        sql<boolean>`${other} or (${embedded} and ${embeddingRead}
+          and not ${live(QueueName.BackgroundTask, JobName.LandmarkInfer)})`.as('landmarks'),
+        sql<boolean>`${other} or exists (
+          select 1 from asset_palette where asset_palette."assetId" = asset.id and asset_palette.status <> 'pending'
+        )`.as('colors'),
+      ])
+      .where('asset.id', '=', assetId)
+      .executeTakeFirst();
+    return Object.entries(row ?? {}).flatMap(([analysis, done]) => (done ? [analysis as WorkflowAnalysis] : []));
   }
   /** FL-1970: whether the run is a photo of a one-time run on the library (a batch item's id is its run id). */
   async isManualBatchRun(workflowId: string, runId: string): Promise<boolean> {
@@ -1004,11 +1083,13 @@ export class WorkflowRepository {
    * @param requireEnrichment When true, also requires that image enrichment
    *   metadata exists for the asset — used when NSFW detection is enabled so
    *   plugins never see assets whose classification has not yet completed.
+   *   Only photos are checked as they arrive, so a video does not need it.
    */
   async isWorkflowEligible(assetId: string, { requireEnrichment }: { requireEnrichment: boolean }): Promise<boolean> {
     const row = await this.db
       .selectFrom('asset')
       .select((eb) => [
+        'asset.type',
         // `locked` for a locked asset (FL-34): plugins never see locked media
         effectiveVisibility('asset').as('visibility'),
         // The shared predicate reads sensitive evidence from `public.asset.is_nsfw`.
@@ -1039,7 +1120,7 @@ export class WorkflowRepository {
       return false;
     }
 
-    if (requireEnrichment && !row.hasEnrichment) {
+    if (requireEnrichment && row.type === AssetType.Image && !row.hasEnrichment) {
       return false;
     }
 
