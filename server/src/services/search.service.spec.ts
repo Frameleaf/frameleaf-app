@@ -781,13 +781,19 @@ describe(SearchService.name, () => {
         expect(mocks.search.searchSmartV3.mock.calls[0][1].line).toBeUndefined();
       });
 
-      it('still searches when nonsense cannot be measured, and measures again next time', async () => {
+      it('still searches when nonsense cannot be measured, and measures again half a minute later', async () => {
         mocks.search.getNearestSearchDistance.mockRejectedValueOnce(new Error('offline'));
         await sut.searchSmart(authStub.user1, { filter: {}, query: 'lake' });
         expect(mocks.search.searchSmartV3.mock.calls[0][1].line).toBeUndefined();
 
         await sut.searchSmart(authStub.user1, { filter: {}, query: 'lake' });
-        expect(mocks.search.searchSmartV3.mock.calls[1][1].line).toBeDefined();
+        expect(mocks.search.searchSmartV3.mock.calls[1][1].line).toBeUndefined();
+
+        const now = Date.now();
+        vi.spyOn(Date, 'now').mockReturnValue(now + 31_000);
+        await sut.searchSmart(authStub.user1, { filter: {}, query: 'lake' });
+        expect(mocks.search.searchSmartV3.mock.calls[2][1].line).toBeDefined();
+        vi.mocked(Date.now).mockRestore();
       });
 
       it('draws no line in a library too small to measure', async () => {

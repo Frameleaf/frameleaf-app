@@ -78,6 +78,7 @@ import {
 type AskName = { id: string; name: string };
 /** FL-2114: how long how close nonsense gets to a library is reused, as `WorkflowService` does. */
 const NONSENSE_REACH_MS = 5 * 60_000;
+const NONSENSE_RETRY_MS = 30_000;
 const PLACE_PREPOSITIONS = new Set(['in', 'near', 'around', 'at', 'from', 'to']);
 
 @Injectable()
@@ -805,8 +806,8 @@ export class SearchService extends BaseService {
       // a search that can be answered still is, as it was measured last or without an end
       this.logger.warn(`Could not measure where search results end: ${error}`);
       const last = known?.reach ?? Promise.resolve([]);
-      // measured again by the next search
-      this.nonsenseReach.set(key, { at: 0, reach: last });
+      // measured again soon, not by every search: each would wait for a service that does not answer
+      this.nonsenseReach.set(key, { at: Date.now() - NONSENSE_REACH_MS + NONSENSE_RETRY_MS, reach: last });
       return last;
     });
     this.nonsenseReach.set(key, { at: Date.now(), reach });
