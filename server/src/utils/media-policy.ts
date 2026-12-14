@@ -49,7 +49,9 @@ import { type OutputCadenceDecision, OutputCadenceMode, resolveSourceTimeBase } 
 export const FRAMELEAF_RENDERER = 'frameleaf-ffmpeg';
 // 1.1.0 (FL-113): the develop adjustment model, anchored and shadowed text, ranges over a whole-clip
 // speed, stream-copied fast trims and the opt-in straighten fill, stabilize edge crop and gain limit.
-export const FRAMELEAF_RENDERER_VERSION = '1.1.0';
+// 1.2.0 (FL-2136): a quarter turn composes with the source's own orientation, straighten and stabilize
+// end on square pixels, and every readable audio track is kept.
+export const FRAMELEAF_RENDERER_VERSION = '1.2.0';
 
 /** Version of the lineage document itself, so future fields can be added compatibly. */
 export const EDITED_MASTER_LINEAGE_SCHEMA_VERSION = 1;
@@ -460,6 +462,25 @@ export const getEditedMasterTimingArgs = (
   return args;
 };
 
+/** The finest clock a speed change needs: 90 kHz holds every ordinary cadence at every rate offered. */
+const SPEED_TIMESCALE = 90_000;
+
+/**
+ * FL-2136: the timescale a speed change is worked out on. A source clock can be as coarse as one tick
+ * per picture (AVI) or two and a half (a 240 fps phone video), and sped-up pictures would then fall on
+ * the same tick. A multiple of the source's own ticks keeps every original time exact.
+ */
+export const getSpeedTimescale = (
+  videoStream: Pick<VideoStreamInfo, 'timeBase' | 'timeBaseRational'>,
+): number | null => {
+  const timeBase = resolveSourceTimeBase(videoStream);
+  if (!timeBase) {
+    return null;
+  }
+  const timescale = toTrackTimescale(timeBase);
+  return timescale * Math.max(1, Math.ceil(SPEED_TIMESCALE / timescale));
+};
+
 /**
  * Colour tags are written explicitly so a decoder is never left guessing at the master's
  * intent. When the render tone maps, the tags describe the tone-mapped result (Rec. 709),
@@ -599,9 +620,15 @@ export const applyEditedMasterAudioPolicy = (
   outputOptions: string[],
   {
     audioStream,
+    extraAudio = [],
     hasAudioFilters,
     muted,
-  }: { audioStream?: MasterAudioStreamInfo; hasAudioFilters: boolean; muted: boolean },
+  }: {
+    audioStream?: MasterAudioStreamInfo;
+    extraAudio?: MasterAudioStreamInfo[];
+    hasAudioFilters: boolean;
+    muted: boolean;
+  },
 ): EditedMasterAudioPolicy => {
   removeArgPair(outputOptions, '-ac');
 
@@ -609,15 +636,27 @@ export const applyEditedMasterAudioPolicy = (
     return { streamCopy: false, args: [] };
   }
 
-  const canStreamCopy =
-    !hasAudioFilters && MP4_STREAM_COPYABLE_AUDIO_CODECS.has((audioStream.codecName ?? '').toLowerCase());
-
-  if (canStreamCopy) {
+  const encoder = outputOptions[outputOptions.indexOf('-c:a') + 1];
+  const canStreamCopy = (audio: MasterAudioStreamInfo) => !hasAudioFilters && isCopyableAudio(audio);
+  const streamCopy = canStreamCopy(audioStream);
+  if (streamCopy) {
     setArgValue(outputOptions, '-c:a', 'copy');
-    return { streamCopy: true, args: [] };
   }
 
-  return { streamCopy: false, args: getDeliveryAudioChannelArgs(audioStream, AudioChannelPolicy.Preserve) };
+  const channelArgs = (audio: MasterAudioStreamInfo) =>
+    canStreamCopy(audio) ? [] : getDeliveryAudioChannelArgs(audio, AudioChannelPolicy.Preserve);
+  if (extraAudio.length === 0) {
+    return { streamCopy, args: channelArgs(audioStream) };
+  }
+
+  // FL-2136: with several tracks every argument names its own, so one track's layout is never
+  // applied to another.
+  const args = [audioStream, ...extraAudio].flatMap((audio, track) => [
+    `-c:a:${track}`,
+    canStreamCopy(audio) ? 'copy' : encoder,
+    ...channelArgs(audio).map((arg, index) => (index % 2 === 0 ? `${arg}:a:${track}` : arg)),
+  ]);
+  return { streamCopy: [audioStream, ...extraAudio].every((audio) => canStreamCopy(audio)), args };
 };
 
 /** Removes a `--flag value` pair from an ffmpeg argument array, in place. */
@@ -637,6 +676,17 @@ const setArgValue = (args: string[], flag: string, value: string): void => {
   }
 };
 
+const isCopyableAudio = ({ codecName }: Pick<AudioStreamInfo, 'codecName'>): boolean =>
+  MP4_STREAM_COPYABLE_AUDIO_CODECS.has((codecName ?? '').toLowerCase());
+
+/**
+ * FL-2136: the audio tracks a master carries. A track ffmpeg cannot identify (the spatial track a
+ * newer iPhone writes beside its ordinary stereo one) can be neither copied nor decoded, so it stays
+ * only in the original.
+ */
+export const readableAudioTracks = (tracks: AudioStreamInfo[]): AudioStreamInfo[] =>
+  tracks.filter(({ codecName }) => codecName && !['none', 'unknown'].includes(codecName));
+
 /** Video codecs whose packets can be remuxed unchanged into the `.mp4` edited-master container. */
 const MP4_STREAM_COPYABLE_VIDEO_CODECS = new Set(['h264', 'hevc', 'av1']);
 
@@ -650,7 +700,7 @@ const MP4_REMUXABLE_FORMATS = new Set(['mp4', 'mov', 'm4a', '3gp', '3g2']);
  * it qualifies — and it qualifies only under conditions this renderer can honour:
  *
  * - the recipe is exactly one right-angle rotation and nothing else;
- * - the source carries no display matrix of its own, so there is no rotation to compose with;
+ * - the source's own display matrix, if any, is a plain right angle the edit can be added to;
  * - the video packets, and the audio packets if any, can be remuxed into the master container.
  *
  * Anything else falls back to the ordinary rendered master. The two paths are never confused for
@@ -660,11 +710,13 @@ export const qualifyMetadataOnlyRotation = ({
   edits,
   videoStream,
   audioStream,
+  extraAudio = [],
   format,
 }: {
   edits: AssetEditActionItem[];
-  videoStream: Pick<VideoStreamInfo, 'codecName' | 'rotation'>;
+  videoStream: Pick<VideoStreamInfo, 'codecName' | 'rotation' | 'mirrored'>;
   audioStream?: Pick<AudioStreamInfo, 'codecName'>;
+  extraAudio?: Pick<AudioStreamInfo, 'codecName'>[];
   format: Pick<VideoFormat, 'formatName'>;
 }): { angle: number; displayRotation: number } | null => {
   if (edits.length !== 1) {
@@ -681,7 +733,7 @@ export const qualifyMetadataOnlyRotation = ({
     return null;
   }
 
-  if (videoStream.rotation !== 0) {
+  if (videoStream.mirrored || videoStream.rotation % 90 !== 0) {
     return null;
   }
 
@@ -689,7 +741,7 @@ export const qualifyMetadataOnlyRotation = ({
     return null;
   }
 
-  if (audioStream && !MP4_STREAM_COPYABLE_AUDIO_CODECS.has((audioStream.codecName ?? '').toLowerCase())) {
+  if ([audioStream, ...extraAudio].some((audio) => audio && !isCopyableAudio(audio))) {
     return null;
   }
 
@@ -698,7 +750,7 @@ export const qualifyMetadataOnlyRotation = ({
     return null;
   }
 
-  return { angle, displayRotation: getDisplayRotationDegrees(angle) };
+  return { angle, displayRotation: getDisplayRotationDegrees(angle, videoStream.rotation) };
 };
 
 /**
@@ -712,11 +764,13 @@ export const qualifyStreamCopyTrim = ({
   edits,
   videoStream,
   audioStream,
+  extraAudio = [],
   format,
 }: {
   edits: AssetEditActionItem[];
   videoStream: Pick<VideoStreamInfo, 'codecName'>;
   audioStream?: Pick<AudioStreamInfo, 'codecName'>;
+  extraAudio?: Pick<AudioStreamInfo, 'codecName'>[];
   format: Pick<VideoFormat, 'formatName'>;
 }): { startMs: number; endMs: number } | null => {
   if (edits.length !== 1) {
@@ -732,7 +786,7 @@ export const qualifyStreamCopyTrim = ({
     return null;
   }
 
-  if (audioStream && !MP4_STREAM_COPYABLE_AUDIO_CODECS.has((audioStream.codecName ?? '').toLowerCase())) {
+  if ([audioStream, ...extraAudio].some((audio) => audio && !isCopyableAudio(audio))) {
     return null;
   }
 
@@ -747,11 +801,11 @@ export const qualifyStreamCopyTrim = ({
 /**
  * ffmpeg's `-display_rotation` is the rotation, in degrees **counter-clockwise**, that a player
  * should apply before displaying the picture. The recipe's angle is clockwise, so the sign flips;
- * the result is normalised into (-180, 180].
+ * it is added to the rotation the source already carries and normalised into (-180, 180].
  */
-export const getDisplayRotationDegrees = (angle: number): number => {
-  const counterClockwise = -angle;
-  return counterClockwise <= -180 ? counterClockwise + 360 : counterClockwise;
+export const getDisplayRotationDegrees = (angle: number, sourceRotation = 0): number => {
+  const turn = (((sourceRotation - angle) % 360) + 360) % 360;
+  return turn > 180 ? turn - 360 : turn;
 };
 
 /** Rule 2. Lineage recorded for every edited master, still or moving. */
@@ -790,13 +844,27 @@ export const buildEditedMasterLineage = ({
 /** Full-clip timing admission. Counts and endpoint spans detect truncation, not internal cadence
  * or decoded-frame integrity. Origins may normalize during muxing; compare relative spans.
  * Cross multiplication keeps tolerance at one tick from each measured rational timebase.
+ *
+ * FL-2136: a raw stream, or an FLV or WMV file, does not state when each picture is shown or for how
+ * long, so there is no span to compare. `sourcePacketCount` is then how many pictures it holds, and
+ * the master must hold as many.
  */
 export const validateFullClipMasterTiming = (
   source: Pick<VideoStreamInfo, 'timeBaseRational'>,
   output: Pick<VideoStreamInfo, 'timeBaseRational'>,
   sourcePackets: VideoPacketInfo | null,
   outputPackets: VideoPacketInfo | null,
+  sourcePacketCount?: number,
 ) => {
+  if (sourcePacketCount && !sourcePackets?.presentation) {
+    if (outputPackets?.packetCount !== sourcePacketCount) {
+      throw new MediaPolicyError(
+        MediaPolicyViolation.MasterValidationFailed,
+        `Full-clip master holds ${outputPackets?.packetCount ?? 0} pictures instead of ${sourcePacketCount}`,
+      );
+    }
+    return;
+  }
   const inputBase = source.timeBaseRational;
   const outputBase = output.timeBaseRational;
   const inputSpan = sourcePackets?.presentation;
@@ -952,6 +1020,22 @@ export const videoFrameSeconds = (video: Pick<VideoStreamInfo, 'frameRate' | 'fr
   return seconds && Number.isFinite(seconds) && seconds > 0 ? seconds : null;
 };
 
+/**
+ * FL-2136: how long a stream's pictures really last. x265 can leave the last picture of a
+ * variable-frame-rate video out of the duration the container states, while its packet still has it.
+ */
+export const measuredVideoDuration = (
+  video: Pick<VideoStreamInfo, 'duration' | 'timeBaseRational'>,
+  packets: Pick<VideoPacketInfo, 'presentation'> | null | undefined,
+): number | null | undefined => {
+  const span = packets?.presentation;
+  const base = video.timeBaseRational;
+  if (typeof video.duration !== 'number' || !span || !base) {
+    return video.duration;
+  }
+  return Math.max(video.duration, ((span.endPts - span.startPts) * base.num) / base.den);
+};
+
 /** The audio a delivery must carry: the source's layout, or an explicitly chosen stereo downmix. */
 export type AudioDeliveryExpectation = {
   policy: AudioChannelPolicy;
@@ -996,12 +1080,14 @@ export const findAudioLayoutMismatch = (
  * FL-102: why the result's audio and picture do not end together, or null when they do.
  *
  * The two streams quantise independently, so they may differ by at most one audio frame plus one
- * video frame. A duration the container does not state cannot be checked, and an unchecked
+ * video frame. A camera often stops one stream before the other, so `sourceGap` (audio minus video,
+ * in seconds) widens the allowance to the gap the original already has, on that side only (FL-2136). A duration the container does not state cannot be checked, and an unchecked
  * alignment is not accepted as a good one.
  */
 export const findAvAlignmentMismatch = (
   video: Pick<VideoStreamInfo, 'duration' | 'frameRate' | 'frameRateRational'> | undefined,
   audio: Pick<AudioStreamInfo, 'duration' | 'codecName' | 'sampleRate'> | undefined,
+  sourceGap = 0,
 ): string | null => {
   if (!video || !audio) {
     return null;
@@ -1019,8 +1105,9 @@ export const findAvAlignmentMismatch = (
     return 'the durations of its audio and video streams could not be measured';
   }
   const tolerance = (videoFrameSeconds(video) ?? 0) + (audioFrameSeconds(audio) ?? 0);
-  const drift = Math.abs(audioDuration - videoDuration);
-  if (drift > tolerance + 1e-6) {
+  const gap = audioDuration - videoDuration;
+  const drift = Math.abs(gap);
+  if (gap > Math.max(0, sourceGap) + tolerance + 1e-6 || gap < Math.min(0, sourceGap) - tolerance - 1e-6) {
     return (
       `its audio (${audioDuration.toFixed(3)} s) and video (${videoDuration.toFixed(3)} s) drift apart by ` +
       `${drift.toFixed(3)} s, more than one audio and one video frame`
@@ -1035,7 +1122,8 @@ export const findAvAlignmentMismatch = (
  * - A source with audio, not muted by the recipe, must still have an audio track.
  * - The channel count, layout and sample rate the source stated survive, unless a stereo downmix
  *   was explicitly chosen.
- * - The master's audio and video end together, within one audio frame and one video frame.
+ * - The master's audio and video end together, within one audio frame and one video frame, or no
+ *   further apart than `sourceGap` when the original's own streams do not.
  */
 export const validateAudioMaster = ({
   source,
@@ -1043,12 +1131,14 @@ export const validateAudioMaster = ({
   outputVideo,
   muted = false,
   policy = AudioChannelPolicy.Preserve,
+  sourceGap,
 }: {
   source?: Pick<AudioStreamInfo, 'channels' | 'channelLayout' | 'sampleRate'>;
   output?: Pick<AudioStreamInfo, 'channels' | 'channelLayout' | 'sampleRate' | 'duration' | 'codecName'>;
   outputVideo?: Pick<VideoStreamInfo, 'duration' | 'frameRate' | 'frameRateRational'>;
   muted?: boolean;
   policy?: AudioChannelPolicy;
+  sourceGap?: number;
 }): void => {
   if (!source || muted) {
     return;
@@ -1062,7 +1152,7 @@ export const validateAudioMaster = ({
         sampleRate: source.sampleRate ?? null,
       },
       output,
-    ) ?? findAvAlignmentMismatch(outputVideo, output);
+    ) ?? findAvAlignmentMismatch(outputVideo, output, sourceGap);
   if (mismatch) {
     throw new MediaPolicyError(MediaPolicyViolation.MasterValidationFailed, `Edited-master audio: ${mismatch}`);
   }

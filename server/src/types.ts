@@ -114,6 +114,8 @@ export interface VideoStreamInfo {
    */
   codedWidth?: number;
   rotation: number;
+  /** Set when the display matrix also flips the picture, which `rotation` alone cannot say. */
+  mirrored?: boolean;
   codecName: string | null;
   profile: H264Profile | HevcProfile | Av1Profile | null;
   level: number | null;

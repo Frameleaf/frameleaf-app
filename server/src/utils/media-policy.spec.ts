@@ -34,10 +34,13 @@ import {
   getEditedMasterLineagePath,
   getEditedMasterTimingArgs,
   getFfmpegColorMatrixName,
+  getSpeedTimescale,
   isHighBitDepth,
   isPlaybackProxyFileType,
+  measuredVideoDuration,
   parseFfprobeColorRange,
   qualifyMetadataOnlyRotation,
+  readableAudioTracks,
   resolveEditedMasterColorPolicy,
   validateAudioMaster,
   validateFullClipMasterTiming,
@@ -89,6 +92,17 @@ describe('full-clip master timing admission', () => {
     { ...packets, presentation: { startPts: 0, endPts: Number.MAX_SAFE_INTEGER + 1 } },
   ])('refuses missing, truncated or unsafe measured evidence', (output) => {
     expect(() => validateFullClipMasterTiming(stream, stream, packets, output)).toThrow();
+  });
+  it('counts the pictures of a source that states no timing (FL-2136)', () => {
+    const untimed = { ...packets, presentation: null };
+    expect(() => validateFullClipMasterTiming(stream, stream, null, packets, 6)).not.toThrow();
+    expect(() => validateFullClipMasterTiming(stream, stream, untimed, packets, 6)).not.toThrow();
+    expect(() => validateFullClipMasterTiming(stream, stream, untimed, packets, 7)).toThrow('6 pictures instead of 7');
+    expect(() => validateFullClipMasterTiming(stream, stream, untimed, null, 6)).toThrow();
+    expect(() => validateFullClipMasterTiming(stream, stream, untimed, packets, 0)).toThrow();
+    // a source that does state its timing is always held to it
+    const short = { ...packets, presentation: { startPts: 0, endPts: 45_000 } };
+    expect(() => validateFullClipMasterTiming(stream, stream, packets, short, 6)).toThrow('span changed');
   });
   it('refuses absent or invalid rational clocks', () => {
     for (const timeBaseRational of [null, { num: 0, den: 90_000 }, { num: 1, den: 0 }, { num: 1.5, den: 90_000 }]) {
@@ -509,10 +523,32 @@ describe('qualifyMetadataOnlyRotation', () => {
     expect(qualifyMetadataOnlyRotation({ edits: [straighten], videoStream: h264, format: mp4 })).toBeNull();
   });
 
-  it('does not qualify when the source already carries a display matrix to compose with', () => {
+  // ffprobe states counter-clockwise degrees: -90 is the ordinary portrait phone video
+  it.each([
+    [-90, 90, 180],
+    [-90, 180, 90],
+    [-90, 270, 0],
+    [90, 90, 0],
+    [180, 90, 90],
+    [-180, 90, 90],
+  ])('adds the edit to a source already turned by %i: %i clockwise gives %i', (rotation, angle, displayRotation) => {
+    const edit: AssetEditActionItem = { action: AssetEditAction.Rotate, parameters: { angle } };
+    expect(qualifyMetadataOnlyRotation({ edits: [edit], videoStream: { ...h264, rotation }, format: mp4 })).toEqual({
+      angle,
+      displayRotation,
+    });
+  });
+
+  it.each([{ rotation: 45 }, { rotation: -90, mirrored: true }])('does not compose with %o', (matrix) => {
     expect(
-      qualifyMetadataOnlyRotation({ edits: [rotate], videoStream: { ...h264, rotation: 90 }, format: mp4 }),
+      qualifyMetadataOnlyRotation({ edits: [rotate], videoStream: { ...h264, ...matrix }, format: mp4 }),
     ).toBeNull();
+  });
+
+  it('needs every audio track to be copyable', () => {
+    const source = { edits: [rotate], videoStream: h264, audioStream: aac, format: mp4 };
+    expect(qualifyMetadataOnlyRotation({ ...source, extraAudio: [aac] })).not.toBeNull();
+    expect(qualifyMetadataOnlyRotation({ ...source, extraAudio: [{ codecName: 'pcm_s16le' }] })).toBeNull();
   });
 
   it('does not qualify a video codec the master container cannot hold', () => {
@@ -548,6 +584,30 @@ describe('qualifyMetadataOnlyRotation', () => {
       angle,
       displayRotation,
     });
+  });
+});
+
+describe('readableAudioTracks (FL-2136)', () => {
+  it('leaves out a track ffmpeg cannot identify', () => {
+    const tracks = [{ codecName: 'aac' }, { codecName: null }, { codecName: 'unknown' }, { codecName: 'pcm_s16le' }];
+    expect(readableAudioTracks(tracks as never).map(({ codecName }) => codecName)).toEqual(['aac', 'pcm_s16le']);
+  });
+});
+
+describe('getSpeedTimescale (FL-2136)', () => {
+  it.each([
+    [30, 90_000],
+    [600, 90_000],
+    [1000, 90_000],
+    [11_025, 99_225],
+    [90_000, 90_000],
+    [1_200_000, 1_200_000],
+  ])('gives a 1/%i clock a multiple of itself: %i', (den, timescale) => {
+    expect(getSpeedTimescale({ timeBase: den, timeBaseRational: { num: 1, den } })).toBe(timescale);
+  });
+
+  it('leaves an unknown clock alone', () => {
+    expect(getSpeedTimescale({ timeBase: null, timeBaseRational: null })).toBeNull();
   });
 });
 
@@ -847,6 +907,21 @@ describe('validateAudioMaster (FL-102)', () => {
     expectViolation(check(layouts.stereo, { ...layouts.stereo, duration: 9.9 }), 'drift apart');
   });
 
+  it('allows the gap the original already has, in the same direction only (FL-2136)', () => {
+    const at = (duration: number, sourceGap: number) => () =>
+      validateAudioMaster({
+        source: layouts.stereo,
+        output: { ...layouts.stereo, duration } as never,
+        outputVideo: video,
+        sourceGap,
+      });
+    expect(at(10.25, 0.25)).not.toThrow();
+    expect(at(9.75, -0.25)).not.toThrow();
+    expect(at(10, 0.25)).not.toThrow();
+    expectViolation(at(10.35, 0.25), 'drift apart');
+    expectViolation(at(9.75, 0.25), 'drift apart');
+  });
+
   it('refuses an alignment it cannot measure', () => {
     expectViolation(check(layouts.stereo, { ...layouts.stereo, duration: null }), 'could not be measured');
   });
@@ -854,6 +929,22 @@ describe('validateAudioMaster (FL-102)', () => {
   it('leaves a muted recipe and a silent source alone', () => {
     expect(check(layouts.stereo, undefined, { muted: true })).not.toThrow();
     expect(check(undefined, undefined)).not.toThrow();
+  });
+});
+
+describe('measuredVideoDuration (FL-2136)', () => {
+  const video = { duration: 3.703, timeBaseRational: { num: 1, den: 600 } };
+
+  it('counts the last picture when the container leaves it out', () => {
+    expect(measuredVideoDuration(video, { presentation: { startPts: 0, endPts: 2242 } })).toBeCloseTo(3.7367, 4);
+  });
+
+  it('never shortens the stated duration, and needs both facts', () => {
+    expect(measuredVideoDuration(video, { presentation: { startPts: 0, endPts: 600 } })).toBe(3.703);
+    expect(measuredVideoDuration(video, null)).toBe(3.703);
+    expect(
+      measuredVideoDuration({ ...video, duration: null }, { presentation: { startPts: 0, endPts: 9 } }),
+    ).toBeNull();
   });
 });
 

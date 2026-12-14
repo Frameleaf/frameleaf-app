@@ -148,8 +148,11 @@ import {
   getEditedMasterFfmpegConfig,
   getEditedMasterLineagePath,
   getEditedMasterTimingArgs,
+  getSpeedTimescale,
+  measuredVideoDuration,
   qualifyMetadataOnlyRotation,
   qualifyStreamCopyTrim,
+  readableAudioTracks,
   resolveEditedMasterColorPolicy,
   serializeEditedMasterLineage,
   validateAudioMaster,
@@ -2688,6 +2691,7 @@ export class MediaService extends BaseService {
     edits,
     videoStream,
     audioStream,
+    extraAudio,
     format,
     colorDecision,
   }: {
@@ -2698,10 +2702,19 @@ export class MediaService extends BaseService {
     edits: AssetEditActionItem[];
     videoStream: VideoStreamInfo;
     audioStream: AudioStreamInfo | undefined;
+    extraAudio?: AudioStreamInfo[];
     format: VideoFormat;
     colorDecision: EditedMasterColorDecision;
   }): Promise<boolean> {
-    const plan = this.getVideoEditCommandPlan(config, edits, videoStream, audioStream, format, colorDecision);
+    const plan = this.getVideoEditCommandPlan(
+      config,
+      edits,
+      videoStream,
+      audioStream,
+      format,
+      colorDecision,
+      extraAudio,
+    );
     this.logVideoEditCommandPlan(assetId, plan);
 
     try {
@@ -2724,6 +2737,7 @@ export class MediaService extends BaseService {
         format,
         String(message),
         colorDecision,
+        extraAudio,
       );
       this.logVideoEditCommandPlan(assetId, fallbackPlan);
 
@@ -2786,7 +2800,9 @@ export class MediaService extends BaseService {
       if (!videoStream) {
         throw new Error('Original video metadata is unavailable');
       }
-      const audioStream = original.audioStreams[0];
+      // The main track, then the others in the order the file has them.
+      const [audioStream, ...others] = readableAudioTracks(original.audioStreams);
+      const extraAudio = others.sort((a, b) => a.index - b.index);
       const source = { ...asset, videoStream, format: original.format };
       const edits = version.recipe;
 
@@ -2815,11 +2831,16 @@ export class MediaService extends BaseService {
         return published ? JobStatus.Success : JobStatus.Skipped;
       }
 
-      // FL-39: a master maps one audio track. Silently dropping the others is not an edit.
-      if (original.audioStreams.length > 1) {
-        throw new MediaPolicyError(
-          MediaPolicyViolation.UnsupportedPreservation,
-          'Edited masters with multiple audio tracks are not qualified; the original is preserved unchanged.',
+      const unreadable = original.audioStreams.length - extraAudio.length - (audioStream ? 1 : 0);
+      if (unreadable > 0) {
+        if (!audioStream) {
+          throw new MediaPolicyError(
+            MediaPolicyViolation.UnsupportedPreservation,
+            'The audio of this video cannot be read; the original is preserved unchanged.',
+          );
+        }
+        this.logger.warn(
+          `Video version ${version.id} of asset ${asset.id} leaves out ${unreadable} audio track(s) that cannot be read; the original keeps them`,
         );
       }
 
@@ -2834,52 +2855,96 @@ export class MediaService extends BaseService {
 
       candidates.push(master, getEditedMasterLineagePath(master), proxy);
       this.storageCore.ensureFolders(master);
-      const rendered = await this.transcodeEditedMaster({
-        assetId: asset.id,
-        input: sourcePath,
-        output: master,
-        config: config.ffmpeg,
-        edits,
-        videoStream,
-        audioStream,
-        format: original.format,
-        colorDecision,
-      });
-      if (!rendered) {
-        throw new Error('Edited master render failed');
-      }
+      const copySource = { edits, videoStream, audioStream, extraAudio, format: original.format };
+      const metadataRotation = qualifyMetadataOnlyRotation(copySource);
+      const packetCopy = !!metadataRotation || !!qualifyStreamCopyTrim(copySource);
+      // a copied picture keeps its own pixels, so only its orientation changes the size
+      const dimensions = metadataRotation
+        ? this.getDisplayRaster({ ...videoStream, rotation: metadataRotation.displayRotation })
+        : this.getVideoEditDimensions(edits, videoStream);
+      const renderMaster = async (ffmpeg: ConfigFFmpegDto) => {
+        const rendered = await this.transcodeEditedMaster({
+          assetId: asset.id,
+          input: sourcePath,
+          output: master,
+          config: ffmpeg,
+          edits,
+          videoStream,
+          audioStream,
+          extraAudio,
+          format: original.format,
+          colorDecision,
+        });
+        if (!rendered) {
+          throw new Error('Edited master render failed');
+        }
 
-      // FL-39: probe the master before anything can reference it.
-      const masterInfo = await this.mediaRepository.probe(master);
-      const masterVideo = masterInfo.videoStreams[0];
-      const dimensions = this.getVideoEditDimensions(edits, videoStream);
-      const metadataRotation = qualifyMetadataOnlyRotation({
-        edits,
-        videoStream,
-        audioStream,
-        format: original.format,
-      });
-      validateVideoMaster({
-        source: videoStream,
-        output: masterVideo,
-        dimensions,
-        expectedRotation: metadataRotation?.displayRotation ?? 0,
-        colorDecision,
-        packetCopy: !!metadataRotation,
-      });
-      // FL-102: the audio survives too — present, same layout and rate, and ending with the picture.
-      validateAudioMaster({
-        source: audioStream,
-        output: masterInfo.audioStreams[0],
-        outputVideo: masterVideo,
-        muted: edits.some((edit) => edit.action === AssetEditAction.Audio && !!edit.parameters.muted),
-      });
-      // Only full-clip timing-preserving recipes: trim/speed retain their separate semantics.
-      if (edits.every((edit) => !(edit.action === AssetEditAction.Trim || edit.action === AssetEditAction.Speed))) {
-        const sourcePackets = await this.mediaRepository.probePackets(sourcePath, videoStream.index);
+        // FL-39: probe the master before anything can reference it.
+        const masterInfo = await this.mediaRepository.probe(master);
+        const masterVideo = masterInfo.videoStreams[0];
+        validateVideoMaster({
+          source: videoStream,
+          output: masterVideo,
+          dimensions,
+          // a copied trim keeps the orientation the original carries (FL-2136)
+          expectedRotation: metadataRotation?.displayRotation ?? (packetCopy ? videoStream.rotation : 0),
+          colorDecision,
+          packetCopy,
+        });
+        // FL-102: the audio survives too: every track, same layout and rate, and ending with the
+        // picture as closely as the original's does.
         const masterPackets = await this.mediaRepository.probePackets(master, masterVideo.index);
-        validateFullClipMasterTiming(videoStream, masterVideo, sourcePackets, masterPackets);
+        // A copied trim also holds pictures past its end that the container hides, so only a re-encode
+        // is measured by its packets.
+        const outputVideo = packetCopy
+          ? masterVideo
+          : { ...masterVideo, duration: measuredVideoDuration(masterVideo, masterPackets) };
+        const masterAudio = masterInfo.audioStreams.toSorted((a, b) => a.index - b.index);
+        // Slowing a video down stretches the gap its streams end with.
+        const slowest = Math.min(
+          1,
+          ...edits.filter(isEditAction(AssetEditAction.Speed)).map((edit) => edit.parameters.rate),
+        );
+        for (const [track, source] of (audioStream ? [audioStream, ...extraAudio] : []).entries()) {
+          validateAudioMaster({
+            source,
+            output: masterAudio[track],
+            outputVideo,
+            muted: edits.some((edit) => edit.action === AssetEditAction.Audio && !!edit.parameters.muted),
+            sourceGap: source.duration && videoStream.duration ? (source.duration - videoStream.duration) / slowest : 0,
+          });
+        }
+        // Only full-clip timing-preserving recipes: trim/speed retain their separate semantics.
+        if (edits.every((edit) => !(edit.action === AssetEditAction.Trim || edit.action === AssetEditAction.Speed))) {
+          const sourcePackets = await this.mediaRepository.probePackets(sourcePath, videoStream.index);
+          const sourceCount = sourcePackets?.presentation
+            ? undefined
+            : (await this.mediaRepository.probe(sourcePath, { countFrames: true })).videoStreams.find(
+                ({ index }) => index === videoStream.index,
+              )?.frameCount;
+          validateFullClipMasterTiming(videoStream, masterVideo, sourcePackets, masterPackets, sourceCount);
+        }
+        return masterInfo;
+      };
+
+      let masterInfo: VideoInfo;
+      try {
+        masterInfo = await renderMaster(config.ffmpeg);
+      } catch (error) {
+        // FL-2136: a graphics card can finish a file that does not pass these checks. Software gets one
+        // try before the edit fails; a copied picture used no encoder, so it would only fail again.
+        const accelerated = config.ffmpeg.accel !== TranscodeHardwareAcceleration.Disabled;
+        if (!(error instanceof MediaPolicyError) || !accelerated || packetCopy) {
+          throw error;
+        }
+        this.logger.warn(`Video version ${version.id} is rendered again in software: ${error.message}`);
+        masterInfo = await renderMaster({
+          ...config.ffmpeg,
+          accel: TranscodeHardwareAcceleration.Disabled,
+          accelDecode: false,
+        });
       }
+      const masterVideo = masterInfo.videoStreams[0];
 
       await this.writeEditedMasterLineage({
         masterPath: master,
@@ -2910,7 +2975,7 @@ export class MediaService extends BaseService {
       };
       const duration = await this.getRenderedVideoDurationMs(
         edits,
-        { videoStream, audioStream, format: original.format },
+        { videoStream, audioStream, extraAudio, format: original.format },
         masterInfo,
       );
 
@@ -3113,6 +3178,7 @@ export class MediaService extends BaseService {
     audioStream: AudioStreamInfo | undefined,
     format: VideoFormat,
     colorDecision: EditedMasterColorDecision,
+    extraAudio: AudioStreamInfo[] = [],
   ): VideoEditCommandPlan {
     const hasCpuVideoFilters = this.hasCpuVideoEditFilters(edits) || videoStream.rotation !== 0;
     // FL-101: a CPU filter graph forces software decoding, and so does a source the
@@ -3131,7 +3197,7 @@ export class MediaService extends BaseService {
           : VideoEditAccelerationMode.HardwareNative;
 
     return {
-      command: this.getVideoEditCommand(planConfig, edits, videoStream, audioStream, format, colorDecision),
+      command: this.getVideoEditCommand(planConfig, edits, videoStream, audioStream, format, colorDecision, extraAudio),
       config: planConfig,
       hasCpuVideoFilters,
       mode,
@@ -3146,6 +3212,7 @@ export class MediaService extends BaseService {
     format: VideoFormat,
     fallbackReason: string,
     colorDecision: EditedMasterColorDecision,
+    extraAudio: AudioStreamInfo[] = [],
   ): VideoEditCommandPlan {
     const fallbackConfig = {
       ...config,
@@ -3154,7 +3221,15 @@ export class MediaService extends BaseService {
     };
 
     return {
-      command: this.getVideoEditCommand(fallbackConfig, edits, videoStream, audioStream, format, colorDecision),
+      command: this.getVideoEditCommand(
+        fallbackConfig,
+        edits,
+        videoStream,
+        audioStream,
+        format,
+        colorDecision,
+        extraAudio,
+      ),
       config: fallbackConfig,
       hasCpuVideoFilters: this.hasCpuVideoEditFilters(edits),
       mode: VideoEditAccelerationMode.SoftwareFallback,
@@ -3221,6 +3296,7 @@ export class MediaService extends BaseService {
     audioStream: AudioStreamInfo | undefined,
     format: VideoFormat,
     colorDecision: EditedMasterColorDecision,
+    extraAudio: AudioStreamInfo[] = [],
   ): TranscodeCommand {
     const videoFilters: string[] = [];
     const audioFilters: string[] = [];
@@ -3229,18 +3305,20 @@ export class MediaService extends BaseService {
     const masterConfig = getEditedMasterFfmpegConfig(config, videoStream);
     const transcodeConfig = BaseConfig.create(masterConfig, this.videoInterfaces) as BaseConfig;
 
+    const tracks = audioStream ? [audioStream, ...extraAudio] : [];
+
     // FL-39: a recipe that only turns the picture by a right angle needs no re-encode at all. When
     // it qualifies, every packet is preserved and the rotation lives in the container's display
     // matrix instead. This is a fidelity choice, never a change of what the edit means.
-    const metadataRotation = qualifyMetadataOnlyRotation({ edits, videoStream, audioStream, format });
+    const metadataRotation = qualifyMetadataOnlyRotation({ edits, videoStream, audioStream, extraAudio, format });
     if (metadataRotation) {
-      return this.getMetadataOnlyRotationCommand(metadataRotation, videoStream, audioStream);
+      return this.getMetadataOnlyRotationCommand(metadataRotation, videoStream, tracks);
     }
 
     // FL-113: a fast trim with nothing else in the recipe copies the packets between keyframes.
-    const streamCopyTrim = qualifyStreamCopyTrim({ edits, videoStream, audioStream, format });
+    const streamCopyTrim = qualifyStreamCopyTrim({ edits, videoStream, audioStream, extraAudio, format });
     if (streamCopyTrim) {
-      return this.getStreamCopyTrimCommand(streamCopyTrim, videoStream, audioStream);
+      return this.getStreamCopyTrimCommand(streamCopyTrim, videoStream, tracks);
     }
 
     const inputOptions = [...transcodeConfig.getBaseInputOptions(videoStream, format)];
@@ -3294,6 +3372,7 @@ export class MediaService extends BaseService {
       (edit) =>
         edit.parameters.startMs === undefined && edit.parameters.endMs === undefined && edit.parameters.rate !== 1,
     );
+    const speedTimescale = globalSpeed || speedSegments.length > 0 ? getSpeedTimescale(videoStream) : null;
     // With speed ranges the segmented graph carries the whole-clip rate in its gaps (FL-113), so
     // the whole-clip rate is applied here only when there are no ranges.
     if (globalSpeed && speedSegments.length === 0) {
@@ -3312,8 +3391,16 @@ export class MediaService extends BaseService {
           `tpad=stop_mode=clone:stop_duration=${this.roundFilterNumber(format.duration - videoStream.duration)}`,
         );
       }
-      videoFilters.push(`setpts=${this.roundFilterNumber(1 / globalSpeed.parameters.rate)}*PTS`);
+      videoFilters.push(
+        ...(speedTimescale ? [`settb=1/${speedTimescale}`] : []),
+        `setpts=${this.roundFilterNumber(1 / globalSpeed.parameters.rate)}*PTS`,
+      );
       audioFilters.push(...this.getAudioTempoFilters(globalSpeed.parameters.rate));
+    }
+
+    if (this.needsDisplayRaster(edits, videoStream)) {
+      const { width, height } = this.getDisplayRaster(videoStream);
+      videoFilters.push(`scale=${this.toEvenDimension(width)}:${this.toEvenDimension(height)}`, 'setsar=1');
     }
 
     const crop = edits.find((edit) => edit.action === AssetEditAction.Crop);
@@ -3352,6 +3439,8 @@ export class MediaService extends BaseService {
         videoFilters.push(
           `scale=trunc(iw*${this.roundFilterNumber(cover)}/2)*2:trunc(ih*${this.roundFilterNumber(cover)}/2)*2`,
           `crop=${width}:${height}`,
+          // the even-sized zoom above leaves the pixels very slightly non-square
+          'setsar=1',
         );
       }
     }
@@ -3368,7 +3457,7 @@ export class MediaService extends BaseService {
       // correction"): crop 4% and scale back to the frame. Earlier recipes render as before.
       if (stabilize.parameters.cropEdges) {
         const { width, height } = this.getVideoEditDimensions(edits, videoStream);
-        videoFilters.push('crop=trunc(iw*0.96/2)*2:trunc(ih*0.96/2)*2', `scale=${width}:${height}`);
+        videoFilters.push('crop=trunc(iw*0.96/2)*2:trunc(ih*0.96/2)*2', `scale=${width}:${height}`, 'setsar=1');
       }
     }
 
@@ -3417,11 +3506,16 @@ export class MediaService extends BaseService {
       ...transcodeConfig.getBaseOutputOptions(TranscodeTarget.All, videoStream, muted ? undefined : audioStream),
     ];
 
+    if (!muted) {
+      outputOptions.push(...extraAudio.flatMap((track) => ['-map', `0:${track.index}`]));
+    }
+
     // FL-16: the shared playback output options force a stereo downmix, which is acceptable for a
     // proxy and never for a master. Strip it, and stream-copy the source track when the recipe
     // leaves audio alone so the channel layout and sample rate survive exactly.
     const audioPolicy = applyEditedMasterAudioPolicy(outputOptions, {
       audioStream,
+      extraAudio,
       hasAudioFilters: audioFilters.length > 0 || speedSegments.length > 0,
       muted,
     });
@@ -3430,10 +3524,10 @@ export class MediaService extends BaseService {
       const { filters, maps } = this.getSegmentedSpeedFilterGraph(
         timeline.intervals,
         videoStream,
-        audioStream,
-        muted,
+        muted ? [] : tracks,
         videoFilters,
         audioFilters,
+        speedTimescale,
       );
       outputOptions.push('-filter_complex', filters);
       outputOptions = this.replaceOutputMaps(outputOptions, maps);
@@ -3459,7 +3553,9 @@ export class MediaService extends BaseService {
       // FL-102: the encoder's input pixel format, stated on the command for a software encoder.
       ...(encodePlan?.args ?? []),
       // FL-16: rational timing and any variable-frame-rate mapping survive the render.
-      ...getEditedMasterTimingArgs(videoStream),
+      ...getEditedMasterTimingArgs(
+        speedTimescale ? { timeBase: speedTimescale, timeBaseRational: { num: 1, den: speedTimescale } } : videoStream,
+      ),
       // FL-16: the master's colour intent is tagged explicitly, never inferred.
       ...getEditedMasterColorArgs(
         videoStream,
@@ -3484,11 +3580,11 @@ export class MediaService extends BaseService {
   private getMetadataOnlyRotationCommand(
     rotation: { angle: number; displayRotation: number },
     videoStream: VideoStreamInfo,
-    audioStream: AudioStreamInfo | undefined,
+    tracks: AudioStreamInfo[],
   ): TranscodeCommand {
     const outputOptions = ['-c', 'copy', '-map', `0:${videoStream.index}`, '-map_metadata', '-1'];
-    if (audioStream) {
-      outputOptions.push('-map', `0:${audioStream.index}`);
+    for (const track of tracks) {
+      outputOptions.push('-map', `0:${track.index}`);
     }
     outputOptions.push('-movflags', 'faststart');
 
@@ -3509,7 +3605,7 @@ export class MediaService extends BaseService {
   private getStreamCopyTrimCommand(
     trim: { startMs: number; endMs: number },
     videoStream: VideoStreamInfo,
-    audioStream: AudioStreamInfo | undefined,
+    tracks: AudioStreamInfo[],
   ): TranscodeCommand {
     const outputOptions = [
       '-t',
@@ -3521,8 +3617,8 @@ export class MediaService extends BaseService {
       '-map_metadata',
       '-1',
     ];
-    if (audioStream) {
-      outputOptions.push('-map', `0:${audioStream.index}`);
+    for (const track of tracks) {
+      outputOptions.push('-map', `0:${track.index}`);
     }
     outputOptions.push('-avoid_negative_ts', 'make_zero', '-movflags', 'faststart');
 
@@ -3537,53 +3633,48 @@ export class MediaService extends BaseService {
   private getSegmentedSpeedFilterGraph(
     intervals: SpeedInterval[],
     videoStream: VideoStreamInfo,
-    audioStream: AudioStreamInfo | undefined,
-    muted: boolean,
+    tracks: AudioStreamInfo[],
     videoFilters: string[],
     audioFilters: string[],
+    timescale: number | null,
   ) {
     const filters: string[] = [];
-    const hasAudio = !!audioStream && !muted;
+    // The first track keeps the plain labels; every further one is numbered.
+    const suffix = (track: number) => (track === 0 ? '' : `t${track}`);
 
     for (const [index, interval] of intervals.entries()) {
       const start = this.msToSeconds(interval.startMs);
       const end = this.msToSeconds(interval.endMs);
       filters.push(
-        `[0:${videoStream.index}]trim=start=${start}:end=${end},setpts=${this.roundFilterNumber(1 / interval.rate)}*(PTS-STARTPTS)[v${index}]`,
+        `[0:${videoStream.index}]trim=start=${start}:end=${end},${timescale ? `settb=1/${timescale},` : ''}setpts=${this.roundFilterNumber(1 / interval.rate)}*(PTS-STARTPTS)[v${index}]`,
       );
 
-      if (hasAudio) {
-        const tempoFilters = interval.rate === 1 ? [] : this.getAudioTempoFilters(interval.rate);
+      const tempoFilters = interval.rate === 1 ? [] : this.getAudioTempoFilters(interval.rate);
+      for (const [track, { index: stream }] of tracks.entries()) {
         filters.push(
-          `[0:${audioStream.index}]atrim=start=${start}:end=${end},asetpts=PTS-STARTPTS${tempoFilters.length > 0 ? `,${tempoFilters.join(',')}` : ''}[a${index}]`,
+          `[0:${stream}]atrim=start=${start}:end=${end},asetpts=PTS-STARTPTS${tempoFilters.length > 0 ? `,${tempoFilters.join(',')}` : ''}[a${index}${suffix(track)}]`,
         );
       }
     }
 
-    if (hasAudio) {
-      const concatInput = intervals.map((_, index) => `[v${index}][a${index}]`).join('');
-      const concatVideoLabel = videoFilters.length > 0 ? 'vconcat' : 'vout';
-      const concatAudioLabel = audioFilters.length > 0 ? 'aconcat' : 'aout';
-      filters.push(`${concatInput}concat=n=${intervals.length}:v=1:a=1[${concatVideoLabel}][${concatAudioLabel}]`);
+    const concatInput = intervals
+      .map((_, index) => `[v${index}]${tracks.map((_, track) => `[a${index}${suffix(track)}]`).join('')}`)
+      .join('');
+    const videoLabel = videoFilters.length > 0 ? 'vconcat' : 'vout';
+    const audioLabel = audioFilters.length > 0 ? 'aconcat' : 'aout';
+    const audioLabels = tracks.map((_, track) => `[${audioLabel}${suffix(track)}]`).join('');
+    filters.push(`${concatInput}concat=n=${intervals.length}:v=1:a=${tracks.length}[${videoLabel}]${audioLabels}`);
 
-      if (videoFilters.length > 0) {
-        filters.push(`[${concatVideoLabel}]${videoFilters.join(',')}[vout]`);
-      }
-      if (audioFilters.length > 0) {
-        filters.push(`[${concatAudioLabel}]${audioFilters.join(',')}[aout]`);
-      }
-
-      return { filters: filters.join(';'), maps: ['[vout]', '[aout]'] };
-    }
-
-    const concatInput = intervals.map((_, index) => `[v${index}]`).join('');
-    const concatVideoLabel = videoFilters.length > 0 ? 'vconcat' : 'vout';
-    filters.push(`${concatInput}concat=n=${intervals.length}:v=1:a=0[${concatVideoLabel}]`);
     if (videoFilters.length > 0) {
-      filters.push(`[${concatVideoLabel}]${videoFilters.join(',')}[vout]`);
+      filters.push(`[${videoLabel}]${videoFilters.join(',')}[vout]`);
+    }
+    if (audioFilters.length > 0) {
+      for (const track of tracks.keys()) {
+        filters.push(`[${audioLabel}${suffix(track)}]${audioFilters.join(',')}[aout${suffix(track)}]`);
+      }
     }
 
-    return { filters: filters.join(';'), maps: ['[vout]'] };
+    return { filters: filters.join(';'), maps: ['[vout]', ...tracks.map((_, track) => `[aout${suffix(track)}]`)] };
   }
 
   private getSpeedIntervals(
@@ -3748,12 +3839,31 @@ export class MediaService extends BaseService {
     return { x, y };
   }
 
-  private getVideoEditDimensions(edits: AssetEditActionItem[], videoStream: VideoStreamInfo): ImageDimensions {
-    let width = videoStream.width;
-    let height = videoStream.height;
+  /**
+   * FL-2136: crop, rotate, straighten and stabilize work in the display raster the editor shows, so a
+   * source with non-square pixels is brought to it (at an even size the encoders take) before them.
+   */
+  private needsDisplayRaster(edits: AssetEditActionItem[], { codedWidth, width }: VideoStreamInfo) {
+    return (
+      !!codedWidth &&
+      codedWidth !== width &&
+      edits.some(({ action }) =>
+        [AssetEditAction.Crop, AssetEditAction.Rotate, AssetEditAction.Straighten, AssetEditAction.Stabilize].includes(
+          action,
+        ),
+      )
+    );
+  }
 
-    if (Math.abs(videoStream.rotation) === 90) {
-      [width, height] = [height, width];
+  /** The source's picture size as it is shown: square pixels, the right way up. */
+  private getDisplayRaster({ width, height, rotation }: VideoStreamInfo): ImageDimensions {
+    return Math.abs(rotation) === 90 ? { width: height, height: width } : { width, height };
+  }
+
+  private getVideoEditDimensions(edits: AssetEditActionItem[], videoStream: VideoStreamInfo): ImageDimensions {
+    let { width, height } = this.getDisplayRaster(videoStream);
+    if (this.needsDisplayRaster(edits, videoStream)) {
+      [width, height] = [this.toEvenDimension(width), this.toEvenDimension(height)];
     }
 
     const crop = edits.find((edit) => edit.action === AssetEditAction.Crop);
@@ -3777,7 +3887,12 @@ export class MediaService extends BaseService {
    */
   private async getRenderedVideoDurationMs(
     edits: AssetEditActionItem[],
-    source: { videoStream: VideoStreamInfo; audioStream?: AudioStreamInfo; format: VideoFormat },
+    source: {
+      videoStream: VideoStreamInfo;
+      audioStream?: AudioStreamInfo;
+      extraAudio?: AudioStreamInfo[];
+      format: VideoFormat;
+    },
     output: string | VideoInfo,
   ): Promise<number> {
     if (qualifyStreamCopyTrim({ edits, ...source })) {

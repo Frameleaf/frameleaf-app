@@ -119,6 +119,18 @@ const probe = (input: string, options: string[], signal = executionSignal()): Pr
   });
 };
 
+/** Whether ffprobe's dump of a display matrix (three `offset: a b c` rows) flips the picture. */
+const isMirroredMatrix = (matrix: unknown): boolean => {
+  if (typeof matrix !== 'string') {
+    return false;
+  }
+  const [first, second] = matrix
+    .trim()
+    .split('\n')
+    .map((row) => row.replace(/^.*:/, '').trim().split(/\s+/).map(Number));
+  return !!second && first[0] * second[1] < first[1] * second[0];
+};
+
 const pascalCase = (str: string) => upperFirst(camelCase(str.toLowerCase()));
 
 type ProgressEvent = {
@@ -856,6 +868,7 @@ export class MediaRepository {
             duration: this.parseStreamDuration(stream),
             startTime: this.parseStartTime(stream.start_time),
             rotation: this.parseInt(stream.rotation),
+            ...(isMirroredMatrix(stream.displaymatrix) && { mirrored: true }),
             bitrate: this.parseInt(stream.bit_rate),
             pixelFormat: stream.pix_fmt || 'yuv420p',
             colorPrimaries: this.parseEnum(ColorPrimaries, stream.color_primaries) ?? ColorPrimaries.Unknown,
