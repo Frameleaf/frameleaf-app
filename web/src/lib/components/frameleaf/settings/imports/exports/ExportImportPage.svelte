@@ -36,6 +36,7 @@
     exportPageUrl,
     exportToReopen,
     isChatApp,
+    isPartUploaded,
     partKey,
     type ChatApp,
     type ExportFormat,
@@ -347,9 +348,17 @@
           signal.throwIfAborted();
           refused[partKey(file)] = reasonOf(error);
           enqueue([]);
-          keep([file]);
           // What the server holds is asked before the bar goes, so none shows less than arrived.
           await refresh().catch(() => {});
+          signal.throwIfAborted();
+          const staged = findStagedArchive(current?.sources ?? [], file);
+          if (staged && isPartUploaded(staged)) {
+            // Another file with the name and size of one that is already here: its row says "Uploaded".
+            said(error);
+          } else if (!(error instanceof DOMException)) {
+            // A file the browser can no longer read has to be chosen again.
+            keep([file]);
+          }
         }
         signal.throwIfAborted();
       }

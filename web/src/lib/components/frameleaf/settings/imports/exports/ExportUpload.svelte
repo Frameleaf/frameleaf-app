@@ -90,7 +90,11 @@
   });
 
   const uploading = $derived(!!active || waiting.length > 0);
-  const stopped = $derived(uploading ? undefined : parts.find((part) => part.state === 'stopped'));
+  /** The stopped file the notice is about: one the server gave a reason for comes first. */
+  const stopped = $derived.by(() => {
+    const all = uploading ? [] : parts.filter((part) => part.state === 'stopped');
+    return all.find((part) => refused[partKey(part)]) ?? all[0];
+  });
   const allIn = $derived(parts.length > 0 && parts.every((part) => part.state === 'done'));
   const missing = $derived(flickr && allIn ? flickrMissingPart(parts.map((part) => part.name)) : undefined);
   const received = $derived(parts.reduce((total, part) => total + part.received, 0));

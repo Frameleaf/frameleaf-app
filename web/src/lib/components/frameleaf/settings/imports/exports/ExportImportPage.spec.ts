@@ -297,6 +297,27 @@ describe('One Flickr or chat export’s page (FL-1045, FL-1048)', () => {
     expect(sdkMock.deleteTakeoutArchive).not.toHaveBeenCalled();
   });
 
+  it('names the refused file when another one stopped earlier', async () => {
+    sdkMock.getTakeoutImport.mockResolvedValue(uploading({ sources: [part('data-download-1.zip', 4)] }));
+    sdkMock.isHttpError.mockReturnValue(true);
+    sdkMock.createTakeoutArchive.mockRejectedValue({ data: { message: 'No room' } });
+    const { container } = open('flickr', '&import=i1');
+    expect(await screen.findByText('data-download-1.zip stopped at 40%')).toBeInTheDocument();
+    await choose(container, [new File(['two!'], 'data-download-2.zip')]);
+    expect(await screen.findByText('data-download-2.zip stopped at 0%')).toBeInTheDocument();
+    expect(screen.getByText('No room')).toBeInTheDocument();
+  });
+
+  it('says so when a different file has the name and size of one that is already here', async () => {
+    sdkMock.getTakeoutImport.mockResolvedValue(uploading({ sources: [part('data-download-1.zip', 4, 4)] }));
+    sdkMock.isHttpError.mockReturnValue(true);
+    sdkMock.verifyTakeoutArchiveChunk.mockRejectedValue({ data: { message: 'Not the same file' } });
+    const { container } = open('flickr', '&import=i1');
+    await screen.findByRole('button', { name: /Add more/ });
+    await choose(container, [new File(['one!'], 'data-download-1.zip')]);
+    expect(await screen.findByText('Not the same file')).toBeInTheDocument();
+  });
+
   it('still has the files when trying again fails before the first one goes', async () => {
     sdkMock.getTakeoutImport.mockResolvedValueOnce(uploading());
     sdkMock.getTakeoutImport.mockRejectedValue(new Error('offline'));
