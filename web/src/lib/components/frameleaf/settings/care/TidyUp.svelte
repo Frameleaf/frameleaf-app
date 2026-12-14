@@ -191,7 +191,8 @@
       return $t('frameleaf_tidy_needs_visual');
     }
     if (!kind.enabled) {
-      return $t('frameleaf_tidy_off');
+      // the switch beside it says Off
+      return;
     }
     if (kind.automatic) {
       return $t('frameleaf_tidy_automatic_on');

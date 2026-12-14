@@ -27,6 +27,7 @@
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
   import { backupWhen } from '$lib/frameleaf/backup-overview';
   import { wrongDatesCount } from '$lib/frameleaf/date-doctor';
+  import { reviewGroupCount } from '$lib/frameleaf/duplicate-review';
   import { processingFailureCounts } from '$lib/frameleaf/processing-failures';
   import { fileProblemCounts } from '$lib/frameleaf/library-care';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
@@ -48,6 +49,7 @@
     undoLatestAlbumChangeRun,
     getAnalyticsReport,
     getAssetStatistics,
+    getDuplicateReviewSummary,
     getIdenticalFilesStatus,
     getIntegrityCheckRuns,
     getIntegrityOverview,
@@ -101,6 +103,7 @@
   const isAdmin = $derived(authManager.user.isAdmin);
 
   let summary = $state<MediaHealthSummaryResponseDto>();
+  let reviewGroups = $state<number>();
   let integrity = $state<IntegrityOverviewResponseDto>();
   let runs = $state<IntegrityCheckRunsResponseDto>();
   let total = $state<number>();
@@ -182,6 +185,16 @@
       return undefined;
     }
   };
+
+  $effect(() => {
+    void (async () => {
+      try {
+        reviewGroups = reviewGroupCount(await getDuplicateReviewSummary());
+      } catch {
+        // the care summary's own count stands in
+      }
+    })();
+  });
 
   $effect(() => {
     const admin = isAdmin;
@@ -307,7 +320,8 @@
       careAttention.set(attention);
     }
   });
-  const lookAlikes = $derived(queues?.duplicates ?? 0);
+  /** FL-2130: the groups the review lists; the care summary also counts photos already stacked. */
+  const lookAlikes = $derived(reviewGroups ?? queues?.duplicates ?? 0);
   const waiting = $derived(queues?.enrichmentPending ?? 0);
 
   /** When the files were last checked: the newest finished check this reader can see. */

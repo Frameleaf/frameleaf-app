@@ -59,6 +59,7 @@
   import KeepRules from '$lib/components/frameleaf/settings/care/KeepRules.svelte';
   import { identicalProblems, PROBLEM_COPY } from '$lib/components/frameleaf/settings/care/identical-files';
   import { backupWhen } from '$lib/frameleaf/backup-overview';
+  import { reviewGroupCount } from '$lib/frameleaf/duplicate-review';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { unusedFilesAccess } from '$lib/frameleaf/unused-files.svelte';
   import { locale } from '$lib/stores/preferences.store';
@@ -74,9 +75,9 @@
     getAllLibraries,
     getAnalyticsReport,
     getDuplicateEstimate,
+    getDuplicateReviewSummary,
     getIdenticalFilesExtraCopies,
     getIdenticalFilesStatus,
-    getSummary,
     recompareDuplicates,
     type AnalyticsReportResponseDto,
     type DuplicateEstimateResponseDto,
@@ -175,9 +176,13 @@
   });
 
   onMount(() => {
-    getSummary({})
-      .then((summary) => (groups = summary.queues.duplicates))
-      .catch(() => (groups = null));
+    void (async () => {
+      try {
+        groups = reviewGroupCount(await getDuplicateReviewSummary());
+      } catch {
+        groups = null;
+      }
+    })();
     void (async () => {
       try {
         estimate = await getDuplicateEstimate({ maxDistances: ALIKE_CHOICES.map((choice) => choice.maxDistance) });
@@ -261,6 +266,9 @@
     return $t(words.key, { values: words.values });
   });
 
+  /** FL-2130: no check has finished, so nothing is known yet about identical files. */
+  const unchecked = $derived(!!status && !finishedAt);
+
   const hero = $derived.by(() => {
     if (problemCount > 0) {
       return {
@@ -270,6 +278,14 @@
         body: savedSize
           ? $t('frameleaf_dupes_hero_problems_body', { values: { size: savedSize } })
           : $t('frameleaf_dupes_hero_problems_body_unsized'),
+      };
+    }
+    if (unchecked) {
+      return {
+        tone: 'quiet' as const,
+        icon: mdiContentCopy,
+        title: lastChecked,
+        body: $t('frameleaf_dupes_fact_checked_tonight'),
       };
     }
     if (waiting > 0) {
@@ -341,11 +357,13 @@
           icon: mdiContentCopy,
           name: $t('frameleaf_dupes_exact'),
           detail: $t('frameleaf_dupes_exact_detail'),
-          tone: problemCount > 0 ? 'warn' : 'good',
+          tone: problemCount > 0 ? 'warn' : unchecked ? 'off' : 'good',
           value:
             problemCount > 0
               ? $t('frameleaf_dupes_exact_not_checked', { values: { count: problemCount } })
-              : $t('frameleaf_dupes_exact_stored_once'),
+              : unchecked
+                ? lastChecked
+                : $t('frameleaf_dupes_exact_stored_once'),
           note: savedSize
             ? $t('frameleaf_dupes_saved', { values: { size: savedSize } })
             : $t('frameleaf_dupes_exact_automatic'),

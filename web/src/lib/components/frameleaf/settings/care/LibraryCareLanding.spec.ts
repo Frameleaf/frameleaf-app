@@ -43,6 +43,7 @@ vi.mock('@frameleaf/sdk', async (original) => ({
   getIntegrityCheckRuns: vi.fn(),
   getIntegrityOverview: vi.fn(),
   getServerStatistics: vi.fn(),
+  getDuplicateReviewSummary: vi.fn(),
   getSummary: vi.fn(),
   getAnalyticsReport: vi.fn(),
   getIdenticalFilesStatus: vi.fn(),

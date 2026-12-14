@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { goto } from '$app/navigation';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import TidyHub from '$lib/components/frameleaf/tidy/TidyHub.svelte';
 import Duplicates from '$lib/components/frameleaf/settings/care/Duplicates.svelte';
 import { alikeChoiceOf } from '$lib/components/frameleaf/settings/care/duplicates';
 import { unusedFilesAccess } from '$lib/frameleaf/unused-files.svelte';
@@ -14,7 +15,7 @@ vi.mock('$app/state', () => ({
   page: { url: new URL('http://localhost/user-settings?area=care&section=duplicates') },
 }));
 vi.mock('$lib/managers/feature-flags-manager.svelte', () => ({
-  featureFlagsManager: { value: { configFile: false } },
+  featureFlagsManager: { value: { configFile: false, trash: false } },
 }));
 vi.mock('$lib/frameleaf/system-config-draft.svelte', async (original) => ({
   ...(await original<object>()),
@@ -50,7 +51,7 @@ const makeDraft = (overrides: Parameters<typeof config>[0] = {}) => {
   return store;
 };
 
-const summary = (duplicates: number) => ({ queues: { duplicates } }) as never;
+const summary = (groups: number) => ({ same: { groups }, alike: { groups: 0 } }) as never;
 
 /** FL-416: where the identical-files check stands. */
 const status = (overrides: Record<string, unknown> = {}) =>
@@ -87,7 +88,7 @@ describe('Library care › Duplicates (FL-366)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     unusedFilesAccess.reset();
-    sdkMock.getSummary.mockResolvedValue(summary(0));
+    sdkMock.getDuplicateReviewSummary.mockResolvedValue(summary(0));
     sdkMock.getIdenticalFilesStatus.mockResolvedValue(status());
     sdkMock.getAnalyticsReport.mockResolvedValue(report);
     sdkMock.getAllLibraries.mockResolvedValue([]);
@@ -95,7 +96,7 @@ describe('Library care › Duplicates (FL-366)', () => {
 
   it('answers first: look-alike groups waiting, exact copies stored once', async () => {
     makeDraft();
-    sdkMock.getSummary.mockResolvedValue(summary(38));
+    sdkMock.getDuplicateReviewSummary.mockResolvedValue(summary(38));
     render(Duplicates);
 
     expect(await hero().findByText(/38 groups of look-alike photos are waiting/)).toBeInTheDocument();
@@ -263,6 +264,42 @@ describe('Library care › Duplicates (FL-366)', () => {
     render(Duplicates);
 
     expect(await screen.findByText(/214 extra files of 97 photos and videos take/)).toBeInTheDocument();
+  });
+
+  it('claims nothing about identical files before a first check has finished (FL-2130)', async () => {
+    sdkMock.getIdenticalFilesStatus.mockResolvedValue(status({ status: 'never-run', finishedAt: null }));
+    sdkMock.getDuplicateReviewSummary.mockResolvedValue(summary(2));
+    makeDraft();
+    render(Duplicates);
+
+    expect(await hero().findByRole('heading', { name: en.frameleaf_dupes_not_checked })).toBeInTheDocument();
+    expect(hero().queryByText(en.frameleaf_dupes_exact_stored_once)).not.toBeInTheDocument();
+    expect(hero().queryByText(/stored once/)).not.toBeInTheDocument();
+    expect(hero().getByText('2 groups to review')).toBeInTheDocument();
+  });
+
+  it('shows the same number of groups as the Tidy card (FL-2130)', async () => {
+    const figures = {
+      same: { groups: 1, editable: 1 },
+      alike: { groups: 1, editable: 0 },
+      bestGroups: 1,
+      bestCopies: 1,
+      bestBytes: 1_000_000,
+    };
+    sdkMock.getDuplicateReviewSummary.mockResolvedValue(figures);
+    sdkMock.getTidySummary.mockResolvedValue({
+      rewind: { total: 0, years: [], decided: 0 },
+      queues: [],
+      freed: { bytes: 0, since: null, inTrashBytes: 0 },
+    } as never);
+    makeDraft();
+
+    const tidy = render(TidyHub);
+    expect(await screen.findByRole('link', { name: /Duplicates/ })).toHaveTextContent('2 groups to review');
+    tidy.unmount();
+
+    render(Duplicates);
+    expect(await hero().findByText('2 groups to review')).toBeInTheDocument();
   });
 
   it('shows a number that matches no choice as Custom', () => {

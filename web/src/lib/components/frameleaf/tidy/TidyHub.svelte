@@ -6,6 +6,7 @@
    */
   import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
   import TidyFailed from '$lib/components/frameleaf/tidy/TidyFailed.svelte';
+  import { reviewGroupCount } from '$lib/frameleaf/duplicate-review';
   import {
     isTidyLane,
     localDate,
@@ -124,7 +125,9 @@
       }
       summary = main.value;
       duplicates =
-        review.status === 'fulfilled' ? { count: review.value.bestCopies, bytes: review.value.bestBytes } : undefined;
+        review.status === 'fulfilled'
+          ? { count: reviewGroupCount(review.value), bytes: review.value.bestBytes }
+          : undefined;
       art = day.status === 'fulfilled' ? pickArt(day.value.items) : [];
     } catch {
       failed = true;
@@ -284,7 +287,10 @@
               <span class="queue-foot">
                 {#if card.available}
                   <span>
-                    {count(card.count)} · {$t('tidy_could_free')} <b>{size(card.bytes)}</b>
+                    {card.id === 'duplicates'
+                      ? $t('frameleaf_dupes_alike_groups', { values: { count: card.count } })
+                      : count(card.count)}
+                    {#if card.bytes > 0}· {$t('tidy_could_free')} <b>{size(card.bytes)}</b>{/if}
                   </span>
                   <Icon icon={mdiChevronRight} size="18" aria-hidden />
                 {:else}
