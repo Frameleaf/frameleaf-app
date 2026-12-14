@@ -899,7 +899,7 @@ describe(LegacyContactService.name, () => {
 
       expect(notifiedUsers()).toEqual([OWNER]);
       expect(legacy.markNotified).toHaveBeenCalledTimes(1);
-      const [, , done] = legacy.markNotified.mock.calls[0];
+      const done = legacy.markNotified.mock.calls[0][2];
       expect(done).toMatchObject({ app: !fails, round: !fails });
       expect(done.releaseAt!.getTime()).toBeGreaterThanOrEqual(before + 7 * DAY);
       expect(done.releaseAt!.getTime()).toBeLessThan(before + 7 * DAY + 60_000);
