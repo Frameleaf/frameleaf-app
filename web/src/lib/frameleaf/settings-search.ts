@@ -81,7 +81,7 @@ export const searchSettings = <T extends SearchablePage>(
   }
   return pages
     .flatMap((page) => {
-      let rank = Number.POSITIVE_INFINITY;
+      let rank = Infinity;
       let setting: string | undefined;
       const consider = (phrase: string, ranks: readonly number[], name?: string) => {
         const close = closeness(phrase, needle);

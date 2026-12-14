@@ -78,9 +78,10 @@ const FORMAT_NAMES: Record<string, string> = {
 const formats =
   (others: Record<string, Translations> = {}) =>
   ($t: MessageFormatter, value: unknown): string | undefined => {
-    const said = (Array.isArray(value) ? value : [value]).map((item) =>
-      others[String(item)] ? $t(others[String(item)]) : FORMAT_NAMES[String(item)],
-    );
+    const said = (Array.isArray(value) ? value : [value]).map((item) => {
+      const words = others[String(item)];
+      return words ? $t(words) : FORMAT_NAMES[String(item)];
+    });
     return said.length > 0 && said.every(Boolean) ? said.join(', ') : undefined;
   };
 

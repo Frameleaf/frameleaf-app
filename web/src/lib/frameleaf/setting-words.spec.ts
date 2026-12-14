@@ -327,7 +327,7 @@ describe('the page each Change history entry opens (FL-2124)', () => {
       const roots = files.get(backups[section] ?? section) ?? [resolve(`${ROUTES}/UserSettingsList.svelte`)];
       const source = [...drawnBy(roots)]
         .filter((file) => !file.endsWith('-words.ts'))
-        .map(read)
+        .map((file) => read(file))
         .join('\n');
       for (const { name } of list) {
         // written out, or its last word filled in: `frameleaf_prefs_tools_${tool.id}`

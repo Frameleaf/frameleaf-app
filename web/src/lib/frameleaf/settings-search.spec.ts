@@ -113,7 +113,7 @@ describe('Settings search (FL-2110)', () => {
   });
 
   it('has words for every settings page: give a new one a line in settings-search-words.ts', () => {
-    const sections = SETTINGS_AREAS.flatMap((area) => [...area.sections, ...(area.personal ?? [])]);
+    const sections = new Set(SETTINGS_AREAS.flatMap((area) => [...area.sections, ...(area.personal ?? [])]));
     const missing = SETTINGS_AREAS.flatMap((area) =>
       [...area.sections, ...(area.personal ?? [])].filter(
         (section) => !(SETTINGS_SEARCH_WORDS[`${area.id}/${section}`] ?? SETTINGS_SEARCH_WORDS[section])?.length,
@@ -121,7 +121,7 @@ describe('Settings search (FL-2110)', () => {
     );
     expect(missing).toEqual([]);
     const listed = Object.keys(SETTINGS_SEARCH_WORDS).map((key) => key.split('/').at(-1)!);
-    expect(listed.filter((section) => !sections.includes(section))).toEqual([]);
+    expect(listed.filter((section) => !sections.has(section))).toEqual([]);
     const messages = en as Record<string, unknown>;
     const keys = Object.values(SETTINGS_SEARCH_WORDS).flatMap((list) =>
       list.flatMap(({ name, words }) => [name, words]),
