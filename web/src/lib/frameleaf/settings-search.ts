@@ -8,6 +8,9 @@ import { PREFERENCE_WORDS, SERVER_WORDS, settingPage } from '$lib/frameleaf/sett
 import { backupPageFor, isPlaceArea, type SettingsAreaId } from '$lib/frameleaf/settings-areas';
 import { SETTINGS_SEARCH_WORDS, type SearchWords } from '$lib/frameleaf/settings-search-words';
 
+/** Asked only while Cloud Backup is set up, in its own dialog: its page draws no such setting to open at. */
+const IN_A_DIALOG = new Set(['frameleafCloud.cloudBackup.target', 'frameleafCloud.cloudBackup.keyMode']);
+
 /** The labelled settings of each page, by `<area>/<section>` (`<area>/` for an area's landing page). */
 const LABELLED: ReadonlyMap<string, readonly SearchWords[]> = (() => {
   const pages = new Map<string, SearchWords[]>();
@@ -17,7 +20,7 @@ const LABELLED: ReadonlyMap<string, readonly SearchWords[]> = (() => {
   ] as const) {
     for (const [path, words] of Object.entries(table)) {
       const page = settingPage(kind, path);
-      if (page) {
+      if (page && !IN_A_DIALOG.has(path)) {
         const key = `${page.area}/${page.section ?? ''}`;
         pages.set(key, [...(pages.get(key) ?? []), { name: words.label, server: kind === 'server' }]);
       }

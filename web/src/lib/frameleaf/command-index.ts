@@ -77,7 +77,7 @@ import type { CommandIndexInput, CommandInput } from '$lib/frameleaf/command-pal
 import { buildPrimaryDestinations, buildRailSections, type RailCapabilities } from '$lib/frameleaf/navigation';
 import { sharedSearchSuggestions } from '$lib/frameleaf/search-options';
 import { areaForSection, commandCenterUrl } from '$lib/frameleaf/settings-areas';
-import { SETTINGS_SEARCH_WORDS } from '$lib/frameleaf/settings-search-words';
+import type { SettingsSearchWords } from '$lib/frameleaf/settings-search-words';
 import { Route } from '$lib/route';
 
 /**
@@ -645,7 +645,12 @@ const settingsHref = (base: string, key: string) => `${base}?isOpen=${encodeURIC
 /** A server settings section opens in its Command Center area (FL-71). */
 const serverSettingsHref = (key: string) => commandCenterUrl(areaForSection(key), key);
 
-export const buildSettingsCommands = ($t: MessageFormatter, context: CommandIndexContext): CommandInput[] => {
+/** `words` is large and every page has the search entry, so it is loaded when search opens (the page names work before). */
+export const buildSettingsCommands = (
+  $t: MessageFormatter,
+  context: CommandIndexContext,
+  words: SettingsSearchWords = {},
+): CommandInput[] => {
   const areas: CommandInput[] = USER_SETTINGS_AREAS.map((area) => ({
     id: `user:${area.key}`,
     title: $t(area.titleKey as Translations),
@@ -669,8 +674,8 @@ export const buildSettingsCommands = ($t: MessageFormatter, context: CommandInde
       keywords: [
         $t(area.descriptionKey as Translations),
         $t('admin.system_settings'),
-        ...(SETTINGS_SEARCH_WORDS[area.key] ?? []).flatMap(({ name, words }) =>
-          [name, words].flatMap((key) => (key ? [$t(key)] : [])),
+        ...(words[`${areaForSection(area.key)}/${area.key}`] ?? words[area.key] ?? []).flatMap((found) =>
+          [found.name, found.words].flatMap((key) => (key ? [$t(key)] : [])),
         ),
       ],
       href: serverSettingsHref(area.key),

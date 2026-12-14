@@ -833,7 +833,9 @@
 
   /** The setting as its page draws it: by its text, else by the name of its control or button. */
   const settingLabelled = (setting: string) => {
-    const all = (selector: string) => [...(main?.querySelectorAll<HTMLElement>(selector) ?? [])];
+    // the page itself, not a notice above it that names the same setting
+    const body = main?.querySelector('.cc-page');
+    const all = (selector: string) => [...(body?.querySelectorAll<HTMLElement>(selector) ?? [])];
     // a label may hold its field and a hint too
     const ownText = (element: HTMLElement) =>
       [...element.childNodes].map((node) => (node.nodeType === Node.TEXT_NODE ? node.textContent : '')).join('');
@@ -851,7 +853,9 @@
     await navigate(result.area, result.section);
     const address = page.url.href;
     for (let tries = 0; result.setting && tries < 30 && page.url.href === address; tries++) {
-      const label = settingLabelled(result.setting);
+      const found = settingLabelled(result.setting);
+      // A control that is turned off cannot take focus, so its row does.
+      const label = found?.matches(':disabled') ? found.parentElement : found;
       if (label) {
         // Expert settings are behind a closed "Advanced".
         for (

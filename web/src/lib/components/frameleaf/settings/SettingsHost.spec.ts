@@ -1,8 +1,10 @@
+import type { AdminConfigDto } from '@frameleaf/sdk';
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { addMessages } from 'svelte-i18n';
 import { SvelteURL } from 'svelte/reactivity';
 import type { SettingsHostSection } from '$lib/frameleaf/settings-areas';
+import { SystemConfigDraftStore } from '$lib/frameleaf/system-config-draft.svelte';
 import en from '../../../../../../i18n/en.json';
 import MockText from '../../../../test-data/components/MockText.svelte';
 import SettingsLibraryGroup from '../../../../test-data/frameleaf/SettingsLibraryGroup.svelte';
@@ -13,6 +15,7 @@ const state = vi.hoisted(() => ({
   url: new URL('http://localhost/user-settings'),
   goto: vi.fn(),
   user: { id: 'me', name: 'Ada', isAdmin: true },
+  draft: undefined as unknown,
 }));
 vi.mock('$app/state', () => ({
   page: {
@@ -31,7 +34,10 @@ vi.mock('$lib/managers/auth-manager.svelte', () => ({
     params: {},
   },
 }));
-vi.mock('$lib/frameleaf/system-config-draft.svelte', () => ({ getSystemConfigDraft: () => undefined }));
+vi.mock('$lib/frameleaf/system-config-draft.svelte', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('$lib/frameleaf/system-config-draft.svelte')>()),
+  getSystemConfigDraft: () => state.draft,
+}));
 const serverConfig = vi.hoisted(() => ({ value: { serverName: '' } }));
 vi.mock('$lib/managers/server-config-manager.svelte', () => ({ serverConfigManager: serverConfig }));
 vi.mock('$lib/components/frameleaf/analytics/AnalyticsArea.svelte', async () => ({
@@ -512,6 +518,8 @@ describe('the Command Center (FL-71)', () => {
     expect(state.goto).toHaveBeenCalledWith('/user-settings?area=cloud&section=cloud-remote', expect.any(Object));
   });
 
+  const pageBody = () => waitFor(() => document.querySelector('.cc-page') ?? Promise.reject(new Error('no page yet')));
+
   it('opens a result at the setting that matched, inside a closed Advanced too (FL-2110)', async () => {
     open('/user-settings?area=storage');
     render(SettingsHost, { sections });
@@ -520,7 +528,7 @@ describe('the Command Center (FL-71)', () => {
     // the page draws its settings a moment later
     const row = document.createElement('details');
     row.innerHTML = '<summary>Advanced</summary><strong>The address in links you share</strong>';
-    document.querySelector('main')!.append(row);
+    (await pageBody()).append(row);
     await waitFor(() => expect(row.querySelector('strong')).toHaveFocus());
     expect(row.open).toBe(true);
   });
@@ -532,10 +540,44 @@ describe('the Command Center (FL-71)', () => {
     await userEvent.click(await screen.findByRole('button', { name: /Remote access/ }));
     const row = document.createElement('select');
     row.setAttribute('aria-label', 'The address in links you share');
-    document.querySelector('main')!.append(row);
+    (await pageBody()).append(row);
     await waitFor(() => expect(row).toHaveFocus());
     // it was in the Tab order already, and stays there
     expect(row.hasAttribute('tabindex')).toBe(false);
+  });
+
+  it('opens a result at the row of a control that is turned off (FL-2110)', async () => {
+    open('/user-settings?area=storage');
+    render(SettingsHost, { sections });
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search all settings' }), 'public server url');
+    await userEvent.click(await screen.findByRole('button', { name: /Remote access/ }));
+    const row = document.createElement('div');
+    row.innerHTML = '<select disabled aria-label="The address in links you share"></select>';
+    (await pageBody()).append(row);
+    await waitFor(() => expect(row).toHaveFocus());
+  });
+
+  it('names the page every account has in the review of a change to the server (FL-2124)', async () => {
+    const config = () => ({ sharedLinks: { defaultExpiryDays: null } }) as unknown as AdminConfigDto;
+    const store = new SystemConfigDraftStore(
+      { config: config(), revision: 'r1' },
+      { defaults: config(), load: vi.fn(), save: vi.fn() },
+    );
+    store.draft.sharedLinks!.defaultExpiryDays = 30;
+    state.draft = store;
+    HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+      this.open = true;
+    };
+    try {
+      open('/user-settings?area=storage');
+      render(SettingsHost, { sections });
+      store.requestReview();
+      await waitFor(() =>
+        expect(document.querySelector('dialog[open]')).toHaveTextContent(/· Partners & recipient groups/),
+      );
+    } finally {
+      state.draft = undefined;
+    }
   });
 
   it('opens the Libraries manager alone, and Folder checks as a page of its own with ‹ Libraries', () => {

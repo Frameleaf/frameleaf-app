@@ -83,6 +83,15 @@ describe('Settings search (FL-2110)', () => {
     expect(search('estimate').map(({ section }) => section)).toContain('cloud-processing');
   });
 
+  it('finds the pages that set the address in links by what it used to be called', () => {
+    const found = search('public server url').map(({ section }) => section);
+    expect(found).toEqual(expect.arrayContaining(['server', 'cloud-remote']));
+  });
+
+  it('never names a setting that only a dialog asks for', () => {
+    expect(search(get(t)('frameleaf_cloud_backup_where')).every(({ setting }) => !setting)).toBe(true);
+  });
+
   it('finds the settings on a Backup page by their labels', () => {
     expect(search(get(t)('frameleaf_backup_schedule_upload_hours_switch'))[0]?.section).toBe('backup');
   });

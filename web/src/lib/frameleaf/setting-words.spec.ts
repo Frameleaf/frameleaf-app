@@ -47,12 +47,20 @@ describe('setting words (FL-368)', () => {
     );
     expect(said('server', 'user.newUserStorageQuota', 50, 200)).toMatch(/: 50 GB → 200 GB$/);
     expect(said('server', 'user.newUserStorageQuota', null, 200)).toMatch(/: No limit → 200 GB$/);
-    expect(said('server', 'newVersionCheck.channel', 'stable', 'releaseCandidate')).toMatch(/: Off → On$/);
+    expect(said('server', 'user.newUserStorageQuota', null, 1000)).toMatch(/: No limit → 1 TB$/);
+    // "Nowhere" and "First available" are kept as `local` too, so it is not called a computer at home
+    expect(said('server', 'frameleafCloud.cloudMl.routing.upscale', 'cloud', 'local')).toMatch(
+      /: Frameleaf Cloud → Not set to Frameleaf Cloud$/,
+    );
+    expect(said('preference', 'sharedLinks.defaultExpiryDays', null, 30)).toMatch(/: This server’s default → 30 days$/);
+    expect(said('server', 'newVersionCheck.channel', 'stable', 'releaseCandidate')).toMatch(
+      /: Off \(recommended\) → On$/,
+    );
     expect(said('server', 'ffmpeg.acceptedVideoCodecs', ['h264'], ['h264', 'hevc'])).toMatch(
       /: H\.264 → H\.264, HEVC$/,
     );
     expect(said('server', 'nightlyTasks.weeklyDay', 0, 3)).toMatch(/: Sunday → Wednesday$/);
-    expect(said('preference', 'notifications.locale', 'en', 'fr')).toMatch(/: English → français$/);
+    expect(said('preference', 'notifications.locale', 'en', 'fr')).toMatch(/: English → Français$/);
     expect(said('preference', 'display.dateFormat', 'auto', 'dmy')).toMatch(/→ 01\/11\/2026$/);
     expect(said('preference', 'duplicates.keepRules', [], ['raw', 'newest'])).not.toMatch(/raw,|newest$/);
   });
@@ -224,8 +232,8 @@ describe('setting words (FL-368)', () => {
       preference: without('preference', PREFERENCE_LEAF_COVERAGE),
     }).toMatchInlineSnapshot(`
       {
-        "preference": 7,
-        "server": 163,
+        "preference": 6,
+        "server": 138,
       }
     `);
   });

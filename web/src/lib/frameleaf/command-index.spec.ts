@@ -11,6 +11,7 @@ import {
 } from '$lib/frameleaf/command-index';
 import { buildCommandIndex } from '$lib/frameleaf/command-palette';
 import { defaultRailCapabilities } from '$lib/frameleaf/navigation';
+import { SETTINGS_SEARCH_WORDS } from '$lib/frameleaf/settings-search-words';
 import { Route } from '$lib/route';
 
 const $t = ((key: string) => key) as unknown as MessageFormatter;
@@ -140,14 +141,16 @@ describe('settings areas', () => {
   });
 
   it('finds Deleted items by the Trash retention it holds', () => {
-    const page = buildSettingsCommands($t, context({ isAdmin: true })).find(({ id }) => id === 'admin:trash');
+    const page = buildSettingsCommands($t, context({ isAdmin: true }), SETTINGS_SEARCH_WORDS).find(
+      ({ id }) => id === 'admin:trash',
+    );
     expect(page?.keywords).toEqual(
       expect.arrayContaining(['frameleaf_cc_words_trash', 'frameleaf_deleted_keep_photos']),
     );
   });
 
   it('lands the Public server URL on Server & updates, which every server has (OPS-14)', () => {
-    const commands = buildSettingsCommands($t, context({ isAdmin: true }));
+    const commands = buildSettingsCommands($t, context({ isAdmin: true }), SETTINGS_SEARCH_WORDS);
     const publicUrl = commands.find((command) => command.id === 'admin:public-server-url');
     expect(publicUrl?.title).toBe('frameleaf_remote_public_url_title');
     expect(publicUrl?.href).toBe(commands.find((command) => command.id === 'admin:server')?.href);

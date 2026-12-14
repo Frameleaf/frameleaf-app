@@ -11,8 +11,9 @@
  * them so the next stories can see what is left.
  */
 import type { DuplicateKeepRule } from '@frameleaf/sdk';
-import { locale, type MessageFormatter, type Translations } from 'svelte-i18n';
+import type { MessageFormatter, Translations } from 'svelte-i18n';
 import { get } from 'svelte/store';
+import { spaceWords } from '$lib/components/frameleaf/settings/people/space';
 import { dayName } from '$lib/frameleaf/backup-schedule';
 import { formatDateTime } from '$lib/frameleaf/date-format';
 import { KEEP_RULE_WORDS } from '$lib/frameleaf/keep-rules';
@@ -23,6 +24,8 @@ import {
   reviewValue,
   sectionForConfigPath,
 } from '$lib/frameleaf/system-config-draft';
+import { locale } from '$lib/stores/preferences.store';
+import { convertBCP47, languageChoices, languageCodeFor } from '$lib/utils/i18n';
 
 export type SettingKind = 'server' | 'preference';
 
@@ -41,11 +44,7 @@ const count =
 
 /** A space allowance, kept as whole GB; none is no limit. */
 const gigabytes = ($t: MessageFormatter, value: unknown): string | undefined =>
-  typeof value === 'number'
-    ? $t('frameleaf_prefs_downloads_size_gb', { values: { size: value } })
-    : value === null
-      ? $t('frameleaf_userpage_space_none')
-      : undefined;
+  typeof value === 'number' ? spaceWords(value) : value === null ? $t('frameleaf_userpage_space_none') : undefined;
 const ISO_MOMENT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
 
 /** The names of formats and the like, the same in every language; a list reads as its names. */
@@ -91,22 +90,21 @@ const PLACES: Record<string, Translations> = {
   both: 'frameleaf_workruns_choice_ask',
   cloud: 'frameleaf_workruns_choice_cloud',
 };
+/**
+ * Whether one kind of work goes there. `local` is every other answer: a computer at home, nowhere, or
+ * the first place in the order (`work-routes.ts`), so it is not called home.
+ */
+const ROUTES: Record<string, Translations> = { ...PLACES, local: 'frameleaf_words_route_not_cloud' };
 /** When a step of the night runs. */
 const TIMINGS: Record<string, Translations> = {
   nightly: 'frameleaf_overnight_timing_nightly',
   weekly: 'frameleaf_server_updates_look_weekly',
   manual: 'frameleaf_overnight_timing_manual',
 };
-/** A language by its own name ("français"), as the picker lists it. */
+/** A language by the name the picker gives it ("Français"); one it does not list is shown as it is. */
 const languageName = (_: MessageFormatter, value: unknown): string | undefined => {
-  try {
-    const code = String(value).replaceAll('_', '-');
-    return typeof value === 'string' && value
-      ? new Intl.DisplayNames([code], { type: 'language' }).of(code)
-      : undefined;
-  } catch {
-    return undefined; // not a language tag: shown as it is
-  }
+  const code = typeof value === 'string' ? languageCodeFor(value) : undefined;
+  return code ? languageChoices(code).find((entry) => convertBCP47(entry.code) === code)?.name : undefined;
 };
 
 const LEVELS = Object.fromEntries(
@@ -185,7 +183,7 @@ export const SERVER_WORDS: Readonly<Record<string, Words>> = Object.freeze({
   },
   'newVersionCheck.channel': {
     label: 'frameleaf_server_updates_early',
-    values: { stable: 'frameleaf_kit_off', releaseCandidate: 'frameleaf_kit_on' },
+    values: { stable: 'frameleaf_server_updates_early_off', releaseCandidate: 'frameleaf_kit_on' },
   },
   // Server & updates › Maps & places
   'map.enabled': { label: 'frameleaf_server_maps_show' },
@@ -364,11 +362,11 @@ export const SERVER_WORDS: Readonly<Record<string, Words>> = Object.freeze({
     values: { review: 'frameleaf_intel_categories_match_review', tag: 'frameleaf_intel_categories_match_tag' },
   },
   // Frameleaf Cloud: where each kind of work runs, Remote access and Cloud Backup
-  'frameleafCloud.cloudMl.routing.descriptions': { label: 'frameleaf_workruns_name_descriptions', values: PLACES },
-  'frameleafCloud.cloudMl.routing.interpolation': { label: 'frameleaf_workruns_name_interpolation', values: PLACES },
-  'frameleafCloud.cloudMl.routing.restoration': { label: 'frameleaf_workruns_name_restoration', values: PLACES },
-  'frameleafCloud.cloudMl.routing.studio': { label: 'frameleaf_workruns_name_studio', values: PLACES },
-  'frameleafCloud.cloudMl.routing.upscale': { label: 'frameleaf_workruns_name_upscale', values: PLACES },
+  'frameleafCloud.cloudMl.routing.descriptions': { label: 'frameleaf_workruns_name_descriptions', values: ROUTES },
+  'frameleafCloud.cloudMl.routing.interpolation': { label: 'frameleaf_workruns_name_interpolation', values: ROUTES },
+  'frameleafCloud.cloudMl.routing.restoration': { label: 'frameleaf_workruns_name_restoration', values: ROUTES },
+  'frameleafCloud.cloudMl.routing.studio': { label: 'frameleaf_workruns_name_studio', values: ROUTES },
+  'frameleafCloud.cloudMl.routing.upscale': { label: 'frameleaf_workruns_name_upscale', values: ROUTES },
   'frameleafCloud.cloudMl.startWith': { label: 'frameleaf_workruns_ask_label', values: PLACES },
   'frameleafCloud.remoteAccess.mode': {
     label: 'frameleaf_ra_how',
@@ -521,7 +519,8 @@ export const PREFERENCE_WORDS: Readonly<Record<string, Words>> = Object.freeze({
   // FL-922: Your preferences › Shared links.
   'sharedLinks.defaultExpiryDays': {
     label: 'frameleaf_link_expiry_label',
-    values: count('frameleaf_link_expiry_days'),
+    values: ($t, value) =>
+      value === null ? $t('frameleaf_words_server_default') : count('frameleaf_link_expiry_days')($t, value),
   },
   'people.suggestInSpaces': { label: 'frameleaf_sharing_suggest_spaces' },
   'albums.showPartnerAlbums': { label: 'frameleaf_sharing_partner_albums' },

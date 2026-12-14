@@ -21,7 +21,9 @@ export type SearchWords = {
 
 const named = (...names: Translations[]): SearchWords[] => names.map((name) => ({ name }));
 
-export const SETTINGS_SEARCH_WORDS: Readonly<Record<string, readonly SearchWords[]>> = Object.freeze({
+export type SettingsSearchWords = Readonly<Record<string, readonly SearchWords[]>>;
+
+export const SETTINGS_SEARCH_WORDS: SettingsSearchWords = Object.freeze({
   // Storage & originals
   'storage-template': named('frameleaf_layout_label', 'frameleaf_layout_how_title'),
   trash: [
@@ -102,6 +104,7 @@ export const SETTINGS_SEARCH_WORDS: Readonly<Record<string, readonly SearchWords
   // FL-168: the Public server URL is set there as the address in shared links.
   'cloud-remote': [
     { name: 'frameleaf_ra_links', words: 'frameleaf_remote_public_url_title' },
+    { name: 'frameleaf_ra_links', words: 'frameleaf_cc_words_public_url' },
     ...named('frameleaf_remote_domain_title', 'frameleaf_remote_hostname'),
   ],
   'cloud/cloud-processing': named('frameleaf_cp_may_use', 'frameleaf_cp_estimate'),
@@ -124,7 +127,7 @@ export const SETTINGS_SEARCH_WORDS: Readonly<Record<string, readonly SearchWords
   // OPS-14: the Public server URL is on this page for every server; Remote access keeps a copy.
   server: [
     { name: 'frameleaf_server_identity_zone', words: 'frameleaf_cc_words_time_zone' },
-    { name: 'frameleaf_remote_public_url_title' },
+    { name: 'frameleaf_remote_public_url_title', words: 'frameleaf_cc_words_public_url' },
   ],
   location: named('frameleaf_server_maps_show', 'frameleaf_server_maps_name'),
   logging: named('frameleaf_srvadv_trouble_amount'),
