@@ -448,13 +448,17 @@ export class AssistantService {
     }
     let response: SearchResponseDto;
     if (plan.filters.visual) {
-      response = await this.search.searchSmart(auth, {
-        query: plan.filters.visual,
-        filter,
-        size,
-        withExif: true,
-        language,
-      });
+      response = await this.search.searchSmart(
+        auth,
+        {
+          query: plan.filters.visual,
+          filter,
+          size,
+          withExif: true,
+          language,
+        },
+        { endless: this.hasStructuredFilter(plan) },
+      );
       // FL-2113: a search by looks alone ranks the whole library; past its close matches nothing matched
       const { closeMatches } = response.assets;
       if (closeMatches !== undefined && !this.hasStructuredFilter(plan)) {

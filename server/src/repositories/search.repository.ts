@@ -586,11 +586,11 @@ export class SearchRepository {
             .orderBy(visualDistance)
             .limit(candidates),
       )
-      .with('ranked', (cte) =>
-        cte
-          .selectFrom('candidate')
-          .selectAll('candidate')
-          .select(this.smartSearchOrder(options).as('searchDistance')),
+      .with(
+        // the words are compared once for each candidate, however often the line asks for the result
+        (cte) => cte('ranked').materialized(),
+        (qb) =>
+          qb.selectFrom('candidate').selectAll('candidate').select(this.smartSearchOrder(options).as('searchDistance')),
       )
       .selectFrom('ranked')
       .$if(!!line, (qb) => qb.where(this.withinLine(line!, queryAssetId, !!options.query)));
@@ -690,13 +690,15 @@ export class SearchRepository {
   /**
    * FL-1970: how close the nearest photo of the person's library looks to a search, over the same
    * photos `getUnrelatedSearchDistance` measures. Null when none has an embedding. The index returns
-   * its nearest few slightly out of order, so the closest of them is taken.
+   * its nearest few slightly out of order, so the closest of them is taken. `hidden` leaves out what
+   * the person hides from themselves, so it never shapes what they see (FL-2114).
    */
   @GenerateSql({ params: [DummyValue.VECTOR, [DummyValue.UUID]] })
   getNearestSearchDistance(
     embedding: string,
     userIds: string[],
     libraryScope: LibraryViewScope = LibraryScope.Personal,
+    hidden: HiddenContentQueryOptions = {},
   ): Promise<number | null> {
     return this.db.transaction().execute(async (trx) => {
       await sql`set local hnsw.ef_search = 100`.execute(trx);
@@ -714,6 +716,7 @@ export class SearchRepository {
               .where('asset.deletedAt', 'is', null)
               .where(isTimelineVisible('asset'))
               .where(libraryScopePredicate(libraryScope))
+              .$call((qb) => withHiddenContentFilter(qb, hidden))
               .orderBy(distance)
               .limit(10),
         )
@@ -1495,9 +1498,7 @@ export class SearchRepository {
 
   private async countSmartMatches(trx: Kysely<DB>, matched: SelectQueryBuilder<DB, any, any>, rank: SmartRankOptions) {
     const matches = await this.smartMatches(trx, matched.select('asset.id'), rank, SMART_SEARCH_COUNT_CAP + 1);
-    const { total } = await matches
-      .select((eb) => eb.fn.countAll<string>().as('total'))
-      .executeTakeFirstOrThrow();
+    const { total } = await matches.select((eb) => eb.fn.countAll<string>().as('total')).executeTakeFirstOrThrow();
     return { total: Math.min(Number(total), SMART_SEARCH_COUNT_CAP), capped: Number(total) > SMART_SEARCH_COUNT_CAP };
   }
 

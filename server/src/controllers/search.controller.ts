@@ -98,8 +98,7 @@ export class SearchController {
   @HttpCode(HttpStatus.OK)
   @Endpoint({
     summary: 'Smart search statistics',
-    description:
-      'How many results a smart search body has, counted up to 1000 and flagged when capped.',
+    description: 'How many results a smart search body has, counted up to 1000 and flagged when capped.',
     history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0'),
   })
   searchSmartStatistics(@Auth() auth: AuthDto, @Body() dto: SmartSearchDto): Promise<SmartSearchStatisticsResponseDto> {

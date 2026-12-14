@@ -84,7 +84,7 @@ const PLACE_PREPOSITIONS = new Set(['in', 'near', 'around', 'at', 'from', 'to'])
 export class SearchService extends BaseService {
   private embeddingCache = new LRUMap<string, string>(100);
   /** FL-2114: how close `NONSENSE_SEARCH_TEXTS` get to each person's library, by person, library and model. */
-  private nonsenseReach = new LRUMap<string, { at: number; reach: SearchReach[] }>(1000);
+  private nonsenseReach = new LRUMap<string, { at: number; reach: Promise<SearchReach[]> }>(1000);
 
   async askSearch(auth: AuthDto, dto: AskSearchDto): Promise<AskSearchResponseDto> {
     const { localFeatures, machineLearning } = await this.getConfig({ withCache: false });
@@ -103,7 +103,14 @@ export class SearchService extends BaseService {
       plan.visual = undefined;
     }
     const results = smart
-      ? await this.searchSmart(auth, { ...plan.filters, query: plan.visual, language: dto.language })
+      ? await this.searchSmart(
+          auth,
+          { ...plan.filters, query: plan.visual, language: dto.language },
+          {
+            // with a filter, every result matched something that was asked (FL-2113)
+            endless: plan.hasFilters,
+          },
+        )
       : plan.hasFilters
         ? await this.searchMetadata(auth, plan.filters)
         : // nothing to search by is not the whole library
@@ -369,7 +376,7 @@ export class SearchService extends BaseService {
       return this.searchRepository.searchSmartCountV3(
         { filter, ...getPrivacyQueryOptions(auth, dto.suppressedOnly), imageEnrichment: dto.imageEnrichment },
         scope,
-        await this.smartRank(dto, embedding, scope.userIds, machineLearning, filter.libraryScope),
+        await this.smartRank(auth, dto, embedding, scope.userIds, machineLearning, filter.libraryScope),
       );
     }
 
@@ -377,7 +384,7 @@ export class SearchService extends BaseService {
     const embedding = await this.resolveEmbedding(auth, dto, machineLearning);
     return this.searchRepository.searchSmartCount(
       this.getLegacyStatisticsOptions(auth, rest),
-      await this.smartRank(dto, embedding, this.getUserIdsToSearch(auth), machineLearning, dto.libraryScope),
+      await this.smartRank(auth, dto, embedding, this.getUserIdsToSearch(auth), machineLearning, dto.libraryScope),
     );
   }
 
@@ -450,9 +457,10 @@ export class SearchService extends BaseService {
     );
   }
 
-  async searchSmart(auth: AuthDto, dto: SmartSearchDto): Promise<SearchResponseDto> {
+  /** `endless` ranks everything the filters keep, down past where nothing looks like the words (FL-2114). */
+  async searchSmart(auth: AuthDto, dto: SmartSearchDto, { endless = false } = {}): Promise<SearchResponseDto> {
     if (isNewShapeRequest(dto)) {
-      return this.searchSmartV3(auth, dto);
+      return this.searchSmartV3(auth, dto, endless);
     }
 
     const { suppressedOnly, ...searchDto } = dto;
@@ -473,7 +481,7 @@ export class SearchService extends BaseService {
     const userIds = this.getUserIdsToSearch(auth);
     const read = await this.machineLearningRepository.captureClipRead();
     const embedding = await this.resolveEmbedding(auth, dto, machineLearning);
-    const rank = await this.smartRank(dto, embedding, userIds, machineLearning, dto.libraryScope);
+    const rank = await this.smartRank(auth, dto, embedding, userIds, machineLearning, dto.libraryScope);
     const page = dto.page ?? 1;
     const size = dto.size || 100;
     const { hasNextPage, items } = await this.searchRepository.searchSmart(
@@ -484,6 +492,7 @@ export class SearchService extends BaseService {
         userIds,
         viewingUserId: auth.user.id,
         ...rank,
+        line: endless ? undefined : rank.line,
         visibility: dto.visibility ?? (auth.session?.hasElevatedPermission ? undefined : 'not-locked'),
         lockedOwnerId: getLockedOwnerId(auth),
         hideLockedMotion: true,
@@ -672,7 +681,7 @@ export class SearchService extends BaseService {
     );
   }
 
-  private async searchSmartV3(auth: AuthDto, dto: SmartSearchDto): Promise<SearchResponseDto> {
+  private async searchSmartV3(auth: AuthDto, dto: SmartSearchDto, endless: boolean): Promise<SearchResponseDto> {
     const { machineLearning } = await this.getConfig({ withCache: false });
     if (!isSmartSearchEnabled(machineLearning)) {
       throw new BadRequestException('Smart search is not enabled');
@@ -689,7 +698,7 @@ export class SearchService extends BaseService {
       this.resolveSearchScopeV3(auth, dto),
       this.resolveEmbedding(auth, dto, machineLearning),
     ]);
-    const rank = await this.smartRank(dto, embedding, scope.userIds, machineLearning, filter.libraryScope);
+    const rank = await this.smartRank(auth, dto, embedding, scope.userIds, machineLearning, filter.libraryScope);
 
     // FL-1655: the ranking is over a fixed set of candidates, so a page is an offset into it
     const { offset } = decodeSearchCursor(dto.cursor);
@@ -700,6 +709,7 @@ export class SearchService extends BaseService {
         filter,
         withExif: dto.withExif,
         ...rank,
+        line: endless ? undefined : rank.line,
         ...getPrivacyQueryOptions(auth, dto.suppressedOnly),
         imageEnrichment: dto.imageEnrichment,
       },
@@ -746,43 +756,59 @@ export class SearchService extends BaseService {
    * library it looks in, whatever its filters. A library too small to measure has no line.
    */
   private async smartRank(
+    auth: AuthDto,
     dto: SmartSearchDto,
     embedding: string,
     userIds: string[],
     machineLearning: SystemConfig['machineLearning'],
     libraryScope?: LibraryViewScope,
   ) {
-    const unrelated = (await this.searchRepository.getUnrelatedSearchDistance(embedding, userIds, libraryScope)) ?? null;
+    const measured = await this.searchRepository.getUnrelatedSearchDistance(embedding, userIds, libraryScope);
+    const unrelated = measured ?? null;
     if (!dto.query) {
       return { embedding, queryAssetId: dto.queryAssetId, line: similarSearchLine(unrelated) };
     }
-    const nonsense = unrelated === null ? [] : await this.getNonsenseReach(userIds, machineLearning, libraryScope);
+    const nonsense =
+      unrelated === null ? [] : await this.getNonsenseReach(auth, userIds, machineLearning, libraryScope);
     return { embedding, query: dto.query, line: textSearchLine(unrelated, nonsense) };
   }
 
   private async getNonsenseReach(
+    auth: AuthDto,
     userIds: string[],
     machineLearning: SystemConfig['machineLearning'],
     libraryScope?: LibraryViewScope,
   ): Promise<SearchReach[]> {
     const { modelName } = machineLearning.clip;
     const producer = await this.machineLearningRepository.clipCacheKey(modelName);
-    const key = JSON.stringify([userIds, libraryScope, modelName, producer]);
+    const hidden = getHiddenContentQueryOptions(auth);
+    const key = JSON.stringify([userIds, libraryScope, modelName, producer, hidden]);
     const known = this.nonsenseReach.get(key);
     if (known && Date.now() - known.at < NONSENSE_REACH_MS) {
       return known.reach;
     }
-    const measured = await Promise.all(
-      NONSENSE_SEARCH_TEXTS.map(async (text) => {
-        const embedding = await this.encodeQuery(text, machineLearning);
-        const [nearest, unrelated] = await Promise.all([
-          this.searchRepository.getNearestSearchDistance(embedding, userIds, libraryScope),
-          this.searchRepository.getUnrelatedSearchDistance(embedding, userIds, libraryScope),
-        ]);
-        return { nearest, unrelated };
-      }),
-    );
-    const reach = measured.filter((item): item is SearchReach => item.nearest !== null && item.unrelated !== null);
+    const measure = async () => {
+      const measured = await Promise.all(
+        NONSENSE_SEARCH_TEXTS.map(async (text) => {
+          const embedding = await this.encodeQuery(text, machineLearning);
+          const [nearest, unrelated] = await Promise.all([
+            this.searchRepository.getNearestSearchDistance(embedding, userIds, libraryScope, hidden),
+            this.searchRepository.getUnrelatedSearchDistance(embedding, userIds, libraryScope),
+          ]);
+          return { nearest, unrelated };
+        }),
+      );
+      return measured.filter((item): item is SearchReach => item.nearest !== null && item.unrelated !== null);
+    };
+    // kept while it is measured, so a search and its count measure once
+    const reach = measure().catch((error) => {
+      // a search that can be answered still is, as it was measured last or without an end
+      this.logger.warn(`Could not measure where search results end: ${error}`);
+      const last = known?.reach ?? Promise.resolve([]);
+      // measured again by the next search
+      this.nonsenseReach.set(key, { at: 0, reach: last });
+      return last;
+    });
     this.nonsenseReach.set(key, { at: Date.now(), reach });
     return reach;
   }

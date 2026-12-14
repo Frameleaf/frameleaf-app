@@ -776,6 +776,20 @@ describe(SearchService.name, () => {
         );
       });
 
+      it('ranks everything the filters keep when asked to, as Ask and the assistant do', async () => {
+        await sut.searchSmart(authStub.user1, { filter: {}, query: 'lake' }, { endless: true });
+        expect(mocks.search.searchSmartV3.mock.calls[0][1].line).toBeUndefined();
+      });
+
+      it('still searches when nonsense cannot be measured, and measures again next time', async () => {
+        mocks.search.getNearestSearchDistance.mockRejectedValueOnce(new Error('offline'));
+        await sut.searchSmart(authStub.user1, { filter: {}, query: 'lake' });
+        expect(mocks.search.searchSmartV3.mock.calls[0][1].line).toBeUndefined();
+
+        await sut.searchSmart(authStub.user1, { filter: {}, query: 'lake' });
+        expect(mocks.search.searchSmartV3.mock.calls[1][1].line).toBeDefined();
+      });
+
       it('draws no line in a library too small to measure', async () => {
         mocks.search.getUnrelatedSearchDistance.mockResolvedValue(null);
         await sut.searchSmart(authStub.user1, { filter: {}, query: 'lake' });

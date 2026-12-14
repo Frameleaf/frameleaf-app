@@ -155,6 +155,7 @@ describe(AssistantService.name, () => {
           personIds: { all: [mara.id] },
         }),
       }),
+      { endless: true },
     );
     expect(response.reasons[0].items.map(({ kind }) => kind)).toEqual(['person', 'visual']);
     expect(response.reasons[0].items[1].text).toContain('closest match 1');
@@ -413,9 +414,11 @@ describe(AssistantService.name, () => {
     search.searchSmart.mockResolvedValue({ ...answer, assets: { ...answer.assets, closeMatches: 1 } });
     search.planAskSearch.mockResolvedValue(rulesPlan());
     await expect(sut.ask(auth, { query: 'beach' })).resolves.toMatchObject({ results: { assets: { count: 1 } } });
+    expect(search.searchSmart).toHaveBeenLastCalledWith(auth, expect.anything(), { endless: false });
     // with a filter, every result matched something that was asked
     search.planAskSearch.mockResolvedValue(rulesPlan({ personIds: [mara.id] }));
     await expect(sut.ask(auth, { query: 'Mara' })).resolves.toMatchObject({ results: { assets: { count: 2 } } });
+    expect(search.searchSmart).toHaveBeenLastCalledWith(auth, expect.anything(), { endless: true });
   });
 
   it('never logs the question above debug', async () => {
