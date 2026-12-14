@@ -12,7 +12,7 @@ Deleting a library record does not remove a file another record still references
 
 The server owner (the first administrator account) can open **Settings > Library care > Unused files** to review stored originals no photo uses any more. Other administrators and members don't see it. The list shows file names, sizes, the library each file was last in, and how much space they hold together.
 
-Restore returns a file to its last library. Files whose account has been deleted cannot be restored there. **Empty Unused files** deletes every file in it from the drive for good and gives the space back; it asks first and says how much space comes back.
+Restore returns a file to its last library. When the file is the spare copy of a merge between people (see below), Restore undoes that merge: the person's photo gets its own file back, and the two are not merged again. When that library already holds the file, in its Trash included, Restore says so and the file stays where it is. Files whose account has been deleted cannot be restored there. **Empty Unused files** deletes every file in it from the drive for good and gives the space back; it asks first and says how much space comes back.
 
 New uploads need no plan: matching content is reused when it is stored.
 

@@ -419,6 +419,17 @@ describe(DuplicateDecisionService.name, () => {
       expect(review.suggestedKeepAssetIds).toEqual([]);
     });
 
+    it('passes on that a group is the very same file, and reads it as copies (FL-2090)', async () => {
+      const apart = members.map((id, index) => asset(id, `2026-09-06T16:2${index}:12.000Z`));
+      duplicates.getDuplicates.mockResolvedValue([
+        { duplicateId, assets: apart, suggestedKeepAssetIds: [keeper], identical: true },
+      ]);
+
+      const [review] = await sut.getReview(owner);
+
+      expect(review).toMatchObject({ identical: true, lookAlike: false, suggestedKeepAssetIds: [keeper] });
+    });
+
     it('lists the viewer’s albums for each photo, in one read (FL-558)', async () => {
       duplicates.getDuplicates.mockResolvedValue([
         { duplicateId, assets: members.map((id) => asset(id)), suggestedKeepAssetIds: [keeper] },

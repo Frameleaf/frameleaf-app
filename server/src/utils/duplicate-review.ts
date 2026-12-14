@@ -213,7 +213,7 @@ export const duplicateDisposalReasons = (
 };
 
 type ReviewAsset = Pick<AssetResponseDto, 'id' | 'type' | 'localDateTime' | 'originalFileName' | 'exifInfo'> &
-  Partial<Pick<AssetResponseDto, 'checksum' | 'dateAccuracy'>>;
+  Partial<Pick<AssetResponseDto, 'dateAccuracy'>>;
 
 const captureTime = (asset: ReviewAsset): number | null => {
   const value = asset.exifInfo?.dateTimeOriginal ?? asset.localDateTime;
@@ -231,14 +231,10 @@ export type DuplicateReviewKind = 'copies' | 'burst' | 'look-alike';
  * any two members captured at the same instant make the group read as copies. Photos (never videos)
  * captured at distinct instants are a burst within `DUPLICATE_BURST_SECONDS` of one another, and
  * look-alikes (retakes) when further apart. Only copies get a suggested keeper. Byte-identical files
- * are always copies, whatever times their files carry.
+ * (`identical`, see `DuplicateRepository.getFileContents`) are always copies, whatever times they carry.
  */
-export const reviewKindOf = (assets: readonly ReviewAsset[]): DuplicateReviewKind => {
-  if (assets.length < 2 || assets.some((asset) => asset.type !== AssetType.Image)) {
-    return 'copies';
-  }
-  const checksum = assets[0].checksum;
-  if (checksum && assets.every((asset) => asset.checksum === checksum)) {
+export const reviewKindOf = (assets: readonly ReviewAsset[], identical = false): DuplicateReviewKind => {
+  if (identical || assets.length < 2 || assets.some((asset) => asset.type !== AssetType.Image)) {
     return 'copies';
   }
   // FL-936: a year or a decade is not an instant: scans that share one are not copies or a burst for that

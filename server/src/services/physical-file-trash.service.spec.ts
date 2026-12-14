@@ -1,5 +1,6 @@
-import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { Mock } from 'vitest';
 import { AssetLockReason, ChecksumAlgorithm, JobName, MetadataKey } from 'src/enum.js';
 import { PhysicalFileTrashService } from 'src/services/physical-file-trash.service.js';
 import { ASSET_CHECKSUM_CONSTRAINT } from 'src/utils/database.js';
@@ -31,11 +32,14 @@ const entry = {
 describe(PhysicalFileTrashService.name, () => {
   let sut: PhysicalFileTrashService;
   let mocks: ServiceMocks;
+  let identicalFiles: { restoreEntry: Mock };
   /** FL-416: the server owner, the first administrator; the admin stub unless a test says otherwise. */
   let ownerId: string;
 
   beforeEach(() => {
     ({ sut, mocks } = newTestService(PhysicalFileTrashService));
+    identicalFiles = { restoreEntry: vi.fn().mockResolvedValue(undefined) };
+    Object.assign(sut, { identicalFiles });
     moves.rename = (from, to) => mocks.storage.rename(from, to);
     ownerId = authStub.admin.user.id;
     mocks.user.getAdmins.mockImplementation(() =>
@@ -278,6 +282,16 @@ describe(PhysicalFileTrashService.name, () => {
       expect(mocks.physicalFile.deleteUnreferencedPath).not.toHaveBeenCalled();
     });
 
+    it('undoes the merge the file came from instead of adding a photo (FL-2091)', async () => {
+      identicalFiles.restoreEntry.mockResolvedValue('merged-asset-id');
+
+      await expect(sut.restore(authStub.admin, 'trash-id')).resolves.toEqual({ assetId: 'merged-asset-id' });
+
+      expect(identicalFiles.restoreEntry).toHaveBeenCalledWith('trash-id');
+      expect(mocks.asset.create).not.toHaveBeenCalled();
+      expect(mocks.physicalFileTrash.untrash).not.toHaveBeenCalled();
+    });
+
     it('finishes stored-copy proof before opening the restore transaction', async () => {
       const entered = Promise.withResolvers<void>();
       const resume = Promise.withResolvers<{ path: string; identity: string }>();
@@ -442,7 +456,10 @@ describe(PhysicalFileTrashService.name, () => {
       (error as any).constraint_name = ASSET_CHECKSUM_CONSTRAINT;
       mocks.asset.create.mockRejectedValue(error);
 
-      await expect(sut.restore(authStub.admin, 'trash-id')).rejects.toBeInstanceOf(ConflictException);
+      await expect(sut.restore(authStub.admin, 'trash-id')).rejects.toMatchObject({
+        status: 409,
+        response: { message: 'That library already holds this file', code: 'library_holds_file' },
+      });
 
       const target = mocks.physicalFileTrash.untrash.mock.calls[0][1];
       expect(target).toMatch(/\/upload\/owner-id\//);

@@ -54,7 +54,7 @@ import { SystemMetadataRepository } from 'src/repositories/system-metadata.repos
 import { UserRepository } from 'src/repositories/user.repository.js';
 import { MediaIntegrityService } from 'src/services/media-integrity.service.js';
 import { MediaOperationService } from 'src/services/media-operation.service.js';
-import { fileIdentity, moveFileWithin, verifyStoredCopy } from 'src/utils/file-trash.js';
+import { fileIdentity, libraryHoldsFile, moveFileWithin, verifyStoredCopy } from 'src/utils/file-trash.js';
 import { isLockedPath } from 'src/utils/locked-read.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 
@@ -291,6 +291,24 @@ export class IdenticalFilesService {
       await this.repository.markUndone(change.id);
     });
     return (await this.getChanges(change.assetId)).find((item) => item.id === change.id)!;
+  }
+
+  /**
+   * FL-2091: Restore on an Unused files entry. When a link that can still be undone put the file there, its
+   * photo is still in the library and only lost its own file, so restoring means undoing that link. Returns
+   * that photo, or undefined when the entry came from anywhere else.
+   */
+  async restoreEntry(trashEntryId: string): Promise<string | undefined> {
+    const change = await this.repository.findUndoableChange(trashEntryId);
+    if (!change) {
+      return;
+    }
+    if (change.trashed) {
+      // its photo is in the Trash: the file would not be back in the library
+      throw libraryHoldsFile();
+    }
+    await this.undoChange(change.id);
+    return change.assetId;
   }
 
   /* ------------------------------------------------------------------------ */

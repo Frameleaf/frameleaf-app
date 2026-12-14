@@ -3,6 +3,8 @@ import {
   DuplicateGroupBlock,
   DuplicateGroupKind,
   MediaOperationBulkAction,
+  MediaOperationItemStatus,
+  MediaOperationStatus,
 } from '@frameleaf/sdk';
 import { mdiChevronLeft, mdiChevronRight } from '@mdi/js';
 import { render, screen, waitFor } from '@testing-library/svelte';
@@ -154,6 +156,72 @@ describe('DuplicateReview', () => {
     setup({ editable: false, blockedReason: DuplicateGroupBlock.OtherOwner, otherOwnerNames: ['Emma', 'Jamie'] });
     expect(screen.getByText('Only Emma and Jamie can decide what to keep in this group.')).toBeInTheDocument();
   });
+
+  it('marks a group the server says is the very same file, and no other (FL-2090)', async () => {
+    const same = { ...group('lake', ['a', 'b']), identical: true };
+    // one owner's checksums are unique, so the two photos never carry the same one
+    same.assets[0].checksum = 'sha256';
+    same.assets[1].checksum = 'sha1';
+    renderReview([same, group('forest', ['c', 'd'])]);
+    expect(screen.getByText(en.frameleaf_duplicates_identical_badge)).toBeInTheDocument();
+    await userEvent.keyboard('{ArrowRight}');
+    expect(screen.getByRole('heading', { level: 2, name: 'c' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText(en.frameleaf_duplicates_identical_badge)).toBeNull());
+  });
+
+  it('never calls an undo that failed undone (FL-2089)', async () => {
+    const batch = {
+      operationId: 'op',
+      createdAt: new Date().toISOString(),
+      undoable: true,
+      automatic: false,
+      groups: [
+        {
+          decisionId: 'd',
+          duplicateId: 'gone',
+          decision: DuplicateDecisionKind.Keepers,
+          memberIds: ['x', 'y'],
+          keepAssetIds: ['x'],
+          trashAssetIds: ['y'],
+          applied: true,
+          undone: false,
+          undoing: false,
+        },
+      ],
+    };
+    const history = { recent: [batch], active: [] };
+    render(DuplicateReview, {
+      groups: [group('lake', ['a', 'b'])],
+      history,
+      gateway: {
+        getPage: vi.fn().mockResolvedValue([group('lake', ['a', 'b'])]),
+        getFigures: vi.fn().mockResolvedValue(null),
+        getHistory: vi.fn().mockResolvedValue(history),
+        submit: vi.fn().mockResolvedValue({ id: 'job' }),
+        getOperation: vi.fn().mockResolvedValue({
+          status: MediaOperationStatus.Completed,
+          processedUnits: '2',
+          bulkItems: ['x', 'y'].map((id) => ({
+            id,
+            status: MediaOperationItemStatus.Failed,
+            reasonKey: 'frameleaf_bulk_reason_group_undo_changed',
+            message: null,
+          })),
+          bulkRetryPending: [],
+          bulk: { retried: 0, itemsTruncated: false },
+        }),
+      } as unknown as DuplicateReviewGateway,
+      trashEnabled: true,
+      onOpen: vi.fn(),
+      onOpenTrash: vi.fn(),
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: /Undo/ }));
+    expect(
+      await screen.findByText(en.frameleaf_bulk_reason_group_undo_changed, {}, { timeout: 8000 }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(en.frameleaf_duplicates_notice_undone)).toBeNull();
+  }, 10_000);
 
   it('keeps the generic line when no owner names came with the group', () => {
     setup({ editable: false, blockedReason: DuplicateGroupBlock.OtherOwner });

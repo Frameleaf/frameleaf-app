@@ -97,6 +97,23 @@ describe('the duplicate review session', () => {
     expect(session.tracking).toBe(1);
   });
 
+  it.each([
+    [MediaOperationStatus.Completed, undefined],
+    [MediaOperationStatus.Failed, 'frameleaf_bulk_reason_failed'],
+  ])('settles a job that ended %s with the reason %s (FL-2089)', async (status, reasonKey) => {
+    const onSettled = vi.fn();
+    session.destroy();
+    session = new DuplicateReviewSession(
+      { groups: [lake, forest], figures: null, history: emptyHistory() },
+      { gateway: gateway as unknown as DuplicateReviewGateway, pollMs: 1000, onSettled },
+    );
+    await session.decide([lakeDecision]);
+    gateway.getOperation.mockResolvedValue(detail({ status, processedUnits: '2' }));
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(onSettled).toHaveBeenCalledWith(expect.objectContaining({ reasonKey }));
+  });
+
   it('takes the loader off again when the job could not be submitted', async () => {
     gateway.submit.mockRejectedValue(new Error('offline'));
 

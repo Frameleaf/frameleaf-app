@@ -24945,6 +24945,7 @@
   "frameleaf_two_step_yours": "O seu início de sessão em dois passos",
   "frameleaf_universal_storage_description": "O Frameleaf guarda uma cópia de cada ficheiro no servidor, independentemente de quantas bibliotecas o contenham. Cada biblioteca continua a ser cobrada pelo tamanho total. Um ficheiro que nenhuma biblioteca usa já fica à espera em Cuidado da biblioteca › Ficheiros não utilizados.",
   "frameleaf_universal_storage_title": "Um ficheiro por fotografia",
+  "frameleaf_unused_already_held": "A biblioteca de {owner} já tem {name}, ou tem-no na reciclagem. Esta cópia fica em Ficheiros não utilizados.",
   "frameleaf_unused_emptied": "{count, plural, one {# ficheiro foi eliminado} other {# ficheiros foram eliminados}} da unidade, libertando {size}.",
   "frameleaf_unused_emptied_kept": "{count, plural, one {# ficheiro foi eliminado} other {# ficheiros foram eliminados}} da unidade, libertando {size}. {kept, plural, one {# ficheiro não pôde ser eliminado e continua} other {# ficheiros não puderam ser eliminados e continuam}} à espera.",
   "frameleaf_unused_empty": "Esvaziar Ficheiros não utilizados",

@@ -24945,6 +24945,7 @@
   "frameleaf_two_step_yours": "Twoje logowanie dwuetapowe",
   "frameleaf_universal_storage_description": "Frameleaf przechowuje na serwerze jedną kopię każdego pliku, bez względu na to, ile bibliotek go zawiera. Każda biblioteka nadal jest obciążana pełnym rozmiarem. Plik, którego żadna biblioteka już nie używa, czeka w sekcji Dbanie o bibliotekę › Nieużywane pliki.",
   "frameleaf_universal_storage_title": "Jeden plik na zdjęcie",
+  "frameleaf_unused_already_held": "Biblioteka użytkownika {owner} zawiera już {name}, być może w koszu. Ta kopia pozostaje w sekcji Nieużywane pliki.",
   "frameleaf_unused_emptied": "{count, plural, one {Usunięto # plik} few {Usunięto # pliki} many {Usunięto # plików} other {Usunięto # pliku}} z dysku, odzyskując {size}.",
   "frameleaf_unused_emptied_kept": "{count, plural, one {Usunięto # plik} few {Usunięto # pliki} many {Usunięto # plików} other {Usunięto # pliku}} z dysku, odzyskując {size}. {kept, plural, one {# plik nie mógł zostać usunięty i nadal czeka.} few {# pliki nie mogły zostać usunięte i nadal czekają.} many {# plików nie mogło zostać usuniętych i nadal czeka.} other {# pliku nie mogło zostać usuniętych i nadal czeka.}}",
   "frameleaf_unused_empty": "Opróżnij Nieużywane pliki",

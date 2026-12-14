@@ -2726,7 +2726,7 @@ export type FileTrashEmptyResponseDto = {
     kept: number;
 };
 export type FileTrashRestoreResponseDto = {
-    /** The new asset the file was restored as, in its last owner’s library */
+    /** The photo that holds the file again, in its last owner’s library: a new one, or the one whose merge was undone */
     assetId: string;
 };
 export type FoundFileGroupDto = {
@@ -11557,6 +11557,8 @@ export type DuplicateResponseDto = {
     assets: AssetResponseDto[];
     /** Duplicate group ID */
     duplicateId: string;
+    /** Every photo shown is the very same file: the same SHA-256 and size, read from disk. Left out otherwise (FL-2090) */
+    identical?: boolean;
     /** Safety reasons that prevent unattended disposal of the non-suggested copies */
     reviewRequiredReasons?: string[];
     /** Suggested asset IDs to keep based on format preference (RAW, HEIC/HEIF/HIF, then other formats), file size and EXIF data */
@@ -11632,6 +11634,8 @@ export type DuplicateReviewGroupDto = {
     editable: boolean;
     /** Photos of the group this session does not see */
     hiddenMemberCount: number;
+    /** Every photo shown is the very same file: the same SHA-256 and size, read from disk. Left out otherwise (FL-2090) */
+    identical?: boolean;
     kind: DuplicateGroupKind;
     /** Photos taken at distinct moments further apart than a burst: retakes, reviewed as look-alikes and never suggested for the trash. Their kind stays duplicates (FL-558) */
     lookAlike: boolean;

@@ -46,6 +46,7 @@ describe(DuplicateService.name, () => {
     ({ sut, mocks } = newTestService(DuplicateService));
     mocks.assetDevelop.getAssetIdsWithHistory.mockResolvedValue(new Set());
     mocks.duplicateRepository.getDamagedIds.mockResolvedValue(new Set());
+    mocks.duplicateRepository.getFileContents.mockResolvedValue(new Map());
     mocks.duplicateRepository.findMotionTransfer.mockResolvedValue(undefined);
     mocks.duplicateRepository.findMotionTransfers.mockResolvedValue(new Map());
     mocks.duplicateRepository.withResolutionLock.mockImplementation((_id, callback) => callback(undefined as never));
@@ -74,6 +75,36 @@ describe(DuplicateService.name, () => {
           suggestedKeepAssetIds: [asset.id],
         },
       ]);
+    });
+
+    it('says which groups are the very same file, whatever checksum each photo carries (FL-2090)', async () => {
+      mocks.duplicateRepository.cleanupSingletonGroups.mockResolvedValue();
+      const group = (duplicateId: string) => {
+        const assets = [AssetFactory.from().exif().build(), AssetFactory.from().exif().build()];
+        return { duplicateId, assets: assets.map((asset) => getForDuplicate(asset)) };
+      };
+      const [same, differ, unread] = [group('same'), group('differ'), group('unread')];
+      mocks.duplicateRepository.getAll.mockResolvedValue([same, differ, unread]);
+      mocks.duplicateRepository.getFileContents.mockResolvedValue(
+        new Map([
+          [same.assets[0].id, 'x:1'],
+          [same.assets[1].id, 'x:1'],
+          [differ.assets[0].id, 'x:1'],
+          [differ.assets[1].id, 'y:1'],
+          [unread.assets[0].id, 'x:1'],
+        ]),
+      );
+
+      const groups = await sut.getDuplicates(authStub.admin);
+      expect(groups.map(({ duplicateId, identical }) => [duplicateId, identical])).toEqual([
+        ['same', true],
+        ['differ', undefined],
+        ['unread', undefined],
+      ]);
+
+      // without the evidence nothing is called identical, and the review still opens
+      mocks.duplicateRepository.getFileContents.mockRejectedValue(new Error('unavailable'));
+      expect((await sut.getDuplicates(authStub.admin)).some(({ identical }) => identical)).toBe(false);
     });
 
     it('prefers a smaller HEIC and reports motion that still requires review', async () => {

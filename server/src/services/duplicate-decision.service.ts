@@ -359,12 +359,13 @@ export class DuplicateDecisionService {
         : hiddenMemberCount > 0
           ? DuplicateGroupBlock.HiddenMembers
           : null;
-      const reviewKind = reviewKindOf(group.assets);
+      const reviewKind = reviewKindOf(group.assets, group.identical);
       const reasons = duplicateQualityReasons(group.assets);
 
       return {
         duplicateId: group.duplicateId,
         assets: group.assets,
+        ...(group.identical && { identical: true }),
         // burst frames and look-alikes are different moments, never disposable copies (FL-61, FL-558)
         suggestedKeepAssetIds: reviewKind === 'copies' ? group.suggestedKeepAssetIds : [],
         kind: reviewKind === 'burst' ? DuplicateGroupKind.Burst : DuplicateGroupKind.Duplicates,

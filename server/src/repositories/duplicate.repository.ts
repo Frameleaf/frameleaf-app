@@ -212,6 +212,20 @@ export class DuplicateRepository {
     `.execute(this.db);
     return new Set(rows.map(({ id }) => id));
   }
+  /**
+   * FL-2090: what each photo's file holds, as one comparable value: the SHA-256 and size the identical-files
+   * check read from disk. Photos of one owner never share `asset.checksum` (it is unique, so an identical
+   * twin keeps its SHA-1). A photo not read yet, or whose own checksum has changed since, is left out.
+   */
+  async getFileContents(assetIds: string[]): Promise<Map<string, string>> {
+    if (assetIds.length === 0) return new Map();
+    const { rows } = await sql<{ id: string; content: string }>`
+      select a.id, encode(c.sha256, 'hex') || ':' || c."sizeInBytes" as content
+      from asset a join asset_checksum c on c."assetId" = a.id
+      where a.id = any(${assetIds}::uuid[]) and a.checksum in (c.sha1, c.sha256)
+    `.execute(this.db);
+    return new Map(rows.map(({ id, content }) => [id, content]));
+  }
   /** Read-only owner projection using the same eligibility predicates as getAll. */
   @GenerateSql({ params: [DummyValue.UUID, { excludeNsfw: true }] })
   getSyncGroups(userId: string, options: DuplicatePrivacyOptions = {}, groupId?: string | string[]) {

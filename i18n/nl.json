@@ -24944,6 +24944,7 @@
   "frameleaf_two_step_yours": "Jouw tweestapsverificatie",
   "frameleaf_universal_storage_description": "Frameleaf bewaart één kopie van elk bestand op de server, hoeveel bibliotheken het ook bevatten. Elke bibliotheek wordt nog steeds voor de volledige grootte gerekend. Een bestand dat geen enkele bibliotheek meer gebruikt, wacht in Bibliotheekonderhoud › Ongebruikte bestanden.",
   "frameleaf_universal_storage_title": "Eén bestand per foto",
+  "frameleaf_unused_already_held": "De bibliotheek van {owner} heeft {name} al, misschien in de prullenbak. Deze kopie blijft in Ongebruikte bestanden.",
   "frameleaf_unused_emptied": "{count, plural, one {# bestand is} other {# bestanden zijn}} van de schijf verwijderd, wat {size} oplevert.",
   "frameleaf_unused_emptied_kept": "{count, plural, one {# bestand is} other {# bestanden zijn}} van de schijf verwijderd, wat {size} oplevert. {kept, plural, one {# bestand kon} other {# bestanden konden}} niet worden verwijderd en {kept, plural, one {wacht} other {wachten}} nog.",
   "frameleaf_unused_empty": "Ongebruikte bestanden legen",

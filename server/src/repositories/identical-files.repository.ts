@@ -45,6 +45,23 @@ export type IdenticalFilesLibraryContent = IdenticalFilesContent & { ownerId: st
 const managed = sql<boolean>`a."libraryId" IS NULL AND NOT a."isExternal" AND NOT a."isOffline"
   AND a."deletedAt" IS NULL AND a.status = ${AssetStatus.Active}`;
 
+/** Why the newer photo `n` is not merged into the kept photo `k` automatically; null when it can be. */
+const mergeGuard = sql<IdenticalFilesMergeGuard | null>`CASE
+  WHEN n."isEdited" OR k."isEdited"
+    OR EXISTS (SELECT 1 FROM public.asset_develop_revision r WHERE r."assetId" IN (n.id, k.id))
+    OR EXISTS (SELECT 1 FROM public.asset_edit e WHERE e."assetId" IN (n.id, k.id)) THEN 'edited'
+  WHEN n."stackId" IS NOT NULL THEN 'stacked'
+  WHEN n."livePhotoVideoId" IS NOT NULL AND n."livePhotoVideoId" IS DISTINCT FROM k."livePhotoVideoId" THEN 'live-photo'
+  WHEN EXISTS (SELECT 1 FROM public.shared_link_asset s WHERE s."assetId" = n.id)
+    OR EXISTS (SELECT 1 FROM public.asset_user_share s WHERE s."assetId" = n.id) THEN 'shared'
+  WHEN EXISTS (SELECT 1 FROM public.asset_origin o WHERE o."assetId" = n.id) THEN 'partner-copy'
+  WHEN EXISTS (SELECT 1 FROM public.face_correction f WHERE f."assetId" = n.id AND f."undoneAt" IS NULL) THEN 'face-corrections'
+  WHEN EXISTS (SELECT 1 FROM public.asset_lock l WHERE l."assetId" = n.id)
+    <> EXISTS (SELECT 1 FROM public.asset_lock l WHERE l."assetId" = k.id) THEN 'locked'
+  WHEN EXISTS (SELECT 1 FROM public.duplicate_decision d WHERE d."undoneAt" IS NOT NULL
+    AND d."memberIds" @> jsonb_build_array(n.id::text, k.id::text)) THEN 'undone'
+  ELSE NULL END`;
+
 /**
  * FL-413: the identical-files engine's reads and writes. Identity is always the SHA-256 and size read
  * from disk by the scan (`asset_checksum`), never a checksum a client sent.
@@ -130,20 +147,34 @@ export class IdenticalFilesRepository {
   }
 
   /**
-   * FL-520: extra copies on the drive, from what the scan already recorded: for each content held in
-   * more than one file, every file but one, and the space they take. Reads no file. A file an encrypted
-   * Locked item reads is left out, as `getMembers` leaves it out: it is never merged, so frees nothing.
+   * FL-520: extra copies on the drive another check stores once, from what the scan already recorded: for
+   * each content held in more than one file, every file but one, and the space they take. Reads no file.
+   * Left out, as the check leaves them apart (FL-2090): a file an encrypted Locked item reads (`getMembers`),
+   * a photo whose link was undone, and a newer photo of one library that waits for a person (`mergeGuard`).
    */
   async countExtraCopies(): Promise<{ files: number; contents: number; bytes: number }> {
     const { rows } = await sql<{ files: number; contents: number; bytes: string }>`
+      WITH member AS (
+        SELECT a.id, a."originalPath", c.sha256, c."sizeInBytes",
+          first_value(a.id) OVER (PARTITION BY c.sha256, c."sizeInBytes" ORDER BY a."createdAt", a.id) AS oldest,
+          first_value(a.id) OVER (
+            PARTITION BY c.sha256, c."sizeInBytes", a."ownerId" ORDER BY a."createdAt", a.id) AS "ownersOldest"
+        FROM public.asset_checksum c JOIN public.asset a ON a.id = c."assetId"
+        WHERE ${managed} AND NOT ${holdsEncryptedOriginal('a')}
+      )
       SELECT coalesce(sum(g.copies - 1), 0)::int AS files, count(*)::int AS contents,
         coalesce(sum((g.copies - 1) * g.size), 0)::text AS bytes
       FROM (
-        SELECT c."sizeInBytes" AS size, count(DISTINCT a."originalPath") AS copies
-        FROM public.asset_checksum c JOIN public.asset a ON a.id = c."assetId"
-        WHERE ${managed} AND NOT ${holdsEncryptedOriginal('a')}
-        GROUP BY c.sha256, c."sizeInBytes"
-        HAVING count(DISTINCT a."originalPath") > 1
+        SELECT m."sizeInBytes" AS size, count(DISTINCT m."originalPath") AS copies
+        FROM member m
+        WHERE m.id = m.oldest OR CASE
+          WHEN m.id = m."ownersOldest" THEN NOT EXISTS (
+            SELECT 1 FROM public.identical_file_change u WHERE u."assetId" = m.id AND u."undoneAt" IS NOT NULL)
+          ELSE (SELECT ${mergeGuard} FROM public.asset n CROSS JOIN public.asset k
+            WHERE n.id = m.id AND k.id = m."ownersOldest") IS NULL
+        END
+        GROUP BY m.sha256, m."sizeInBytes"
+        HAVING count(DISTINCT m."originalPath") > 1
       ) g`.execute(this.db);
     return { files: rows[0].files, contents: rows[0].contents, bytes: Number(rows[0].bytes) };
   }
@@ -281,21 +312,7 @@ export class IdenticalFilesRepository {
       return guards;
     }
     const { rows } = await sql<{ id: string; guard: IdenticalFilesMergeGuard | null }>`
-      SELECT n.id, CASE
-        WHEN n."isEdited" OR k."isEdited"
-          OR EXISTS (SELECT 1 FROM public.asset_develop_revision r WHERE r."assetId" IN (n.id, k.id))
-          OR EXISTS (SELECT 1 FROM public.asset_edit e WHERE e."assetId" IN (n.id, k.id)) THEN 'edited'
-        WHEN n."stackId" IS NOT NULL THEN 'stacked'
-        WHEN n."livePhotoVideoId" IS NOT NULL AND n."livePhotoVideoId" IS DISTINCT FROM k."livePhotoVideoId" THEN 'live-photo'
-        WHEN EXISTS (SELECT 1 FROM public.shared_link_asset s WHERE s."assetId" = n.id)
-          OR EXISTS (SELECT 1 FROM public.asset_user_share s WHERE s."assetId" = n.id) THEN 'shared'
-        WHEN EXISTS (SELECT 1 FROM public.asset_origin o WHERE o."assetId" = n.id) THEN 'partner-copy'
-        WHEN EXISTS (SELECT 1 FROM public.face_correction f WHERE f."assetId" = n.id AND f."undoneAt" IS NULL) THEN 'face-corrections'
-        WHEN EXISTS (SELECT 1 FROM public.asset_lock l WHERE l."assetId" = n.id)
-          <> EXISTS (SELECT 1 FROM public.asset_lock l WHERE l."assetId" = k.id) THEN 'locked'
-        WHEN EXISTS (SELECT 1 FROM public.duplicate_decision d WHERE d."undoneAt" IS NOT NULL
-          AND d."memberIds" @> jsonb_build_array(n.id::text, k.id::text)) THEN 'undone'
-        ELSE NULL END AS guard
+      SELECT n.id, ${mergeGuard} AS guard
       FROM public.asset n CROSS JOIN public.asset k
       WHERE k.id = ${keptId}::uuid AND n.id = ANY(${newerIds}::uuid[])`.execute(this.db);
     for (const row of rows) {
@@ -456,6 +473,16 @@ export class IdenticalFilesRepository {
     }>`SELECT id, "assetId", "keptAssetId", "ownPath", checksum, "sizeInBytes", "trashEntryId", "undoneAt"
       FROM public.identical_file_change WHERE id = ${id}::uuid`.execute(this.db);
     return rows[0] ? { ...rows[0], sizeInBytes: Number(rows[0].sizeInBytes) } : undefined;
+  }
+
+  /** The link that put this entry in Unused files and was not undone, and whether its photo is in the Trash. */
+  async findUndoableChange(trashEntryId: string) {
+    const { rows } = await sql<{ id: string; assetId: string; trashed: boolean }>`
+      SELECT c.id, c."assetId", (a."deletedAt" IS NOT NULL OR a.status <> ${AssetStatus.Active}) AS trashed
+      FROM public.identical_file_change c JOIN public.asset a ON a.id = c."assetId"
+      WHERE c."trashEntryId" = ${trashEntryId}::uuid AND c."undoneAt" IS NULL
+      ORDER BY c.id DESC LIMIT 1`.execute(this.db);
+    return rows[0];
   }
 
   async listChanges(assetId: string) {

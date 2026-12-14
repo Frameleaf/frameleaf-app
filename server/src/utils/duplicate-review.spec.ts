@@ -78,9 +78,10 @@ describe('duplicate review rules', () => {
     });
 
     it('reads byte-identical files as copies, whatever times their files carry', () => {
-      const a = { ...rawImage('a', null), localDateTime: '2026-09-06T16:24:12.000Z', checksum: 'same' } as never;
-      const b = { ...rawImage('b', null), localDateTime: '2026-09-07T09:00:00.000Z', checksum: 'same' } as never;
-      expect(classifyDuplicateGroup([a, b])).toBe(DuplicateGroupKind.Duplicates);
+      const a = { ...rawImage('a', null), localDateTime: '2026-09-06T16:24:12.000Z' } as never;
+      const b = { ...rawImage('b', null), localDateTime: '2026-09-07T09:00:00.000Z' } as never;
+      expect(reviewKindOf([a, b])).toBe('look-alike');
+      expect(reviewKindOf([a, b], true)).toBe('copies');
     });
 
     it('never reads videos as a burst', () => {

@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { extname } from 'node:path';
 import type {
   PhysicalFileTrashEntry,
@@ -25,8 +25,9 @@ import {
   StorageFolder,
 } from 'src/enum.js';
 import { BaseService } from 'src/services/base.service.js';
+import { IdenticalFilesService } from 'src/services/identical-files.service.js';
 import { isAssetChecksumConstraint } from 'src/utils/database.js';
-import { moveFileWithin, storedCopyChecks } from 'src/utils/file-trash.js';
+import { libraryHoldsFile, moveFileWithin, storedCopyChecks } from 'src/utils/file-trash.js';
 import { getLockedOwnerId } from 'src/utils/locked.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 
@@ -41,6 +42,8 @@ const EMPTY_BATCH = 200;
 
 @Injectable()
 export class PhysicalFileTrashService extends BaseService {
+  @Inject(IdenticalFilesService) private identicalFiles!: IdenticalFilesService;
+
   @OnEvent({ name: 'AppBootstrap', workers: [FrameleafWorker.Microservices] })
   onBootstrap() {
     return this.recoverMoves();
@@ -92,8 +95,9 @@ export class PhysicalFileTrashService extends BaseService {
   }
 
   /**
-   * Re-imports a trashed original as a new asset in its last owner's library; metadata is read from the
-   * file again. Refused when that account is unknown or gone, and when its library already holds the
+   * Puts a trashed original back in its last owner's library. The spare copy of a merge between people that
+   * can still be undone goes back to its own photo, which that person never lost: the merge is undone
+   * (FL-2091). Anything else is re-imported as a new asset; metadata is read from the file again. Refused when that account is unknown or gone, and when its library already holds the
    * same content (the file then goes back to the trash).
    */
   async restore(auth: AuthDto, id: string): Promise<FileTrashRestoreResponseDto> {
@@ -106,6 +110,11 @@ export class PhysicalFileTrashService extends BaseService {
     const owner = await this.userRepository.get(entry.lastOwnerId, { withDeleted: false });
     if (!owner) {
       throw new BadRequestException('The account this file was last in no longer exists');
+    }
+
+    const mergedAssetId = await this.identicalFiles.restoreEntry(entry.id);
+    if (mergedAssetId) {
+      return { assetId: mergedAssetId };
     }
 
     const extension = extname(entry.originalFileName) || extname(entry.path);
@@ -186,7 +195,7 @@ export class PhysicalFileTrashService extends BaseService {
       }
     } catch (error) {
       if (isAssetChecksumConstraint(error)) {
-        throw new ConflictException('That library already holds this file');
+        throw libraryHoldsFile();
       }
       throw error;
     }

@@ -33,8 +33,14 @@ const DuplicateReviewAlbumsSchema = z
 
 const DuplicateReviewGroupSchema = z
   .object({
-    duplicateId: z.uuidv4().describe('Duplicate group ID'),
+    duplicateId: z.uuid().describe('Duplicate group ID'),
     assets: z.array(AssetResponseSchema).describe('The photos of the group this session may see'),
+    identical: z
+      .boolean()
+      .optional()
+      .describe(
+        'Every photo shown is the very same file: the same SHA-256 and size, read from disk. Left out otherwise (FL-2090)',
+      ),
     suggestedKeepAssetIds: z
       .array(z.uuidv4())
       .describe('The suggested keeper, from format preference, file size and metadata. Never set for a burst'),
@@ -66,7 +72,7 @@ const DuplicateReviewGroupSchema = z
 const DuplicateDecisionGroupSchema = z
   .object({
     decisionId: z.uuidv7(),
-    duplicateId: z.uuidv4(),
+    duplicateId: z.uuid(),
     decision: DuplicateDecisionKindSchema,
     memberIds: z.array(z.uuidv4()),
     keepAssetIds: z.array(z.uuidv4()),
@@ -91,7 +97,7 @@ const DuplicateDecisionBatchSchema = z
 
 const DuplicateActiveGroupSchema = z
   .object({
-    duplicateId: z.uuidv4(),
+    duplicateId: z.uuid(),
     memberIds: z.array(z.uuidv4()),
   })
   .meta({ id: 'DuplicateActiveGroupDto' });

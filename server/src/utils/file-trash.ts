@@ -1,3 +1,4 @@
+import { ConflictException } from '@nestjs/common';
 import { dirname } from 'node:path';
 import type { CryptoRepository } from 'src/repositories/crypto.repository.js';
 import type { StorageRepository } from 'src/repositories/storage.repository.js';
@@ -12,6 +13,10 @@ export const moveFileWithin = async (storage: StorageRepository, from: string, t
   storage.mkdirSync(dirname(to));
   await retainFile(from, to);
 };
+
+/** Restore from Unused files refused: the library (its Trash included) already holds the file. */
+export const libraryHoldsFile = () =>
+  new ConflictException({ message: 'That library already holds this file', code: 'library_holds_file' });
 
 /** What identifies a file on disk without reading it: the same file, unchanged, keeps the same key. */
 export const fileIdentity = async (

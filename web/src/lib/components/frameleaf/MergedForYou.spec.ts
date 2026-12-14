@@ -1,8 +1,8 @@
 import { getAssetInfo, getRecentIdenticalFileChanges, undoIdenticalFileChange } from '@frameleaf/sdk';
-import { fireEvent, render, screen, within } from '@testing-library/svelte';
+import { toastManager } from '@frameleaf/ui';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import MergedForYou from '$lib/components/frameleaf/MergedForYou.svelte';
-import { isIdenticalGroup } from '$lib/frameleaf/duplicate-review';
 import { mergedRows } from '$lib/frameleaf/merged-for-you';
 import en from '../../../../../i18n/en.json';
 
@@ -92,10 +92,16 @@ describe('Merged for you (FL-416)', () => {
     expect(screen.queryByRole('region', { name: en.frameleaf_merged_title })).toBeNull();
   });
 
-  it('tells identical files from look-alikes by their checksum', () => {
-    const asset = (checksum: string) => ({ checksum }) as never;
-    expect(isIdenticalGroup({ kind: 'duplicates', assets: [asset('a'), asset('a')] } as never)).toBe(true);
-    expect(isIdenticalGroup({ kind: 'duplicates', assets: [asset('a'), asset('b')] } as never)).toBe(false);
-    expect(isIdenticalGroup({ kind: 'burst', assets: [asset('a'), asset('a')] } as never)).toBe(false);
+  it('says so when an undo is refused, and keeps the row as it was (FL-2089)', async () => {
+    const toast = vi.spyOn(toastManager, 'danger').mockReturnValue(undefined as never);
+    vi.mocked(getRecentIdenticalFileChanges).mockResolvedValue([]);
+    render(MergedForYou, {
+      recent: [merge('auto', true)],
+      onUndoMerge: vi.fn().mockRejectedValue(new Error('400')),
+    });
+
+    await fireEvent.click(await screen.findByRole('button', { name: en.frameleaf_merged_undo }));
+    await waitFor(() => expect(toast).toHaveBeenCalledWith(en.frameleaf_merged_undo_failed));
+    expect(screen.getByRole('button', { name: en.frameleaf_merged_undo })).toBeEnabled();
   });
 });

@@ -24940,6 +24940,7 @@
   "frameleaf_two_step_yours": "Din tvåstegsinloggning",
   "frameleaf_universal_storage_description": "Frameleaf behåller en kopia av varje fil på servern, oavsett hur många bibliotek som innehåller den. Varje bibliotek debiteras ändå hela storleken. En fil som inget bibliotek använder längre väntar i Biblioteksvård › Oanvända filer.",
   "frameleaf_universal_storage_title": "En fil per bild",
+  "frameleaf_unused_already_held": "{owner}s bibliotek har redan {name}, eller har den i papperskorgen. Den här kopian blir kvar i Oanvända filer.",
   "frameleaf_unused_emptied": "{count, plural, one {# fil raderades} other {# filer raderades}} från disken och gav tillbaka {size}.",
   "frameleaf_unused_emptied_kept": "{count, plural, one {# fil raderades} other {# filer raderades}} från disken och gav tillbaka {size}. {kept, plural, one {# fil kunde inte raderas och väntar} other {# filer kunde inte raderas och väntar}} fortfarande.",
   "frameleaf_unused_empty": "Töm Oanvända filer",
