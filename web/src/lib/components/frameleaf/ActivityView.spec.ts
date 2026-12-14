@@ -674,7 +674,8 @@ describe('Frameleaf Activity page', () => {
       expect(within(rows[1]).getByText('Technical details')).toBeInTheDocument();
       expect(within(rows[1]).getByText(/The server’s tasks: Face detection, /)).toBeInTheDocument();
       // One sentence at the top, with Pause all and the settings.
-      expect(screen.getByRole('heading', { name: 'Working through 82 items' })).toBeInTheDocument();
+      // FL-2108: the 52 a pause holds are not being worked through
+      expect(screen.getByRole('heading', { name: 'Working through 30 items' })).toBeInTheDocument();
       expect(screen.getByRole('link', { name: 'Background work settings' })).toHaveAttribute(
         'href',
         expect.stringContaining('area=processing'),

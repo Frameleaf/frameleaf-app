@@ -3,7 +3,7 @@
  * facts the server already keeps and says how the check came out and what, if anything, to list.
  * `AttentionService` reads the facts; nothing here touches a repository.
  */
-import type { QueueName } from 'src/enum.js';
+import { QueueName } from 'src/enum.js';
 import type { JobCounts, VersionCheckMetadata } from 'src/types.js';
 import {
   ATTENTION_BACKUP_PLACES,
