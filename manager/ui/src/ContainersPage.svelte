@@ -65,6 +65,7 @@
     adding = $state(false),
     picking = $state(false),
     reviewing = $state(false),
+    leaving = $state<'storage' | 'updates' | 'settings' | null>(null),
     text = $state<string | null>(null),
     dismissed = $state<ContainerId[]>([]),
     query = $state(''),
@@ -111,7 +112,7 @@
   const PAGE_NAMES = { storage: 'Storage', updates: 'Updates', settings: 'Manager settings' } as const;
   function change(target: ManagedChange, value: string) {
     if (!target) return;
-    if ('page' in target) return openPage(target.page);
+    if ('page' in target) return leaveFor(target.page);
     if (!current.environment.some(([n]) => n === target.override)) setEnv([...current.environment, [target.override, value]]);
   }
   const count = (id: ContainerId) => effectiveEnvironment(draft[id]).length + draft[id].mounts.length + (draft[id].memory ? 1 : 0) + (draft[id].cpus ? 1 : 0);
@@ -171,7 +172,9 @@
   function leaveFor(page: 'storage' | 'updates' | 'settings') {
     adding = false;
     query = customName = customValue = '';
-    openPage(page);
+    // Leaving the page drops the draft, so ask first.
+    if (diff.list.length || (text !== null && text !== toText(current))) leaving = page;
+    else openPage(page);
   }
   const custom = $derived(customName ? nameStatus(customName, tab) : null);
   const customBlocked = $derived(!customName || ['invalid', 'reserved', 'elsewhere'].includes(custom!.status) || current.environment.some(([n]) => n === customName));
@@ -505,6 +508,19 @@
     <div class="modal-footer">
       <button class="button quiet" onclick={() => navigator.clipboard?.writeText(JSON.stringify(stack?.[tab] ?? {}, null, 2))}>Copy</button>
       <button class="button primary" onclick={() => (composeOpen = false)}>Done</button>
+    </div>
+  </dialog>
+{/if}
+
+{#if leaving}
+  <dialog use:modal aria-labelledby="cs-leave-title" oncancel={(e) => { e.preventDefault(); leaving = null; }}>
+    <div class="modal-body">
+      <h2 id="cs-leave-title">Leave without saving?</h2>
+      <p>Your changes to the container settings will be lost.</p>
+    </div>
+    <div class="modal-footer">
+      <button class="button quiet" onclick={() => (leaving = null)}>Keep editing</button>
+      <button class="button primary" onclick={() => openPage(leaving!)}>Open {PAGE_NAMES[leaving]}</button>
     </div>
   </dialog>
 {/if}

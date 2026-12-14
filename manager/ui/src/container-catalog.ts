@@ -174,8 +174,8 @@ export function valueIssue(name: string, value: string, environment: [string, st
     if (!/^\d+(\.\d+)?$/.test(value)) return 'A number.';
     const shown = Number(value) / (entry.unit ?? 1);
     if (shown < entry.min! || shown > entry.max!) return `Between ${entry.min} and ${entry.max}${entry.suffix ? ` ${entry.suffix}` : ''}.`;
-    // The server refuses to start on a fraction in most of these.
-    if (!Number.isInteger(Number(value))) return 'A whole number.';
+    // Only the shutdown times may be fractions; the server or machine learning refuses one elsewhere.
+    if (!name.startsWith('FRAMELEAF_SHUTDOWN_') && !Number.isInteger(Number(value))) return 'A whole number.';
   }
   if (name === 'FRAMELEAF_SHUTDOWN_GRACE_SECONDS' || name === 'FRAMELEAF_SHUTDOWN_DEADLINE_SECONDS') {
     const seconds = (other: string) => Number(other === name ? value : (environment.find(([n]) => n === other)?.[1] ?? BY_NAME.get(other)!.default));
@@ -188,10 +188,13 @@ export function valueIssue(name: string, value: string, environment: [string, st
   }
   if (name === 'FRAMELEAF_LOCAL_URL' && !(/^https?:\/\/[^\s/]/.test(value) && URL.canParse(value))) return 'An address such as http://192.168.1.10:2283.';
   if (name === 'FRAMELEAF_RECOVERY_ROOTS') {
-    // Each one is /path or Label=/path.
-    const roots = value.split(';').filter((root) => root.trim()).map((root) => root.slice(root.indexOf('=') + 1).trim());
+    const roots = value.split(/[;\n]/).filter((root) => root.trim()).map((root) => root.slice(root.indexOf('=') + 1).trim());
     if (roots.some((root) => /,\s*\//.test(root))) return 'Separate folders with a semicolon (;).';
     if (roots.some((root) => !root.startsWith('/'))) return 'Folders inside the container, such as /old-library.';
+    const paths = roots.map((root) => rootPath(root, ';'));
+    if (paths.includes('/')) return 'A folder, not the whole container (/).';
+    const twice = paths.find((path, i) => paths.indexOf(path) !== i);
+    if (twice) return `${twice} is listed twice.`;
   } else if (entry.type === 'folders' && value && value.split(',').some((path) => !path.trim().startsWith('/'))) return 'Folders inside the container, such as /imports/takeout.';
   return null;
 }
@@ -221,6 +224,16 @@ export function mountIssue({ source, target }: { source: string; target: string 
 
 /** A folder's purpose that Frameleaf needs telling about: the variable it joins and that variable's separator. */
 export const PURPOSE_VARIABLE: Partial<Record<Purpose, [string, string]>> = { imports: ['FRAMELEAF_IMPORT_ROOTS', ','], recovery: ['FRAMELEAF_RECOVERY_ROOTS', ';'] };
+const labelled = (entry: string, separator: string) => separator === ';' && entry.includes('=');
+/** The folder an entry names, as the server compares them. A recovery folder can be Label=/path. */
+function rootPath(entry: string, separator: string) {
+  const parts: string[] = [];
+  for (const part of (labelled(entry, separator) ? entry.slice(entry.indexOf('=') + 1) : entry).trim().split('/')) {
+    if (part === '..') parts.pop();
+    else if (part && part !== '.') parts.push(part);
+  }
+  return `/${parts.join('/')}`;
+}
 export const PURPOSES: Record<Purpose, string> = { library: 'Show in the library', imports: 'Imports', recovery: 'Recovering missing files', other: 'Something else' };
 
 /** Stored settings → what the page edits. A folder listed in an import or recovery variable gets that purpose. */
@@ -228,17 +241,17 @@ export function fromApi(override: ApiOverride | undefined): Draft {
   const env = Object.entries(override?.environment ?? {}) as [string, string][];
   const mounts: Mount[] = (override?.mounts ?? []).map((m) => {
     const purpose = (Object.entries(PURPOSE_VARIABLE) as [Purpose, [string, string]][]).find(([, [variable, sep]]) =>
-      (override?.environment?.[variable] ?? '').split(sep).includes(m.target),
+      (override?.environment?.[variable] ?? '').split(sep).some((entry) => entry.trim() && rootPath(entry, sep) === rootPath(m.target, sep)),
     )?.[0];
     return { ...m, purpose: purpose ?? 'library' };
   });
-  // The folder-derived part of a roots variable is shown on the folder, not typed in the variable.
+  // The folder-derived part of a roots variable is shown on the folder, not typed in the variable. A label stays typed.
   const environment = env
     .map(([name, value]): [string, string] => {
       const purpose = (Object.entries(PURPOSE_VARIABLE) as [Purpose, [string, string]][]).find(([, [variable]]) => variable === name);
       if (!purpose) return [name, value];
       const [p, [, sep]] = purpose;
-      return [name, value.split(sep).filter((path) => path && !mounts.some((m) => m.purpose === p && m.target === path)).join(sep)];
+      return [name, value.split(sep).filter((entry) => entry && (labelled(entry, sep) || !mounts.some((m) => m.purpose === p && rootPath(m.target, sep) === rootPath(entry, sep)))).join(sep)];
     })
     .filter(([name, value]) => value !== '' || !Object.values(PURPOSE_VARIABLE).some(([variable]) => variable === name));
   return { environment, mounts, memory: override?.memory ?? '', cpus: override?.cpus ? String(override.cpus) : '' };
@@ -251,7 +264,9 @@ export function effectiveEnvironment(draft: Draft): [string, string][] {
     const targets = draft.mounts.filter((m) => m.purpose === purpose).map((m) => m.target);
     if (!targets.length) continue;
     const own = environment.find(([name]) => name === variable)?.[1];
-    const roots = [...new Set([...(own ? own.split(separator) : []), ...targets])].join(separator);
+    const typed = own ? own.split(separator).filter((entry) => entry.trim()) : [];
+    const paths = typed.map((entry) => rootPath(entry, separator));
+    const roots = [...new Set([...typed, ...targets.filter((target) => !paths.includes(rootPath(target, separator)))])].join(separator);
     environment = [...environment.filter(([name]) => name !== variable), [variable, roots]];
   }
   return environment;

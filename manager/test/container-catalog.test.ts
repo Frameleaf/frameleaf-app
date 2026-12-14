@@ -2,8 +2,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
-import { CATALOG, catalogEntry, nameStatus, valueIssue } from '../ui/src/container-catalog.js';
+import { CATALOG, catalogEntry, effectiveEnvironment, fromApi, nameStatus, toApi, valueIssue } from '../ui/src/container-catalog.js';
 import { JOB_CAPACITY_LIMIT } from '../../server/src/queue/configuration.js';
+import { parseRecoveryRoots } from '../../server/src/utils/media-health-roots.js';
 import { DEFAULT_SHUTDOWN_DEADLINE_SECONDS, DEFAULT_SHUTDOWN_GRACE_SECONDS } from '../../server/src/utils/shutdown.js';
 
 test('Jobs at once stops at the server’s job capacity limit, with a plain message', () => {
@@ -67,6 +68,7 @@ test('values that stop the server from starting are refused', () => {
   assert.match(valueIssue(grace, '30')!, /Raise that first/);
   assert.equal(valueIssue(grace, '30', [[deadline, '40']]), null);
   assert.match(valueIssue(deadline, '20', [[grace, '30']])!, /which is 30 seconds/);
+  assert.equal(valueIssue(grace, '5.5'), null);
   assert.equal(valueIssue('FRAMELEAF_JOB_CAPACITY', '2.5'), 'A whole number.');
   assert.match(valueIssue('FRAMELEAF_LOCAL_URL', '')!, /An address/);
   assert.equal(valueIssue('FRAMELEAF_LOCAL_URL', 'http://192.168.1.10:2283'), null);
@@ -77,4 +79,21 @@ test('recovery folders take labels and semicolons, as the server reads them', ()
   assert.equal(valueIssue(name, 'Old drive=/old;/second'), null);
   assert.match(valueIssue(name, '/old,/second')!, /semicolon/);
   assert.match(valueIssue(name, 'Old=relative')!, /inside the container/);
+  for (const value of ['Root=/', '/old/..', 'First=/old;Second=/old/.', '/old;/old/']) {
+    assert.throws(() => parseRecoveryRoots(value), value);
+    assert.ok(valueIssue(name, value), value);
+  }
+});
+
+test('a labelled recovery folder that is also a shared folder is listed once and keeps its label', () => {
+  const name = 'FRAMELEAF_RECOVERY_ROOTS';
+  const mount = { source: '/mnt/old', target: '/old', readOnly: true };
+  const draft = fromApi({ environment: { [name]: 'Old=/old;/other' }, mounts: [mount] });
+  assert.equal(draft.mounts[0].purpose, 'recovery');
+  assert.deepEqual(effectiveEnvironment(draft), [[name, 'Old=/old;/other']]);
+  assert.deepEqual(fromApi(toApi(draft)), draft);
+  // An unlabelled one is shown on the folder only, and comes back when saved.
+  const plain = fromApi({ environment: { [name]: '/old' }, mounts: [mount] });
+  assert.deepEqual(plain.environment, []);
+  assert.deepEqual(effectiveEnvironment(plain), [[name, '/old']]);
 });
