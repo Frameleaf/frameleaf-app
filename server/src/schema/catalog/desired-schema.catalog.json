@@ -43311,489 +43311,6 @@
       "synchronize": true
     },
     {
-      "name": "asset_develop_revision",
-      "columns": [
-        {
-          "type": "uuid",
-          "primary": false,
-          "name": "assetId",
-          "tableName": "asset_develop_revision",
-          "nullable": false,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "integer",
-          "primary": false,
-          "name": "attempts",
-          "tableName": "asset_develop_revision",
-          "nullable": false,
-          "isArray": false,
-          "numericPrecision": 32,
-          "numericScale": 0,
-          "default": "0",
-          "synchronize": true
-        },
-        {
-          "type": "boolean",
-          "primary": false,
-          "name": "cancelRequested",
-          "tableName": "asset_develop_revision",
-          "nullable": false,
-          "isArray": false,
-          "default": "false",
-          "synchronize": true
-        },
-        {
-          "type": "timestamp with time zone",
-          "primary": false,
-          "name": "createdAt",
-          "tableName": "asset_develop_revision",
-          "nullable": false,
-          "isArray": false,
-          "default": "now()",
-          "synchronize": true
-        },
-        {
-          "type": "text",
-          "primary": false,
-          "name": "error",
-          "tableName": "asset_develop_revision",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "uuid",
-          "primary": false,
-          "name": "exportId",
-          "tableName": "asset_develop_revision",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "text",
-          "primary": false,
-          "name": "fileName",
-          "tableName": "asset_develop_revision",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "integer",
-          "primary": false,
-          "name": "height",
-          "tableName": "asset_develop_revision",
-          "nullable": true,
-          "isArray": false,
-          "numericPrecision": 32,
-          "numericScale": 0,
-          "synchronize": true
-        },
-        {
-          "type": "uuid",
-          "primary": false,
-          "name": "id",
-          "tableName": "asset_develop_revision",
-          "nullable": false,
-          "isArray": false,
-          "default": "gen_random_uuid()",
-          "synchronize": true
-        },
-        {
-          "type": "boolean",
-          "primary": false,
-          "name": "isCurrent",
-          "tableName": "asset_develop_revision",
-          "nullable": false,
-          "isArray": false,
-          "default": "false",
-          "synchronize": true
-        },
-        {
-          "type": "text",
-          "primary": false,
-          "name": "kind",
-          "tableName": "asset_develop_revision",
-          "nullable": false,
-          "isArray": false,
-          "default": "'recipe'::text",
-          "synchronize": true
-        },
-        {
-          "type": "text",
-          "primary": false,
-          "name": "label",
-          "tableName": "asset_develop_revision",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "text",
-          "primary": false,
-          "name": "masterPath",
-          "tableName": "asset_develop_revision",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "uuid",
-          "primary": false,
-          "name": "ownerId",
-          "tableName": "asset_develop_revision",
-          "nullable": false,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "text",
-          "primary": false,
-          "name": "previewPath",
-          "tableName": "asset_develop_revision",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "integer",
-          "primary": false,
-          "name": "progress",
-          "tableName": "asset_develop_revision",
-          "nullable": false,
-          "isArray": false,
-          "numericPrecision": 32,
-          "numericScale": 0,
-          "default": "0",
-          "synchronize": true
-        },
-        {
-          "type": "jsonb",
-          "primary": false,
-          "name": "recipe",
-          "tableName": "asset_develop_revision",
-          "nullable": false,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "integer",
-          "primary": false,
-          "name": "recipeVersion",
-          "tableName": "asset_develop_revision",
-          "nullable": false,
-          "isArray": false,
-          "numericPrecision": 32,
-          "numericScale": 0,
-          "default": "1",
-          "synchronize": true
-        },
-        {
-          "type": "timestamp with time zone",
-          "primary": false,
-          "name": "renderedAt",
-          "tableName": "asset_develop_revision",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "text",
-          "primary": false,
-          "name": "rendererVersion",
-          "tableName": "asset_develop_revision",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "bytea",
-          "primary": false,
-          "name": "renditionChecksum",
-          "tableName": "asset_develop_revision",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "integer",
-          "primary": false,
-          "name": "revision",
-          "tableName": "asset_develop_revision",
-          "nullable": false,
-          "isArray": false,
-          "numericPrecision": 32,
-          "numericScale": 0,
-          "synchronize": true
-        },
-        {
-          "type": "text",
-          "primary": false,
-          "name": "software",
-          "tableName": "asset_develop_revision",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "bytea",
-          "primary": false,
-          "name": "sourceChecksum",
-          "tableName": "asset_develop_revision",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "text",
-          "primary": false,
-          "name": "status",
-          "tableName": "asset_develop_revision",
-          "nullable": false,
-          "isArray": false,
-          "default": "'saved'::text",
-          "synchronize": true
-        },
-        {
-          "type": "timestamp with time zone",
-          "primary": false,
-          "name": "updatedAt",
-          "tableName": "asset_develop_revision",
-          "nullable": false,
-          "isArray": false,
-          "default": "now()",
-          "synchronize": true
-        },
-        {
-          "type": "integer",
-          "primary": false,
-          "name": "width",
-          "tableName": "asset_develop_revision",
-          "nullable": true,
-          "isArray": false,
-          "numericPrecision": 32,
-          "numericScale": 0,
-          "synchronize": true
-        },
-        {
-          "type": "text",
-          "primary": false,
-          "name": "hdrMasterPath",
-          "tableName": "asset_develop_revision",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "text",
-          "primary": false,
-          "name": "hdrPreviewPath",
-          "tableName": "asset_develop_revision",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "bytea",
-          "primary": false,
-          "name": "hdrRenditionChecksum",
-          "tableName": "asset_develop_revision",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "uuid",
-          "primary": false,
-          "name": "sourceAssetId",
-          "tableName": "asset_develop_revision",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "bigint",
-          "primary": false,
-          "name": "batchChargedBytes",
-          "tableName": "asset_develop_revision",
-          "nullable": false,
-          "isArray": false,
-          "numericPrecision": 64,
-          "numericScale": 0,
-          "default": "0",
-          "synchronize": true
-        },
-        {
-          "type": "uuid",
-          "primary": false,
-          "name": "styleBatchId",
-          "tableName": "asset_develop_revision",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        }
-      ],
-      "indexes": [
-        {
-          "name": "asset_develop_revision_asset_idx",
-          "definition": "CREATE INDEX asset_develop_revision_asset_idx ON public.asset_develop_revision USING btree (\"assetId\", revision DESC)",
-          "tableName": "asset_develop_revision",
-          "columnNames": [
-            "assetId",
-            "revision"
-          ],
-          "using": "btree",
-          "unique": false,
-          "synchronize": true
-        },
-        {
-          "name": "asset_develop_revision_owner_idx",
-          "definition": "CREATE INDEX asset_develop_revision_owner_idx ON public.asset_develop_revision USING btree (\"ownerId\")",
-          "tableName": "asset_develop_revision",
-          "columnNames": [
-            "ownerId"
-          ],
-          "using": "btree",
-          "unique": false,
-          "synchronize": true
-        },
-        {
-          "name": "asset_develop_revision_style_batch_idx",
-          "definition": "CREATE UNIQUE INDEX asset_develop_revision_style_batch_idx ON public.asset_develop_revision USING btree (\"ownerId\", \"styleBatchId\", \"assetId\") WHERE (\"styleBatchId\" IS NOT NULL)",
-          "tableName": "asset_develop_revision",
-          "columnNames": [
-            "ownerId",
-            "styleBatchId",
-            "assetId"
-          ],
-          "using": "btree",
-          "where": "(\"styleBatchId\" IS NOT NULL)",
-          "unique": true,
-          "synchronize": true
-        },
-        {
-          "name": "asset_develop_revision_current_idx",
-          "definition": "CREATE UNIQUE INDEX asset_develop_revision_current_idx ON public.asset_develop_revision USING btree (\"assetId\") WHERE \"isCurrent\"",
-          "tableName": "asset_develop_revision",
-          "columnNames": [
-            "assetId"
-          ],
-          "using": "btree",
-          "where": "\"isCurrent\"",
-          "unique": true,
-          "synchronize": true
-        }
-      ],
-      "triggers": [],
-      "constraints": [
-        {
-          "type": "check",
-          "name": "asset_develop_revision_attempts_check",
-          "definition": "CHECK ((attempts >= 0))",
-          "tableName": "asset_develop_revision",
-          "expression": "((attempts >= 0))",
-          "synchronize": true
-        },
-        {
-          "type": "check",
-          "name": "asset_develop_revision_fileName_check",
-          "definition": "CHECK (((\"fileName\" IS NULL) OR ((length(\"fileName\") >= 1) AND (length(\"fileName\") <= 255))))",
-          "tableName": "asset_develop_revision",
-          "expression": "(((\"fileName\" IS NULL) OR ((length(\"fileName\") >= 1) AND (length(\"fileName\") <= 255))))",
-          "synchronize": true
-        },
-        {
-          "type": "check",
-          "name": "asset_develop_revision_hdr_set_check",
-          "definition": "CHECK ((((\"hdrMasterPath\" IS NULL) AND (\"hdrPreviewPath\" IS NULL) AND (\"hdrRenditionChecksum\" IS NULL)) OR ((\"hdrMasterPath\" IS NOT NULL) AND (\"hdrPreviewPath\" IS NOT NULL) AND (\"hdrRenditionChecksum\" IS NOT NULL) AND (octet_length(\"hdrRenditionChecksum\") = 32))))",
-          "tableName": "asset_develop_revision",
-          "expression": "((((\"hdrMasterPath\" IS NULL) AND (\"hdrPreviewPath\" IS NULL) AND (\"hdrRenditionChecksum\" IS NULL)) OR ((\"hdrMasterPath\" IS NOT NULL) AND (\"hdrPreviewPath\" IS NOT NULL) AND (\"hdrRenditionChecksum\" IS NOT NULL) AND (octet_length(\"hdrRenditionChecksum\") = 32))))",
-          "synchronize": true
-        },
-        {
-          "type": "check",
-          "name": "asset_develop_revision_kind_check",
-          "definition": "CHECK ((kind = ANY (ARRAY['recipe'::text, 'external'::text])))",
-          "tableName": "asset_develop_revision",
-          "expression": "((kind = ANY (ARRAY['recipe'::text, 'external'::text])))",
-          "synchronize": true
-        },
-        {
-          "type": "check",
-          "name": "asset_develop_revision_label_check",
-          "definition": "CHECK (((label IS NULL) OR ((length(label) >= 1) AND (length(label) <= 120))))",
-          "tableName": "asset_develop_revision",
-          "expression": "(((label IS NULL) OR ((length(label) >= 1) AND (length(label) <= 120))))",
-          "synchronize": true
-        },
-        {
-          "type": "check",
-          "name": "asset_develop_revision_progress_check",
-          "definition": "CHECK (((progress >= 0) AND (progress <= 100)))",
-          "tableName": "asset_develop_revision",
-          "expression": "(((progress >= 0) AND (progress <= 100)))",
-          "synchronize": true
-        },
-        {
-          "type": "check",
-          "name": "asset_develop_revision_recipe_check",
-          "definition": "CHECK ((jsonb_typeof(recipe) = 'object'::text))",
-          "tableName": "asset_develop_revision",
-          "expression": "((jsonb_typeof(recipe) = 'object'::text))",
-          "synchronize": true
-        },
-        {
-          "type": "check",
-          "name": "asset_develop_revision_revision_check",
-          "definition": "CHECK ((revision >= 1))",
-          "tableName": "asset_develop_revision",
-          "expression": "((revision >= 1))",
-          "synchronize": true
-        },
-        {
-          "type": "check",
-          "name": "asset_develop_revision_software_check",
-          "definition": "CHECK (((software IS NULL) OR ((length(software) >= 1) AND (length(software) <= 120))))",
-          "tableName": "asset_develop_revision",
-          "expression": "(((software IS NULL) OR ((length(software) >= 1) AND (length(software) <= 120))))",
-          "synchronize": true
-        },
-        {
-          "type": "check",
-          "name": "asset_develop_revision_status_check",
-          "definition": "CHECK ((status = ANY (ARRAY['saved'::text, 'queued'::text, 'rendering'::text, 'rendered'::text, 'failed'::text, 'cancelled'::text])))",
-          "tableName": "asset_develop_revision",
-          "expression": "((status = ANY (ARRAY['saved'::text, 'queued'::text, 'rendering'::text, 'rendered'::text, 'failed'::text, 'cancelled'::text])))",
-          "synchronize": true
-        },
-        {
-          "type": "unique",
-          "name": "asset_develop_revision_assetId_revision_key",
-          "definition": "UNIQUE (\"assetId\", revision)",
-          "tableName": "asset_develop_revision",
-          "columnNames": [
-            "assetId",
-            "revision"
-          ],
-          "synchronize": true
-        },
-        {
-          "type": "primary-key",
-          "name": "asset_develop_revision_pkey",
-          "definition": "PRIMARY KEY (id)",
-          "tableName": "asset_develop_revision",
-          "columnNames": [
-            "id"
-          ],
-          "synchronize": true
-        }
-      ],
-      "synchronize": true
-    },
-    {
       "name": "found_file",
       "columns": [
         {
@@ -66763,6 +66280,507 @@
           "tableName": "asset_backup_deletion",
           "columnNames": [
             "assetId"
+          ],
+          "synchronize": true
+        }
+      ],
+      "synchronize": true
+    },
+    {
+      "name": "asset_develop_revision",
+      "columns": [
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "assetId",
+          "tableName": "asset_develop_revision",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "integer",
+          "primary": false,
+          "name": "attempts",
+          "tableName": "asset_develop_revision",
+          "nullable": false,
+          "isArray": false,
+          "numericPrecision": 32,
+          "numericScale": 0,
+          "default": "0",
+          "synchronize": true
+        },
+        {
+          "type": "boolean",
+          "primary": false,
+          "name": "cancelRequested",
+          "tableName": "asset_develop_revision",
+          "nullable": false,
+          "isArray": false,
+          "default": "false",
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "createdAt",
+          "tableName": "asset_develop_revision",
+          "nullable": false,
+          "isArray": false,
+          "default": "now()",
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "error",
+          "tableName": "asset_develop_revision",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "exportId",
+          "tableName": "asset_develop_revision",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "fileName",
+          "tableName": "asset_develop_revision",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "integer",
+          "primary": false,
+          "name": "height",
+          "tableName": "asset_develop_revision",
+          "nullable": true,
+          "isArray": false,
+          "numericPrecision": 32,
+          "numericScale": 0,
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "id",
+          "tableName": "asset_develop_revision",
+          "nullable": false,
+          "isArray": false,
+          "default": "gen_random_uuid()",
+          "synchronize": true
+        },
+        {
+          "type": "boolean",
+          "primary": false,
+          "name": "isCurrent",
+          "tableName": "asset_develop_revision",
+          "nullable": false,
+          "isArray": false,
+          "default": "false",
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "kind",
+          "tableName": "asset_develop_revision",
+          "nullable": false,
+          "isArray": false,
+          "default": "'recipe'::text",
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "label",
+          "tableName": "asset_develop_revision",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "masterPath",
+          "tableName": "asset_develop_revision",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "ownerId",
+          "tableName": "asset_develop_revision",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "previewPath",
+          "tableName": "asset_develop_revision",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "integer",
+          "primary": false,
+          "name": "progress",
+          "tableName": "asset_develop_revision",
+          "nullable": false,
+          "isArray": false,
+          "numericPrecision": 32,
+          "numericScale": 0,
+          "default": "0",
+          "synchronize": true
+        },
+        {
+          "type": "jsonb",
+          "primary": false,
+          "name": "recipe",
+          "tableName": "asset_develop_revision",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "integer",
+          "primary": false,
+          "name": "recipeVersion",
+          "tableName": "asset_develop_revision",
+          "nullable": false,
+          "isArray": false,
+          "numericPrecision": 32,
+          "numericScale": 0,
+          "default": "1",
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "renderedAt",
+          "tableName": "asset_develop_revision",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "rendererVersion",
+          "tableName": "asset_develop_revision",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "bytea",
+          "primary": false,
+          "name": "renditionChecksum",
+          "tableName": "asset_develop_revision",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "integer",
+          "primary": false,
+          "name": "revision",
+          "tableName": "asset_develop_revision",
+          "nullable": false,
+          "isArray": false,
+          "numericPrecision": 32,
+          "numericScale": 0,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "software",
+          "tableName": "asset_develop_revision",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "bytea",
+          "primary": false,
+          "name": "sourceChecksum",
+          "tableName": "asset_develop_revision",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "status",
+          "tableName": "asset_develop_revision",
+          "nullable": false,
+          "isArray": false,
+          "default": "'saved'::text",
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "updatedAt",
+          "tableName": "asset_develop_revision",
+          "nullable": false,
+          "isArray": false,
+          "default": "now()",
+          "synchronize": true
+        },
+        {
+          "type": "integer",
+          "primary": false,
+          "name": "width",
+          "tableName": "asset_develop_revision",
+          "nullable": true,
+          "isArray": false,
+          "numericPrecision": 32,
+          "numericScale": 0,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "hdrMasterPath",
+          "tableName": "asset_develop_revision",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "hdrPreviewPath",
+          "tableName": "asset_develop_revision",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "bytea",
+          "primary": false,
+          "name": "hdrRenditionChecksum",
+          "tableName": "asset_develop_revision",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "sourceAssetId",
+          "tableName": "asset_develop_revision",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "bigint",
+          "primary": false,
+          "name": "batchChargedBytes",
+          "tableName": "asset_develop_revision",
+          "nullable": false,
+          "isArray": false,
+          "numericPrecision": 64,
+          "numericScale": 0,
+          "default": "0",
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "styleBatchId",
+          "tableName": "asset_develop_revision",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "bytea",
+          "primary": false,
+          "name": "thumbhash",
+          "tableName": "asset_develop_revision",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "thumbnailPath",
+          "tableName": "asset_develop_revision",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        }
+      ],
+      "indexes": [
+        {
+          "name": "asset_develop_revision_asset_idx",
+          "definition": "CREATE INDEX asset_develop_revision_asset_idx ON public.asset_develop_revision USING btree (\"assetId\", revision DESC)",
+          "tableName": "asset_develop_revision",
+          "columnNames": [
+            "assetId",
+            "revision"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "asset_develop_revision_owner_idx",
+          "definition": "CREATE INDEX asset_develop_revision_owner_idx ON public.asset_develop_revision USING btree (\"ownerId\")",
+          "tableName": "asset_develop_revision",
+          "columnNames": [
+            "ownerId"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "asset_develop_revision_style_batch_idx",
+          "definition": "CREATE UNIQUE INDEX asset_develop_revision_style_batch_idx ON public.asset_develop_revision USING btree (\"ownerId\", \"styleBatchId\", \"assetId\") WHERE (\"styleBatchId\" IS NOT NULL)",
+          "tableName": "asset_develop_revision",
+          "columnNames": [
+            "ownerId",
+            "styleBatchId",
+            "assetId"
+          ],
+          "using": "btree",
+          "where": "(\"styleBatchId\" IS NOT NULL)",
+          "unique": true,
+          "synchronize": true
+        },
+        {
+          "name": "asset_develop_revision_current_idx",
+          "definition": "CREATE UNIQUE INDEX asset_develop_revision_current_idx ON public.asset_develop_revision USING btree (\"assetId\") WHERE \"isCurrent\"",
+          "tableName": "asset_develop_revision",
+          "columnNames": [
+            "assetId"
+          ],
+          "using": "btree",
+          "where": "\"isCurrent\"",
+          "unique": true,
+          "synchronize": true
+        }
+      ],
+      "triggers": [],
+      "constraints": [
+        {
+          "type": "check",
+          "name": "asset_develop_revision_attempts_check",
+          "definition": "CHECK ((attempts >= 0))",
+          "tableName": "asset_develop_revision",
+          "expression": "((attempts >= 0))",
+          "synchronize": true
+        },
+        {
+          "type": "check",
+          "name": "asset_develop_revision_fileName_check",
+          "definition": "CHECK (((\"fileName\" IS NULL) OR ((length(\"fileName\") >= 1) AND (length(\"fileName\") <= 255))))",
+          "tableName": "asset_develop_revision",
+          "expression": "(((\"fileName\" IS NULL) OR ((length(\"fileName\") >= 1) AND (length(\"fileName\") <= 255))))",
+          "synchronize": true
+        },
+        {
+          "type": "check",
+          "name": "asset_develop_revision_hdr_set_check",
+          "definition": "CHECK ((((\"hdrMasterPath\" IS NULL) AND (\"hdrPreviewPath\" IS NULL) AND (\"hdrRenditionChecksum\" IS NULL)) OR ((\"hdrMasterPath\" IS NOT NULL) AND (\"hdrPreviewPath\" IS NOT NULL) AND (\"hdrRenditionChecksum\" IS NOT NULL) AND (octet_length(\"hdrRenditionChecksum\") = 32))))",
+          "tableName": "asset_develop_revision",
+          "expression": "((((\"hdrMasterPath\" IS NULL) AND (\"hdrPreviewPath\" IS NULL) AND (\"hdrRenditionChecksum\" IS NULL)) OR ((\"hdrMasterPath\" IS NOT NULL) AND (\"hdrPreviewPath\" IS NOT NULL) AND (\"hdrRenditionChecksum\" IS NOT NULL) AND (octet_length(\"hdrRenditionChecksum\") = 32))))",
+          "synchronize": true
+        },
+        {
+          "type": "check",
+          "name": "asset_develop_revision_kind_check",
+          "definition": "CHECK ((kind = ANY (ARRAY['recipe'::text, 'external'::text])))",
+          "tableName": "asset_develop_revision",
+          "expression": "((kind = ANY (ARRAY['recipe'::text, 'external'::text])))",
+          "synchronize": true
+        },
+        {
+          "type": "check",
+          "name": "asset_develop_revision_label_check",
+          "definition": "CHECK (((label IS NULL) OR ((length(label) >= 1) AND (length(label) <= 120))))",
+          "tableName": "asset_develop_revision",
+          "expression": "(((label IS NULL) OR ((length(label) >= 1) AND (length(label) <= 120))))",
+          "synchronize": true
+        },
+        {
+          "type": "check",
+          "name": "asset_develop_revision_progress_check",
+          "definition": "CHECK (((progress >= 0) AND (progress <= 100)))",
+          "tableName": "asset_develop_revision",
+          "expression": "(((progress >= 0) AND (progress <= 100)))",
+          "synchronize": true
+        },
+        {
+          "type": "check",
+          "name": "asset_develop_revision_recipe_check",
+          "definition": "CHECK ((jsonb_typeof(recipe) = 'object'::text))",
+          "tableName": "asset_develop_revision",
+          "expression": "((jsonb_typeof(recipe) = 'object'::text))",
+          "synchronize": true
+        },
+        {
+          "type": "check",
+          "name": "asset_develop_revision_revision_check",
+          "definition": "CHECK ((revision >= 1))",
+          "tableName": "asset_develop_revision",
+          "expression": "((revision >= 1))",
+          "synchronize": true
+        },
+        {
+          "type": "check",
+          "name": "asset_develop_revision_software_check",
+          "definition": "CHECK (((software IS NULL) OR ((length(software) >= 1) AND (length(software) <= 120))))",
+          "tableName": "asset_develop_revision",
+          "expression": "(((software IS NULL) OR ((length(software) >= 1) AND (length(software) <= 120))))",
+          "synchronize": true
+        },
+        {
+          "type": "check",
+          "name": "asset_develop_revision_status_check",
+          "definition": "CHECK ((status = ANY (ARRAY['saved'::text, 'queued'::text, 'rendering'::text, 'rendered'::text, 'failed'::text, 'cancelled'::text])))",
+          "tableName": "asset_develop_revision",
+          "expression": "((status = ANY (ARRAY['saved'::text, 'queued'::text, 'rendering'::text, 'rendered'::text, 'failed'::text, 'cancelled'::text])))",
+          "synchronize": true
+        },
+        {
+          "type": "unique",
+          "name": "asset_develop_revision_assetId_revision_key",
+          "definition": "UNIQUE (\"assetId\", revision)",
+          "tableName": "asset_develop_revision",
+          "columnNames": [
+            "assetId",
+            "revision"
+          ],
+          "synchronize": true
+        },
+        {
+          "type": "primary-key",
+          "name": "asset_develop_revision_pkey",
+          "definition": "PRIMARY KEY (id)",
+          "tableName": "asset_develop_revision",
+          "columnNames": [
+            "id"
           ],
           "synchronize": true
         }
