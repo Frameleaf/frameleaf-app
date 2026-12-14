@@ -133,7 +133,7 @@ describe('the bulk controller', () => {
     vi.mocked(ensureLockedPin).mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
     api.lockAssets = vi.fn().mockResolvedValue(undefined);
     const run = controller.run('mark-sensitive', ['a']);
-    await new Promise((resolve) => setTimeout(resolve));
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(ensureLockedPin).toHaveBeenCalled();
     expect(api.lockAssets).not.toHaveBeenCalled();
     answer(true);
