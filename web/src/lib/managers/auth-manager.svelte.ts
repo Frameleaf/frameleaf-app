@@ -125,6 +125,9 @@ class AuthManager {
       this.setPreferences(preferences);
       this.#freshPreferences = { value: preferences, at: Date.now() };
       const isCurrentUser = this.captureSession();
+      // FL-2098: in the same step as `authenticated` turns true. Pages start loading from then on, and
+      // an account announced later would cancel what they have in flight.
+      eventManager.emit('AuthUserLoaded', user);
 
       if (user.license?.activatedAt) {
         this.isPurchased = true;
@@ -144,7 +147,6 @@ class AuthManager {
         }
       }
 
-      eventManager.emit('AuthUserLoaded', user);
       // FL-1771: another account's Eagle import records don't stay in this browser
       void Promise.resolve(forgetOtherAccountsEagleImports(user.id)).catch(() => {});
     } catch {

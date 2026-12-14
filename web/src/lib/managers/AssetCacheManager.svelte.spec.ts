@@ -1,4 +1,5 @@
 import { getAssetInfo, getAssetOcr, getFaces } from '@frameleaf/sdk';
+import { getAssetInfoFromParam } from '$lib/utils/navigation';
 import { assetFactory } from '@test-data/factories/asset-factory';
 import { userAdminFactory } from '@test-data/factories/user-factory';
 import { ASSET_CACHE_MAX_SIZE, assetCacheManager } from './AssetCacheManager.svelte';
@@ -115,4 +116,36 @@ it('ignores invalidations for uncached assets without disturbing later fetches',
   await expect(assetCacheManager.getAsset({ id: 'uncached-42' })).resolves.toEqual(target);
   await expect(assetCacheManager.getAsset({ id: 'uncached-42' })).resolves.toEqual(target);
   expect(getAssetInfo).toHaveBeenCalledTimes(1);
+});
+
+// FL-2098: the page's loader has nothing else to ask again, and would end on the error page.
+it('loads a page’s photo again when access changes mid-load, and never hands over the old answer', async () => {
+  const [before, after] = ['before', 'after'].map((originalFileName) =>
+    assetFactory.build({ id: 'private', originalFileName }),
+  );
+  let finish!: (value: typeof before) => void;
+  vi.mocked(getAssetInfo)
+    .mockReturnValueOnce(new Promise((resolve) => (finish = resolve)))
+    .mockResolvedValueOnce(after);
+
+  const pending = getAssetInfoFromParam({ assetId: 'private' });
+  eventManager.emit('SessionLocked');
+  finish(before);
+
+  await expect(pending).resolves.toBe(after);
+  expect(getAssetInfo).toHaveBeenCalledTimes(2);
+});
+
+it('reports a refusal under the new access instead of asking on', async () => {
+  let finish!: (value: never) => void;
+  vi.mocked(getAssetInfo)
+    .mockReturnValueOnce(new Promise((resolve) => (finish = resolve)))
+    .mockRejectedValueOnce(new Error('refused'));
+
+  const pending = getAssetInfoFromParam({ assetId: 'private' });
+  eventManager.emit('SessionLocked');
+  finish(assetFactory.build({ id: 'private' }) as never);
+
+  await expect(pending).rejects.toThrow('refused');
+  expect(getAssetInfo).toHaveBeenCalledTimes(2);
 });
