@@ -595,6 +595,11 @@
           }
         : { wrong: false, text: $t('frameleaf_overview_says_work_ok') },
     );
+    if (pausedWork) {
+      // said mid-sentence, so without the title's capital
+      const { title } = attentionView(pausedWork, say);
+      phrases.push({ wrong: true, text: title.charAt(0).toLocaleLowerCase() + title.slice(1) });
+    }
     const version = itemOf('version');
     phrases.push(
       version

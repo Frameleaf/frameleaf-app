@@ -418,6 +418,7 @@
       QueueName.MetadataExtraction,
       QueueName.DuplicateDetection,
       QueueName.VideoDuplicateDetection,
+      QueueName.PetRecognition,
     ].filter((name) => {
       const queue = jobQueue(name);
       return queue && !(flags && isFeatureOff(queue, flags));

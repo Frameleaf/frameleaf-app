@@ -123,6 +123,20 @@ describe('Search and recognition progress (FL-366)', () => {
     expect(screen.getAllByText('Paused')).toHaveLength(1);
   });
 
+  it('says paused for photos nothing has queued yet, and for paused pet recognition (FL-2108)', async () => {
+    sdkMock.getQueues.mockResolvedValue([
+      queue(QueueName.PetRecognition, 122, { isPaused: true }),
+      queue(QueueName.MetadataExtraction, 0, { isPaused: true }),
+    ]);
+    sdkMock.getSummary.mockResolvedValue({ queues: { enrichmentPending: 8 } } as never);
+    newStore();
+    render(CareProgress, { pollMs: 60_000 });
+
+    expect(await hero().findByRole('heading', { name: 'Reading is paused' })).toBeInTheDocument();
+    expect(hero().getByText(/^130 photos are waiting/)).toBeInTheDocument();
+    expect(row('Faces & identity').getByText('122 to read')).toBeInTheDocument();
+  });
+
   it('keeps its status region in the page before anything is said, so a message is announced (FL-1248)', async () => {
     newStore();
     render(CareProgress, { pollMs: 60_000 });

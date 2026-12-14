@@ -202,6 +202,7 @@ describe('ActivityIndicator', () => {
     state.cards = 1;
     state.cardStage = 'paused';
     render(ActivityIndicator);
+    await vi.waitFor(() => expect(state.watchCloudWork).toHaveBeenCalled());
     await report({ count: 1, progress: null });
     await vi.waitFor(() => expect(screen.getByTestId('frameleaf-activity-indicator')).toBeInTheDocument());
 

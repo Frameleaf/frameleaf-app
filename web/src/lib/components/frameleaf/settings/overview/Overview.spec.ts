@@ -299,7 +299,8 @@ describe('Overview (FL-363)', () => {
 
     expect(await screen.findByText('Paused · 122 left')).toBeInTheDocument();
     expect(screen.getByText('Visual search is paused')).toBeInTheDocument();
-    expect(screen.queryByText(/122 failed|122 things failed/)).not.toBeInTheDocument();
+    expect(screen.getByText('Visual search is paused.')).toBeInTheDocument();
+    expect(screen.queryByText(/122 failed|122 things failed|nothing has failed/i)).not.toBeInTheDocument();
   });
 
   it('says something needs the person now, most urgent first', async () => {

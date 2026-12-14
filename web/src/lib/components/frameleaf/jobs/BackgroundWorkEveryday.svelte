@@ -345,7 +345,6 @@
       {@const state = featureState(feature)}
       {@const held = left(feature).pausedLeft}
       {@const remaining = state === 'paused' ? held : left(feature).left}
-      {@const resumes = state === 'paused' || held > 0}
       {@const name = featureName(feature)}
       <li class="feature">
         <span class="feature-icon"><Icon icon={feature.icon} size="20" aria-hidden /></span>
@@ -380,10 +379,17 @@
           {#if own.length === 0}
             <p class="menu-note">{$t(`frameleaf_work_feature_${feature.id}_started` as Translations)}</p>
           {:else}
-            <MenuItem onSelect={() => onFeature(feature, resumes ? 'resume' : 'pause')}>
-              <Icon icon={resumes ? mdiPlay : mdiPause} size="16" aria-hidden />
-              {resumes ? $t('frameleaf_bgwork_resume') : $t('frameleaf_bgwork_pause')}
-            </MenuItem>
+            <!-- FL-2108: a feature that is partly paused offers both -->
+            {#if state === 'paused' || held > 0}
+              <MenuItem onSelect={() => onFeature(feature, 'resume')}>
+                <Icon icon={mdiPlay} size="16" aria-hidden />{$t('frameleaf_bgwork_resume')}
+              </MenuItem>
+            {/if}
+            {#if state !== 'paused'}
+              <MenuItem onSelect={() => onFeature(feature, 'pause')}>
+                <Icon icon={mdiPause} size="16" aria-hidden />{$t('frameleaf_bgwork_pause')}
+              </MenuItem>
+            {/if}
             {#if own.some((row) => row.definition.run)}
               <MenuItem onSelect={() => onFeature(feature, 'run')}>
                 <Icon icon={mdiPlaylistCheck} size="16" aria-hidden />{$t('frameleaf_bgwork_catch_up_missing')}

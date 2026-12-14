@@ -103,7 +103,7 @@
     {
       id: 'faces',
       icon: mdiFaceRecognition,
-      queues: [QueueName.FaceDetection, QueueName.FacialRecognition],
+      queues: [QueueName.FaceDetection, QueueName.FacialRecognition, QueueName.PetRecognition],
       href: commandCenterUrl('intelligence', 'faces'),
       counted: LibraryProgressFeature.Faces,
     },
@@ -132,7 +132,7 @@
     {
       id: 'alike',
       icon: mdiImageMultipleOutline,
-      queues: [QueueName.DuplicateDetection],
+      queues: [QueueName.DuplicateDetection, QueueName.VideoDuplicateDetection],
       href: commandCenterUrl('care', 'duplicates'),
     },
   ];
@@ -231,11 +231,13 @@
 
   const progressOf = (feature: Feature): Progress => {
     const flags = featureFlagsManager.value;
-    const found = (queues ?? []).filter((queue) => feature.queues.includes(queue.name));
-    const off = feature.queues.every((name) => {
+    const isOffQueue = (name: QueueName) => {
       const definition = jobQueue(name);
       return definition ? isFeatureOff(definition, flags) : false;
-    });
+    };
+    const found = (queues ?? []).filter((queue) => feature.queues.includes(queue.name) && !isOffQueue(queue.name));
+    // The first task is the feature itself; the others may hang on a switch of their own.
+    const off = isOffQueue(feature.queues[0]);
     let left = 0;
     let active = 0;
     let failed = 0;
@@ -255,13 +257,14 @@
       left = Math.max(left, counted.total - counted.done);
     }
     const isOff = off && feature.id !== 'details';
-    // With every task of it paused, what nothing has queued yet waits on the pause as well.
     const held = workStatus(queueFacts(found));
-    const allHeld = left > 0 && found.length > 0 && found.every((queue) => queue.isPaused);
+    // What nothing has queued yet starts with the feature's first task, so it waits on that one's pause.
+    const first = found.find((queue) => queue.name === feature.queues[0] && queue.isPaused);
+    const heldUnqueued = first ? Math.max(0, left - held.left - held.pausedLeft) : 0;
     return {
       off: isOff,
-      paused: allHeld ? found.map((queue) => queue.name) : held.paused,
-      pausedLeft: allHeld ? left : held.pausedLeft,
+      paused: first && heldUnqueued > 0 ? [...new Set([first.name, ...held.paused])] : held.paused,
+      pausedLeft: held.pausedLeft + heldUnqueued,
       left,
       active,
       failed,

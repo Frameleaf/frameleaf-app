@@ -135,7 +135,7 @@ export type FeatureKey =
   'smart-search' | 'faces' | 'documents' | 'descriptions' | 'sensitive-detection' | 'smart-albums';
 export const FEATURE_WORK: Record<FeatureKey, readonly QueueName[]> = {
   'smart-search': [QueueName.SmartSearch],
-  faces: [QueueName.FaceDetection, QueueName.FacialRecognition, QueueName.PetRecognition],
+  faces: [QueueName.FaceDetection, QueueName.FacialRecognition],
   documents: [QueueName.Ocr],
   descriptions: [QueueName.ImageDescription],
   'sensitive-detection': [QueueName.NsfwDetection],
