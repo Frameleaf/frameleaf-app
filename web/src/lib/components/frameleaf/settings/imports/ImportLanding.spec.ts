@@ -100,4 +100,14 @@ describe('Import (FL-365, FL-1808)', () => {
     render(ImportLanding);
     expect(await screen.findByRole('heading', { name: /1,248 of 3,560 photos added/ })).toBeInTheDocument();
   });
+
+  it('names a Flickr import that is running, and opens it', async () => {
+    sdk.listTakeoutImports.mockResolvedValue([
+      { id: 'f1', state: 'importing', processed: 1, total: 2, options: { format: 'flickr' } },
+    ]);
+    render(ImportLanding);
+    expect(await screen.findByRole('heading', { name: 'Importing from Flickr' })).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: 'Open' }));
+    expect(goto).toHaveBeenCalledWith('/user-settings?area=backup&section=flickr&import=f1');
+  });
 });

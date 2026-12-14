@@ -63,6 +63,7 @@ describe('Flickr and chat exports (FL-1045, FL-1048)', () => {
     expect(isFlickrPhotoPart('72157720_abc_part1.zip')).toBe(false);
     expect(flickrMissingPart(['data-download-1.zip', 'data-download-2.zip', 'data-download-4.zip'])).toBe(3);
     expect(flickrMissingPart(['data-download-1.zip', 'data-download-2.zip', 'meta.zip'])).toBeUndefined();
+    expect(flickrMissingPart(['data-download-1 (1).zip', 'data-download-2.zip'])).toBeUndefined();
     expect(flickrMissingPart(['meta.zip'])).toBeUndefined();
   });
 

@@ -7150,7 +7150,7 @@
   "frameleaf_chat_how_telegram_add": "Add the export here as a ZIP file",
   "frameleaf_chat_how_telegram_add_detail": "Telegram saves a folder on your computer. Compress the whole folder into one ZIP file, as it is, and add that.",
   "frameleaf_chat_how_telegram_export": "Export, with photos and videos ticked",
-  "frameleaf_chat_how_telegram_export_detail": "For everything: Settings › Advanced › Export Telegram data. For one chat: open it, then ⋯ › Export chat history. Tick Photos and Videos.",
+  "frameleaf_chat_how_telegram_export_detail": "For everything: Settings › Advanced › Export Telegram data. For one chat: open it, then ⋯ › Export chat history. Tick Photos and Videos. Choose JSON as the format, not HTML.",
   "frameleaf_chat_how_telegram_open": "Open Telegram Desktop",
   "frameleaf_chat_how_telegram_open_detail": "Exports are made by Telegram’s computer app, not the phone app.",
   "frameleaf_chat_how_whatsapp_add": "Save the file, then add it here",

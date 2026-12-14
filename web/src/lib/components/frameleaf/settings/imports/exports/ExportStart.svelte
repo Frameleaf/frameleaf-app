@@ -41,6 +41,9 @@
       return;
     }
     event.preventDefault();
+    if (busy) {
+      return;
+    }
     const at = CHAT_APPS.indexOf(format as ChatApp);
     const next = (at + (forward ? 1 : CHAT_APPS.length - 1)) % CHAT_APPS.length;
     onApp?.(CHAT_APPS[next]);
@@ -84,6 +87,7 @@
           aria-checked={format === id}
           tabindex={format === id ? 0 : -1}
           class="app"
+          disabled={busy}
           class:is-on={format === id}
           onclick={() => onApp?.(id)}
         >

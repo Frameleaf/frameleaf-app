@@ -172,8 +172,11 @@
     }
   };
 
+  /** Counts what was pressed, so an answer asked for before it does not undo it. */
+  let pressed = 0;
   /** An answer about an import the person has left is dropped. */
   const settle = (next: TakeoutResponseDto) => {
+    pressed++;
     if (current?.id === next.id) {
       adopt(next);
     }
@@ -190,7 +193,9 @@
         unreadable = answer?.items ?? [];
       }
     } catch {
-      unreadable = [];
+      if (current?.id === of.id) {
+        unreadable = [];
+      }
     }
   };
 
@@ -260,8 +265,9 @@
       return;
     }
     const id = current.id;
+    const before = pressed;
     const next = await getTakeoutImport({ id });
-    if (next && current?.id === id) {
+    if (next && current?.id === id && before === pressed) {
       const stopped = isTakeoutMoving(current.state) && !isTakeoutMoving(next.state);
       adopt(next);
       if (stopped) {

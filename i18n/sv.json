@@ -7243,7 +7243,7 @@
   "frameleaf_chat_how_telegram_add": "Lägg till exporten här som en ZIP-fil",
   "frameleaf_chat_how_telegram_add_detail": "Telegram sparar en mapp på din dator. Komprimera hela mappen som den är till en ZIP-fil och lägg till den.",
   "frameleaf_chat_how_telegram_export": "Exportera, med bilder och videor ikryssade",
-  "frameleaf_chat_how_telegram_export_detail": "För allt: ”Settings › Advanced › Export Telegram data”. För en chatt: öppna den och välj ”⋯ › Export chat history”. Kryssa i ”Photos” och ”Videos”.",
+  "frameleaf_chat_how_telegram_export_detail": "För allt: ”Settings › Advanced › Export Telegram data”. För en chatt: öppna den och välj ”⋯ › Export chat history”. Kryssa i ”Photos” och ”Videos”. Välj JSON som format, inte HTML.",
   "frameleaf_chat_how_telegram_open": "Öppna Telegram Desktop",
   "frameleaf_chat_how_telegram_open_detail": "Exporter görs av Telegrams datorapp, inte av appen i telefonen.",
   "frameleaf_chat_how_whatsapp_add": "Spara filen och lägg sedan till den här",
