@@ -48,6 +48,22 @@ export const updated_at = registerFunction({
     END;`,
 });
 
+/** FL-2103: a session's `updatedAt` is when its device was last used. Asking it to sync again is not a use. */
+export const session_updated_at = registerFunction({
+  name: 'session_updated_at',
+  returnType: 'TRIGGER',
+  language: 'PLPGSQL',
+  body: `
+    BEGIN
+        IF old."isPendingSyncReset" IS DISTINCT FROM new."isPendingSyncReset" THEN
+          return new;
+        END IF;
+        new."updatedAt" = clock_timestamp();
+        new."updateId" = uuidv7();
+        return new;
+    END;`,
+});
+
 /**
  * HOT-friendly `updated_at()` variant for high-churn synced tables (`asset`, `asset_exif`): skips mutating
  * `"updatedAt"` and indexed `"updateId"` when every column value is unchanged, avoiding B-tree write amplification
