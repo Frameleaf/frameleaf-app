@@ -26,6 +26,8 @@ const candidate = (uri: string, custom = false) => ({
   verified: true,
 });
 
+const readyTimeout = process.env.CI ? 150_000 : 50_000;
+
 /**
  * FL-83 (AL-30b, owner decision 2026-09-27): sharing individual items with a person in this
  * library. The link comes from the Public server URL, or a linked server's published direct and
@@ -38,12 +40,22 @@ describe('/item-shares', () => {
   let sam: LoginResponseDto;
   let first: AssetMediaResponseDto;
   let second: AssetMediaResponseDto;
+  let directAsset: AssetMediaResponseDto;
+  let customAsset: AssetMediaResponseDto;
+  let ipv6Asset: AssetMediaResponseDto;
 
   const auth = (user: LoginResponseDto) => `Bearer ${user.accessToken}`;
   const setPublicUrl = async (externalDomain: string) => {
     const config = await utils.getSystemConfig(admin.accessToken);
     config.server.externalDomain = externalDomain;
     await updateConfig({ adminConfigDto: config }, { headers: asBearerAuth(admin.accessToken) });
+  };
+
+  /** Sharing answers 409 while a background job holds the item, so wait until a new item is processed. */
+  const createReadyAsset = async (signal?: AbortSignal) => {
+    const asset = await utils.createAsset(owner.accessToken, undefined, { signal });
+    await utils.waitForAssetReady(admin.accessToken, asset.id, { headers: asBearerAuth(owner.accessToken), signal });
+    return asset;
   };
 
   beforeAll(async () => {
@@ -54,8 +66,10 @@ describe('/item-shares', () => {
       utils.userSetup(admin.accessToken, createUserDto.user2),
       utils.userSetup(admin.accessToken, createUserDto.user3),
     ]);
-    [first, second] = await Promise.all([utils.createAsset(owner.accessToken), utils.createAsset(owner.accessToken)]);
-  });
+    [first, second, directAsset, customAsset, ipv6Asset] = await Promise.all(
+      Array.from({ length: 5 }, () => createReadyAsset()),
+    );
+  }, readyTimeout);
 
   afterEach(async () => {
     await setPublicUrl('');
@@ -125,70 +139,73 @@ describe('/item-shares', () => {
     expect(status).toBe(400);
   });
 
-  it('revokes a share, and the recipient loses access at once', async () => {
-    const extra = await utils.createAsset(owner.accessToken);
-    await request(app)
-      .post('/item-shares')
-      .set('Authorization', auth(owner))
-      .send({ assetIds: [extra.id], userIds: [sam.userId] });
-    const before = await request(app).get(`/assets/${extra.id}`).set('Authorization', auth(sam));
-    expect(before.status).toBe(200);
+  it(
+    'revokes a share, and the recipient loses access at once',
+    async ({ signal }) => {
+      const extra = await createReadyAsset(signal);
+      await request(app)
+        .post('/item-shares')
+        .set('Authorization', auth(owner))
+        .send({ assetIds: [extra.id], userIds: [sam.userId] });
+      const before = await request(app).get(`/assets/${extra.id}`).set('Authorization', auth(sam));
+      expect(before.status).toBe(200);
 
-    const revoked = await request(app)
-      .delete('/item-shares')
-      .set('Authorization', auth(owner))
-      .send({ assetIds: [extra.id], userIds: [sam.userId] });
-    expect(revoked.status).toBe(200);
-    expect(revoked.body).toMatchObject({ removed: 1, shares: [] });
+      const revoked = await request(app)
+        .delete('/item-shares')
+        .set('Authorization', auth(owner))
+        .send({ assetIds: [extra.id], userIds: [sam.userId] });
+      expect(revoked.status).toBe(200);
+      expect(revoked.body).toMatchObject({ removed: 1, shares: [] });
 
-    const after = await request(app).get(`/assets/${extra.id}`).set('Authorization', auth(sam));
-    expect(after.status).toBe(400);
-    const received = await request(app).get('/item-shares/received').set('Authorization', auth(sam));
-    expect(received.body.items).toEqual([]);
-  });
+      const after = await request(app).get(`/assets/${extra.id}`).set('Authorization', auth(sam));
+      expect(after.status).toBe(400);
+      const received = await request(app).get('/item-shares/received').set('Authorization', auth(sam));
+      expect(received.body.items).toEqual([]);
+    },
+    readyTimeout,
+  );
 
-  it('never shares a locked item, and hides a shared item once it is locked', async () => {
-    const locked = await utils.createAsset(owner.accessToken);
-    await request(app)
-      .put(`/assets/${locked.id}`)
-      .set('Authorization', auth(owner))
-      .send({ visibility: AssetVisibility.Locked });
-    const refused = await request(app)
-      .post('/item-shares')
-      .set('Authorization', auth(owner))
-      .send({ assetIds: [locked.id], userIds: [jamie.userId] });
-    expect(refused.status).toBe(400);
+  it(
+    'never shares a locked item, and hides a shared item once it is locked',
+    async ({ signal }) => {
+      const [locked, later] = await Promise.all([createReadyAsset(signal), createReadyAsset(signal)]);
+      await request(app)
+        .put(`/assets/${locked.id}`)
+        .set('Authorization', auth(owner))
+        .send({ visibility: AssetVisibility.Locked });
+      const refused = await request(app)
+        .post('/item-shares')
+        .set('Authorization', auth(owner))
+        .send({ assetIds: [locked.id], userIds: [jamie.userId] });
+      expect(refused.status).toBe(400);
 
-    const later = await utils.createAsset(owner.accessToken);
-    await request(app)
-      .post('/item-shares')
-      .set('Authorization', auth(owner))
-      .send({ assetIds: [later.id], userIds: [jamie.userId] });
-    const visible = await request(app).get(`/assets/${later.id}`).set('Authorization', auth(jamie));
-    expect(visible.status).toBe(200);
+      await request(app)
+        .post('/item-shares')
+        .set('Authorization', auth(owner))
+        .send({ assetIds: [later.id], userIds: [jamie.userId] });
+      const visible = await request(app).get(`/assets/${later.id}`).set('Authorization', auth(jamie));
+      expect(visible.status).toBe(200);
 
-    await request(app)
-      .put(`/assets/${later.id}`)
-      .set('Authorization', auth(owner))
-      .send({ visibility: AssetVisibility.Locked });
+      await request(app)
+        .put(`/assets/${later.id}`)
+        .set('Authorization', auth(owner))
+        .send({ visibility: AssetVisibility.Locked });
 
-    const hidden = await request(app).get(`/assets/${later.id}`).set('Authorization', auth(jamie));
-    expect(hidden.status).toBe(400);
-    const received = await request(app).get('/item-shares/received').set('Authorization', auth(jamie));
-    const ids = received.body.items.map(({ asset }: { asset: { id: string } }) => asset.id);
-    expect(ids).not.toContain(later.id);
-    expect(ids).not.toContain(locked.id);
-  });
+      const hidden = await request(app).get(`/assets/${later.id}`).set('Authorization', auth(jamie));
+      expect(hidden.status).toBe(400);
+      const received = await request(app).get('/item-shares/received').set('Authorization', auth(jamie));
+      const ids = received.body.items.map(({ asset }: { asset: { id: string } }) => asset.id);
+      expect(ids).not.toContain(later.id);
+      expect(ids).not.toContain(locked.id);
+    },
+    readyTimeout,
+  );
 
   it(
     'applies the owner’s Locked tag rule to existing shares and new recipients',
-    { timeout: process.env.CI ? 150_000 : 50_000 },
+    { timeout: readyTimeout },
     async ({ signal }) => {
-      const privateAsset = await utils.createAsset(owner.accessToken, undefined, { signal });
-      await utils.waitForAssetReady(admin.accessToken, privateAsset.id, {
-        headers: asBearerAuth(owner.accessToken),
-        signal,
-      });
+      const privateAsset = await createReadyAsset(signal);
       await request(app)
         .post('/item-shares')
         .set('Authorization', auth(owner))
@@ -321,7 +338,6 @@ describe('/item-shares', () => {
       await setRemote({ ...savedRemote, enabled: true, mode: RemoteAccessMode.RelayAndDirect });
       await putMetadata('frameleaf-remote-access', state);
 
-      const directAsset = await utils.createAsset(owner.accessToken);
       const directShare = await request(app)
         .post('/item-shares')
         .set('Authorization', auth(owner))
@@ -357,7 +373,6 @@ describe('/item-shares', () => {
       state.updatedAt = new Date().toISOString();
       await putMetadata('frameleaf-remote-access', state);
 
-      const customAsset = await utils.createAsset(owner.accessToken);
       const customShare = await request(app)
         .post('/item-shares')
         .set('Authorization', auth(owner))
@@ -394,7 +409,6 @@ describe('/item-shares', () => {
       state.candidates = [{ ...candidate(ipv6), kind: 'ipv6', ipv6: true, verified: false }];
       state.updatedAt = new Date().toISOString();
       await putMetadata('frameleaf-remote-access', state);
-      const ipv6Asset = await utils.createAsset(owner.accessToken);
       const ipv6Share = await request(app)
         .post('/item-shares')
         .set('Authorization', auth(owner))
