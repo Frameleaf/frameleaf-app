@@ -24680,6 +24680,7 @@
   "frameleaf_two_step_yours": "Your two-step sign-in",
   "frameleaf_universal_storage_description": "Frameleaf keeps one copy of each file on the server, however many libraries hold it. Every library is still charged the full size. A file no library uses any more waits in Library care › Unused files.",
   "frameleaf_universal_storage_title": "One file per photo",
+  "frameleaf_unused_already_held": "{owner}’s library already has {name}, or has it in the Trash. This copy stays in Unused files.",
   "frameleaf_unused_emptied": "{count, plural, one {# file was deleted} other {# files were deleted}} from the drive, giving back {size}.",
   "frameleaf_unused_emptied_kept": "{count, plural, one {# file was deleted} other {# files were deleted}} from the drive, giving back {size}. {kept, plural, one {# file} other {# files}} could not be deleted and {kept, plural, one {is} other {are}} still waiting.",
   "frameleaf_unused_empty": "Empty Unused files",

@@ -1,4 +1,5 @@
 import { emptyFileTrash, getFileTrash, restoreFileTrashItem } from '@frameleaf/sdk';
+import { toastManager } from '@frameleaf/ui';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import UnusedFiles from '$lib/components/frameleaf/settings/care/UnusedFiles.svelte';
@@ -70,6 +71,22 @@ describe('Unused files (FL-416)', () => {
     expect(await screen.findByText('VID_0311.MOV is back in Taylor’s library.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Restore VID_0311.MOV' })).toBeDisabled();
     expect(await hero().findByRole('heading', { name: '44 files are waiting, using 4.5 GB' })).toBeInTheDocument();
+  });
+
+  it('says plainly when that library already holds the file (FL-2091)', async () => {
+    const toast = vi.spyOn(toastManager, 'danger').mockReturnValue(undefined as never);
+    vi.mocked(restoreFileTrashItem).mockRejectedValue(
+      Object.assign(new Error('409'), { status: 409, data: { code: 'library_holds_file' } }),
+    );
+    render(UnusedFiles);
+
+    const button = await screen.findByRole('button', { name: 'Restore VID_0311.MOV' });
+    await fireEvent.click(button);
+    await waitFor(() => expect(toast).toHaveBeenCalled());
+    expect(toast.mock.calls[0][0]).toBe(
+      'Taylor’s library already has VID_0311.MOV, or has it in the Trash. This copy stays in Unused files.',
+    );
+    expect(button).toBeEnabled();
   });
 
   it('cannot restore a file whose account was removed', async () => {

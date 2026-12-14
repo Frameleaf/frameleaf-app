@@ -105,7 +105,7 @@ const MediaOperationBulkItemSchema = z
  */
 const MediaOperationDuplicateGroupSchema = z
   .object({
-    duplicateId: z.uuidv4().describe('Duplicate group ID'),
+    duplicateId: z.uuid().describe('Duplicate group ID'),
     decision: DuplicateDecisionKindSchema,
     memberIds: z.array(z.uuidv4()).min(2).max(BULK_MAX_ITEMS).describe('Every photo of the group, as reviewed'),
     keepAssetIds: z

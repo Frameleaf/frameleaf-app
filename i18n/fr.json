@@ -24775,6 +24775,7 @@
   "frameleaf_two_step_yours": "Votre connexion en deux étapes",
   "frameleaf_universal_storage_description": "Frameleaf conserve une seule copie de chaque fichier sur le serveur, quel que soit le nombre de bibliothèques qui le contiennent. Chaque bibliothèque est tout de même facturée pour la taille complète. Un fichier que plus aucune bibliothèque n’utilise attend dans Entretien de la bibliothèque › Fichiers inutilisés.",
   "frameleaf_universal_storage_title": "Un seul fichier par photo",
+  "frameleaf_unused_already_held": "La bibliothèque de {owner} contient déjà {name}, éventuellement dans la corbeille. Cette copie reste dans Fichiers inutilisés.",
   "frameleaf_unused_emptied": "{count, plural, one {# fichier a été supprimé} other {# fichiers ont été supprimés}} du disque, ce qui libère {size}.",
   "frameleaf_unused_emptied_kept": "{count, plural, one {# fichier a été supprimé} other {# fichiers ont été supprimés}} du disque, ce qui libère {size}. {kept, plural, one {# fichier n’a pas pu être supprimé et est} other {# fichiers n’ont pas pu être supprimés et sont}} toujours en attente.",
   "frameleaf_unused_empty": "Vider les fichiers inutilisés",

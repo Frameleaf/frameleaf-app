@@ -5,12 +5,14 @@ import {
   getDuplicateReviewSummary,
   getMediaOperation,
   MediaOperationBulkAction,
+  MediaOperationStatus,
   type DuplicateDecisionBatchDto,
   type DuplicateDecisionHistoryDto,
   type MediaOperationDetailDto,
   type MediaOperationDto,
   type MediaOperationDuplicateGroupDto,
 } from '@frameleaf/sdk';
+import type { Translations } from 'svelte-i18n';
 import { SvelteMap } from 'svelte/reactivity';
 import {
   decisionAssetIds,
@@ -91,6 +93,9 @@ export type TrackedJob = {
   groups: Pick<MediaOperationDuplicateGroupDto, 'duplicateId' | 'memberIds'>[];
 };
 
+/** How a followed job ended. `reasonKey` says why when any of it did not happen; a finished job has none. */
+type SettledJob = { action: MediaOperationBulkAction; failed: number; reasonKey?: Translations };
+
 export class DuplicateReviewSession {
   // FL-1795: only ever replaced whole, so thousands of groups and their photos are not tracked field by field
   groups = $state.raw<ReviewGroup[]>([]);
@@ -137,7 +142,7 @@ export class DuplicateReviewSession {
   #polling: Promise<void> | null = null;
   #gateway: DuplicateReviewGateway;
   #pollMs: number;
-  #onSettled?: (outcome: { action: MediaOperationBulkAction; failed: number }) => void;
+  #onSettled?: (outcome: SettledJob) => void;
   /** Set once the page is gone: an answer still in flight must not start following again. */
   #destroyed = false;
 
@@ -150,7 +155,7 @@ export class DuplicateReviewSession {
     }: {
       gateway?: DuplicateReviewGateway;
       pollMs?: number;
-      onSettled?: (outcome: { action: MediaOperationBulkAction; failed: number }) => void;
+      onSettled?: (outcome: SettledJob) => void;
     } = {},
   ) {
     this.history = initial.history;
@@ -521,9 +526,13 @@ export class DuplicateReviewSession {
     ) {
       this.#unaccounted = true;
     }
+    const failures = outcome.filter((entry) => entry?.state === 'failed');
     this.#onSettled?.({
       action: job.action,
-      failed: outcome.filter((entry) => entry?.state === 'failed').length,
+      failed: failures.length,
+      reasonKey:
+        failures[0]?.reasonKey ??
+        (detail.status === MediaOperationStatus.Completed ? undefined : 'frameleaf_bulk_reason_failed'),
     });
     return true;
   }

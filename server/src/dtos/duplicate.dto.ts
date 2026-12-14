@@ -2,10 +2,18 @@ import { createZodDto } from 'nestjs-zod';
 import z from 'zod';
 import { AssetResponseSchema } from 'src/dtos/asset-response.dto.js';
 
+// A duplicate group ID is any UUID version: look-alike detection makes v4, the identical-files check v5 (FL-2089).
+
 const DuplicateResponseSchema = z
   .object({
-    duplicateId: z.uuidv4().describe('Duplicate group ID'),
+    duplicateId: z.uuid().describe('Duplicate group ID'),
     assets: z.array(AssetResponseSchema).describe('Duplicate assets'),
+    identical: z
+      .boolean()
+      .optional()
+      .describe(
+        'Every photo shown is the very same file: the same SHA-256 and size, read from disk. Left out otherwise (FL-2090)',
+      ),
     reviewRequiredReasons: z
       .array(z.string())
       .optional()
@@ -20,7 +28,7 @@ const DuplicateResponseSchema = z
 
 const DuplicateResolveGroupSchema = z
   .object({
-    duplicateId: z.uuidv4(),
+    duplicateId: z.uuid(),
     keepAssetIds: z.array(z.uuidv4()).describe('Asset IDs to keep'),
     trashAssetIds: z.array(z.uuidv4()).describe('Asset IDs to trash or delete'),
   })

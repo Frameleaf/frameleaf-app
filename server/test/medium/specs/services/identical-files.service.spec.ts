@@ -4,13 +4,17 @@ import { chmod, mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from 'no
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { StorageCore } from 'src/cores/storage.core.js';
-import { AssetLockReason, ChecksumAlgorithm, JobName, JobStatus, SystemMetadataKey } from 'src/enum.js';
+import { MediaOperationBulkCreateDto } from 'src/dtos/media-operation.dto.js';
+import { AssetLockReason, AssetStatus, ChecksumAlgorithm, JobName, JobStatus, SystemMetadataKey } from 'src/enum.js';
 import { AlbumRepository } from 'src/repositories/album.repository.js';
 import { AssetChecksumRepository } from 'src/repositories/asset-checksum.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { CryptoRepository } from 'src/repositories/crypto.repository.js';
 import { DatabaseRepository } from 'src/repositories/database.repository.js';
+import { DuplicateRepository } from 'src/repositories/duplicate.repository.js';
+import { EventRepository } from 'src/repositories/event.repository.js';
 import { IdenticalFilesRepository } from 'src/repositories/identical-files.repository.js';
+import { JobRepository } from 'src/repositories/job.repository.js';
 import { LibraryRepository } from 'src/repositories/library.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { PhysicalFileTrashRepository } from 'src/repositories/physical-file-trash.repository.js';
@@ -27,6 +31,7 @@ import {
 } from 'src/services/identical-files.service.js';
 import { MediaIntegrityService } from 'src/services/media-integrity.service.js';
 import { MediaOperationService } from 'src/services/media-operation.service.js';
+import { PhysicalFileTrashService } from 'src/services/physical-file-trash.service.js';
 import { newMediumService } from 'test/medium.factory.js';
 import { getKyselyDB } from 'test/utils.js';
 
@@ -181,6 +186,44 @@ describe(IdenticalFilesService.name, () => {
     }
 
     await expect(sut.getExtraCopies()).resolves.toEqual({ files: 1, contents: 1, bytes: bytes.length });
+  });
+
+  it('counts as extra only the copies another check stores once (FL-2090)', async () => {
+    const { photo, user, run, sut } = setup();
+    const alice = await user('alice');
+    const bob = await user('bob');
+    const carol = await user('carol');
+    const at = (owner: { storageLabel: string | null }, name: string) =>
+      join(media, 'library', owner.storageLabel!, name);
+
+    // left for a person: the newer twin in one library is edited
+    const edited = Buffer.from('edited twin');
+    await photo(alice.id, at(alice, 'e1.jpg'), edited, new Date('2020-01-01'));
+    await photo(alice.id, at(alice, 'e2.jpg'), edited, new Date('2021-01-01'), {
+      isEdited: true,
+      checksum: sha256(edited),
+      checksumAlgorithm: ChecksumAlgorithm.sha256File,
+    });
+    // a merge between people that was undone
+    const shared = Buffer.from('undone between people');
+    await photo(alice.id, at(alice, 's.jpg'), shared, new Date('2020-01-01'));
+    const bobs = await photo(bob.id, at(bob, 's.jpg'), shared, new Date('2021-01-01'));
+    await run();
+    const [change] = await sut.getChanges(bobs.id);
+    await sut.undoChange(change.id);
+
+    await expect(sut.getExtraCopies()).resolves.toEqual({ files: 0, contents: 0, bytes: 0 });
+
+    // a third person's copy of the same file is still one to store once
+    const carols = await photo(carol.id, at(carol, 's.jpg'), shared, new Date('2022-01-01'));
+    await new IdenticalFilesRepository(database).recordDigests({
+      assetId: carols.id,
+      sha1: sha1(shared),
+      sha256: sha256(shared),
+      sizeInBytes: shared.length,
+      path: carols.originalPath,
+    });
+    await expect(sut.getExtraCopies()).resolves.toEqual({ files: 1, contents: 1, bytes: shared.length });
   });
 
   it('reads every original, upgrades SHA-1 records and registers their files', async () => {
@@ -394,6 +437,58 @@ describe(IdenticalFilesService.name, () => {
     );
   });
 
+  describe('Restore in Unused files (FL-2091)', () => {
+    const merged = async () => {
+      const context = setup();
+      const { photo, user, unused, run, sut } = context;
+      const alice = await user('alice');
+      const bob = await user('bob');
+      const bytes = Buffer.from('restore me');
+      const bobPath = join(media, 'library', bob.storageLabel!, 'b.jpg');
+      await photo(alice.id, join(media, 'library', alice.storageLabel!, 'a.jpg'), bytes, new Date('2020-01-01'));
+      const linked = await photo(bob.id, bobPath, bytes, new Date('2021-01-01'));
+      await run();
+      const [entry] = await unused();
+      const { sut: trash } = newMediumService(PhysicalFileTrashService, {
+        database,
+        real: [AssetRepository, CryptoRepository, PhysicalFileRepository, PhysicalFileTrashRepository, UserRepository],
+        mock: [EventRepository, JobRepository, LoggingRepository, StorageRepository],
+      });
+      Object.assign(trash, { identicalFiles: sut, requireServerOwner: () => Promise.resolve() });
+      const restore = () => trash.restore({ user: { id: alice.id } } as never, entry.id);
+      const photos = () => database.selectFrom('asset').select('id').where('ownerId', '=', bob.id).execute();
+      return { ...context, bobPath, bytes, linked, restore, photos };
+    };
+
+    it('gives the photo its own file back by undoing the merge, and keeps them apart', async () => {
+      const { restore, linked, row, bobPath, bytes, unused, photos, sut, run } = await merged();
+
+      await expect(restore()).resolves.toEqual({ assetId: linked.id });
+
+      expect(await photos()).toEqual([{ id: linked.id }]);
+      expect((await row(linked.id)).originalPath).toBe(bobPath);
+      expect(await readFile(bobPath)).toEqual(bytes);
+      expect(await unused()).toEqual([]);
+      expect(await sut.getChanges(linked.id)).toEqual([expect.objectContaining({ undoneAt: expect.any(String) })]);
+      await run();
+      expect((await row(linked.id)).originalPath).toBe(bobPath);
+    });
+
+    it('says the library already holds it while the photo is in the Trash, and keeps the file', async () => {
+      const { restore, linked, unused, bobPath } = await merged();
+      await database
+        .updateTable('asset')
+        .set({ deletedAt: new Date(), status: AssetStatus.Trashed })
+        .where('id', '=', linked.id)
+        .execute();
+
+      await expect(restore()).rejects.toMatchObject({ status: 409, response: { code: 'library_holds_file' } });
+
+      expect(await unused()).toHaveLength(1);
+      expect(await exists(bobPath)).toBe(false);
+    });
+  });
+
   // chmod cannot make a folder read-only for root (CI's medium runner); a real read-only mount would.
   it.skipIf(process.getuid?.() === 0)(
     'keeps the photo linked but its own file in place when its folder is read-only',
@@ -455,6 +550,9 @@ describe(IdenticalFilesService.name, () => {
     expect(dto.payload.duplicateGroups).toEqual([
       expect.objectContaining({ decision: 'keepers', memberIds: [oldest.id, newer.id], keepAssetIds: [oldest.id] }),
     ]);
+    // FL-2089: the same decision sent through the API, as Undo and "Keep 1, trash 1" do, is accepted (a person sends no
+    // engine request id)
+    expect(MediaOperationBulkCreateDto.schema.safeParse({ ...dto, requestId: undefined }).error).toBeUndefined();
     // the kept photo takes the SHA-256; the one going to the Trash keeps its SHA-1
     expect(await row(oldest.id)).toMatchObject({
       checksum: sha256(bytes),
@@ -469,6 +567,19 @@ describe(IdenticalFilesService.name, () => {
       expect.objectContaining({ kind: 'check-before-merging', assetId: editedTwin.id, detail: 'edited' }),
     );
     expect((await row(edited.id)).duplicateId).toEqual((await row(editedTwin.id)).duplicateId);
+
+    // FL-2090: the review knows the two hold one content, though their checksums differ
+    const contents = await new DuplicateRepository(database).getFileContents([edited.id, editedTwin.id]);
+    expect(contents.get(edited.id)).toEqual(expect.any(String));
+    expect(contents.get(edited.id)).toBe(contents.get(editedTwin.id));
+    // evidence of other bytes than the photo records now says nothing
+    await database
+      .updateTable('asset')
+      .set({ checksum: sha256(Buffer.from('replaced')) })
+      .where('id', '=', editedTwin.id)
+      .execute();
+    const replaced = await new DuplicateRepository(database).getFileContents([edited.id, editedTwin.id]);
+    expect(replaced.has(editedTwin.id)).toBe(false);
   });
 
   it('recovers orphans into Recovered Media, by owner and content, and never imports damaged or settling files', async () => {

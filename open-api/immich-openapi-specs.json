@@ -6638,7 +6638,7 @@
     },
     "/admin/file-trash/{id}/restore": {
       "post": {
-        "description": "Re-import the file as a new asset in the library it was last in, reading its metadata again. Answers 400 when that account is unknown or gone and 409 when its library already holds the file. Only the server owner may restore.",
+        "description": "Put the file back in the library it was last in. A spare copy left by a merge of identical files that can still be undone goes back to its own photo, which undoes that merge; any other file is re-imported as a new asset, reading its metadata again. Answers 400 when that account is unknown or gone and 409 (code `library_holds_file`) when its library already holds the file. Only the server owner may restore.",
         "operationId": "restoreFileTrashItem",
         "parameters": [
           {
@@ -106524,7 +106524,7 @@
             "description": "Duplicate group ID",
             "format": "uuid",
             "nullable": true,
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
             "type": "string"
           },
           "duration": {
@@ -110164,7 +110164,7 @@
             "description": "Duplicate group ID",
             "format": "uuid",
             "nullable": true,
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
             "type": "string"
           },
           "duration": {
@@ -124752,7 +124752,7 @@
         "properties": {
           "duplicateId": {
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
             "type": "string"
           },
           "memberIds": {
@@ -124845,7 +124845,7 @@
           },
           "duplicateId": {
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
             "type": "string"
           },
           "keepAssetIds": {
@@ -125090,7 +125090,7 @@
         "properties": {
           "duplicateId": {
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
             "type": "string"
           },
           "keepAssetIds": {
@@ -125131,8 +125131,12 @@
           "duplicateId": {
             "description": "Duplicate group ID",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
             "type": "string"
+          },
+          "identical": {
+            "description": "Every photo shown is the very same file: the same SHA-256 and size, read from disk. Left out otherwise (FL-2090)",
+            "type": "boolean"
           },
           "reviewRequiredReasons": {
             "description": "Safety reasons that prevent unattended disposal of the non-suggested copies",
@@ -125206,7 +125210,7 @@
           "duplicateId": {
             "description": "Duplicate group ID",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
             "type": "string"
           },
           "editable": {
@@ -125218,6 +125222,10 @@
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
+          },
+          "identical": {
+            "description": "Every photo shown is the very same file: the same SHA-256 and size, read from disk. Left out otherwise (FL-2090)",
+            "type": "boolean"
           },
           "kind": {
             "$ref": "#/components/schemas/DuplicateGroupKind"
@@ -127883,7 +127891,7 @@
       "FileTrashRestoreResponseDto": {
         "properties": {
           "assetId": {
-            "description": "The new asset the file was restored as, in its last owner’s library",
+            "description": "The photo that holds the file again, in its last owner’s library: a new one, or the one whose merge was undone",
             "type": "string"
           }
         },
@@ -148104,7 +148112,7 @@
           "duplicateId": {
             "description": "Duplicate group ID",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
             "type": "string"
           },
           "keepAssetIds": {

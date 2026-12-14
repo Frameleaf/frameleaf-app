@@ -24771,6 +24771,7 @@
   "frameleaf_two_step_yours": "Din totrinsbekræftelse",
   "frameleaf_universal_storage_description": "Frameleaf gemmer én kopi af hver fil på serveren, uanset hvor mange biblioteker der rummer den. Hvert bibliotek belastes stadig med den fulde størrelse. En fil, som intet bibliotek bruger mere, venter i Biblioteksvedligeholdelse › Ubrugte filer.",
   "frameleaf_universal_storage_title": "Én fil pr. foto",
+  "frameleaf_unused_already_held": "{owner}s bibliotek har allerede {name}, eller har den i papirkurven. Denne kopi bliver i Ubrugte filer.",
   "frameleaf_unused_emptied": "{count, plural, one {# fil blev slettet} other {# filer blev slettet}} fra drevet, hvilket gav {size} tilbage.",
   "frameleaf_unused_emptied_kept": "{count, plural, one {# fil blev slettet} other {# filer blev slettet}} fra drevet, hvilket gav {size} tilbage. {kept, plural, one {# fil kunne ikke slettes og venter} other {# filer kunne ikke slettes og venter}} stadig.",
   "frameleaf_unused_empty": "Tøm Ubrugte filer",

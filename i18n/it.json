@@ -24777,6 +24777,7 @@
   "frameleaf_two_step_yours": "Il tuo accesso in due passaggi",
   "frameleaf_universal_storage_description": "Frameleaf conserva una copia di ogni file sul server, indipendentemente da quante librerie lo contengono. Ogni libreria viene comunque addebitata per la dimensione intera. Un file che nessuna libreria usa più resta in attesa in Cura della libreria › File inutilizzati.",
   "frameleaf_universal_storage_title": "Un file per foto",
+  "frameleaf_unused_already_held": "La libreria di {owner} contiene già {name}, magari nel cestino. Questa copia resta in File inutilizzati.",
   "frameleaf_unused_emptied": "{count, plural, one {# file è stato eliminato} other {# file sono stati eliminati}} dal disco, restituendo {size}.",
   "frameleaf_unused_emptied_kept": "{count, plural, one {# file è stato eliminato} other {# file sono stati eliminati}} dal disco, restituendo {size}. {kept, plural, one {# file non è stato possibile eliminarlo ed è} other {# file non è stato possibile eliminarli e sono}} ancora in attesa.",
   "frameleaf_unused_empty": "Svuota File inutilizzati",

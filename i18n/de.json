@@ -24777,6 +24777,7 @@
   "frameleaf_two_step_yours": "Deine Zwei-Schritt-Anmeldung",
   "frameleaf_universal_storage_description": "Frameleaf behält von jeder Datei eine Kopie auf dem Server, egal wie viele Bibliotheken sie enthalten. Jeder Bibliothek wird trotzdem die volle Größe berechnet. Eine Datei, die keine Bibliothek mehr verwendet, wartet unter Bibliothekspflege › Ungenutzte Dateien.",
   "frameleaf_universal_storage_title": "Eine Datei pro Foto",
+  "frameleaf_unused_already_held": "In der Bibliothek von {owner} gibt es {name} schon, möglicherweise im Papierkorb. Diese Kopie bleibt in „Ungenutzte Dateien“.",
   "frameleaf_unused_emptied": "{count, plural, one {# Datei wurde} other {# Dateien wurden}} vom Laufwerk gelöscht, das gibt {size} frei.",
   "frameleaf_unused_emptied_kept": "{count, plural, one {# Datei wurde} other {# Dateien wurden}} vom Laufwerk gelöscht, das gibt {size} frei. {kept, plural, one {# Datei konnte} other {# Dateien konnten}} nicht gelöscht werden und {kept, plural, one {wartet} other {warten}} weiterhin.",
   "frameleaf_unused_empty": "Ungenutzte Dateien leeren",

@@ -37,7 +37,11 @@ const FileTrashResponseSchema = z
 
 const FileTrashRestoreResponseSchema = z
   .object({
-    assetId: z.string().describe('The new asset the file was restored as, in its last owner’s library'),
+    assetId: z
+      .string()
+      .describe(
+        'The photo that holds the file again, in its last owner’s library: a new one, or the one whose merge was undone',
+      ),
   })
   .meta({ id: 'FileTrashRestoreResponseDto' });
 

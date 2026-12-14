@@ -62,7 +62,11 @@ afterEach(async () => {
  * below). The privacy cases here call as several sessions and accounts on purpose, to show which Locked
  * entries each one sees, so each of those calls is made past the owner check.
  */
-const actAsServerOwner = (sut: PhysicalFileTrashService) => vi.spyOn(sut, 'requireServerOwner').mockResolvedValue();
+const actAsServerOwner = (sut: PhysicalFileTrashService) => {
+  vi.spyOn(sut, 'requireServerOwner').mockResolvedValue();
+  // no merge put these files here; Restore on one that did is identical-files.service.spec.ts's (FL-2091)
+  Object.assign(sut, { identicalFiles: { restoreEntry: () => Promise.resolve() } });
+};
 
 const setup = async () => {
   const { sut, ctx } = newMediumService(PhysicalFileTrashService, {

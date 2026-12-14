@@ -24777,6 +24777,7 @@
   "frameleaf_two_step_yours": "Din totrinnspålogging",
   "frameleaf_universal_storage_description": "Frameleaf beholder én kopi av hver fil på serveren, uansett hvor mange biblioteker som har den. Hvert bibliotek belastes fortsatt for full størrelse. En fil som ikke lenger brukes av noe bibliotek, venter i Bibliotekstell › Ubrukte filer.",
   "frameleaf_universal_storage_title": "Én fil per bilde",
+  "frameleaf_unused_already_held": "Biblioteket til {owner} har allerede {name}, eller har den i papirkurven. Denne kopien blir værende i Ubrukte filer.",
   "frameleaf_unused_emptied": "{count, plural, one {# fil ble slettet} other {# filer ble slettet}} fra disken, noe som ga tilbake {size}.",
   "frameleaf_unused_emptied_kept": "{count, plural, one {# fil ble slettet} other {# filer ble slettet}} fra disken, noe som ga tilbake {size}. {kept, plural, one {# fil} other {# filer}} kunne ikke slettes og {kept, plural, one {venter} other {venter}} fortsatt.",
   "frameleaf_unused_empty": "Tøm Ubrukte filer",

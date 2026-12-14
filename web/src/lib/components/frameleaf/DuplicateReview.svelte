@@ -44,7 +44,6 @@
     groupTitle,
     isActionable,
     isBurst,
-    isIdenticalGroup,
     laneOf,
     noReviewFigures,
     matchReviewShortcut,
@@ -172,8 +171,11 @@
     { groups: initialGroups, figures, history },
     {
       ...(gateway && { gateway }),
-      onSettled: ({ action, failed }) => {
-        if (action === MediaOperationBulkAction.UndoDuplicates) {
+      onSettled: ({ action, failed, reasonKey }) => {
+        if (action === MediaOperationBulkAction.UndoDuplicates && reasonKey) {
+          notice = null;
+          error = $t(reasonKey);
+        } else if (action === MediaOperationBulkAction.UndoDuplicates) {
           notice = { message: $t('frameleaf_duplicates_notice_undone') };
         } else if (failed > 0) {
           error = $t('frameleaf_duplicates_error_groups_failed', { values: { count: failed } });
@@ -895,7 +897,7 @@
                 <p class="fl-dr-access" role="status">{$t('frameleaf_duplicates_processing_group')}</p>
               {:else if activeProgress?.state === 'failed'}
                 <p class="fl-dr-access error" role="alert">{$t(activeProgress.reasonKey)}</p>
-              {:else if isIdenticalGroup(active)}
+              {:else if active.identical}
                 <p class="fl-dr-access" role="note">
                   <strong class="fl-dr-identical-badge">{$t('frameleaf_duplicates_identical_badge')}</strong>
                   {$t('frameleaf_duplicates_identical_body')}

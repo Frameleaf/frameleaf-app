@@ -21,6 +21,7 @@
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
   import { confirmFrameleaf } from '$lib/frameleaf/confirm';
   import { formatLuxon } from '$lib/frameleaf/date-format';
+  import { codeOf } from '$lib/frameleaf/frame-mode';
   import { formatBytes } from '$lib/frameleaf/format-bytes';
   import { unusedFilesAccess } from '$lib/frameleaf/unused-files.svelte';
   import { locale } from '$lib/stores/preferences.store';
@@ -96,7 +97,14 @@
       said = $t('frameleaf_unused_restored', { values: { name: item.originalFileName, owner: item.lastOwnerName } });
       void unusedFilesAccess.refresh();
     } catch (error) {
-      handleError(error, $t('frameleaf_unused_error'));
+      handleError(
+        error,
+        codeOf(error) === 'library_holds_file'
+          ? $t('frameleaf_unused_already_held', {
+              values: { name: item.originalFileName, owner: item.lastOwnerName },
+            })
+          : $t('frameleaf_unused_error'),
+      );
     } finally {
       busy = null;
     }

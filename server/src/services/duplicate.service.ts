@@ -113,22 +113,26 @@ export class DuplicateService extends BaseService {
       : await this.duplicateRepository.getAll(auth.user.id, this.nsfwOptions(auth));
     const ids = duplicates.flatMap(({ assets }) => assets.map(({ id }) => id));
     // Each lookup stands on its own: missing evidence never permits unattended disposal.
-    const [historyResult, damagedResult] = await Promise.allSettled([
+    const [historyResult, damagedResult, contentsResult] = await Promise.allSettled([
       this.assetDevelopRepository.getAssetIdsWithHistory(ids),
       // FL-1660: a copy whose file is offline, missing or corrupt is never the suggested keeper
       this.duplicateRepository.getDamagedIds(ids),
+      this.duplicateRepository.getFileContents(ids),
     ]);
     const history = historyResult.status === 'fulfilled' ? historyResult.value : undefined;
     const damaged = damagedResult.status === 'fulfilled' ? damagedResult.value : undefined;
+    const contents = contentsResult.status === 'fulfilled' ? contentsResult.value : new Map<string, string>();
     const keepOptions = { ...(await this.getKeepOptions(auth, duplicates, history)), damagedIds: damaged };
     const prepared = duplicates.map(({ duplicateId, assets }) => {
       const mappedAssets = assets.map((asset) => mapAsset(asset, { auth }));
+      const content = contents.get(assets[0]?.id);
+      const identical = !!content && assets.length > 1 && assets.every(({ id }) => contents.get(id) === content);
       // without file health evidence no copy is suggested: the best-ranked one may be the broken one
       const suggestedKeepAssetIds =
-        damaged && reviewKindOf(mappedAssets) === 'copies'
+        damaged && reviewKindOf(mappedAssets, identical) === 'copies'
           ? suggestDuplicateKeepAssetIds(mappedAssets, keepOptions)
           : [];
-      return { duplicateId, assets, mappedAssets, suggestedKeepAssetIds };
+      return { duplicateId, assets, mappedAssets, suggestedKeepAssetIds, identical };
     });
     const motionCandidates = prepared
       .filter(
@@ -148,7 +152,7 @@ export class DuplicateService extends BaseService {
         /* Inconclusive pairing evidence retains the review requirement. */
       }
     }
-    return prepared.map(({ duplicateId, mappedAssets, suggestedKeepAssetIds }) => {
+    return prepared.map(({ duplicateId, mappedAssets, suggestedKeepAssetIds, identical }) => {
       const motionId = suggestedKeepAssetIds.length === 1 ? motionByKeeper.get(suggestedKeepAssetIds[0]) : undefined;
       const prospective = mappedAssets.map((asset) =>
         motionId && suggestedKeepAssetIds.includes(asset.id) ? { ...asset, livePhotoVideoId: motionId } : asset,
@@ -160,6 +164,7 @@ export class DuplicateService extends BaseService {
       return {
         duplicateId,
         assets: mappedAssets,
+        ...(identical && { identical }),
         suggestedKeepAssetIds,
         ...(reviewRequiredReasons.length > 0 && { reviewRequiredReasons }),
       };

@@ -53,7 +53,7 @@ export class PhysicalFileTrashController {
   @Endpoint({
     summary: 'Restore a file from the file trash',
     description:
-      'Re-import the file as a new asset in the library it was last in, reading its metadata again. Answers 400 when that account is unknown or gone and 409 when its library already holds the file. Only the server owner may restore.',
+      'Put the file back in the library it was last in. A spare copy left by a merge of identical files that can still be undone goes back to its own photo, which undoes that merge; any other file is re-imported as a new asset, reading its metadata again. Answers 400 when that account is unknown or gone and 409 (code `library_holds_file`) when its library already holds the file. Only the server owner may restore.',
     history: new HistoryBuilder().added('v3.0.0').alpha('v3.0.0'),
   })
   restoreFileTrashItem(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<FileTrashRestoreResponseDto> {

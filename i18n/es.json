@@ -24777,6 +24777,7 @@
   "frameleaf_two_step_yours": "Tu verificación en dos pasos",
   "frameleaf_universal_storage_description": "Frameleaf guarda una copia de cada archivo en el servidor, sin importar cuántas bibliotecas lo contengan. A cada biblioteca se le sigue contando el tamaño completo. Un archivo que ya no usa ninguna biblioteca espera en Cuidado de la biblioteca › Archivos sin usar.",
   "frameleaf_universal_storage_title": "Un archivo por foto",
+  "frameleaf_unused_already_held": "La biblioteca de {owner} ya tiene {name}, o lo tiene en la papelera. Esta copia se queda en Archivos sin usar.",
   "frameleaf_unused_emptied": "{count, plural, one {Se ha eliminado # archivo} other {Se han eliminado # archivos}} de la unidad, recuperando {size}.",
   "frameleaf_unused_emptied_kept": "{count, plural, one {Se ha eliminado # archivo} other {Se han eliminado # archivos}} de la unidad, recuperando {size}. {kept, plural, one {No se pudo eliminar # archivo y sigue} other {No se pudieron eliminar # archivos y siguen}} esperando.",
   "frameleaf_unused_empty": "Vaciar Archivos sin usar",
