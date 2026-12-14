@@ -1,4 +1,4 @@
-import { LoginResponseDto, getMyUser, login } from '@frameleaf/sdk';
+import { LoginResponseDto, createUserAdmin, getMyUser, login } from '@frameleaf/sdk';
 import { createUserDto } from 'src/fixtures.js';
 import { errorDto } from 'src/responses.js';
 import { app, asBearerAuth, utils } from 'src/utils.js';
@@ -21,7 +21,20 @@ describe('/users', () => {
   beforeAll(async () => {
     await utils.resetDatabase();
     admin = await utils.adminSetup({ onboarding: false });
-    nonAdmin = await utils.userSetup(admin.accessToken, createUserDto.user2);
+    // the first test sets a new password while a change is due, signed in as the web's sign-in page does (FL-2100)
+    const { email, password } = createUserDto.user2;
+    await createUserAdmin(
+      { userAdminCreateDto: { ...createUserDto.user2, shouldChangePassword: true } },
+      { headers: asBearerAuth(admin.accessToken) },
+    );
+    nonAdmin = await login({ loginCredentialDto: { email, password, capabilities: ['password_change'] } });
+  });
+
+  it('should refuse a sign-in from an app that cannot ask for the new password (FL-2100)', async () => {
+    const { email, password } = createUserDto.user2;
+    const { status, body } = await request(app).post('/auth/login').send({ email, password });
+    expect(status).toBe(403);
+    expect(body.code).toBe('password_change_required');
   });
 
   describe('PUT /users/me', () => {

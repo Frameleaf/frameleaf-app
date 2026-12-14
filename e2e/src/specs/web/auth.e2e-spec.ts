@@ -81,7 +81,6 @@ test.describe('Registration', () => {
     // FL-2100: no other page opens until the new password is chosen
     await page.goto('/photos');
     await expect(page).toHaveURL('/auth/change-password?continue=%2Fphotos');
-    await expect(page).toHaveURL('/auth/change-password');
     await page.getByLabel('New password', { exact: true }).fill('new-password');
     await page.getByLabel('Confirm new password', { exact: true }).fill('new-password');
     await page.getByRole('button', { name: 'Save and sign in again' }).click();
