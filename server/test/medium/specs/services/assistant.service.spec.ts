@@ -67,7 +67,7 @@ describe(AssistantService.name, () => {
       .slice(0, 6)
       .replace(/^./, (letter) => letter.toUpperCase())}`;
 
-  it('returns only the asker’s own visible items, never Locked ones, even in an unlocked session', async () => {
+  it('returns only the asker’s own visible items, never Locked or trashed ones, even in an unlocked session', async () => {
     const { sut, ctx } = setup();
     const { user } = await ctx.newUser();
     const { user: stranger } = await ctx.newUser();
@@ -79,6 +79,8 @@ describe(AssistantService.name, () => {
     };
     const visible = await add(user.id);
     await add(user.id, AssetVisibility.Locked);
+    const trashed = await add(user.id);
+    await ctx.database.updateTable('asset').set({ deletedAt: new Date() }).where('id', '=', trashed.id).execute();
     await add(stranger.id);
 
     for (const session of [{}, { hasElevatedPermission: true }]) {

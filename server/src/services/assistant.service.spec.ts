@@ -147,6 +147,7 @@ describe(AssistantService.name, () => {
         query: 'beach photos of Mara Quill',
         filter: expect.objectContaining({
           visibility: { ne: AssetVisibility.Locked },
+          trashedAt: { eq: null },
           personIds: { all: [mara.id] },
         }),
       }),
@@ -219,6 +220,7 @@ describe(AssistantService.name, () => {
       expect.objectContaining({
         filter: expect.objectContaining({
           visibility: { ne: AssetVisibility.Locked },
+          trashedAt: { eq: null },
           personIds: { all: [mara.id] },
           albumIds: { any: [trip.id] },
           city: { eq: 'Lisbon' },
@@ -332,7 +334,13 @@ describe(AssistantService.name, () => {
       nextCursor: null,
     });
     const response = await sut.ask(auth, { query: 'the video where we sing happy birthday' });
-    expect(speech.search).toHaveBeenCalledWith(auth, expect.objectContaining({ query: '"happy birthday"' }));
+    expect(speech.search).toHaveBeenCalledWith(
+      auth,
+      expect.objectContaining({
+        query: '"happy birthday"',
+        filter: expect.objectContaining({ trashedAt: { eq: null } }),
+      }),
+    );
     expect(response.reasons[0].items).toEqual([
       { kind: 'speech', text: 'Says “happy birthday to you”', value: 'happy birthday to you' },
     ]);
