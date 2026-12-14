@@ -139,7 +139,7 @@ describe('ModelSlider (FL-159 §3.3)', () => {
     });
     const group = screen.getByRole('group', { name: 'Faces quality' });
     expect([...group.querySelectorAll('label')].filter((stop) => /per minute/.test(stop.title))).toEqual([]);
-    expect(group.querySelector('.ms-readout small')).toHaveTextContent(/per minute of GPU time\./);
+    expect(group.querySelector(':scope .ms-readout small')).toHaveTextContent(/per minute of GPU time\./);
   });
 
   it('with tiers, shows the word above each stop, and starts the readout with it', () => {
