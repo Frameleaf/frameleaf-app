@@ -3,6 +3,7 @@ import {
   MediaHealthRootKind,
   MediaHealthStatus,
   MediaOperationStatus,
+  type IntegrityOverviewResponseDto,
   type MediaHealthCandidateDto,
   type MediaHealthItemDto,
   type MediaHealthListResponseDto,
@@ -22,6 +23,22 @@ import { isRawFileName } from '$lib/frameleaf/raw-file-names';
  * an action the server would refuse. The server re-checks everything anyway: this only keeps the
  * interface honest. Kept free of Svelte so it can be tested on its own.
  */
+
+/**
+ * FL-2105: the missing and damaged files every page counts, from one place: the server's one source of findings for
+ * an administrator, a member's own queues otherwise. The three are different things and never overlap: `missing`
+ * from the drive, `damaged` (changed on the drive since it was stored) and `unreadable` (it won't open, and was
+ * most likely broken when it was added).
+ */
+export const fileProblemCounts = (
+  integrity?: Pick<IntegrityOverviewResponseDto, 'missing' | 'damaged' | 'unreadable'> | null,
+  queues?: MediaHealthSummaryResponseDto['queues'],
+) => {
+  const missing = integrity?.missing ?? queues?.missing ?? 0;
+  const allDamaged = integrity?.damaged ?? (queues ? queues.damagedConfirmed + queues.damagedSuspected : 0);
+  const unreadable = (integrity ? integrity.unreadable : queues?.damagedUnreadable) ?? 0;
+  return { missing, damaged: allDamaged - unreadable, unreadable, total: missing + allDamaged };
+};
 
 /** One finding as a table row. */
 export type LibraryCareRow = {

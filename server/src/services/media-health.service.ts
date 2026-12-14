@@ -799,8 +799,8 @@ export class MediaHealthService {
         this.careSettings(),
       ]);
 
-    const countOf = (category: MediaHealthCategory, statuses: MediaHealthStatus[]) =>
-      byStatus
+    const countOf = (category: MediaHealthCategory, statuses: MediaHealthStatus[], rows = byStatus) =>
+      rows
         .filter((row) => row.category === category && statuses.includes(row.status))
         .reduce((sum, row) => sum + row.count, 0);
 
@@ -828,6 +828,11 @@ export class MediaHealthService {
           MediaHealthStatus.TrashQueued,
         ]),
         damagedSuspected: countOf(MediaHealthCategory.Corrupt, [MediaHealthStatus.CorruptSuspect]),
+        damagedUnreadable: countOf(
+          MediaHealthCategory.Corrupt,
+          [MediaHealthStatus.CorruptConfirmed, MediaHealthStatus.TrashQueued, MediaHealthStatus.CorruptSuspect],
+          byStatus.filter((row) => row.unreadable),
+        ),
         unsupportedRaw: countOf(MediaHealthCategory.Corrupt, [MediaHealthStatus.UnsupportedRaw]),
         duplicates,
         importReview,

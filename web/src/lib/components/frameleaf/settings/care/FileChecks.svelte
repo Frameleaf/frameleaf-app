@@ -65,6 +65,7 @@
   import Switch from '$lib/components/frameleaf/settings/kit/Switch.svelte';
   import TextLink from '$lib/components/frameleaf/settings/kit/TextLink.svelte';
   import { backupWhen } from '$lib/frameleaf/backup-overview';
+  import { fileProblemCounts } from '$lib/frameleaf/library-care';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { requireSystemConfigDraft } from '$lib/frameleaf/system-config-draft.svelte';
   import { utilitiesUrl } from '$lib/frameleaf/utilities';
@@ -80,6 +81,7 @@
   import { locale } from '$lib/stores/preferences.store';
   import {
     checkIntegrityOne,
+    FileProblemTab,
     FoundFileOutcome,
     getFoundFiles,
     getFoundFilesSummary,
@@ -295,10 +297,20 @@
   });
 
   const count = (type: IntegrityReport) => summary?.[type] ?? 0;
-  const missing = $derived(count(IntegrityReport.MissingFile));
-  const damaged = $derived(count(IntegrityReport.ChecksumMismatch));
+  // FL-2105: the same counts as every other page. These checks' own reports are only part of them, and all there is
+  // when the shared counts can't be read.
+  const problemCounts = $derived(
+    fileProblemCounts(
+      overview ?? {
+        missing: count(IntegrityReport.MissingFile),
+        damaged: count(IntegrityReport.ChecksumMismatch),
+        unreadable: 0,
+      },
+    ),
+  );
+  const { missing, damaged, unreadable } = $derived(problemCounts);
   const stray = $derived(count(IntegrityReport.UntrackedFile));
-  const problems = $derived(missing + damaged);
+  const problems = $derived(problemCounts.total);
   /** FL-520: a folder of originals the server cannot reach (a drive unplugged, a share not mounted). */
   const unreachable = $derived(unreachableFolder(overview?.unreachable ?? []));
   const unplugged = $derived(unreachable ? unreachable.name || unreachable.path : undefined);
@@ -317,7 +329,7 @@
   const foundSpare = $derived(foundFiles?.spare ?? 0);
   const foundNeeds = $derived(foundFiles?.needs ?? 0);
   const foundTotal = $derived(foundPhotos + foundSpare + foundNeeds);
-  const neverChecked = $derived(!lastChecked && missing + damaged + stray === 0);
+  const neverChecked = $derived(!lastChecked && problems + stray === 0);
 
   const when = (value: Date | string, sentence = false) => {
     const said = backupWhen(new Date(value), { locale: $locale, sentence });
@@ -357,7 +369,8 @@
           icon: mdiShieldAlertOutline,
           title: $t('frameleaf_care_fc_hero_attention', { values: { count: problems } }),
           body: [
-            $t('frameleaf_care_fc_hero_attention_body', { values: { missing, damaged } }),
+            missing + damaged > 0 ? $t('frameleaf_care_fc_hero_attention_body', { values: { missing, damaged } }) : '',
+            unreadable > 0 ? $t('frameleaf_care_files_unreadable_body', { values: { count: unreadable } }) : '',
             stray > 0 ? $t('frameleaf_care_fc_hero_attention_stray', { values: { count: stray } }) : '',
             $t('frameleaf_care_fc_hero_nothing_removed'),
           ]
@@ -525,7 +538,12 @@
 
   // ---- the check rows ----
   const checkStatus = (check: Check): { tone: KitTone; status: string; note: string } => {
-    const listed = count(check.type);
+    const listed =
+      check.type === IntegrityReport.MissingFile
+        ? missing
+        : check.type === IntegrityReport.ChecksumMismatch
+          ? damaged + unreadable
+          : count(check.type);
     const ran = lastRun(check.type);
     if (!isOn(check.id)) {
       return { tone: 'off', status: $t('frameleaf_care_fc_off'), note: words(check.id, 'off') };
@@ -551,6 +569,7 @@
     };
   };
 
+  const problemFiles = commandCenterUrl('care', 'files', { tab: FileProblemTab.Needs });
   const shown = (type: IntegrityReport) => (found[type]?.items ?? []).slice(0, SHOWN);
   const more = (type: IntegrityReport) => Math.max(0, count(type) - shown(type).length);
 
@@ -662,10 +681,7 @@
             {$t('frameleaf_care_fc_find_again', { values: { count: missing } })}
           </Button>
           <Button onclick={() => goto(restoreUrl('missing'))}>{$t('frameleaf_care_fc_restore')}</Button>
-          <Button onclick={() => clearList(IntegrityReport.MissingFile)}>{$t('frameleaf_care_fc_clear')}</Button>
-          <Button variant="danger" onclick={() => actOnAll(IntegrityReport.MissingFile)}>
-            {$t('frameleaf_care_fc_trash', { values: { count: missing } })}
-          </Button>
+          {@render listActions(IntegrityReport.MissingFile, missing)}
         </div>
       </Section>
     {/if}
@@ -683,10 +699,18 @@
           <Button onclick={() => openTool(IntegrityFindingKind.Damaged)}>
             {recoveryAvailable ? $t('frameleaf_care_fc_look_copies') : $t('frameleaf_care_fc_look')}
           </Button>
-          <Button onclick={() => clearList(IntegrityReport.ChecksumMismatch)}>{$t('frameleaf_care_fc_clear')}</Button>
-          <Button variant="danger" onclick={() => actOnAll(IntegrityReport.ChecksumMismatch)}>
-            {$t('frameleaf_care_fc_trash', { values: { count: damaged } })}
-          </Button>
+          {@render listActions(IntegrityReport.ChecksumMismatch, damaged)}
+        </div>
+      </Section>
+    {/if}
+
+    {#if unreadable > 0}
+      <Section
+        title={$t('frameleaf_care_files_unreadable_title', { values: { count: unreadable } })}
+        description={$t('frameleaf_care_files_unreadable_detail', { values: { count: unreadable } })}
+      >
+        <div class="actions">
+          <Button variant="primary" onclick={() => goto(problemFiles)}>{$t('frameleaf_care_fc_look')}</Button>
         </div>
       </Section>
     {/if}
@@ -947,6 +971,19 @@
   </KitPage>
 {/if}
 
+<!-- Clearing and Trash act on these checks' own list; what Library care found is on Damaged and missing files. -->
+{#snippet listActions(type: IntegrityReport, total: number)}
+  {#if count(type) < total}
+    <Button onclick={() => goto(problemFiles)}>{$t('frameleaf_care_fc_when_problem_see_files')}</Button>
+  {/if}
+  {#if count(type) > 0}
+    <Button onclick={() => clearList(type)}>{$t('frameleaf_care_fc_clear')}</Button>
+    <Button variant="danger" onclick={() => actOnAll(type)}>
+      {$t('frameleaf_care_fc_trash', { values: { count: count(type) } })}
+    </Button>
+  {/if}
+{/snippet}
+
 {#snippet findings(type: IntegrityReport, icon: string, status: string)}
   <ItemList>
     {#each shown(type) as finding (finding.id)}
@@ -1013,7 +1050,7 @@
     display: flex;
     flex-wrap: wrap;
     gap: var(--fl-space-2);
-    margin-top: var(--fl-space-3);
+    margin: var(--fl-space-3) 0 var(--fl-space-5);
   }
   .hint {
     margin: 0 0 var(--fl-space-3);

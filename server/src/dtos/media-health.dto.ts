@@ -318,6 +318,9 @@ const MediaHealthQueuesSchema = z
     missingVerified: z.int().describe('Missing originals with a verified exact copy'),
     damagedConfirmed: z.int(),
     damagedSuspected: z.int(),
+    damagedUnreadable: z
+      .int()
+      .describe('How many of the damaged ones won’t open but have not changed since they were stored'),
     unsupportedRaw: z.int().describe('Kept apart from damage: the decoder cannot read the format'),
     duplicates: z.int().describe('Duplicate groups waiting for review'),
     importReview: z.int().nullable().describe('Imported items that need review; null when unavailable'),

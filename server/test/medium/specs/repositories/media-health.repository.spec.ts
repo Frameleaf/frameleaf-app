@@ -1890,8 +1890,8 @@ describe(MediaHealthRepository.name, () => {
       const counts = await sut.countByStatus({ ownerId: user.id, privacy: {} });
       // findingDto writes the missing status for both categories; only the not-kept one of each is counted
       expect(counts.toSorted((a, b) => a.category.localeCompare(b.category))).toEqual([
-        { category: MediaHealthCategory.Corrupt, status: MediaHealthStatus.Missing, count: 1 },
-        { category: MediaHealthCategory.Missing, status: MediaHealthStatus.Missing, count: 1 },
+        { category: MediaHealthCategory.Corrupt, status: MediaHealthStatus.Missing, unreadable: false, count: 1 },
+        { category: MediaHealthCategory.Missing, status: MediaHealthStatus.Missing, unreadable: false, count: 1 },
       ]);
     });
 
@@ -1913,7 +1913,12 @@ describe(MediaHealthRepository.name, () => {
       });
 
       await expect(sut.countByStatus({ ownerId: user.id, privacy: {} })).resolves.toEqual([
-        { category: MediaHealthCategory.Corrupt, status: MediaHealthStatus.UnsupportedRaw, count: 1 },
+        {
+          category: MediaHealthCategory.Corrupt,
+          status: MediaHealthStatus.UnsupportedRaw,
+          unreadable: false,
+          count: 1,
+        },
       ]);
     });
 

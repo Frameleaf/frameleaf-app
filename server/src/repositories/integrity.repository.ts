@@ -7,7 +7,7 @@ import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { AuthDto } from 'src/dtos/auth.dto.js';
 import { AssetStatus, ChecksumAlgorithm, IntegrityReport } from 'src/enum.js';
 import { AssetLocalEffectRepository } from 'src/repositories/asset-local-effect.repository.js';
-import { KEPT_STATUSES, recentlyVerified } from 'src/repositories/media-health.repository.js';
+import { KEPT_STATUSES, recentlyVerified, unreadableWhenAdded } from 'src/repositories/media-health.repository.js';
 import { countPathReferences } from 'src/repositories/physical-file.repository.js';
 import { DB } from 'src/schema/index.js';
 import { IntegrityReportTable } from 'src/schema/tables/integrity-report.table.js';
@@ -210,6 +210,9 @@ export class IntegrityRepository {
    * report is counted once. `rawToMatch` is how many of the missing photos are RAW originals, which a
    * search for missing files matches against copies on the drive.
    *
+   * FL-2105: `unreadable` is how many of the `damaged` ones were most likely broken when they were added; the rest
+   * changed on the drive since.
+   *
    * FL-1337: a photo its owner chose to keep as it is (an open problem whose `fixState` is `left-as-is`) is no
    * longer counted as missing or damaged, by either checker: it is in Left as they are, not waiting for anyone.
    * Only a missing or damaged finding is kept that way: an unsupported RAW the fix left as it is still counts when
@@ -217,7 +220,13 @@ export class IntegrityRepository {
    */
   async getFindingsOverview(rawExtensions: readonly string[]) {
     const raw = rawExtensions.length > 0 ? rawExtensions.map((extension) => `%${extension.toLowerCase()}`) : ['%.\0'];
-    const { rows } = await sql<{ missing: number; damaged: number; stray: number; rawToMatch: number }>`
+    const { rows } = await sql<{
+      missing: number;
+      damaged: number;
+      unreadable: number;
+      stray: number;
+      rawToMatch: number;
+    }>`
       WITH kept AS (
         SELECT h."assetId", h.category
         FROM public.asset_health h
@@ -236,12 +245,12 @@ export class IntegrityRepository {
           AND (h.evidence->>'fixState') IS DISTINCT FROM 'left-as-is'
       ),
       damaged AS (
-        SELECT coalesce(r."assetId"::text, 'path:' || r.path) AS key
+        SELECT coalesce(r."assetId"::text, 'path:' || r.path) AS key, false AS unreadable
         FROM public.integrity_report r
         WHERE r.type = ${IntegrityReport.ChecksumFail}
           AND NOT EXISTS (SELECT 1 FROM kept k WHERE k."assetId" = r."assetId" AND k.category = 'corrupt')
         UNION
-        SELECT h."assetId"::text AS key
+        SELECT h."assetId"::text AS key, ${unreadableWhenAdded('h')} AS unreadable
         FROM public.asset_health h JOIN public.asset a ON a.id = h."assetId"
         WHERE h.category = 'corrupt' AND h.status IN ('corrupt_confirmed', 'corrupt_suspect', 'trash_queued')
           AND a."deletedAt" IS NULL
@@ -251,7 +260,8 @@ export class IntegrityRepository {
       )
       SELECT
         (SELECT count(*)::int FROM missing) AS missing,
-        (SELECT count(*)::int FROM damaged) AS damaged,
+        (SELECT count(DISTINCT key)::int FROM damaged) AS damaged,
+        (SELECT count(*)::int FROM damaged WHERE unreadable) AS unreadable,
         (SELECT count(*)::int FROM public.integrity_report WHERE type = ${IntegrityReport.UntrackedFile}) AS stray,
         (SELECT count(DISTINCT m."assetId")::int FROM missing m JOIN public.asset a ON a.id = m."assetId"
           WHERE lower(a."originalFileName") LIKE ANY (${raw}::text[])) AS "rawToMatch"`.execute(this.db);

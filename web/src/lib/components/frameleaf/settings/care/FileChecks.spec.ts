@@ -83,6 +83,7 @@ const paths = (type: IntegrityReport, list: string[]) =>
 const overview = (value: Partial<IntegrityOverviewResponseDto> = {}): IntegrityOverviewResponseDto => ({
   missing: 0,
   damaged: 0,
+  unreadable: 0,
   stray: 0,
   rawToMatch: 0,
   unreachable: [],
@@ -105,7 +106,15 @@ describe('File checks (FL-366)', () => {
     sdkMock.getIntegrityReport.mockResolvedValue({ items: [] });
     sdkMock.getSummary.mockResolvedValue({ recoveryAvailable: false } as never);
     sdkMock.getQueue.mockResolvedValue(idle);
-    sdkMock.getIntegrityOverview.mockResolvedValue(overview());
+    // the shared counts hold at least what these checks' own reports say
+    sdkMock.getIntegrityOverview.mockImplementation(async () => {
+      const reports = await sdkMock.getIntegrityReportSummary();
+      return overview({
+        missing: reports.missing_file,
+        damaged: reports.checksum_mismatch,
+        stray: reports.untracked_file,
+      });
+    });
     confirmFrameleaf.mockResolvedValue(false);
   });
 

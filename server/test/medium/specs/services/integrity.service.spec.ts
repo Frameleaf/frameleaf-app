@@ -283,6 +283,40 @@ describe(IntegrityService.name, () => {
     });
   });
 
+  it('tells a file that was broken when it was added from one that changed on the drive (FL-2105)', async () => {
+    const { sut, ctx } = setup();
+    ctx.getMock(StorageRepository).stat.mockResolvedValue({} as never);
+    const {
+      result: { id: ownerId },
+    } = await ctx.newUser();
+    const before = await sut.getIntegrityOverview();
+    const broken = async (reason: string, reported = false) => {
+      const { asset } = await ctx.newAsset({ ownerId });
+      await sql`INSERT INTO public.asset_health ("assetId", category, status, severity, "originalPath", "originalFileName", evidence, resolution, "checkedAt")
+        VALUES (${asset.id}, 'corrupt', 'corrupt_confirmed', 'critical', '/x', 'x', ${JSON.stringify({ reason })}::text::jsonb, '{}', now())`.execute(
+        defaultDatabase,
+      );
+      if (reported) {
+        await ctx
+          .get(IntegrityRepository)
+          .create({ type: IntegrityReport.ChecksumFail, path: `/${asset.id}`, assetId: asset.id });
+      }
+    };
+    await broken('decode_failed');
+    await broken('expected_mismatch');
+    // the damage check proved that this one changed, so it is not one that arrived broken
+    await broken('decode_failed', true);
+
+    const after = await sut.getIntegrityOverview();
+    expect(after.damaged - before.damaged).toBe(3);
+    expect(after.unreadable - before.unreadable).toBe(1);
+    const queues = await ctx.get(MediaHealthRepository).countByStatus({ ownerId, privacy: {} });
+    expect(queues.filter((row) => row.unreadable)).toEqual([
+      { category: 'corrupt', status: 'corrupt_confirmed', unreadable: true, count: 1 },
+    ]);
+    await sql`DELETE FROM public.asset_health`.execute(defaultDatabase);
+  });
+
   describe('photos kept as they are, everywhere else (FL-1347)', () => {
     // the findings belong to this test alone, whether or not it passes
     afterEach(async () => {

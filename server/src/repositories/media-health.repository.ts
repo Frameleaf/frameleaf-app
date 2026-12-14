@@ -13,6 +13,7 @@ import {
   AssetFileType,
   AssetStatus,
   ChecksumAlgorithm,
+  IntegrityReport,
   JobName,
   MediaHealthCategory,
   MediaHealthSeverity,
@@ -233,6 +234,18 @@ export const KEPT_STATUSES = [
   MediaHealthStatus.CorruptConfirmed,
   MediaHealthStatus.TrashQueued,
 ];
+/**
+ * FL-2105: damage that is not a change on the drive: the file won't open, and nothing says it differs from what
+ * was stored, so it was most likely broken when it was added. Once the damage check finds it changed, it is a
+ * changed file. `finding` is the query's name for `asset_health`.
+ */
+export const unreadableWhenAdded = (finding: 'h' | 'asset_health') =>
+  sql<boolean>`(${sql.ref(`${finding}.category`)} = 'corrupt'
+    AND coalesce(${sql.ref(`${finding}.evidence`)}->>'reason', '') IN ('decode_failed', 'decode_unverified')
+    AND NOT EXISTS (
+      SELECT 1 FROM public.integrity_report changed
+      WHERE changed."assetId" = ${sql.ref(`${finding}.assetId`)} AND changed.type = ${sql.lit(IntegrityReport.ChecksumFail)}
+    ))`;
 /** A finding that is not one a person kept as it is with Keep (FL-1337 W3, with the N1/N2 status guard). */
 const notKept = sql<boolean>`((asset_health.evidence->>'fixState') IS DISTINCT FROM 'left-as-is'
   OR asset_health.status NOT IN (${sql.join(KEPT_STATUSES)}))`;
@@ -414,6 +427,7 @@ export class MediaHealthRepository {
     Array<{
       category: MediaHealthCategory;
       status: MediaHealthStatus;
+      unreadable: boolean;
       count: number;
     }>
   > {
@@ -421,6 +435,7 @@ export class MediaHealthRepository {
       .selectFrom('public.asset_health as asset_health')
       .innerJoin('public.asset as asset', 'asset.id', 'asset_health.assetId')
       .select(['asset_health.category', 'asset_health.status'])
+      .select(unreadableWhenAdded('asset_health').as('unreadable'))
       .select((eb) => eb.fn.countAll<number>().as('count'))
       .where('asset.deletedAt', 'is', null)
       .where(notKept)
@@ -428,13 +443,21 @@ export class MediaHealthRepository {
       .$if(!!options.ownerId, (qb) => qb.where('asset.ownerId', '=', asUuid(options.ownerId!)))
       .where((eb) => lockedOwnerScope(eb, options.privacy.lockedOwnerId))
       .$call((qb) => withHiddenContentFilter(qb, options.privacy))
-      .groupBy(['asset_health.category', 'asset_health.status'])
+      .groupBy(['asset_health.category', 'asset_health.status', 'unreadable'])
       .execute();
-    return rows.map((row: { category: MediaHealthCategory; status: MediaHealthStatus; count: number | string }) => ({
-      category: row.category,
-      status: row.status,
-      count: Number(row.count),
-    }));
+    return rows.map(
+      (row: {
+        category: MediaHealthCategory;
+        status: MediaHealthStatus;
+        unreadable: boolean;
+        count: number | string;
+      }) => ({
+        category: row.category,
+        status: row.status,
+        unreadable: row.unreadable,
+        count: Number(row.count),
+      }),
+    );
   }
   /** Duplicate groups with at least two visible members, with the list's privacy (FL-69). */
   async countDuplicateGroups(options: { ownerId?: string; privacy: MediaHealthPrivacy }): Promise<number> {

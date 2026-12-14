@@ -57,6 +57,7 @@
   import { phonesBehind } from '$lib/components/frameleaf/settings/overview/overview';
   import { isTabHidden } from '$lib/frameleaf/quiet-poll';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
+  import { fileProblemCounts } from '$lib/frameleaf/library-care';
   import { getSystemConfigDraft } from '$lib/frameleaf/system-config-draft.svelte';
   import { cloudManager } from '$lib/managers/cloud-manager.svelte';
   import { locale } from '$lib/stores/preferences.store';
@@ -68,6 +69,7 @@
     getAttention,
     getBackupRestoreVerification,
     getCloudBackupStatus,
+    getIntegrityOverview,
     getMlWorkloadRoutes,
     getOvernight,
     getRenderWorkerCompatibility,
@@ -83,6 +85,7 @@
     type BackupDeviceDto,
     type BackupRestoreVerificationResponseDto,
     type CloudBackupStatusResponseDto,
+    type IntegrityOverviewResponseDto,
     type MlDestinationResponseDto,
     type MlWorkloadRouteDto,
     type OvernightResponseDto,
@@ -118,6 +121,7 @@
   import { t, type Translations } from 'svelte-i18n';
 
   let attention = $state<AttentionResponseDto | null>(null);
+  let integrity = $state<IntegrityOverviewResponseDto | null>(null);
   let report = $state<AnalyticsReportResponseDto | null>(null);
   let storage = $state<ServerStorageResponseDto | null>(null);
   let about = $state<ServerAboutResponseDto | null>(null);
@@ -174,6 +178,7 @@
       getOvernight(),
       listAllBackupDevices({ limit: 200 }),
       getCloudBackupStatus(),
+      getIntegrityOverview(),
     ]);
     // an older load that answers late never replaces a newer one's readings
     if (read !== loadRead) {
@@ -190,6 +195,7 @@
     overnight = settled(results[7]);
     phones = settled(results[8])?.devices ?? null;
     cloudBackup = settled(results[9]);
+    integrity = settled(results[10]);
     failed = !attention && !storage;
     upgrade =
       attention?.upgradeCheck?.state === 'attention' && !attention.upgradeCheck.checking
@@ -299,6 +305,20 @@
 
   // FL-1338: what Frameleaf did to damaged and missing files, and what is left for the person.
   const files = $derived(attention?.fileProblems);
+  /** FL-2105: the counts every file health page shows; none when they could not be read. */
+  const problems = $derived(integrity ? fileProblemCounts(integrity) : undefined);
+  const problemWords = $derived(
+    problems
+      ? [
+          problems.missing && $t('frameleaf_overview_files_missing_status', { values: { count: problems.missing } }),
+          problems.damaged && $t('frameleaf_overview_files_damaged_status', { values: { count: problems.damaged } }),
+          problems.unreadable &&
+            $t('frameleaf_overview_files_unreadable_status', { values: { count: problems.unreadable } }),
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : '',
+  );
   const filesPage = (tab: FileProblemTab) => commandCenterUrl('care', 'files', { tab });
   /** Shown for the seven days the server counts, until dismissed; never a warning. */
   const done = $derived.by(() => {
@@ -449,13 +469,13 @@
         actions: [{ label: $t('frameleaf_overview_open_phones'), href: commandCenterUrl('backup', 'devices-backup') }],
       });
     }
-    if (files && files.needsYou > 0) {
+    if (problems && problems.total > 0) {
       found.push({
         id: 'files',
         icon: mdiFileQuestionOutline,
         level: 'look',
-        title: $t('frameleaf_overview_files_need_title', { values: { count: files.needsYou } }),
-        body: $t('frameleaf_overview_files_need_body'),
+        title: $t('frameleaf_overview_files_need_title', { values: { count: problems.total } }),
+        body: `${problemWords}. ${$t('frameleaf_overview_files_need_body')}`,
         actions: [{ label: $t('frameleaf_overview_files_see'), href: filesPage(FileProblemTab.Needs) }],
       });
     }
@@ -598,10 +618,10 @@
     if (behind > 0) {
       phrases.push({ wrong: true, text: $t('frameleaf_overview_says_phone_behind', { values: { count: behind } }) });
     }
-    if (files && files.needsYou > 0) {
+    if (problems && problems.total > 0) {
       phrases.push({
         wrong: true,
-        text: $t('frameleaf_overview_files_need_title', { values: { count: files.needsYou } }),
+        text: $t('frameleaf_overview_files_need_title', { values: { count: problems.total } }),
       });
     }
     // FL-862: files Frameleaf couldn't process are said too.
@@ -694,18 +714,15 @@
             : undefined,
         href: commandCenterUrl('storage'),
       },
-      files && {
+      problems && {
         id: 'files',
         icon: mdiFileCheckOutline,
         name: $t('frameleaf_overview_check_files'),
         detail: $t('frameleaf_overview_check_files_detail'),
-        tone: files.needsYou > 0 ? 'warn' : 'good',
-        status:
-          files.needsYou > 0
-            ? $t('frameleaf_overview_files_missing_status', { values: { count: files.needsYou } })
-            : $t('frameleaf_overview_files_all_there'),
+        tone: problems.total > 0 ? 'warn' : 'good',
+        status: problems.total > 0 ? problemWords : $t('frameleaf_overview_files_all_there'),
         note:
-          files.fixed > 0 && files.since
+          files && files.fixed > 0 && files.since
             ? $t('frameleaf_overview_files_fixed_note', {
                 values: {
                   count: files.fixed,

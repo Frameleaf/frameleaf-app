@@ -28,6 +28,7 @@
   import Switch from '$lib/components/frameleaf/settings/kit/Switch.svelte';
   import TextLink from '$lib/components/frameleaf/settings/kit/TextLink.svelte';
   import { wrongDatesCount } from '$lib/frameleaf/date-doctor';
+  import { fileProblemCounts } from '$lib/frameleaf/library-care';
   import { processingFailureCounts } from '$lib/frameleaf/processing-failures';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { getSystemConfigDraft } from '$lib/frameleaf/system-config-draft.svelte';
@@ -54,6 +55,7 @@
     mdiFileAlertOutline,
     mdiFileClockOutline,
     mdiFileQuestionOutline,
+    mdiImageBrokenVariant,
     mdiImageMultipleOutline,
     mdiMotionPlayOutline,
     mdiRaw,
@@ -140,10 +142,8 @@
 
   const queues = $derived(summary?.queues);
   // FL-520: one count per kind, from one source, for an administrator; a member's own queues otherwise.
-  const missing = $derived(integrity ? integrity.missing : (queues?.missing ?? 0));
-  const damaged = $derived(
-    integrity ? integrity.damaged : (queues?.damagedConfirmed ?? 0) + (queues?.damagedSuspected ?? 0),
-  );
+  const problemCounts = $derived(fileProblemCounts(integrity, queues));
+  const { missing, damaged, unreadable } = $derived(problemCounts);
   const rawToMatch = $derived(integrity?.rawToMatch);
   const lookAlikes = $derived(queues?.duplicates ?? 0);
 
@@ -165,7 +165,7 @@
     }
   };
 
-  const attention = $derived(missing + damaged);
+  const attention = $derived(problemCounts.total);
   const suggestions = $derived(pairs + lookAlikes + (wrongDates ?? 0));
   const unprocessed = $derived(processing?.count ?? 0);
 
@@ -182,7 +182,10 @@
         body: [
           needing
             ? $t('frameleaf_care_fix_fixed_hero_body', { values: { fixed: fixedFiles, missing, damaged } })
-            : $t('frameleaf_care_fix_hero_attention_body', { values: { missing, damaged } }),
+            : missing + damaged > 0
+              ? $t('frameleaf_care_fix_hero_attention_body', { values: { missing, damaged } })
+              : '',
+          unreadable > 0 ? $t('frameleaf_care_files_unreadable_body', { values: { count: unreadable } }) : '',
           suggestions > 0 ? $t('frameleaf_care_fix_hero_also', { values: { count: suggestions } }) : '',
           unprocessed > 0 ? $t('frameleaf_care_fix_hero_process_also', { values: { count: unprocessed } }) : '',
           $t('frameleaf_care_fix_nothing_changes'),
@@ -258,6 +261,17 @@
         name: $t('frameleaf_care_fc_damaged_name'),
         detail: $t('frameleaf_care_fc_damaged_detail'),
         count: damaged,
+        unit: 'found',
+        note: $t('frameleaf_care_fix_from_checks'),
+        tone: 'warn',
+        href: needing,
+      },
+      unreadable > 0 && {
+        id: 'unreadable',
+        icon: mdiImageBrokenVariant,
+        name: $t('frameleaf_care_files_unreadable_name'),
+        detail: $t('frameleaf_care_files_unreadable_detail', { values: { count: unreadable } }),
+        count: unreadable,
         unit: 'found',
         note: $t('frameleaf_care_fix_from_checks'),
         tone: 'warn',

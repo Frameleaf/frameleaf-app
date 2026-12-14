@@ -49,13 +49,22 @@ const summary = (queues: Partial<Record<string, number>> = {}) =>
   ({
     care: { rawRecovery: true },
     recoveryAvailable: false,
-    queues: { missing: 0, damagedConfirmed: 0, damagedSuspected: 0, duplicates: 0, enrichmentPending: 0, ...queues },
+    queues: {
+      missing: 0,
+      damagedConfirmed: 0,
+      damagedSuspected: 0,
+      damagedUnreadable: 0,
+      duplicates: 0,
+      enrichmentPending: 0,
+      ...queues,
+    },
   }) as never;
 
 /** FL-520: the server's one source of findings. */
 const overview = (counts: Partial<Record<'missing' | 'damaged' | 'stray' | 'rawToMatch', number>> = {}) => ({
   missing: 0,
   damaged: 0,
+  unreadable: 0,
   stray: 0,
   rawToMatch: 0,
   unreachable: [],

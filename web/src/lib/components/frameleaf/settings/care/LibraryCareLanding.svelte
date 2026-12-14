@@ -28,6 +28,7 @@
   import { backupWhen } from '$lib/frameleaf/backup-overview';
   import { wrongDatesCount } from '$lib/frameleaf/date-doctor';
   import { processingFailureCounts } from '$lib/frameleaf/processing-failures';
+  import { fileProblemCounts } from '$lib/frameleaf/library-care';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { formatBytes } from '$lib/frameleaf/format-bytes';
   import { getSystemConfigDraft } from '$lib/frameleaf/system-config-draft.svelte';
@@ -83,6 +84,7 @@
     mdiFileClockOutline,
     mdiFileQuestionOutline,
     mdiFileSearchOutline,
+    mdiImageBrokenVariant,
     mdiImageSearchOutline,
     mdiFileImageOutline,
     mdiMapMarkerOutline,
@@ -294,13 +296,11 @@
 
   const queues = $derived(summary?.queues);
   // FL-520: one count per kind, from one source, for an administrator; a member's own queues otherwise.
-  const missing = $derived(integrity ? integrity.missing : (queues?.missing ?? 0));
-  const damaged = $derived(
-    integrity ? integrity.damaged : (queues?.damagedConfirmed ?? 0) + (queues?.damagedSuspected ?? 0),
-  );
-  const toFix = $derived(missing + damaged + wrongDates);
+  const problemCounts = $derived(fileProblemCounts(integrity, queues));
+  const { missing, damaged, unreadable } = $derived(problemCounts);
+  const toFix = $derived(problemCounts.total + wrongDates);
   const stray = $derived(integrity?.stray ?? 0);
-  const attention = $derived(missing + damaged + stray);
+  const attention = $derived(problemCounts.total + stray);
   // FL-2069: the sidebar's count on Settings follows what this page just read.
   $effect(() => {
     if (loaded && (integrity || (summary && !isAdmin))) {
@@ -434,6 +434,15 @@
         status: $t('frameleaf_carehome_problem_damaged_status'),
         button: $t('frameleaf_carehome_review'),
         href: isAdmin ? commandCenterUrl('care', 'integrity-checks') : memberFiles,
+      },
+      {
+        id: 'unreadable',
+        count: unreadable,
+        icon: mdiImageBrokenVariant,
+        name: $t('frameleaf_care_files_unreadable_title', { values: { count: unreadable } }),
+        status: $t('frameleaf_care_files_unreadable_detail', { values: { count: unreadable } }),
+        button: $t('frameleaf_carehome_review'),
+        href: memberFiles,
       },
       {
         id: 'stray',

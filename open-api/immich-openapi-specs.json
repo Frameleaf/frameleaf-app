@@ -137074,6 +137074,12 @@
               "$ref": "#/components/schemas/IntegrityUnreachableFolderDto"
             },
             "type": "array"
+          },
+          "unreadable": {
+            "description": "How many of the damaged files won’t open but have not changed since they were stored",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
           }
         },
         "required": [
@@ -137083,7 +137089,8 @@
           "rawToMatch",
           "running",
           "stray",
-          "unreachable"
+          "unreachable",
+          "unreadable"
         ],
         "type": "object"
       },
@@ -146240,6 +146247,12 @@
             "minimum": -9007199254740991,
             "type": "integer"
           },
+          "damagedUnreadable": {
+            "description": "How many of the damaged ones won’t open but have not changed since they were stored",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
           "duplicates": {
             "description": "Duplicate groups waiting for review",
             "maximum": 9007199254740991,
@@ -146281,6 +146294,7 @@
         "required": [
           "damagedConfirmed",
           "damagedSuspected",
+          "damagedUnreadable",
           "duplicates",
           "enrichmentPending",
           "importReview",

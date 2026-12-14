@@ -3137,6 +3137,8 @@ export type IntegrityOverviewResponseDto = {
     stray: number;
     /** Folders of originals that cannot be reached */
     unreachable: IntegrityUnreachableFolderDto[];
+    /** How many of the damaged files won’t open but have not changed since they were stored */
+    unreadable: number;
 };
 export type IntegrityReportResponseDto = {
     items: {
@@ -14603,6 +14605,8 @@ export type MediaHealthOperationDto = {
 export type MediaHealthQueuesDto = {
     damagedConfirmed: number;
     damagedSuspected: number;
+    /** How many of the damaged ones won’t open but have not changed since they were stored */
+    damagedUnreadable: number;
     /** Duplicate groups waiting for review */
     duplicates: number;
     /** Items whose metadata has not been read yet */
