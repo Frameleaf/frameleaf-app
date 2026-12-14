@@ -14214,9 +14214,9 @@
       "triggers": [
         {
           "name": "session_updatedAt",
-          "definition": "CREATE TRIGGER \"session_updatedAt\" BEFORE UPDATE ON public.session FOR EACH ROW EXECUTE FUNCTION updated_at()",
+          "definition": "CREATE TRIGGER \"session_updatedAt\" BEFORE UPDATE ON public.session FOR EACH ROW EXECUTE FUNCTION session_updated_at()",
           "tableName": "session",
-          "functionName": "updated_at",
+          "functionName": "session_updated_at",
           "when": null,
           "synchronize": true,
           "actions": [
@@ -67005,6 +67005,11 @@
     {
       "name": "connect_event_studio_published",
       "expression": "CREATE OR REPLACE FUNCTION public.connect_event_studio_published()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\n    DECLARE export_format text;\n    BEGIN\n      IF NEW.state<>'published' OR NEW.scope IS DISTINCT FROM 'library' OR NEW.\"resultAssetId\" IS NULL THEN RETURN NEW; END IF;\n      IF TG_OP='UPDATE' AND OLD.state='published' AND OLD.scope='library' AND OLD.\"resultAssetId\" IS NOT NULL THEN RETURN NEW; END IF;\n      export_format := CASE WHEN NEW.\"outputContentType\" IN ('image/jpeg','image/heic','video/mp4','video/webm','video/quicktime','video/x-matroska') THEN NEW.\"outputContentType\" ELSE NULL END;\n      PERFORM connect_event_append(NEW.\"ownerId\",'studio.export.completed:'||NEW.id,'studio.export.completed',NEW.\"resultAssetId\",NULL,NEW.id,export_format);\n      RETURN NEW;\n    END$function$\n",
+      "synchronize": true
+    },
+    {
+      "name": "session_updated_at",
+      "expression": "CREATE OR REPLACE FUNCTION public.session_updated_at()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\n    BEGIN\n        IF old.\"isPendingSyncReset\" IS DISTINCT FROM new.\"isPendingSyncReset\" THEN\n          return new;\n        END IF;\n        new.\"updatedAt\" = clock_timestamp();\n        new.\"updateId\" = uuidv7();\n        return new;\n    END;$function$\n",
       "synchronize": true
     },
     {

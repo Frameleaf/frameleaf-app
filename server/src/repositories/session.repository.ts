@@ -409,7 +409,14 @@ export class SessionRepository {
 
   @GenerateSql({ params: [DummyValue.UUID] })
   async requestSyncResetForUser(userId: string) {
-    await this.db.updateTable('session').set({ isPendingSyncReset: true }).where('userId', '=', userId).execute();
+    // Sessions already waiting are left out: `session_updatedAt` ignores a change of this flag only,
+    // and writing the same value again would count as activity on that device (FL-2103).
+    await this.db
+      .updateTable('session')
+      .set({ isPendingSyncReset: true })
+      .where('userId', '=', userId)
+      .where('isPendingSyncReset', '=', false)
+      .execute();
   }
 
   @GenerateSql({ params: [DummyValue.UUID] })

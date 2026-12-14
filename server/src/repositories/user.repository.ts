@@ -908,7 +908,14 @@ export class UserRepository {
       // also waits for this owner lock; no old elevation can survive the committed mutation.
       await db.selectFrom('session').select('id').where('userId', '=', asUuid(id)).orderBy('id').forUpdate().execute();
       await db.updateTable('user').set({ pinCode }).where('id', '=', asUuid(id)).execute();
-      await db.updateTable('session').set({ pinExpiresAt: null }).where('userId', '=', asUuid(id)).execute();
+      // Only sessions elevated right now change, as in SessionRepository.lockAll: rewriting the others
+      // would move their updatedAt, which Signed-in devices shows as their last activity (FL-2103).
+      await db
+        .updateTable('session')
+        .set({ pinExpiresAt: null })
+        .where('userId', '=', asUuid(id))
+        .where('pinExpiresAt', '>', sql<Date>`clock_timestamp()`)
+        .execute();
       return true;
     });
   }

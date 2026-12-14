@@ -159,6 +159,7 @@ set
   "isPendingSyncReset" = $1
 where
   "userId" = $2
+  and "isPendingSyncReset" = $3
 
 -- SessionRepository.resetSyncProgress
 begin
