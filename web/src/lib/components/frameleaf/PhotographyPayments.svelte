@@ -1,6 +1,8 @@
 <script lang="ts">
   import { withBase } from '$lib/utils/base-path';
   import Button from '$lib/components/frameleaf/Button.svelte';
+  import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
+  import { authManager } from '$lib/managers/auth-manager.svelte';
   import { paymentsView, type PaymentsView } from '$lib/frameleaf/photography/payments';
   import { handleError } from '$lib/utils/handle-error';
   import { clientsPaymentAccount, clientsPaymentAccountConnect, type ClientsPaymentAccountDto } from '@frameleaf/sdk';
@@ -73,6 +75,13 @@
       <Icon icon={mdiInformationOutline} size="1.5rem" aria-hidden={true} />
       <h2>{$t('frameleaf_clients_payments_empty_title')}</h2>
       <p>{$t('frameleaf_clients_payments_needs_cloud')}</p>
+      {#if authManager.authenticated && authManager.user.isAdmin}
+        <a class="button primary" href={commandCenterUrl('cloud', 'cloud-account')}
+          >{$t('frameleaf_clients_payments_link_server')}</a
+        >
+      {:else}
+        <p>{$t('frameleaf_clients_ask_administrator')}</p>
+      {/if}
     {:else if view === 'empty'}
       <Icon icon={mdiInformationOutline} size="1.5rem" aria-hidden={true} />
       <h2>{$t('frameleaf_clients_payments_empty_title')}</h2>

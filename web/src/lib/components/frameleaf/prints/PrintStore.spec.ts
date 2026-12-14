@@ -1,6 +1,7 @@
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import en from '$i18n/en.json';
+import { galleryTheme } from '$lib/frameleaf/photography/gallery-theme';
 import {
   printsApi,
   printStoreApi,
@@ -12,7 +13,6 @@ import {
 } from '$lib/frameleaf/prints/api';
 import {
   clientTotals,
-  galleryTheme,
   markupInput,
   markupOfType,
   markupValue,

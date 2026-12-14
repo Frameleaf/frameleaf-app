@@ -41,6 +41,7 @@
     type PresentationBlock,
     type PublicBrand,
   } from '$lib/frameleaf/photography/workflow-api';
+  import { galleryTheme } from '$lib/frameleaf/photography/gallery-theme';
   import { PhotographyError } from '$lib/frameleaf/photography/errors';
   import type { GalleryPrintProducts } from '$lib/frameleaf/prints/api';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
@@ -1119,9 +1120,18 @@
     fullResolution: $t('frameleaf_photography_full_resolution'),
     branded: $t('frameleaf_photography_client_studio_branding'),
     clean: $t('frameleaf_photography_client_clean_edit'),
-    photo: $t('frameleaf_photography_photo_number', { values: { number: '\u{1}' } }).split('\u{1}'),
+    photo: (gallery?.presentation.showNumbers
+      ? $t('frameleaf_photography_client_photo_no', { values: { number: '\u{1}' } })
+      : $t('frameleaf_photography_photo_number', { values: { number: '\u{1}' } })
+    ).split('\u{1}'),
   });
-  const photoLabel = (number: number) => fileWords.photo.join(String(number));
+  /** A photograph's name wherever the client reads it: "No. 007", or "Photo 7" in a gallery without numbers. */
+  const photoLabel = (number: number) =>
+    fileWords.photo.join(gallery?.presentation.showNumbers ? String(number).padStart(3, '0') : String(number));
+  /** Dialogs wear the gallery's look, light or dark, not the app's (FL-2116). */
+  const theme = $derived(
+    gallery ? galleryTheme(gallery.presentation.palette, gallery.brand.background) : ('light' as const),
+  );
   const outputSummary = (output: NonNullable<GuestPhoto['outputs']>[number]) =>
     `${
       output.kind === 'print'
@@ -1247,6 +1257,7 @@
           bind:open={selfieOpen}
           {galleryId}
           {session}
+          {theme}
           onResults={showSelfieResults}
           onAccessEnded={() => endAccess()}
         />{/if}
@@ -1316,11 +1327,7 @@
           >
           <div class="pc-photo-caption">
             <div>
-              {#if gallery?.presentation.showNumbers}<span
-                  >{$t('frameleaf_photography_client_photo_no', {
-                    values: { number: String(photo.number).padStart(3, '0') },
-                  })}</span
-                >{/if}<small>{photoState(photo.status)}</small>
+              {#if gallery?.presentation.showNumbers}<span>{photoLabel(photo.number)}</span>{/if}<small>{photoState(photo.status)}</small>
             </div>
             <div class="pc-actions">
               <label class="pc-compare" title={$t('frameleaf_photography_compare')}
@@ -1543,17 +1550,17 @@
     {@render studioFooter(gallery.brand)}
     <Dialog
       open={!!opened}
-      title={opened
-        ? $t('frameleaf_photography_photo_number', { values: { number: opened.number } })
-        : $t('frameleaf_photography_client_photograph')}
+      title={opened ? photoLabel(opened.number) : $t('frameleaf_photography_client_photograph')}
       closeLabel={$t('close')}
       wide
+      {theme}
       onRequestClose={closePhoto}
-      >{#if opened}<div class="pc-dialog">
+      >{#if opened}<div class="pc-dialog pc-viewer">
           {#if error}<p role="alert">{error}</p>{/if}
           {#if notice}<p role="status">{notice}</p>{/if}
           {#if openedOutput}<p>{openedOutput.label} · {$t('frameleaf_photography_client_review_version')}</p>{/if}
-          <div class="pc-stepper">
+          <!-- Takes the focus as the photograph opens: in the note field, the arrow keys would move the cursor. -->
+          <div class="pc-stepper" tabindex="-1" data-initial-focus>
             <button
               type="button"
               aria-label={$t('frameleaf_photography_client_previous')}
@@ -1572,7 +1579,7 @@
               onclick={() => step(1)}><Icon icon={mdiChevronRight} size="20" aria-hidden={true} /></button
             >
           </div>
-          {#if preview}<button
+          <div class="pc-viewer-photo">{#if preview}<button
               type="button"
               class="pc-annotated-image"
               class:marking
@@ -1610,7 +1617,9 @@
               compact
               message={previewError}
               onRetry={() => (openedOutput ? openOutput(opened!, openedOutput) : openPhoto(opened!))}
-            />{:else}<p role="status">{$t('frameleaf_photography_client_loading_photo')}</p>{/if}<label
+            />{:else}<p role="status">{$t('frameleaf_photography_client_loading_photo')}</p>{/if}</div><div
+            class="pc-viewer-side"
+          ><label
             >{$t('frameleaf_photography_client_note_label')}<textarea
               maxlength="2000"
               rows="3"
@@ -1733,11 +1742,12 @@
                     >{/if}
                 </div>{/each}
             </div>{/if}
+          </div>
         </div>{/if}</Dialog
     >
     {#if printStore && sellsPrints && session}
       <!-- FL-1070: loaded only for a gallery that sells prints, so other galleries don't carry it. -->
-      {#await Promise.all( [import('$lib/components/frameleaf/prints/PrintClientBuy.svelte'), import('$lib/frameleaf/prints/store')] ) then [{ default: PrintClientBuy }, { galleryTheme }]}
+      {#await import('$lib/components/frameleaf/prints/PrintClientBuy.svelte') then { default: PrintClientBuy }}
         <PrintClientBuy
           {galleryId}
           {session}
@@ -1745,7 +1755,7 @@
           photos={gallery.photos
             .filter((photo) => printable.has(photo.id))
             .map((photo) => ({ id: photo.id, number: photo.number, src: thumbnails[photo.id] ?? '' }))}
-          theme={galleryTheme(gallery.presentation.palette, gallery.brand.background)}
+          {theme}
           studioName={gallery.brand.name}
           preview={ownerPreview}
           start={buyStart}
@@ -1759,6 +1769,7 @@
       title={$t('frameleaf_photography_client_compare_title')}
       closeLabel={$t('close')}
       wide
+      {theme}
       onRequestClose={() => (compareOpen = false)}
       ><div class="pc-comparison">
         {#if error}<p role="alert">{error}</p>{/if}
@@ -1791,6 +1802,7 @@
       bind:open={confirmSubmit}
       title={$t('frameleaf_photography_client_send_title')}
       closeLabel={$t('close')}
+      {theme}
       onRequestClose={() => (confirmSubmit = false)}
       ><div class="pc-dialog">
         <p>

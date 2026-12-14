@@ -2,6 +2,7 @@
   import { formatDateTime } from '$lib/frameleaf/date-format';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import Button from '$lib/components/frameleaf/Button.svelte';
+  import PhotographyMailNeeded from '$lib/components/frameleaf/PhotographyMailNeeded.svelte';
   import { onDestroy, onMount } from 'svelte';
   import { t } from 'svelte-i18n';
   import {
@@ -170,7 +171,7 @@
     >
   </div>
   {#if error && !draft}<p role="alert">{$t('campaign_error')}</p>{/if}
-  {#if data && !data.mailReady}<p role="status">{$t('campaign_configure')}</p>{/if}
+  {#if data && !data.mailReady}<PhotographyMailNeeded message={$t('campaign_configure')} />{/if}
   {#if draft}
     <Dialog
       bind:open={editorOpen}
@@ -188,7 +189,7 @@
       }}
     >
       {#if error}<p role="alert">{$t('campaign_error')}</p>{/if}
-      {#if data && !data.mailReady}<p role="status">{$t('campaign_configure')}</p>{/if}
+      {#if data && !data.mailReady}<PhotographyMailNeeded message={$t('campaign_configure')} />{/if}
       <form
         onsubmit={(event) => {
           event.preventDefault();
