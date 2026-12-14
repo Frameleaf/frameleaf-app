@@ -12,7 +12,7 @@
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { Route } from '$lib/route';
   import { getDropUploadContext } from '$lib/stores/drag-and-drop-files.store';
-  import { handlePromiseError } from '$lib/utils';
+  import { handlePromiseError, setSharedLink } from '$lib/utils';
   import { downloadArchive, ignoreCancelledDownload, navigateToAsset } from '$lib/utils/asset-utils';
   import { fileUploadHandler, openFileUploadDialog } from '$lib/utils/file-uploader';
   import { handleError } from '$lib/utils/handle-error';
@@ -108,6 +108,8 @@
       if (!isCurrent()) {
         return;
       }
+      // Kept for the route too: opening a photo loads the page again from this copy (FL-2120).
+      setSharedLink(updated);
       sharedLink = updated;
       toastManager.success($t('frameleaf_public_added', { values: { count } }));
     } catch (error) {
