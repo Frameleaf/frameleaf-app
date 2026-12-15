@@ -74,6 +74,8 @@
      * captions. Browse and Work are cell grids, still laid out and mounted a month at a time.
      */
     tileLayout?: TileLayout;
+    /** Browse and Work in justified rows of whole photos at their own shape, as the Timeline lays them. */
+    comfortable?: boolean;
     /** The per-device Thumbnail size (140–290) the grids and Timeline rows scale with. */
     thumbnailSize?: number;
     /** The captions name the file, and show the time taken (FL-1398, the View menu, per layout). */
@@ -158,6 +160,7 @@
     sensitiveFor,
     showDayHeaders = true,
     tileLayout = 'timeline',
+    comfortable = false,
     thumbnailSize = THUMBNAIL_SIZE_DEFAULT,
     showFileNames = false,
     showTimes = true,
@@ -219,17 +222,11 @@
   const selecting = $derived(selection.length > 0 || (selectionMode && !singleSelect));
 
   /**
-   * Timeline captions sit under each justified row (template timeline-library.css: the photo keeps
-   * `--tl-h` and `.at-caption` follows it), so the manager adds the caption to the row pitch.
-   */
-  const rowCaptionHeight = $derived(tileLayout === 'timeline' && timelineCaptions ? WORK_CAPTION_HEIGHT : 0);
-
-  /**
    * Browse and Work lay each month out as a cell grid; `null` keeps Timeline's justified rows. A cell
    * has a caption row when the View menu shows the time or the file name there (FL-1398).
    */
   const cells = $derived.by(() => {
-    if (tileLayout === 'timeline') {
+    if (tileLayout === 'timeline' || (comfortable && tileLayout !== 'list')) {
       return null;
     }
     const grid = cellGridOptions(tileLayout, thumbnailSize, libraryGridPreferences.phone);
@@ -237,11 +234,22 @@
       ? grid
       : { ...grid, captionHeight: showTimes || showFileNames ? WORK_CAPTION_HEIGHT : 0 };
   });
+  /**
+   * Timeline captions sit under each justified row (template timeline-library.css: the photo keeps
+   * `--tl-h` and `.at-caption` follows it), so the manager adds the caption to the row pitch.
+   */
+  const rowCaptionHeight = $derived(!cells && timelineCaptions ? WORK_CAPTION_HEIGHT : 0);
   /** FL-1398 "Group by": the cell grid breaks into sections, each under a group header. */
   const sectioned = $derived(!!cells && tileLayout !== 'list' && !!sections);
   /** Group headers are drawn: the Timeline's own, or the sections of Browse and Work. */
   const withHeaders = $derived(showDayHeaders || sectioned);
 
+  /** Comfortable rows keep the gutter of the Browse or Work grid they stand in for. */
+  const comfortableGap = $derived(
+    comfortable && tileLayout !== 'timeline' && tileLayout !== 'list'
+      ? cellGridOptions(tileLayout, thumbnailSize, libraryGridPreferences.phone).gap
+      : null,
+  );
   const groupHeaderLead = $derived(maxMd ? 8 : 16);
   /**
    * FL-1392 (B3): on phones a day's places sit on a second line under its date (`LibraryGroupHeader`
@@ -276,34 +284,38 @@
       maxMd
         ? {
             rowHeight: timelineRowHeight(100, thumbnailSize),
-            headerHeight: showDayHeaders ? 32 + groupHeaderLead : 8,
-            gap: 8,
+            headerHeight: showDayHeaders ? 32 + groupHeaderLead : (comfortableGap ?? 8),
+            gap: comfortableGap ?? 8,
             fillRowWidth: true,
             captionHeight: rowCaptionHeight,
             dayRows: showDayHeaders,
             placeLineHeight: showDayHeaders ? PLACE_LINE_HEIGHT : 0,
+            continuousRows: comfortable,
           }
         : {
             rowHeight: timelineRowHeight(235, thumbnailSize),
-            headerHeight: showDayHeaders ? 48 + groupHeaderLead : 12,
-            gap: 12,
+            headerHeight: showDayHeaders ? 48 + groupHeaderLead : (comfortableGap ?? 12),
+            gap: comfortableGap ?? 12,
             fillRowWidth: true,
             captionHeight: rowCaptionHeight,
             dayRows: showDayHeaders,
+            continuousRows: comfortable,
           },
     );
   });
 
   /*
-   * A Thumbnail size change reflows every row, so the asset in view is held at the same height on
-   * screen (template `App.jsx` restores its scroll anchor whenever `size` changes). The anchor is
-   * read before the layout options change and put back once the months have been laid out again,
-   * which happens synchronously: the width does not change, so nothing has to be measured.
+   * A Thumbnail size change, or Comfortable switched on or off, reflows every row, so the asset in
+   * view is held at the same height on screen (template `App.jsx` restores its scroll anchor whenever
+   * `size` changes). The anchor is read before the layout options change and put back once the months
+   * have been laid out again, which happens synchronously: the width does not change, so nothing has
+   * to be measured.
    */
-  let lastThumbnailSize = untrack(() => thumbnailSize);
+  const reflowKey = $derived(`${thumbnailSize}:${comfortable}`);
+  let lastReflowKey = untrack(() => reflowKey);
   let sizeAnchor: LibraryAnchor | undefined;
   $effect.pre(() => {
-    if (thumbnailSize === lastThumbnailSize) {
+    if (reflowKey === lastReflowKey) {
       return;
     }
     sizeAnchor = untrack(
@@ -312,11 +324,11 @@
     );
   });
   $effect(() => {
-    const size = thumbnailSize;
-    if (size === lastThumbnailSize) {
+    const key = reflowKey;
+    if (key === lastReflowKey) {
       return;
     }
-    lastThumbnailSize = size;
+    lastReflowKey = key;
     const anchor = sizeAnchor;
     sizeAnchor = undefined;
     untrack(() => restoreLibraryAnchor(timelineManager, anchor));

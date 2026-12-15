@@ -106,6 +106,7 @@
   const reset = () => {
     view.reset();
     preferences.thumbnailSize = THUMBNAIL_SIZE_DEFAULT;
+    preferences.comfortable = false;
   };
 
   /** Phones: the sheet is drawn at the library root, outside the toolbar that would trap it. */
@@ -241,8 +242,16 @@
           </div>
         </div>
         {#if options.grid}
-          {@render switchRow($t('frameleaf_library_view_crop'), choices.crop, (crop) => view.set({ crop }))}
-          {@render chevronRow('group', $t(GROUP_LABELS[choices.groupBy]))}
+          {@render switchRow(
+            $t('frameleaf_library_view_comfortable'),
+            preferences.comfortable,
+            (comfortable) => (preferences.comfortable = comfortable),
+          )}
+          <!-- Comfortable rows show every photo whole and run on without sections. -->
+          {#if !preferences.comfortable}
+            {@render switchRow($t('frameleaf_library_view_crop'), choices.crop, (crop) => view.set({ crop }))}
+            {@render chevronRow('group', $t(GROUP_LABELS[choices.groupBy]))}
+          {/if}
         {/if}
         {#if options.stacks}
           {@render chevronRow(

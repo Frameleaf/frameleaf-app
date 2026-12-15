@@ -35,6 +35,11 @@ export type CommonLayoutOptions = {
    * row starts this much lower and the group grows by it per row. Honoured by the filling layout.
    */
   captionHeight?: number;
+  /**
+   * Frameleaf: choose every row break together so rows stay near one height (the View menu's
+   * Comfortable Browse and Work), instead of filling one row at a time. Honoured by the filling layout.
+   */
+  balanced?: boolean;
 };
 
 export function getJustifiedLayoutFromAssets(

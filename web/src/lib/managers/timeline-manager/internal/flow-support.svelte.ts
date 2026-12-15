@@ -1,3 +1,4 @@
+import { isFeatured, type CollageState } from '$lib/frameleaf/collage-rows';
 import { justifiedFlowLayout, type JustifiedFlowLayout } from '$lib/frameleaf/justified-rows';
 import { cellGrid, type CellGridOptions } from '$lib/frameleaf/library-grid';
 import type { CommonPosition } from '$lib/utils/layout-utils';
@@ -64,7 +65,7 @@ function canRunOn(manager: TimelineManager, index: number) {
   if (!manager.continuousGroups || !month || !previous || !month.isLoaded || !previous.isLoaded) {
     return false;
   }
-  if (manager.cells && !manager.dayRows) {
+  if ((manager.cells || manager.continuousRows) && !manager.dayRows) {
     return true;
   }
   // FL-1410: the dates to check are a group of their own, whatever the grouping; its pages run on (FL-1452)
@@ -120,18 +121,30 @@ function ownItems(month: TimelineMonth): FlowItem[] {
   return items;
 }
 
+const sameCollage = (a?: CollageState, b?: CollageState) => a?.blocks === b?.blocks && a?.since === b?.since;
+
 const carryOf = (month: TimelineMonth) => (month.flowLinkedTo ? month.flowLinkedTo.flowTail : []);
 
 const itemsOf = (month: TimelineMonth, carry: FlowItem[]) =>
   carry.length > 0 ? [...carry, ...ownItems(month)] : ownItems(month);
 
-function layoutOf(manager: TimelineManager, items: FlowItem[], closeTail: boolean) {
+/**
+ * `from` is the month the items' carried row runs on from: Comfortable's collage carries on where it
+ * left off there, so featured photos keep alternating sides and a block held back at a month's end
+ * is not held back again.
+ */
+function layoutOf(manager: TimelineManager, items: FlowItem[], closeTail: boolean, from?: TimelineMonth) {
   return manager.cells
     ? cellFlowLayout(items.length, manager.viewportWidth, manager.cells, closeTail)
     : justifiedFlowLayout(
         items.map((item) => item.viewerAsset.asset.ratio),
         manager.justifiedLayoutOptions,
-        { closeTail },
+        // Comfortable Browse and Work are a collage: now and then a featured photo spans two rows.
+        {
+          closeTail,
+          featured: manager.continuousRows ? items.map((item) => isFeatured(item.viewerAsset.asset)) : undefined,
+          collage: from?.flowCollage,
+        },
       );
 }
 
@@ -166,10 +179,11 @@ const holdsRipple = (manager: TimelineManager, month: TimelineMonth, now: number
 /**
  * Whether the previous month's unfinished row, laid out by the previous month itself, may move into
  * the next month now. In a cell grid those cells land in the same place, so it always may; justified
- * rows are laid out again, so settled rows on screen stay put.
+ * rows are laid out again, so settled rows on screen stay put. Comfortable rows always may too: the
+ * row they hold back is a short last row that only fills out, and kept on screen it shows as a gap.
  */
 function mayMoveTail(manager: TimelineManager, previous: TimelineMonth, tops: FlowItem[], now: number) {
-  if (manager.cells || isSettling(previous, now)) {
+  if (manager.cells || manager.continuousRows || isSettling(previous, now)) {
     return true;
   }
   const top = Math.min(...tops.map((item) => absoluteTop(item) ?? Infinity));
@@ -192,7 +206,7 @@ function layoutFlowMonth(manager: TimelineManager, index: number, compensation: 
   const items = itemsOf(month, carry);
   const handOff = month.flowHandOff === undefined ? undefined : Math.min(month.flowHandOff, items.length);
   const laidItems = handOff === undefined ? items : items.slice(0, items.length - handOff);
-  const layout = layoutOf(manager, laidItems, closeTail || handOff !== undefined);
+  const layout = layoutOf(manager, laidItems, closeTail || handOff !== undefined, month.flowLinkedTo);
   const tailStart = handOff === undefined ? layout.tailStart : laidItems.length;
   const laid = closeTail || handOff !== undefined ? laidItems.length : layout.tailStart;
 
@@ -206,6 +220,8 @@ function layoutFlowMonth(manager: TimelineManager, index: number, compensation: 
     }
   }
   month.flowTail = items.slice(tailStart);
+  month.flowCollageFrom = month.flowLinkedTo?.flowCollage;
+  month.flowCollage = layout.collage;
   const carried = carry.slice(0, Math.min(carry.length, laid));
   // Drawn by this month: a new list redraws every carried tile, so keep it when it holds the same tiles.
   if (!sameItems(month.flowCarried, carried)) {
@@ -258,7 +274,7 @@ function layoutFlowMonth(manager: TimelineManager, index: number, compensation: 
 /** The tail a month would hand on if it ran on from `carry`, without laying anything out. */
 function tailFor(manager: TimelineManager, month: TimelineMonth, carry: FlowItem[]) {
   const items = itemsOf(month, carry);
-  return items.slice(layoutOf(manager, items, false).tailStart);
+  return items.slice(layoutOf(manager, items, false, month.flowLinkedTo).tailStart);
 }
 
 /** Where a month's handed-on tiles are drawn now, so a hold can put them back exactly. */
@@ -319,7 +335,11 @@ function relayoutChain(manager: TimelineManager, index: number, now: number) {
     const before = handedOf(current);
     layoutFlowMonth(manager, cursor, 'region', now);
     const next = months[cursor + 1];
-    if (!next || next.flowLinkedTo !== current || sameItems(before.items, current.flowTail)) {
+    if (
+      !next ||
+      next.flowLinkedTo !== current ||
+      (sameItems(before.items, current.flowTail) && sameCollage(next.flowCollageFrom, current.flowCollage))
+    ) {
       return;
     }
     if (holdsRipple(manager, next, now) && holdAt(manager, cursor + 1, before, now)) {
@@ -352,6 +372,11 @@ function runOn(manager: TimelineManager, index: number, now: number) {
     // The previous month's rows end exactly: nothing runs on and nothing moves.
     month.flowLinkedTo = previous;
     previous.flowClosed = false;
+    if (!sameCollage(month.flowCollageFrom, previous.flowCollage)) {
+      // Except Comfortable's collage, which carries on where the previous month leaves off.
+      relayoutChain(manager, index, now);
+      return true;
+    }
     return false;
   }
 

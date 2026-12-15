@@ -2718,3 +2718,55 @@ describe('TimelineManager', () => {
     });
   });
 });
+
+describe('Comfortable collage across months (FL-2145)', () => {
+  const inMonth = (month: string, count: number, ratio: number) =>
+    timelineAssetFactory.buildList(count).map((asset, index) =>
+      deriveLocalDateTimeFromFileCreatedAt({
+        ...asset,
+        ratio,
+        isVideo: false,
+        isFavorite: false,
+        rating: null,
+        fileCreatedAt: fromISODateTimeUTCToObject(
+          `${month}-01T${String(index % 24).padStart(2, '0')}:${String(index).padStart(2, '0')}:00.000Z`,
+        ),
+      }),
+    );
+  const buckets: Record<string, TimelineAsset[]> = {
+    '2024-03-01': inMonth('2024-03', 12, 1.5),
+    '2024-02-01': inMonth('2024-02', 40, 0.75),
+  };
+
+  it('carries the collage on when the earlier month loads last and its rows end exactly', async () => {
+    const manager = new TimelineManager();
+    sdkMock.getTimeBuckets.mockResolvedValue(
+      Object.entries(buckets).map(([timeBucket, assets]) => ({ timeBucket, count: assets.length })),
+    );
+    sdkMock.getTimeBucket.mockImplementation(({ timeBucket }) =>
+      Promise.resolve(toResponseDto(...buckets[timeBucket.slice(0, 10)])),
+    );
+    manager.setLayoutOptions({ headerHeight: 2, gap: 2, rowHeight: 235, fillRowWidth: true, continuousRows: true });
+    await manager.updateViewport({ width: 1000, height: 0 });
+    const [march, february] = manager.months;
+    const firstBlockTop = () => {
+      const tall = february.timelineDays
+        .flatMap((day) => day.viewerAssets.map((viewerAsset) => viewerAsset.position))
+        .filter((position) => position && position.height > 470);
+      return Math.min(...tall.map((position) => position!.top));
+    };
+
+    await manager.loadTimelineMonth(february.yearMonth, { cancelable: false });
+    await settle();
+    // Laid out alone, February's first featured photo (all are portraits) waits ten photos.
+    expect(firstBlockTop()).toBeGreaterThan(0);
+    expect(firstBlockTop()).toBeLessThan(Infinity);
+
+    await manager.loadTimelineMonth(march.yearMonth, { cancelable: false });
+    await settle();
+    expect(march.flowTail).toHaveLength(0);
+    expect(february.flowLinkedTo).toBe(march);
+    // March's twelve plain photos count toward the gap, so February's block starts at its top.
+    expect(firstBlockTop()).toBe(0);
+  });
+});

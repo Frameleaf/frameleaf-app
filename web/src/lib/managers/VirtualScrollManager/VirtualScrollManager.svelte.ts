@@ -34,6 +34,11 @@ type LayoutOptions = {
    * of a day that has places is this much taller. 0 (the default) keeps every header one height.
    */
   placeLineHeight: number;
+  /**
+   * Frameleaf: justified rows run on from one month into the next over the whole library, as the
+   * Browse and Work cell grids do. The View menu's Comfortable Browse and Work turn it on.
+   */
+  continuousRows: boolean;
 };
 export abstract class VirtualScrollManager {
   topSectionHeight = $state(0);
@@ -57,13 +62,16 @@ export abstract class VirtualScrollManager {
   #captionHeight = $state(0);
   #dayRows = $state(false);
   #placeLineHeight = $state(0);
+  #continuousRows = $state(false);
   #scrolling = $state(false);
   #suspendTransitions = $state(false);
   #resetScrolling = debounce(() => (this.#scrolling = false), 1000);
   #resetSuspendTransitions = debounce(() => (this.suspendTransitions = false), 1000);
   #justifiedLayoutOptions = $derived({
-    spacing: 2,
+    // Comfortable rows keep the gutter of the grid they replace, and break evenly (`balanced`).
+    spacing: this.#continuousRows ? this.#gap : 2,
     heightTolerance: 0.5,
+    balanced: this.#continuousRows,
     rowHeight: this.#rowHeight,
     rowWidth: Math.floor(this.viewportWidth),
     fillRowWidth: this.#fillRowWidth,
@@ -191,6 +199,19 @@ export abstract class VirtualScrollManager {
     return this.#placeLineHeight;
   }
 
+  #setContinuousRows(value: boolean) {
+    if (this.#continuousRows === value) {
+      return false;
+    }
+    this.#continuousRows = value;
+    return true;
+  }
+
+  /** Justified rows are one flow over the whole library (Comfortable Browse and Work). */
+  get continuousRows() {
+    return this.#continuousRows;
+  }
+
   set scrolling(value: boolean) {
     this.#scrolling = value;
     if (value) {
@@ -261,6 +282,7 @@ export abstract class VirtualScrollManager {
     captionHeight = 0,
     dayRows = false,
     placeLineHeight = 0,
+    continuousRows = false,
   }: Partial<LayoutOptions> = {}) {
     // Note: every setter must run. `||=` short-circuits, so the first option that reported a change
     // used to stop the rest from being applied at all — switching to the mobile layout set the
@@ -274,6 +296,7 @@ export abstract class VirtualScrollManager {
       this.#setCaptionHeight(captionHeight),
       this.#setDayRows(dayRows),
       this.#setPlaceLineHeight(placeLineHeight),
+      this.#setContinuousRows(continuousRows),
     ];
     if (changes.includes(true)) {
       this.refreshLayout();
