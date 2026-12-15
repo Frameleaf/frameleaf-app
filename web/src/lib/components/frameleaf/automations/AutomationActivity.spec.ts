@@ -66,6 +66,57 @@ beforeEach(() => {
 });
 
 describe('AutomationActivity', () => {
+  it('follows a run on the library until it ends, then reads the log again (FL-2119)', async () => {
+    vi.useFakeTimers();
+    try {
+      const run = (status: WorkflowBatchStatus, completed: number) =>
+        [
+          { id: 'b1', status, total: 2, completed, skipped: 0, failed: 0, createdAt: '2026-12-13T10:00:00.000Z' },
+        ] as never;
+      sdkMock.getWorkflowLogs.mockResolvedValue([]);
+      sdkMock.getWorkflowBatches
+        .mockResolvedValueOnce(run(WorkflowBatchStatus.Pending, 0))
+        .mockRejectedValueOnce(new Error('offline'))
+        .mockResolvedValueOnce(run(WorkflowBatchStatus.Running, 1))
+        .mockResolvedValue(run(WorkflowBatchStatus.Completed, 2));
+      const { unmount } = render(AutomationActivity, { workflow: workflow() });
+
+      await vi.advanceTimersByTimeAsync(0);
+      expect(screen.getByText(/Pending/)).toBeInTheDocument();
+      expect(sdkMock.getWorkflowLogs).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(screen.getByText(/Running/)).toBeInTheDocument();
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(screen.getByText(/2 completed/)).toBeInTheDocument();
+      expect(sdkMock.getWorkflowLogs).toHaveBeenCalledTimes(2);
+
+      // nothing is left to follow
+      const reads = sdkMock.getWorkflowBatches.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(sdkMock.getWorkflowBatches).toHaveBeenCalledTimes(reads);
+      unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('reads the log again for a run that had already ended when first seen (FL-2119)', async () => {
+    const done = { id: 'b2', status: WorkflowBatchStatus.Completed, total: 1, completed: 1, skipped: 0, failed: 0 };
+    sdkMock.getWorkflowLogs.mockResolvedValue([]);
+    sdkMock.getWorkflowBatches
+      .mockResolvedValueOnce([])
+      .mockResolvedValue([{ ...done, createdAt: '2026-12-13T10:00:00.000Z' }] as never);
+    vi.mocked(confirmFrameleaf).mockResolvedValue(true);
+    render(AutomationActivity, { workflow: workflow() });
+    const run = await screen.findByRole('button', { name: en.automation_activity_run_now });
+    await waitFor(() => expect(run).toBeEnabled());
+    expect(sdkMock.getWorkflowLogs).toHaveBeenCalledTimes(1);
+
+    await fireEvent.click(run);
+    await waitFor(() => expect(sdkMock.getWorkflowLogs).toHaveBeenCalledTimes(2));
+    expect(sdkMock.runWorkflow).toHaveBeenCalledWith({ id });
+  });
+
   it('names the path each photo took at a block (FL-1975)', async () => {
     sdkMock.getWorkflowLogs.mockResolvedValue([
       {

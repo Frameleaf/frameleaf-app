@@ -63,7 +63,7 @@
     withoutFilterField,
     type SearchContextKey,
   } from '$lib/frameleaf/search-chips';
-  import { describeFilterChips } from '$lib/frameleaf/search-filters';
+  import type { describeFilterChips } from '$lib/frameleaf/search-filter-chips';
   import { searchSplit } from '$lib/frameleaf/search-results';
   import { readAllText, withArchivePreference } from '$lib/frameleaf/search-palette';
   import { requestFilterPanel, SEARCH_SHORTCUT_EVENT } from '$lib/frameleaf/search-shortcuts';
@@ -481,9 +481,19 @@
   );
   const ALL_TEXT_FIELDS = new Set(['or', 'text']);
 
+  // FL-2119: the chips' words load with the first search that has conditions, not with the page
+  let describeChips = $state<typeof describeFilterChips>();
+  $effect(() => {
+    if (chipQuery && !describeChips) {
+      // a chunk that fails to load is logged, and the next change to the search tries again
+      handlePromiseError(
+        import('$lib/frameleaf/search-filter-chips').then((module) => (describeChips = module.describeFilterChips)),
+      );
+    }
+  });
   const filterChips = $derived(
-    chipQuery
-      ? describeFilterChips($t, chipQuery, {
+    chipQuery && describeChips
+      ? describeChips($t, chipQuery, {
           locale: $locale,
           nameFor: (field, id) => {
             const kind = FILTER_ENTITY_FIELDS[field];

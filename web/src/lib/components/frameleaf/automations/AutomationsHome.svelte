@@ -23,7 +23,7 @@
   import Menu from '$lib/components/frameleaf/Menu.svelte';
   import MenuItem from '$lib/components/frameleaf/MenuItem.svelte';
   import Toggle from '$lib/components/frameleaf/Toggle.svelte';
-  import { emptyDiscoveryQuery, parseDiscoveryQueryText } from '$lib/components/discovery/query';
+  import { parseDiscoveryQueryText } from '$lib/components/discovery/query';
   import {
     approvalGroups,
     automationShareUserIds,
@@ -38,6 +38,7 @@
   import { resolveWorkflowReferences } from '$lib/frameleaf/workflow-references';
   import { workflowFromSearch } from '$lib/frameleaf/workflow-source';
   import {
+    draftActions,
     draftFromWorkflow,
     emptyDraft,
     exportDocument,
@@ -53,6 +54,7 @@
   import { downloadJson } from '$lib/utils';
   import { getServerErrorMessage } from '$lib/utils/handle-error';
   import {
+    deleteWorkflow,
     getWorkflowApprovals,
     getWorkflowForShare,
     getWorkflowWaiting,
@@ -63,7 +65,7 @@
     type WorkflowApprovalResponseDto,
     type WorkflowResponseDto,
   } from '@frameleaf/sdk';
-  import { Icon } from '@frameleaf/ui';
+  import { Icon, toastManager } from '@frameleaf/ui';
   import { mdiDotsHorizontal, mdiPlus, mdiRobotOutline } from '@mdi/js';
   import { onMount, untrack } from 'svelte';
   import { locale, t } from 'svelte-i18n';
@@ -211,14 +213,15 @@
     if (!workflowQuery && !workflowAlbum) {
       return emptyDraft();
     }
-    const parsed = workflowQuery
-      ? parseDiscoveryQueryText(workflowQuery)
-      : { ok: true as const, query: emptyDiscoveryQuery() };
-    if (!parsed.ok) {
+    const parsed = workflowQuery ? parseDiscoveryQueryText(workflowQuery) : undefined;
+    if (parsed && !parsed.ok) {
       return undefined;
     }
     try {
-      const draft = workflowFromSearch(parsed.query, workflowName);
+      // FL-2119: an album alone has no search to copy, so it starts as a new automation does: when a photo is added
+      const draft = parsed
+        ? workflowFromSearch(parsed.query, workflowName)
+        : { ...emptyDraft(), name: workflowName || null };
       if (workflowAlbum) {
         draft.steps.push({
           method: 'immich-plugin-core#assetAddToAlbums',
@@ -464,6 +467,49 @@
     }
   };
 
+  /** FL-2119: a copy opens as an import does: off and not stored until it is saved, and without stored passwords. */
+  const duplicate = async (workflow: WorkflowResponseDto) => {
+    error = '';
+    notice = '';
+    try {
+      const text = JSON.stringify(exportDocument(await getWorkflowForShare({ id: workflow.id })));
+      const draft = importWorkflowFile(text, 0);
+      const name = $t('frameleaf_studio_copy_name', { values: { name: workflow.name || $t('automation_new') } });
+      editing = { draft: { ...draft, name: name.slice(0, 300), logging: workflow.logging }, imported: true };
+      shown = 'new';
+      navigate({ automation: 'new' });
+      // the server never hands out a stored password, so the copy has none
+      if (draftActions(draftFromWorkflow(workflow)).some((step) => step.storedSecrets.length > 0)) {
+        toastManager.warning($t('automation_duplicate_secrets'));
+      }
+    } catch (error_) {
+      error = getServerErrorMessage(error_) ?? $t('automation_duplicate_failed');
+    }
+  };
+
+  /** FL-2119: the same question as in the editor; the row leaves the list in place. */
+  const remove = async (workflow: WorkflowResponseDto) => {
+    error = '';
+    notice = '';
+    const confirmed = await confirmFrameleaf({
+      title: $t('automation_delete_prompt'),
+      confirmText: $t('automation_delete_confirm'),
+      cancelText: $t('cancel'),
+      danger: true,
+    });
+    if (!confirmed) {
+      return;
+    }
+    try {
+      await deleteWorkflow({ id: workflow.id });
+      workflows = workflows.filter((item) => item.id !== workflow.id);
+      approvals = approvals.filter((item) => item.workflowId !== workflow.id);
+      notice = $t('automation_deleted');
+    } catch (error_) {
+      error = getServerErrorMessage(error_) ?? $t('automation_delete_failed');
+    }
+  };
+
   const exportWorkflow = async (workflow: WorkflowResponseDto) => {
     error = '';
     try {
@@ -623,7 +669,9 @@
                 {#if !runsOnEvent(workflow) && workflow.issues.length === 0}
                   <MenuItem onSelect={() => void runOnce(workflow)}>{$t('automation_run_once')}</MenuItem>
                 {/if}
+                <MenuItem onSelect={() => void duplicate(workflow)}>{$t('automation_duplicate')}</MenuItem>
                 <MenuItem onSelect={() => void exportWorkflow(workflow)}>{$t('export')}</MenuItem>
+                <MenuItem onSelect={() => void remove(workflow)}>{$t('delete')}</MenuItem>
               </Menu>
             </li>
           {/each}

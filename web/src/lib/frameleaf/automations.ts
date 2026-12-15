@@ -12,13 +12,16 @@ import {
   cloneJson,
   draftActions,
   draftHasBlocks,
+  draftNodes,
   emptyDraft,
   findMethod,
   flattenWorkflowActions,
+  isDraftBlock,
   isFilterMethod,
   nodesHaveBlocks,
   parseResponseTree,
   type WorkflowDraft,
+  type WorkflowDraftNode,
   type WorkflowDraftStep,
 } from '$lib/frameleaf/workflows';
 
@@ -45,6 +48,15 @@ export function automationParts(draft: WorkflowDraft, methods: PluginMethodRespo
   }
   return parts;
 }
+
+/** FL-2119: whether a draft does anything: an action anywhere in it, or a block that runs another automation. */
+export const automationDoesSomething = (draft: WorkflowDraft, methods: PluginMethodResponseDto[]): boolean => {
+  const runsAnother = (nodes: readonly WorkflowDraftNode[]): boolean =>
+    nodes.some(
+      (node) => isDraftBlock(node) && (node.kind === 'run' || node.paths.some((path) => runsAnother(path.steps))),
+    );
+  return automationParts(draft, methods).actions.length > 0 || runsAnother(draftNodes(draft));
+};
 
 /** Moves one action to another action position; conditions keep their positions in the step list. */
 export function moveAction(

@@ -45,6 +45,22 @@ vi.mock('$lib/managers/feature-flags-manager.svelte', () => flags);
 
 const id = '00000000-0000-4000-8000-000000000041';
 
+const archive = {
+  id: '00000000-0000-4000-8000-000000000049',
+  method: 'core#assetArchive',
+  config: {},
+  enabled: true,
+  extra: {},
+  storedSecrets: [],
+};
+
+/** A new automation that can be saved: it has a name and something to do (FL-2119). */
+const readyDraft = (): WorkflowDraft => ({
+  ...emptyDraft(),
+  name: 'Receipts',
+  steps: [{ method: 'core#assetArchive', config: {}, enabled: true, extra: {}, storedSecrets: [] }],
+});
+
 const workflow = (overrides: Partial<WorkflowResponseDto> = {}): WorkflowResponseDto => ({
   id,
   name: 'Receipts',
@@ -57,7 +73,7 @@ const workflow = (overrides: Partial<WorkflowResponseDto> = {}): WorkflowRespons
   extra: {},
   issues: [],
   needsAdvanced: false,
-  steps: [],
+  steps: [archive],
   ...overrides,
 });
 
@@ -171,10 +187,41 @@ describe('AutomationEditor', () => {
 
   it('creates a new automation', async () => {
     sdkMock.createWorkflow.mockResolvedValue(workflow());
-    setup(emptyDraft());
+    setup(readyDraft());
     await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(sdkMock.createWorkflow).toHaveBeenCalledTimes(1);
     expect(sdkMock.updateWorkflow).not.toHaveBeenCalled();
+  });
+
+  it('asks for a name and an action before it saves, and points at what is missing (FL-2119)', async () => {
+    sdkMock.createWorkflow.mockResolvedValue(workflow());
+    setup(emptyDraft());
+    const name = screen.getByRole('textbox', { name: 'Automation name' });
+    const save = screen.getByRole('button', { name: 'Save' });
+    expect(screen.queryByText(en.automation_name_missing)).toBeNull();
+
+    await fireEvent.click(save);
+    expect(sdkMock.createWorkflow).not.toHaveBeenCalled();
+    await waitFor(() => expect(name).toHaveFocus());
+    expect(name).toHaveAccessibleDescription(en.automation_name_missing);
+    expect(name).toBeInvalid();
+    const doThis = screen.getByRole('region', { name: 'Do this' });
+    expect(within(doThis).getByText(en.automation_action_missing)).toBeInTheDocument();
+
+    // spaces are not a name; with one, the action is pointed at
+    await fireEvent.input(name, { target: { value: ' '.repeat(3) } });
+    expect(screen.getByText(en.automation_name_missing)).toBeInTheDocument();
+    await fireEvent.input(name, { target: { value: 'Holiday' } });
+    expect(screen.queryByText(en.automation_name_missing)).toBeNull();
+    await fireEvent.click(save);
+    expect(sdkMock.createWorkflow).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByText(en.automation_action_missing)).toHaveFocus());
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Add an action' }));
+    await fireEvent.click(screen.getByRole('button', { name: /Archive/ }));
+    expect(screen.queryByText(en.automation_action_missing)).toBeNull();
+    await fireEvent.click(save);
+    expect(sdkMock.createWorkflow).toHaveBeenCalledTimes(1);
   });
 
   it('cannot save while there is a problem, and says what it is', async () => {
@@ -502,7 +549,7 @@ describe('AutomationEditor', () => {
       sdkMock.createWorkflow.mockResolvedValue(workflow());
       const fromSearch = workflowFromSearch({ ...emptyDiscoveryQuery(), mode: 'smart', text: 'receipt' }, 'Receipts');
       // this test's plugin list has no "edited or changed" trigger, which would pause the preview
-      setup({ ...fromSearch, trigger: 'AssetCreate' });
+      setup({ ...fromSearch, trigger: 'AssetCreate', steps: readyDraft().steps });
       const which = screen.getByRole('region', { name: 'Which photos' });
       await vi.waitFor(() =>
         expect(within(which).getByRole('slider', { name: en.automation_closeness })).toHaveValue('0.92'),
@@ -579,7 +626,7 @@ describe('AutomationEditor', () => {
         partial: false,
         steps: [],
       } as never);
-      const which = await openWhich(workflow({ source: { filter: {} } }));
+      const which = await openWhich(workflow({ source: { filter: {} }, steps: [] }));
       await fireEvent.input(field(which), { target: { value: 'a receipt' } });
       expect(
         await screen.findByText('When a photo or video is added, and it matches 1 condition, do nothing yet.'),
@@ -596,7 +643,7 @@ describe('AutomationEditor', () => {
 
   it('saves an old filter step and its settings unchanged', async () => {
     sdkMock.updateWorkflow.mockResolvedValue(workflow());
-    const stored = workflow({ steps: [step('core#assetFileFilter', { types: ['IMAGE'], minimum: 2 }, 1)] });
+    const stored = workflow({ steps: [step('core#assetFileFilter', { types: ['IMAGE'], minimum: 2 }, 1), archive] });
     setup(draftFromWorkflow(stored), stored);
     await fireEvent.input(screen.getByRole('textbox', { name: 'Automation name' }), { target: { value: 'Holiday' } });
     await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -625,7 +672,7 @@ describe('AutomationEditor', () => {
     const created = workflow();
     sdkMock.createWorkflow.mockResolvedValue(created);
     sdkMock.updateWorkflow.mockResolvedValue(created);
-    const { onSaved } = setup(emptyDraft());
+    const { onSaved } = setup(readyDraft());
     await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await vi.waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
     await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -654,7 +701,7 @@ describe('AutomationEditor', () => {
     });
     sdkMock.createWorkflow.mockResolvedValue(created);
     sdkMock.updateWorkflow.mockResolvedValue(created);
-    const { onSaved } = setup(emptyDraft());
+    const { onSaved } = setup({ ...emptyDraft(), name: 'Receipts' });
     await fireEvent.click(screen.getByRole('button', { name: 'Add an action' }));
     await fireEvent.click(screen.getByRole('button', { name: /Archive/ }));
     await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -708,7 +755,7 @@ describe('AutomationEditor', () => {
 
   it('turns a filter step off and on, keeping it, and shows it as Off', async () => {
     sdkMock.updateWorkflow.mockResolvedValue(workflow());
-    const stored = workflow({ steps: [step('core#assetFileFilter', { types: ['IMAGE'] }, 1)] });
+    const stored = workflow({ steps: [step('core#assetFileFilter', { types: ['IMAGE'] }, 1), archive] });
     setup(draftFromWorkflow(stored), stored);
     const which = screen.getByRole('region', { name: 'Which photos' });
     const toggle = within(which).getByRole('switch', { name: 'Filter by file on or off' });
@@ -719,6 +766,7 @@ describe('AutomationEditor', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(sdkMock.updateWorkflow.mock.calls[0][0].workflowUpdateDto.steps).toEqual([
       { ...draftToUpdateDto(draftFromWorkflow(stored)).steps![0], enabled: false },
+      draftToUpdateDto(draftFromWorkflow(stored)).steps![1],
     ]);
   });
 
@@ -727,7 +775,8 @@ describe('AutomationEditor', () => {
     const tick = () => screen.getByRole('checkbox', { name: 'Also run on photos already in my library' });
 
     it('asks first, then runs the saved automation once, then unticks', async () => {
-      const stored = workflow({ enabled: true });
+      plugins.pluginManager.methods.push(method('assetFavorite', 'Favorite'));
+      const stored = workflow({ enabled: true, steps: [step('core#assetFavorite', {}, 4)] });
       sdkMock.updateWorkflow.mockResolvedValue(stored);
       sdkMock.runWorkflow.mockResolvedValue({} as never);
       vi.mocked(confirmFrameleaf).mockResolvedValue(true);
@@ -954,7 +1003,7 @@ describe('AutomationEditor', () => {
 
     it('adds If / otherwise on the canvas, locks Simple, says why and saves the tree', async () => {
       sdkMock.createWorkflow.mockResolvedValue(workflow({ needsAdvanced: true }));
-      setup(emptyDraft());
+      setup(readyDraft());
 
       await fireEvent.click(view().getByRole('button', { name: 'Advanced' }));
       expect(screen.queryByRole('note')).not.toBeInTheDocument();
@@ -978,12 +1027,11 @@ describe('AutomationEditor', () => {
       await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
       await vi.waitFor(() => expect(sdkMock.createWorkflow).toHaveBeenCalledOnce());
       const dto = sdkMock.createWorkflow.mock.calls[0][0].workflowCreateDto;
-      expect(dto.tree).toHaveLength(1);
-      expect(dto.tree?.[0]).toMatchObject({ kind: 'split' });
+      expect(dto.tree).toMatchObject([{ method: 'core#assetArchive' }, { kind: 'split' }]);
     });
 
     it('opens an automation only Advanced can show there without changing the remembered view', async () => {
-      const stored = switchStored();
+      const stored = { ...switchStored(), tree: [...switchStored().tree!, { ...archive }] };
       sdkMock.updateWorkflow.mockResolvedValue(workflow({ needsAdvanced: false }));
       setup(draftFromWorkflow(stored), stored);
 
@@ -1007,7 +1055,7 @@ describe('AutomationEditor', () => {
       await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
       await vi.waitFor(() => expect(sdkMock.updateWorkflow).toHaveBeenCalledOnce());
       const dto = sdkMock.updateWorkflow.mock.calls[0][0].workflowUpdateDto;
-      expect(dto.tree).toEqual([]);
+      expect(dto.tree).toEqual([expect.objectContaining({ id: archive.id, method: archive.method })]);
     });
 
     it('lets Choose a path add and remove paths and Otherwise', async () => {
