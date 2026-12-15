@@ -239,25 +239,15 @@ describe(FrameleafCloudJobClient.name, () => {
     expect(repo.uploadInput.mock.calls[1][3].done).toEqual([{ partNumber: 1, etag: '"p1"' }]);
   });
 
-  it('cancels only a job that has not ended, and takes job-ended as done', async () => {
+  it('cancels only a job that has not ended', async () => {
     const repo = repository();
     const client = new FrameleafCloudJobClient(repo as unknown as FrameleafCloudMlRepository, gateway);
 
     await client.cancel('job-1', 'completed');
     expect(repo.cancelJob).not.toHaveBeenCalled();
 
-    repo.cancelJob.mockRejectedValueOnce(
-      new FrameleafCloudError(MlAdmissionRefusal.RequestInvalid, 409, 'This job already ended.', {
-        code: 'job-ended',
-        message: 'This job already ended.',
-        retryable: false,
-        refusal: null,
-        detail: null,
-        data: null,
-        requestId: null,
-      }),
-    );
     await expect(client.cancel('job-1', 'running')).resolves.toBeUndefined();
+    expect(repo.cancelJob).toHaveBeenCalledWith(gateway, 'job-1');
     await client.acknowledge('job-1');
     expect(repo.deleteJob).toHaveBeenCalledWith(gateway, 'job-1');
   });

@@ -114384,6 +114384,7 @@
         "description": "Why Frameleaf Cloud did not link with the account",
         "enum": [
           "invalid-credentials",
+          "email-unverified",
           "email-taken",
           "password-too-short",
           "password-breached",

@@ -31,6 +31,7 @@ import {
   SET_ASIDE_MARK,
 } from 'src/repositories/instance-identity.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
+import { AuthService } from 'src/services/auth.service.js';
 import { FrameleafCloudService, INSTANCE_CAPABILITIES } from 'src/services/frameleaf-cloud.service.js';
 import { clearConfigCache } from 'src/utils/config.js';
 import {
@@ -523,8 +524,9 @@ describe(FrameleafCloudService.name, () => {
         jwk: { kty: 'OKP', crv: 'Ed25519', kid: expect.any(String) },
         bootId: expect.any(String),
         // FC-50 (CLD-201): this build proofs every call, so it declares `dpop` beside the golden set, and
-        // FC-61: it runs the `entitlements.refresh` command; FL-301 (FC-91): it reads `backupPlan`
-        capabilities: [...golden.capabilities, 'dpop', 'entitlements.refresh', 'backup.plan'],
+        // FC-61: it runs the `entitlements.refresh` command; FL-301 (FC-91): it reads `backupPlan`; and it
+        // applies the check-in's `logouts`
+        capabilities: [...golden.capabilities, 'dpop', 'entitlements.refresh', 'backup.plan', 'oidc.logouts'],
         permissions: golden.permissions,
       });
       expect(body.instanceId).toMatch(/^[\da-f]{8}-[\da-f]{4}-7[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/);
@@ -895,6 +897,7 @@ describe(FrameleafCloudService.name, () => {
 
     it.each([
       [refuse(401, 'invalid-credentials'), 'invalid-credentials'],
+      [refuse(403, 'email-unverified'), 'email-unverified'],
       [refuse(409, 'email-taken'), 'email-taken'],
       [refuse(422, 'password-too-short'), 'password-too-short'],
       [refuse(422, 'request-invalid', { detail: 'password-breached' }), 'password-breached'],
@@ -2359,6 +2362,52 @@ describe(FrameleafCloudService.name, () => {
       await sut.handleHeartbeat();
       expect(mocks.job.queue).not.toHaveBeenCalled();
       expect(acks.at(-1)).toEqual({ result: 'refused', detail: expect.stringContaining('allowEntitlementRefresh') });
+    });
+
+    it('runs backup.run as a cloud backup run when cloud backup is set up, and keeps the ack detail within the contract', async () => {
+      const acks: unknown[] = [];
+      cloud.on('POST /api/v1/instance/heartbeat', () => ({
+        status: 200,
+        body: { commands: [{ id: 'b1', type: 'backup.run' }] },
+      }));
+      cloud.on('POST /api/v1/instance/commands/b1/ack', (request) => {
+        acks.push(request.json());
+        return { status: 200, body: {} };
+      });
+      const config = metadata.get(SystemMetadataKey.SystemConfig) as Record<string, unknown> | undefined;
+      metadata.set(SystemMetadataKey.SystemConfig, {
+        ...config,
+        frameleafCloud: { cloudBackup: { enabled: true, target: 'managed', keyMode: 'server' } },
+      });
+      clearConfigCache();
+      metadata.set(SystemMetadataKey.FrameleafCloudBackup, { target: 'managed', keyMode: 'server' });
+      makeDue();
+      await sut.handleHeartbeat();
+      expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.CloudBackupSchedule, data: {} });
+      expect(acks).toEqual([{ result: 'done', detail: null }]);
+
+      // Frameleaf Cloud refuses a detail over 2,000 characters, which would leave the command to expire
+      vi.mocked(mocks.job.queue).mockRejectedValueOnce(new Error('x'.repeat(5000)));
+      makeDue();
+      await sut.handleHeartbeat();
+      expect(acks.at(-1)).toEqual({ result: 'failed', detail: 'x'.repeat(2000) });
+    });
+
+    it('applies the logouts a check-in carries as back-channel logouts, and a failed one never fails the check-in', async () => {
+      const logout = vi
+        .spyOn(AuthService.prototype, 'frameleafBackchannelLogout')
+        .mockRejectedValueOnce(new Error('token validation failed'))
+        .mockResolvedValueOnce(true);
+      cloud.on('POST /api/v1/instance/heartbeat', () => ({
+        status: 200,
+        body: { logouts: [{ token: 'a.b.c' }, { token: 'd.e.f' }] },
+      }));
+      makeDue();
+      await expect(sut.handleHeartbeat()).resolves.toBe(JobStatus.Success);
+      expect(logout.mock.calls).toEqual([['a.b.c'], ['d.e.f']]);
+      const beat = cloud.requests.find(({ path }) => path === '/api/v1/instance/heartbeat')!.json();
+      expect(beat.capabilities).toContain('oidc.logouts');
+      logout.mockRestore();
     });
 
     it('reports the settings snapshot from the real settings, never a name, path or error text (FC-61)', async () => {

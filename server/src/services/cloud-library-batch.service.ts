@@ -31,7 +31,11 @@ import { SystemMetadataRepository } from 'src/repositories/system-metadata.repos
 import { BaseService } from 'src/services/base.service.js';
 import { PersonService } from 'src/services/person.service.js';
 import { SmartInfoService } from 'src/services/smart-info.service.js';
-import { CLOUD_DESCRIPTION_TRANSIENT_REFUSALS, nextServerDay } from 'src/utils/cloud-description-batch.js';
+import {
+  CLOUD_DESCRIPTION_TRANSIENT_REFUSALS,
+  nextServerDay,
+  velocityLimitMessageOf,
+} from 'src/utils/cloud-description-batch.js';
 import {
   CLOUD_LIBRARY_DEADLINE_SECONDS,
   CLOUD_LIBRARY_INPUT_MAX_BYTES,
@@ -1447,16 +1451,18 @@ export class CloudLibraryBatchService extends BaseService {
     return new FrameleafCloudJobClient(this.frameleafCloudMlRepository, gateway);
   }
 
-  /** Cancel (when asked) and release a cloud job; true once the cloud confirmed it. */
+  /**
+   * Cancel (when asked) and release a cloud job; true once the cloud confirmed it. The cancel is idempotent,
+   * but a started job runs until its worker stops and cannot be released before (409 `job-active`): it is
+   * left for the cleanup pass, which cancels and reads it again.
+   */
   private async release(gateway: CloudMlGateway, operationId: string, jobId: string, cancel: boolean) {
     try {
       if (cancel) {
-        try {
-          await this.frameleafCloudMlRepository.cancelJob(gateway, jobId);
-        } catch (error) {
-          if (cloudErrorCode(error) !== 'job-ended') {
-            throw error;
-          }
+        await this.frameleafCloudMlRepository.cancelJob(gateway, jobId);
+        const { status } = await this.frameleafCloudMlRepository.getJob(gateway, jobId);
+        if (!isFinalCloudJobStatus(status)) {
+          return false;
         }
       }
       await this.frameleafCloudMlRepository.deleteJob(gateway, jobId);
@@ -1635,9 +1641,12 @@ export class CloudLibraryBatchService extends BaseService {
     await this.mediaOperationRepository.requeue(run.operation.id, run.claimToken, { delayMs, returnAttempt: true });
   }
 
-  /** A batch not yet admitted, refused because the region takes no new jobs, waits as the cloud asked. */
+  /**
+   * A batch not yet admitted, refused because the region takes no new jobs or the AI Wallet's short-term
+   * spending limit was reached, waits as the cloud asked.
+   */
   private pausedWait(run: BatchRun, error: unknown): WaitUntil | null {
-    const paused = pausedMessageOf(error);
+    const paused = pausedMessageOf(error) ?? velocityLimitMessageOf(error);
     if (!paused || run.result.job) {
       return null;
     }

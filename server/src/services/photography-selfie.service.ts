@@ -9,6 +9,11 @@ import type { PhotographyWorkflowService } from 'src/services/photography-workfl
 import { MlProcessingSource, MlWorkload } from 'src/enum.js';
 import { rateLimitedException } from 'src/middleware/rate-limit.guard.js';
 import { BaseService } from 'src/services/base.service.js';
+import {
+  CloudModelIdentityMismatchError,
+  cloudIdentityProblem,
+  localPinnedProfile,
+} from 'src/utils/cloud-model-identity.js';
 import { FaceEmbeddingSchema } from 'src/utils/face-result.js';
 import { CloudConnectionState, resolveCloudGateway } from 'src/utils/frameleaf-cloud-gateway.js';
 import { decodeCloudEmbedding } from 'src/utils/frameleaf-cloud.js';
@@ -127,7 +132,9 @@ export class PhotographySelfieService extends BaseService {
   /**
    * FL-1058, FC-277: the Face route reaches Frameleaf Cloud, which answers one selfie on CPU in the owner's region
    * while the guest waits (owner decisions 2026-11-13; FL-1605: on by default). People who keep their photos at home
-   * never reach here. The Cloud service runs buffalo_l only, so another face model stays unavailable.
+   * never reach here. The Cloud service runs buffalo_l only, so another face model stays unavailable. When the
+   * answer names its model (`identity`), it must be this server's pinned face model, as for library face results;
+   * a cloud from before names none, and the model name is all there is to check.
    */
   private async cloudSelfie(path: string, options: { modelName: string; minScore: number }) {
     if (options.modelName !== 'buffalo_l') throw new Error('Frameleaf Cloud runs buffalo_l only');
@@ -146,6 +153,17 @@ export class PhotographySelfieService extends BaseService {
       new Uint8Array(await readFile(path)),
       options.minScore,
     );
+    if (answer.identity !== undefined) {
+      const problem = cloudIdentityProblem(
+        MlWorkload.Face,
+        localPinnedProfile(MlWorkload.Face, options.modelName),
+        answer.identity,
+      );
+      if (problem) {
+        this.logger.warn(`A Frameleaf Cloud selfie answer was refused: ${problem}`);
+        throw new CloudModelIdentityMismatchError(MlWorkload.Face, problem);
+      }
+    }
     return answer.faces.map(({ embedding }) => ({ embedding: JSON.stringify(decodeCloudEmbedding(embedding)) }));
   }
 }

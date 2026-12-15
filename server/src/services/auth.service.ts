@@ -907,8 +907,11 @@ export class AuthService extends BaseService {
     }
   }
 
-  /** Returns whether the token was Frameleaf's (and was handled). */
-  private async frameleafBackchannelLogout(logoutToken: string): Promise<boolean> {
+  /**
+   * Returns whether the token was Frameleaf's (and was handled). Also the path of the logouts a Frameleaf
+   * Cloud check-in carries (`FrameleafCloudService`), for a server the cloud cannot reach.
+   */
+  async frameleafBackchannelLogout(logoutToken: string): Promise<boolean> {
     const config = await frameleafOAuthConfig(this.frameleafDeps());
     if (!config || !logoutTokenAudiences(logoutToken).includes(config.clientId)) {
       return false;

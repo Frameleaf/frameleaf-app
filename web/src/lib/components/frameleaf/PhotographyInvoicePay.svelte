@@ -22,6 +22,7 @@
   let phase = $state<Phase>('loading');
   let invoice = $state<PhotographyPublicInvoiceDto>();
   let failed = $state(false);
+  let offline = $state(false);
   let timer: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
   onDestroy(() => {
@@ -72,11 +73,18 @@
       if (!disposed) {
         location.assign(target.href);
       }
-    } catch {
-      if (!disposed) {
-        failed = true;
-        phase = 'ready';
+    } catch (error) {
+      if (disposed) {
+        return;
       }
+      // The studio stopped taking online payments since the page opened: show the invoice as it stands now.
+      if (isHttpError(error) && (error.data as { code?: unknown } | undefined)?.code === 'payments-unavailable') {
+        offline = true;
+        await load();
+        return;
+      }
+      failed = true;
+      phase = 'ready';
     }
   }
   onMount(() => {
@@ -156,6 +164,9 @@
                   })}
             </p>
             {#if failed}<p role="alert" class="error">{$t('frameleaf_clients_invoice_pay_error')}</p>{/if}
+            {#if offline && !invoice.payOnline}<p role="alert" class="error">
+                {$t('frameleaf_clients_pay_offline')}
+              </p>{/if}
             {#if invoice.payOnline}
               <Button variant="primary" onclick={pay}
                 >{$t('frameleaf_clients_invoice_pay', { values: { amount: money(invoice.next.amount) } })}</Button

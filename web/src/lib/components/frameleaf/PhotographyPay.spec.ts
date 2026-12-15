@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest';
-import { render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import en from '$i18n/en.json';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
@@ -22,6 +22,20 @@ describe('PhotographyPay', () => {
     expect(await screen.findByRole('heading', { name: 'Mini-session deposit' })).toBeInTheDocument();
     expect(screen.getByLabelText('Email for your receipt')).toBeRequired();
     expect(screen.getByRole('button', { name: 'Continue to payment' })).toBeInTheDocument();
+  });
+
+  it('says the studio isn’t taking online payments instead of a generic failure', async () => {
+    sdkMock.photographyPublicPaymentLink.mockResolvedValue(link);
+    sdkMock.isHttpError.mockImplementation((error) => typeof (error as { status?: number })?.status === 'number');
+    sdkMock.photographyPayCheckout.mockRejectedValue({ status: 409, data: { code: 'payments-unavailable' } });
+    render(PhotographyPay, { slug, paymentId: null });
+    await fireEvent.input(await screen.findByLabelText('Email for your receipt'), {
+      target: { value: 'c@example.test' },
+    });
+    await fireEvent.submit(screen.getByRole('button', { name: 'Continue to payment' }).closest('form')!);
+    expect(await screen.findByText(/isn’t taking online payments right now/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Continue to payment' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/didn’t go through/)).not.toBeInTheDocument();
   });
 
   it('says an unavailable link is unavailable without naming the studio', async () => {

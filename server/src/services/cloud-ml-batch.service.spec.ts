@@ -292,6 +292,8 @@ describe(CloudMlBatchService.name, () => {
     mocks.frameleafCloudMl.getUsage.mockResolvedValue({ items: [], refused: 0 });
     mocks.frameleafCloudMl.cancelJob.mockResolvedValue();
     mocks.frameleafCloudMl.deleteJob.mockResolvedValue();
+    // a cancelled job reads as ended, so it is released at once
+    mocks.frameleafCloudMl.getJob.mockResolvedValue({ status: 'cancelled' } as never);
     mocks.frameleafCloudMl.getUploads.mockResolvedValue(['p1', 'p2', 'p3'].map((id) => uploadTarget(id)));
     mocks.frameleafCloudMl.uploadInput.mockResolvedValue();
     mocks.frameleafCloudMl.startJob.mockResolvedValue({ ...runningView, status: 'queued' });
@@ -457,7 +459,8 @@ describe(CloudMlBatchService.name, () => {
 
       expect(mocks.frameleafCloudMl.cancelJob).toHaveBeenCalledWith(expect.anything(), admitted.jobId);
       expect(mocks.frameleafCloudMl.deleteJob).toHaveBeenCalledWith(expect.anything(), admitted.jobId);
-      expect(mocks.frameleafCloudMl.getJob).not.toHaveBeenCalled();
+      // read once, after the cancel, to release it only once it ended
+      expect(mocks.frameleafCloudMl.getJob).toHaveBeenCalledOnce();
       expect(mocks.mediaOperation.fail).toHaveBeenCalledWith(
         BATCH_ID,
         'claim-1',
@@ -2203,23 +2206,21 @@ describe(CloudMlBatchService.name, () => {
       expect(mocks.mediaOperation.markRemoteReleased).toHaveBeenCalledWith(BATCH_ID);
     });
 
-    it('still releases a job that had ended when its cancel answers job-ended', async () => {
+    it('leaves a cancelled job that is still stopping to the next pass, and releases it once it ended', async () => {
       mocks.mediaOperation.getUnreleasedRemoteOperations.mockResolvedValue([
-        operation({ row: { status: MediaOperationStatus.Completed, remoteJobId: admitted.jobId } }),
+        operation({ row: { status: MediaOperationStatus.Cancelled, remoteJobId: admitted.jobId } }),
       ]);
-      mocks.frameleafCloudMl.cancelJob.mockRejectedValue(
-        new FrameleafCloudError(MlAdmissionRefusal.RequestInvalid, 409, 'This job already ended.', {
-          code: 'job-ended',
-          message: 'This job already ended.',
-          retryable: false,
-          refusal: null,
-          detail: null,
-          data: null,
-          requestId: null,
-        }),
-      );
+      mocks.frameleafCloudMl.getJob.mockResolvedValueOnce({ status: 'running' } as never);
 
       await sut.runPass(now);
+
+      // the cloud's cancel is idempotent; a started job runs until its worker stops (409 job-active before)
+      expect(mocks.frameleafCloudMl.cancelJob).toHaveBeenCalledWith(expect.anything(), admitted.jobId);
+      expect(mocks.frameleafCloudMl.deleteJob).not.toHaveBeenCalled();
+      expect(mocks.mediaOperation.markRemoteReleased).not.toHaveBeenCalled();
+      expect(mocks.logger.warn).not.toHaveBeenCalledWith(expect.stringContaining('was not released yet'));
+
+      await sut.runPass(new Date(now.getTime() + 60_000));
 
       expect(mocks.frameleafCloudMl.deleteJob).toHaveBeenCalledWith(expect.anything(), admitted.jobId);
       expect(mocks.mediaOperation.markRemoteReleased).toHaveBeenCalledWith(BATCH_ID);

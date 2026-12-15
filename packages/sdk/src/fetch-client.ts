@@ -51804,6 +51804,7 @@ export enum CloudAccountLinkOutcome {
 }
 export enum CloudAccountLinkRefusal {
     InvalidCredentials = "invalid-credentials",
+    EmailUnverified = "email-unverified",
     EmailTaken = "email-taken",
     PasswordTooShort = "password-too-short",
     PasswordBreached = "password-breached",

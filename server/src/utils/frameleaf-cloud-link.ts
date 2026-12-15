@@ -357,6 +357,7 @@ export const signUpConsentsSchema = z.object({ tos: consentSchema, privacy: cons
 /** Why Frameleaf Cloud did not link with an email and password (FL-708), for the setup screen. */
 export const PASSWORD_LINK_REFUSALS = [
   'invalid-credentials',
+  'email-unverified',
   'email-taken',
   'password-too-short',
   'password-breached',
@@ -391,6 +392,10 @@ export const passwordLinkRefusalOf = (error: unknown, step: 'start' | 'verify' =
   }
   if (error.status === 401 && code === 'invalid-credentials') {
     return 'invalid-credentials';
+  }
+  // the password was right, but the account's address was never confirmed (Cloud says so only then)
+  if (error.status === 403 && code === 'email-unverified') {
+    return 'email-unverified';
   }
   if (error.status === 409 && code === 'email-taken') {
     return 'email-taken';
@@ -604,6 +609,13 @@ export const heartbeatResponseSchema = z.object({
   pricing: z.unknown().optional(),
   // FL-301: read on its own by readBackupPlan, so a signal this server cannot read never fails the check-in
   backupPlan: z.unknown().optional(),
+  // back-channel logouts the cloud could not deliver to this server (each checked like a posted logout token);
+  // a list this server cannot read is dropped rather than failing the check-in
+  logouts: z
+    .array(z.object({ token: z.string().max(8192) }))
+    .max(50)
+    .optional()
+    .catch(undefined),
 });
 export type HeartbeatResponse = z.infer<typeof heartbeatResponseSchema>;
 

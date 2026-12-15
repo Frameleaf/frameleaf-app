@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { SystemMetadataKey } from 'src/enum.js';
 import { ClientsPaymentsService, type ClientsPaymentsState } from 'src/services/clients-payments.service.js';
+import { FrameleafCloudError, errorEnvelopeSchema } from 'src/utils/frameleaf-cloud.js';
 
 // The identity key itself is not what these tests are about.
 vi.mock('src/utils/frameleaf-cloud-gateway.js', async (original) => ({
@@ -38,7 +39,8 @@ const setup = (answers: Record<string, unknown>) => {
       requests.push(request);
       const key = `${request.method ?? 'GET'} ${new URL(request.url).pathname}`;
       if (!(key in answers)) return Promise.reject(new Error(`unexpected ${key}`));
-      return Promise.resolve(schema.parse(answers[key]));
+      const answer = answers[key];
+      return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(schema.parse(answer));
     }),
   };
   const service = new ClientsPaymentsService(
@@ -160,6 +162,50 @@ describe(ClientsPaymentsService.name, () => {
     await s.service.collect();
     expect(handler).toHaveBeenCalledTimes(51);
     expect(handler).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'evt_late_paid' }));
+  });
+
+  it('hides "Pay online" and tells the payer plainly when Cloud refuses a checkout', async () => {
+    const refused = (status: number, code: string, detail: string | null) =>
+      new FrameleafCloudError(
+        'entitlement-missing' as never,
+        status,
+        'refused',
+        errorEnvelopeSchema.parse({ code, message: 'refused', detail }),
+      );
+    const checkout = {
+      reference: 'invoice:1',
+      idempotencyKey: 'payment-1',
+      name: 'CL-0001',
+      amount: 1000,
+      currency: 'cad',
+      successUrl: 'https://studio.test/a',
+      cancelUrl: 'https://studio.test/a',
+    };
+    const answers: Record<string, unknown> = { 'GET /v1/instance/clients/payments/account': account };
+    const s = setup(answers);
+    await s.service.account(auth);
+    expect(await s.service.ready(ownerId)).toBe(true);
+
+    // The Server licence lapsed: paused for a while, then tried again.
+    answers['POST /v1/instance/clients/payments/checkout'] = refused(402, 'entitlement-missing', null);
+    await expect(s.service.checkout(ownerId, checkout)).rejects.toMatchObject({
+      status: 409,
+      response: { code: 'payments-unavailable' },
+    });
+    expect(await s.service.ready(ownerId)).toBe(false);
+    vi.useFakeTimers({ now: Date.now() + 61 * 60_000 });
+    expect(await s.service.ready(ownerId)).toBe(true);
+    vi.useRealTimers();
+
+    answers['POST /v1/instance/clients/payments/checkout'] = refused(409, 'request-invalid', 'payments-not-ready');
+    await expect(s.service.checkout(ownerId, checkout)).rejects.toMatchObject({ status: 409 });
+    expect(s.state()!.accounts[ownerId]).toMatchObject({ status: 'active', chargesEnabled: false });
+    expect(await s.service.ready(ownerId)).toBe(false);
+
+    // Anything else is not about the account and passes through unchanged.
+    const other = refused(409, 'request-invalid', 'something-else');
+    answers['POST /v1/instance/clients/payments/checkout'] = other;
+    await expect(s.service.checkout(ownerId, checkout)).rejects.toBe(other);
   });
 
   it('does not contact Frameleaf Cloud while no studio has an account', async () => {

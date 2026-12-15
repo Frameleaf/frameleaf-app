@@ -1,6 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MediaOperation } from 'src/repositories/media-operation.repository.js';
-import { JobName, JobStatus, MediaOperationKind, MlWorkload, QueueName, SystemMetadataKey } from 'src/enum.js';
+import {
+  JobName,
+  JobStatus,
+  MediaOperationKind,
+  MlAdmissionRefusal,
+  MlWorkload,
+  QueueName,
+  SystemMetadataKey,
+} from 'src/enum.js';
 import { CloudLibraryBatchService } from 'src/services/cloud-library-batch.service.js';
 import { SmartInfoService } from 'src/services/smart-info.service.js';
 import {
@@ -9,6 +17,7 @@ import {
   emptyCloudLibraryResult,
 } from 'src/utils/cloud-library-batch.js';
 import { localPinnedIdentity, localPinnedProfile } from 'src/utils/cloud-model-identity.js';
+import { FrameleafCloudError } from 'src/utils/frameleaf-cloud.js';
 import { mlDestinationStub } from 'test/fixtures/ml-destination.stub.js';
 import { mockEnvData } from 'test/repositories/config.repository.mock.js';
 import { ServiceMocks, newTestService } from 'test/utils.js';
@@ -301,6 +310,48 @@ describe(CloudLibraryBatchService.name, () => {
         { retry: true, resumable: true },
       );
       expect(mocks.job.queueAll).not.toHaveBeenCalled();
+    });
+
+    it('waits out the AI Wallet velocity limit as the cloud asked, instead of failing and giving photos back', () => {
+      type PausedWait = (run: unknown, error: unknown) => { until: Date; message: string } | null;
+      const velocity = new FrameleafCloudError(
+        MlAdmissionRefusal.QuotaExceeded,
+        429,
+        'Try again later.',
+        {
+          code: 'velocity-limit',
+          message: 'Try again later.',
+          retryable: true,
+          refusal: 'budget-exceeded',
+          detail: null,
+          data: {},
+          requestId: null,
+        },
+        null,
+        600,
+      );
+
+      const wait = (sut as unknown as { pausedWait: PausedWait }).pausedWait.bind(sut)(run(), velocity);
+
+      expect(wait).toMatchObject({ until: new Date(now.getTime() + 600_000), message: 'Try again later.' });
+    });
+
+    it('cancels a running cloud job and releases it only once it ended, leaving it to the cleanup pass', async () => {
+      type Release = (gateway: unknown, operationId: string, jobId: string, cancel: boolean) => Promise<boolean>;
+      const release = (sut as unknown as { release: Release }).release.bind(sut);
+      mocks.frameleafCloudMl.cancelJob.mockResolvedValue();
+      mocks.frameleafCloudMl.deleteJob.mockResolvedValue();
+      mocks.frameleafCloudMl.getJob.mockResolvedValueOnce({ status: 'running' } as never);
+
+      await expect(release({}, 'batch-1', 'job-1', true)).resolves.toBe(false);
+      expect(mocks.frameleafCloudMl.cancelJob).toHaveBeenCalledWith({}, 'job-1');
+      expect(mocks.frameleafCloudMl.deleteJob).not.toHaveBeenCalled();
+      expect(mocks.logger.warn).not.toHaveBeenCalled();
+
+      mocks.frameleafCloudMl.getJob.mockResolvedValueOnce({ status: 'cancelled' } as never);
+      await expect(release({}, 'batch-1', 'job-1', true)).resolves.toBe(true);
+      expect(mocks.frameleafCloudMl.deleteJob).toHaveBeenCalledWith({}, 'job-1');
+      expect(mocks.mediaOperation.markRemoteReleased).toHaveBeenCalledWith('batch-1');
     });
 
     it('gives a photo whose preview could not be prepared back to its own job on this server', async () => {

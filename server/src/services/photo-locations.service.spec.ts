@@ -161,11 +161,13 @@ it('permits an eligible owner to start a scan without server opt-in', async () =
   expect(repository.claim).not.toHaveBeenCalled();
 });
 
-it('keeps unlicensed owners enabled but unavailable and refuses their estimates', async () => {
+it('keeps owners Cloud can’t serve enabled but unavailable and refuses their estimates', async () => {
   const { service, request, repository } = setup();
   request.mockResolvedValue({ enabled: true, available: false });
   expect(await service.status(auth)).toMatchObject({ enabled: true, available: false });
-  await expect(service.estimate(auth, { refresh: false, maxPhotos: 1 })).rejects.toThrow('A live Frameleaf licence');
+  await expect(service.estimate(auth, { refresh: false, maxPhotos: 1 })).rejects.toThrow(
+    'linked to an active Frameleaf account',
+  );
   expect(repository.create).not.toHaveBeenCalled();
 });
 

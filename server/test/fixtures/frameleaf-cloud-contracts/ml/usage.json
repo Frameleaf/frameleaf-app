@@ -12,5 +12,6 @@
       "workers": 1,
       "estimateUsd": 0.024
     }
-  ]
+  ],
+  "nextCursor": null
 }

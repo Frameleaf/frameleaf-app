@@ -137,6 +137,23 @@ describe(PhotographyInvoiceService.name, () => {
     await expect(sut.publicView('nope')).rejects.toBeInstanceOf(NotFoundException);
   });
 
+  it('retries a held checkout with the values it was first sent, so Stripe accepts the same idempotency key', async () => {
+    // The client's email was edited after a checkout whose answer never came back.
+    invoices.byToken.mockResolvedValue({ ...invoice, clientEmail: 'new@example.test' });
+    invoices.attempt.mockResolvedValue({
+      payment: { id: '00000000-0000-4000-8000-000000000002', amount: 10_000, payerEmail: 'morgan@example.test' },
+    });
+    payments.checkout.mockResolvedValue({ id: 'cs_2', url: 'https://checkout.stripe.com/c/cs_2' });
+    await sut.checkout(token, 'https://studio.test');
+    expect(payments.checkout).toHaveBeenCalledWith(
+      'owner',
+      expect.objectContaining({
+        idempotencyKey: 'payment-00000000-0000-4000-8000-000000000002',
+        customerEmail: 'morgan@example.test',
+      }),
+    );
+  });
+
   it('settles a matching payment event and ignores one for another session or amount', async () => {
     const payment = {
       id: '00000000-0000-4000-8000-000000000001',

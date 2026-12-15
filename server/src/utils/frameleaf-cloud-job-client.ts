@@ -274,18 +274,15 @@ export class FrameleafCloudJobClient {
     return files;
   }
 
-  /** Stop a job that has not ended; an ended job answers 409, which is fine. */
+  /**
+   * Stop a job that has not ended. The cloud's cancel is idempotent: a job that ended meanwhile answers
+   * 200 with its view, as a running one does (which stops at its worker's next safe point).
+   */
   async cancel(jobId: string, status: CloudJobView['status']): Promise<void> {
     if (isFinalCloudJobStatus(status)) {
       return;
     }
-    try {
-      await this.repository.cancelJob(this.gateway, jobId);
-    } catch (error) {
-      if (cloudErrorCode(error) !== 'job-ended') {
-        throw error;
-      }
-    }
+    await this.repository.cancelJob(this.gateway, jobId);
   }
 
   /**

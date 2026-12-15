@@ -454,6 +454,20 @@ describe('error envelope (FL-177, as-built decisions #15–#18)', () => {
     expect(refusalFromCloudError(402, envelope)).toBe(MlAdmissionRefusal.BudgetExceeded);
   });
 
+  it('reads the wallet velocity limit as a wait, though it is labelled like the daily cap', () => {
+    const envelope = errorEnvelopeSchema.parse({
+      code: 'velocity-limit',
+      message: 'That is more AI Wallet spending than we allow in a short time. Try again later.',
+      retryable: true,
+      refusal: 'budget-exceeded',
+      data: {},
+    });
+    expect(refusalFromCloudError(429, envelope)).toBe(MlAdmissionRefusal.QuotaExceeded);
+    expect(refusalFromCloudError(402, { ...envelope, code: 'daily-cap', retryable: false })).toBe(
+      MlAdmissionRefusal.BudgetExceeded,
+    );
+  });
+
   it('takes an explicit refusal, including request-invalid, and maps 422 without one', () => {
     expect(failure(422, { code: 'request-invalid', message: 'bad', refusal: 'request-invalid' }).refusal).toBe(
       MlAdmissionRefusal.RequestInvalid,
@@ -607,6 +621,7 @@ describe('gateway amounts and usage (FL-177, as-built decisions #21, #22 and #24
     expect(usageSchema.parse(cloudContractFixture('ml/rejected/usage-model-id.json'))).toEqual({
       items: [],
       refused: 1,
+      nextCursor: null,
     });
   });
 

@@ -283,3 +283,6 @@ them is a fixture value (`FIXTURE-ONLY`); no real Google or Microsoft app exists
   The same worker decodes the clip after that check, so the server uploads a plain stream only (no rotation, no
   packets an edit list hides: such a source is re-encoded, `isPlainVideoStream`), and sends Smooth motion only at the
   factor `interpolationFactor` (`packages/contracts/src/ml/workloads.ts`) gives back unchanged.
+- `ml/usage.json` gained `nextCursor: null` with `/v2/usage` cursor paging (Frameleaf/frameleaf-cloud branch
+  `aj/cloud-audit-fixes`); `server/src/repositories/frameleaf-cloud-ml.repository.ts` follows it, and an older cloud
+  that sends none is read as one page.

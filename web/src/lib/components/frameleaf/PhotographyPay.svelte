@@ -4,6 +4,7 @@
   import { formatMoney } from '$lib/frameleaf/number-format';
   import { locale } from '$lib/stores/preferences.store';
   import {
+    isHttpError,
     photographyPayCheckout,
     photographyPayStatus,
     photographyPublicPaymentLink,
@@ -24,6 +25,7 @@
   let paid = $state<PhotographyPayStatusDto>();
   let email = $state('');
   let failed = $state(false);
+  let offline = $state(false);
   let timer: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
   onDestroy(() => {
@@ -81,9 +83,10 @@
       if (!disposed) {
         location.assign(target.href);
       }
-    } catch {
+    } catch (error) {
       if (!disposed) {
-        failed = true;
+        offline = isHttpError(error) && (error.data as { code?: unknown } | undefined)?.code === 'payments-unavailable';
+        failed = !offline;
         phase = 'ready';
       }
     }
@@ -129,7 +132,11 @@
               <input type="email" required autocomplete="email" maxlength="254" bind:value={email} /></label
             >
             {#if failed}<p class="error" role="alert">{$t('frameleaf_clients_pay_failed')}</p>{/if}
-            <Button variant="primary" type="submit">{$t('frameleaf_clients_pay_continue')}</Button>
+            {#if offline}
+              <p class="error" role="alert">{$t('frameleaf_clients_pay_offline')}</p>
+            {:else}
+              <Button variant="primary" type="submit">{$t('frameleaf_clients_pay_continue')}</Button>
+            {/if}
           </form>
         </section>
       {:else if phase === 'loading' || phase === 'paying'}
