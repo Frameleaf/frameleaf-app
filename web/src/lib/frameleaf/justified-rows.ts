@@ -1,4 +1,4 @@
-import { COLLAGE_MIN_WIDTH, collageLayout } from '$lib/frameleaf/collage-rows';
+import { COLLAGE_MIN_WIDTH, collageLayout, type CollageState } from '$lib/frameleaf/collage-rows';
 import type { CommonJustifiedLayout, CommonLayoutOptions, CommonPosition } from '$lib/utils/layout-utils';
 
 /**
@@ -135,18 +135,18 @@ const sum = (list: readonly number[], start: number, end: number) => {
   return total;
 };
 
-/** How far a balanced row's height may be held from the target; its photos crop that much at most. */
-const EVEN_ROW_SLACK = 0.08;
 /**
- * How short of the width a closed last row may fall and still join the band (its photos crop a little
- * more). A month on screen keeps its last row while the next one loads, so a gap there would show.
+ * How far a balanced row's height may be held from the target, and from the row's own natural height:
+ * its photos crop that much at most.
  */
-const EVEN_TAIL_SLACK = 0.25;
+const EVEN_ROW_SLACK = 0.08;
 
 /**
  * A full balanced row at nearly the target height: the height is held within {@link EVEN_ROW_SLACK}
- * of the target and the photos share the width in proportion, so each one crops a few percent at
- * most and the rows read as one even band.
+ * of the target, and of the row's natural height `fill`, and the photos share the width in
+ * proportion, so each one crops a few percent at most and the rows read as one even band. A row too
+ * far from the target for both keeps its natural height (nothing cropped), or, taller than
+ * `maxRowHeight`, the target height short of the width.
  */
 const evenRow = (
   indexes: number[],
@@ -154,17 +154,18 @@ const evenRow = (
   fill: number,
   {
     targetRowHeight,
+    maxRowHeight,
     gap,
     containerWidth,
     top,
-  }: { targetRowHeight: number; gap: number; containerWidth: number; top: number },
+  }: { targetRowHeight: number; maxRowHeight: number; gap: number; containerWidth: number; top: number },
 ): JustifiedRow => {
-  const height = Math.max(
-    1,
-    Math.round(
-      Math.min(targetRowHeight * (1 + EVEN_ROW_SLACK), Math.max(targetRowHeight * (1 - EVEN_ROW_SLACK), fill)),
-    ),
-  );
+  const low = Math.max(targetRowHeight, fill) * (1 - EVEN_ROW_SLACK);
+  const high = Math.min(targetRowHeight, fill) * (1 + EVEN_ROW_SLACK);
+  if (low > high && fill > maxRowHeight) {
+    return layoutRow(indexes, ratios, targetRowHeight, gap, containerWidth, false, top);
+  }
+  const height = Math.max(1, Math.round(low > high ? fill : Math.min(high, Math.max(low, fill))));
   const room = Math.max(indexes.length, containerWidth - gap * (indexes.length - 1));
   const natural = indexes.reduce((total, index) => total + ratios[index], 0);
   let left = 0;
@@ -256,6 +257,7 @@ export const justifiedFlow = (
       const indexes = Array.from({ length: end - start }, (_, offset) => start + offset);
       const laid = evenRow(indexes, list, fillHeight(sum(list, start, end), indexes.length), {
         targetRowHeight,
+        maxRowHeight,
         gap,
         containerWidth,
         top,
@@ -268,11 +270,7 @@ export const justifiedFlow = (
       // target height and ends short of the edge, rather than growing tall to fill it.
       const indexes = Array.from({ length: list.length - tailStart }, (_, offset) => tailStart + offset);
       const fill = fillHeight(sum(list, tailStart, list.length), indexes.length);
-      rows.push(
-        fill <= targetRowHeight * (1 + EVEN_TAIL_SLACK)
-          ? evenRow(indexes, list, fill, { targetRowHeight, gap, containerWidth, top })
-          : layoutRow(indexes, list, targetRowHeight, gap, containerWidth, false, top),
-      );
+      rows.push(evenRow(indexes, list, fill, { targetRowHeight, maxRowHeight, gap, containerWidth, top }));
     }
     return { rows, tailStart };
   }
@@ -341,12 +339,18 @@ export type JustifiedFlowLayout = {
   rowCount: number;
   width: number;
   height: number;
+  /** Comfortable's collage at `tailStart`, for the month that carries the tail on. */
+  collage?: CollageState;
 };
 
 export const justifiedFlowLayout = (
   ratios: readonly number[],
   options: CommonLayoutOptions,
-  { closeTail = true, featured }: { closeTail?: boolean; featured?: readonly boolean[] } = {},
+  {
+    closeTail = true,
+    featured,
+    collage,
+  }: { closeTail?: boolean; featured?: readonly boolean[]; collage?: CollageState } = {},
 ): JustifiedFlowLayout => {
   const gap = nonNegative(options.spacing, 0);
   const rowWidth = positive(options.rowWidth, 0);
@@ -361,9 +365,9 @@ export const justifiedFlowLayout = (
       maxRowHeight: Math.round(rowHeight * (1 + tolerance)),
       balanced: true,
     };
-    const collage = collageLayout(
+    const layout = collageLayout(
       ratios.map((ratio, index) => ({ ratio: clampAspectRatio(ratio), featured: featured[index] })),
-      { width: rowWidth, rowHeight, gap, caption: nonNegative(options.captionHeight, 0), closeTail },
+      { width: rowWidth, rowHeight, gap, caption: nonNegative(options.captionHeight, 0), closeTail, state: collage },
       (run, close, allFull) => {
         const flow = justifiedFlow(run, { ...rowOptions, allFull }, { closeTail: close });
         return {
@@ -376,7 +380,8 @@ export const justifiedFlowLayout = (
         };
       },
     );
-    return { ...collage, width: collage.rowCount === 0 ? 0 : rowWidth };
+    const { state, ...laid } = layout;
+    return { ...laid, collage: state, width: laid.rowCount === 0 ? 0 : rowWidth };
   }
   const { rows, tailStart } = justifiedFlow(
     ratios,

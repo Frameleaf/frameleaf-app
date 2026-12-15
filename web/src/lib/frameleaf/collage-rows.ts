@@ -14,8 +14,19 @@ const FEATURE_MIN_SHARE = 0.26;
 const FEATURE_MAX_SHARE = 0.5;
 /** Narrower than this (phones), the rows stay plain: two rows beside a tile would be too small. */
 export const COLLAGE_MIN_WIDTH = 600;
-/** How far a row beside a featured tile may be from the row height before the photos crop to fit. */
-const ROW_SLACK = 0.25;
+/** How much of a photo a featured block may crop away, the featured photo's or a side row's. */
+const COLLAGE_MAX_CROP = 0.2;
+
+/** What is cropped from a photo of shape `ratio` filling a box of shape `box`. */
+const cropOf = (ratio: number, box: number) => 1 - Math.min(ratio / box, box / ratio);
+
+/**
+ * Where a month's collage leaves off, so the next month carries it on: which side the next featured
+ * photo takes (`blocks`, its parity) and how many photos have passed since the last featured block
+ * (`since`), so a block deferred at the month's end is not held back ten more photos.
+ */
+export type CollageState = { blocks: number; since: number };
+export const COLLAGE_START: CollageState = { blocks: 0, since: 0 };
 
 export type CollageItem = { ratio: number; featured: boolean };
 
@@ -34,22 +45,31 @@ export type CollageLayout = {
   tailStart: number;
   rowCount: number;
   height: number;
+  /** The state at `tailStart`, for the month that carries the tail on. */
+  state: CollageState;
 };
 
-/** The photos that fill `width` at about `height`, from `start`: how many, or 0 if too few are left. */
+/**
+ * The photos that fill `width` at `height`, from `start`: how many, 0 if too few are left, or -1 if
+ * the row nearest the height would crop its photos more than {@link COLLAGE_MAX_CROP}.
+ */
 const fillRow = (ratios: readonly number[], start: number, width: number, height: number, gap: number) => {
+  // A row whose natural height is `fill` crops this much when it is drawn at `height`.
+  const fits = (fill: number) => cropOf(fill, height) <= COLLAGE_MAX_CROP;
   let sum = 0;
   for (let end = start; end < ratios.length; end++) {
     sum += ratios[end];
     const count = end - start + 1;
     const fill = (width - gap * (count - 1)) / sum;
     if (fill <= height) {
-      if (count === 1) {
-        return 1;
+      if (count > 1) {
+        // One photo fewer leaves a taller row: take it when it is the nearer of the two.
+        const fewer = (width - gap * (count - 2)) / (sum - ratios[end]);
+        if (fewer - height < height - fill && fits(fewer)) {
+          return count - 1;
+        }
       }
-      // Take one photo fewer when that row is nearer the height and not much taller.
-      const fewer = (width - gap * (count - 2)) / (sum - ratios[end]);
-      return fewer <= height * (1 + ROW_SLACK) && fewer - height < height - fill ? count - 1 : count;
+      return fits(fill) ? count : -1;
     }
   }
   return 0;
@@ -84,14 +104,17 @@ export const collageLayout = (
     gap,
     caption,
     closeTail,
-  }: { width: number; rowHeight: number; gap: number; caption: number; closeTail: boolean },
+    state = COLLAGE_START,
+  }: { width: number; rowHeight: number; gap: number; caption: number; closeTail: boolean; state?: CollageState },
   rowsLayout: RowsLayout,
 ): CollageLayout => {
   const ratios = items.map((item) => item.ratio);
   const positions: (CommonPosition | undefined)[] = Array.from({ length: items.length }, () => undefined);
   let top = 0;
   let rowCount = 0;
-  let blocks = 0;
+  let blocks = state.blocks;
+  // The index the last featured block ended at; before this flow, as far back as the state says.
+  let lastEnd = -state.since;
 
   const placeRows = (start: number, end: number, allFull: boolean, close: boolean) => {
     const { rows, tailStart } = rowsLayout(ratios.slice(start, end), close, allFull);
@@ -107,43 +130,63 @@ export const collageLayout = (
     return start + tailStart;
   };
 
+  const finish = (tailStart: number): CollageLayout => ({
+    positions,
+    tailStart,
+    rowCount,
+    height: Math.max(0, top - gap),
+    state: { blocks, since: tailStart - lastEnd },
+  });
+
+  // The block: the featured photo two rows and a gutter tall (its caption under the lower row), and
+  // two rows beside it at the row height. `null` when the photo or a side row would crop too much,
+  // 0 when too few photos follow it yet.
+  const blockHeight = rowHeight * 2 + caption + gap;
+  const blockAt = (feature: number) => {
+    const featureWidth = Math.round(
+      Math.min(width * FEATURE_MAX_SHARE, Math.max(width * FEATURE_MIN_SHARE, ratios[feature] * blockHeight)),
+    );
+    if (cropOf(ratios[feature], featureWidth / blockHeight) > COLLAGE_MAX_CROP) {
+      return null;
+    }
+    const sideWidth = width - featureWidth - gap;
+    const first = fillRow(ratios, feature + 1, sideWidth, rowHeight, gap);
+    const second = first > 0 ? fillRow(ratios, feature + 1 + first, sideWidth, rowHeight, gap) : first;
+    if (first < 0 || second < 0) {
+      return null;
+    }
+    return second === 0 ? 0 : { featureWidth, sideWidth, first, second };
+  };
+
   let start = 0;
   while (start < items.length) {
     let feature = -1;
+    let block: ReturnType<typeof blockAt> = null;
     if (width >= COLLAGE_MIN_WIDTH) {
-      for (let index = start + COLLAGE_MIN_BETWEEN; index < items.length; index++) {
+      for (let index = Math.max(start, lastEnd + COLLAGE_MIN_BETWEEN); index < items.length; index++) {
         if (items[index].featured) {
-          feature = index;
-          break;
+          block = blockAt(index);
+          if (block !== null) {
+            feature = index;
+            break;
+          }
         }
       }
     }
     if (feature === -1) {
-      return { positions, tailStart: placeRows(start, items.length, false, closeTail), rowCount, height: top - gap };
+      return finish(placeRows(start, items.length, false, closeTail));
     }
-
-    // The block: the featured photo two rows and a gutter tall (its caption under the lower row),
-    // and two rows beside it at the row height.
-    const blockHeight = rowHeight * 2 + caption + gap;
-    const featureWidth = Math.round(
-      Math.min(width * FEATURE_MAX_SHARE, Math.max(width * FEATURE_MIN_SHARE, ratios[feature] * blockHeight)),
-    );
-    const sideWidth = width - featureWidth - gap;
-    const first = fillRow(ratios, feature + 1, sideWidth, rowHeight, gap);
-    const second = first ? fillRow(ratios, feature + 1 + first, sideWidth, rowHeight, gap) : 0;
-    if (!second) {
+    if (!block) {
       // Too few photos left for the block. A month carries it on to the next; the last one has none.
-      if (!closeTail) {
-        return { positions, tailStart: placeRows(start, feature, true, true), rowCount, height: top - gap };
-      }
-      return { positions, tailStart: placeRows(start, items.length, false, true), rowCount, height: top - gap };
+      return finish(closeTail ? placeRows(start, items.length, false, true) : placeRows(start, feature, true, true));
     }
 
     const resumed = placeRows(start, feature, true, true);
     if (resumed < feature) {
       // The rows before the block could not all fill the width: leave the block for later.
-      return { positions, tailStart: resumed, rowCount, height: top - gap };
+      return finish(resumed);
     }
+    const { featureWidth, sideWidth, first, second } = block;
     const onLeft = blocks % 2 === 0;
     const sideLeft = onLeft ? featureWidth + gap : 0;
     positions[feature] = { top, left: onLeft ? 0 : sideWidth + gap, width: featureWidth, height: blockHeight };
@@ -168,6 +211,7 @@ export const collageLayout = (
     rowCount += 2;
     blocks++;
     start = feature + 1 + first + second;
+    lastEnd = start;
   }
-  return { positions, tailStart: items.length, rowCount, height: Math.max(0, top - gap) };
+  return finish(items.length);
 };

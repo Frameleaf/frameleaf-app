@@ -47,4 +47,34 @@ describe('collage (Comfortable Browse and Work)', () => {
     const closed = justifiedFlowLayout(ratios.slice(0, 16), options, { featured: featured.slice(0, 16) });
     expect(closed.positions.every(Boolean)).toBe(true);
   });
+  it('crops no photo much: no wide featured block, no panorama stretched to the row height', () => {
+    // A wide favorite video and panoramas beside a portrait would crop by a third or more.
+    const wide = [...Array.from({ length: 10 }, () => 1.5), 1.78, 0.75, 6, 6, ...Array.from({ length: 20 }, () => 1.5)];
+    const flags = wide.map((_, index) => index === 10 || index === 11);
+    const layout = justifiedFlowLayout(wide, options, { featured: flags });
+    for (const [index, box] of layout.positions.entries()) {
+      const shape = box!.width / box!.height;
+      expect(Math.min(shape / wide[index], wide[index] / shape)).toBeGreaterThan(0.79);
+    }
+  });
+
+  it('carries a block held back at a month end on, alternating sides across months', () => {
+    const plain = Array.from({ length: 31 }, () => 1.5);
+    const flags = plain.map((_, index) => index === 10);
+    const whole = justifiedFlowLayout(plain, options, { featured: flags });
+    expect(whole.positions[10]!.height).toBeGreaterThan(options.rowHeight * 2);
+
+    const first = justifiedFlowLayout(plain.slice(0, 11), options, { closeTail: false, featured: flags.slice(0, 11) });
+    expect(first.collage).toBeDefined();
+    const rest = plain.slice(first.tailStart);
+    const next = justifiedFlowLayout(rest, options, {
+      featured: flags.slice(first.tailStart),
+      collage: first.collage,
+    });
+    expect(next.positions[10 - first.tailStart]!.height).toBeGreaterThan(options.rowHeight * 2);
+
+    // A month after one block starts its first block on the right.
+    const after = justifiedFlowLayout(plain, options, { featured: flags, collage: { blocks: 1, since: 0 } });
+    expect(after.positions[10]!.left).toBeGreaterThan(0);
+  });
 });

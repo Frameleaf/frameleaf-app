@@ -7,6 +7,7 @@ import {
 import { t } from 'svelte-i18n';
 import { get } from 'svelte/store';
 import { dateAccuracyOf, formatApproximateDate, groupDayAccuracy } from '$lib/frameleaf/approximate-date';
+import type { CollageState } from '$lib/frameleaf/collage-rows';
 import {
   ViewportProximity,
   isInOrNearViewport as isInOrNearViewportUtil,
@@ -71,6 +72,8 @@ export class TimelineMonth {
   flowLinkedTo: TimelineMonth | undefined = undefined;
   /** The unfinished last row of this month's flow; the next month carries it on when it runs on. */
   flowTail: FlowItem[] = [];
+  /** Comfortable's collage where this month's flow leaves off, for the month that carries its tail. */
+  flowCollage: CollageState | undefined = undefined;
   /** Whether this month lays its unfinished last row out itself (nothing runs on from it). */
   flowClosed = true;
   /**

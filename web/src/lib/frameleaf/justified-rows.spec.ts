@@ -232,4 +232,15 @@ describe('balanced rows (Comfortable Browse and Work)', () => {
     const closed = justifiedFlow(ratios, { ...options, balanced: true }).rows.flatMap((row) => row.tiles);
     expect(closed.map((tile) => tile.index)).toEqual(ratios.map((_, index) => index));
   });
+  it('keeps a lone panorama near its own height, never cropping it much to the row height', () => {
+    const layout = justifiedFlowLayout([6], {
+      rowWidth: 1164,
+      rowHeight: 341,
+      spacing: 2,
+      heightTolerance: 0.5,
+      balanced: true,
+    });
+    const box = layout.positions[0]!;
+    expect(Math.min(box.width / box.height / 6, 6 / (box.width / box.height))).toBeGreaterThan(0.91);
+  });
 });

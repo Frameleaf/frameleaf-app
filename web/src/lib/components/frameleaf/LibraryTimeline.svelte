@@ -305,15 +305,17 @@
   });
 
   /*
-   * A Thumbnail size change reflows every row, so the asset in view is held at the same height on
-   * screen (template `App.jsx` restores its scroll anchor whenever `size` changes). The anchor is
-   * read before the layout options change and put back once the months have been laid out again,
-   * which happens synchronously: the width does not change, so nothing has to be measured.
+   * A Thumbnail size change, or Comfortable switched on or off, reflows every row, so the asset in
+   * view is held at the same height on screen (template `App.jsx` restores its scroll anchor whenever
+   * `size` changes). The anchor is read before the layout options change and put back once the months
+   * have been laid out again, which happens synchronously: the width does not change, so nothing has
+   * to be measured.
    */
-  let lastThumbnailSize = untrack(() => thumbnailSize);
+  const reflowKey = $derived(`${thumbnailSize}:${comfortable}`);
+  let lastReflowKey = untrack(() => reflowKey);
   let sizeAnchor: LibraryAnchor | undefined;
   $effect.pre(() => {
-    if (thumbnailSize === lastThumbnailSize) {
+    if (reflowKey === lastReflowKey) {
       return;
     }
     sizeAnchor = untrack(
@@ -322,11 +324,11 @@
     );
   });
   $effect(() => {
-    const size = thumbnailSize;
-    if (size === lastThumbnailSize) {
+    const key = reflowKey;
+    if (key === lastReflowKey) {
       return;
     }
-    lastThumbnailSize = size;
+    lastReflowKey = key;
     const anchor = sizeAnchor;
     sizeAnchor = undefined;
     untrack(() => restoreLibraryAnchor(timelineManager, anchor));

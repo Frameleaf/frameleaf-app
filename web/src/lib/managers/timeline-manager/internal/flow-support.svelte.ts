@@ -126,7 +126,12 @@ const carryOf = (month: TimelineMonth) => (month.flowLinkedTo ? month.flowLinked
 const itemsOf = (month: TimelineMonth, carry: FlowItem[]) =>
   carry.length > 0 ? [...carry, ...ownItems(month)] : ownItems(month);
 
-function layoutOf(manager: TimelineManager, items: FlowItem[], closeTail: boolean) {
+/**
+ * `from` is the month the items' carried row runs on from: Comfortable's collage carries on where it
+ * left off there, so featured photos keep alternating sides and a block held back at a month's end
+ * is not held back again.
+ */
+function layoutOf(manager: TimelineManager, items: FlowItem[], closeTail: boolean, from?: TimelineMonth) {
   return manager.cells
     ? cellFlowLayout(items.length, manager.viewportWidth, manager.cells, closeTail)
     : justifiedFlowLayout(
@@ -136,6 +141,7 @@ function layoutOf(manager: TimelineManager, items: FlowItem[], closeTail: boolea
         {
           closeTail,
           featured: manager.continuousRows ? items.map((item) => isFeatured(item.viewerAsset.asset)) : undefined,
+          collage: from?.flowCollage,
         },
       );
 }
@@ -198,7 +204,7 @@ function layoutFlowMonth(manager: TimelineManager, index: number, compensation: 
   const items = itemsOf(month, carry);
   const handOff = month.flowHandOff === undefined ? undefined : Math.min(month.flowHandOff, items.length);
   const laidItems = handOff === undefined ? items : items.slice(0, items.length - handOff);
-  const layout = layoutOf(manager, laidItems, closeTail || handOff !== undefined);
+  const layout = layoutOf(manager, laidItems, closeTail || handOff !== undefined, month.flowLinkedTo);
   const tailStart = handOff === undefined ? layout.tailStart : laidItems.length;
   const laid = closeTail || handOff !== undefined ? laidItems.length : layout.tailStart;
 
@@ -212,6 +218,8 @@ function layoutFlowMonth(manager: TimelineManager, index: number, compensation: 
     }
   }
   month.flowTail = items.slice(tailStart);
+  // ponytail: carried only as far as the next layout; a change in parity alone does not re-lay the next month.
+  month.flowCollage = layout.collage;
   const carried = carry.slice(0, Math.min(carry.length, laid));
   // Drawn by this month: a new list redraws every carried tile, so keep it when it holds the same tiles.
   if (!sameItems(month.flowCarried, carried)) {
@@ -264,7 +272,7 @@ function layoutFlowMonth(manager: TimelineManager, index: number, compensation: 
 /** The tail a month would hand on if it ran on from `carry`, without laying anything out. */
 function tailFor(manager: TimelineManager, month: TimelineMonth, carry: FlowItem[]) {
   const items = itemsOf(month, carry);
-  return items.slice(layoutOf(manager, items, false).tailStart);
+  return items.slice(layoutOf(manager, items, false, month.flowLinkedTo).tailStart);
 }
 
 /** Where a month's handed-on tiles are drawn now, so a hold can put them back exactly. */
