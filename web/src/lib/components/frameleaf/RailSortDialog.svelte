@@ -1,3 +1,9 @@
+<script lang="ts" module>
+  // Sorts and their Undos write one after another, also once the dialog that started them has closed,
+  // so an older Undo still on its way cannot land in the middle of a newer sort.
+  let queue: Promise<unknown> = Promise.resolve();
+</script>
+
 <script lang="ts">
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import { isStaleDirectoryError } from '$lib/services/album.service';
@@ -43,13 +49,23 @@
   };
   let sort = $state<RailSort>('name');
   let saving = $state(false);
+  // Each group as it stood before this dialog first changed it. A second try after a failure plans only
+  // what is still unsorted, and its Undo must also put back what the first try saved.
+  const before = new Map<string | null, RailSortGroup>();
 
   /** What a run of saves got through: the groups written, and whether every one was. */
   type Saved = { groups: RailSortGroup[]; complete: boolean };
 
   // ponytail: one request per group of siblings whose order changes, one after another. A library with
   // hundreds of collections wants a single server endpoint that sorts every group at once.
-  const save = async (groups: RailSortGroup[], order: (group: RailSortGroup) => string[]): Promise<Saved> => {
+  type Order = (group: RailSortGroup) => string[];
+  type Scope = LibraryViewScope | undefined;
+  const save = (groups: RailSortGroup[], order: Order, scope: Scope): Promise<Saved> => {
+    const run = queue.then(() => write(groups, order, scope));
+    queue = run.catch(() => {});
+    return run;
+  };
+  const write = async (groups: RailSortGroup[], order: Order, scope: Scope): Promise<Saved> => {
     const written: RailSortGroup[] = [];
     try {
       for (const group of groups) {
@@ -58,7 +74,7 @@
             parentId: group.parentId,
             albumIds: order(group),
             hierarchy: true,
-            ...(libraryScope && { libraryScope }),
+            ...(scope && { libraryScope: scope }),
           },
         });
         written.push(group);
@@ -84,8 +100,8 @@
     }
   };
 
-  const undo = async (groups: RailSortGroup[]) => {
-    const { complete } = await save(groups, ({ previousIds }) => previousIds);
+  const undo = async (groups: RailSortGroup[], scope: Scope) => {
+    const { complete } = await save(groups, ({ previousIds }) => previousIds, scope);
     if (complete) {
       toastManager.primary($t('frameleaf_rail_sort_undone'));
     }
@@ -94,6 +110,8 @@
   const apply = async () => {
     // The order asked for, however the choice changes while this runs.
     const chosen = sort;
+    // And the library it was asked in: Undo goes back to that one, whichever is open by then.
+    const scope = libraryScope;
     saving = true;
     try {
       const byDate = chosen === 'newest' || chosen === 'oldest';
@@ -104,13 +122,19 @@
         open = false;
         return;
       }
-      const saved = await save(groups, ({ albumIds }) => albumIds);
+      const saved = await save(groups, ({ albumIds }) => albumIds, scope);
+      for (const group of saved.groups) {
+        if (!before.has(group.parentId)) {
+          before.set(group.parentId, group);
+        }
+      }
+      const changed = [...before.values()];
       if (saved.complete) {
         open = false;
-        toastUndo($t('frameleaf_rail_sorted', { values: { order: $t(LABELS[chosen]) } }), () => undo(groups));
+        toastUndo($t('frameleaf_rail_sorted', { values: { order: $t(LABELS[chosen]) } }), () => undo(changed, scope));
       } else if (saved.groups.length > 0) {
         // Stopped part way: the groups already sorted can still be put back.
-        toastUndo($t('frameleaf_rail_sort_partial'), () => undo(saved.groups));
+        toastUndo($t('frameleaf_rail_sort_partial'), () => undo(changed, scope));
       }
     } catch (error) {
       handleError(error, $t('frameleaf_albums_order_failed'));

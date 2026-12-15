@@ -1130,6 +1130,7 @@
         <div class="pl-select-actions">
           {#if shownUnnamed.length > 0}
             <FrameleafButton
+              disabled={hidingPicked}
               onclick={() => (pickedIds = [...new Set([...pickedIds, ...shownUnnamed.map(({ id }) => id)])])}
             >
               <Icon icon={mdiAccountOffOutline} size={ICON_SIZE.lg} aria-hidden="true" />

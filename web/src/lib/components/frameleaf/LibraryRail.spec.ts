@@ -1477,4 +1477,40 @@ describe('LibraryRail right-click menu (approved design, 2026-11-04)', () => {
       albumOrderDto: { parentId: null, albumIds: ['zion', 'family'], hierarchy: true },
     });
   });
+
+  it('puts back what the first try sorted when Undo follows a second try', async () => {
+    sdkMock.setAlbumOrder.mockResolvedValueOnce(undefined as never).mockRejectedValueOnce(new Error('offline'));
+    const show = vi.spyOn(toastManager, 'show');
+    const zion = { album: mine({ id: 'zion', albumName: 'Zion', kind: AlbumKind.Album }), children: [] };
+    const cousins = {
+      album: family,
+      children: [
+        { album: rockies, children: [] },
+        { album: mine({ id: 'alps', albumName: 'Alps', kind: AlbumKind.Album, parentId: 'family' }), children: [] },
+      ],
+    };
+    serve({ roots: [zion, cousins] });
+    render(LibraryRail);
+    await screen.findByRole('link', { name: 'Rockies' });
+    await fireEvent.contextMenu(screen.getByRole('link', { name: 'All albums' }), { clientX: 10, clientY: 10 });
+    await fireEvent.click(within(await screen.findByRole('menu', { name: 'New' })).getByText('Sort albums…'));
+    const dialog = await screen.findByRole('dialog', { name: 'Sort all albums?' });
+    // The first try saves the top level and fails inside Cousins; the sidebar then shows the top level sorted.
+    serve({ roots: [cousins, zion] });
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Sort albums' }));
+    await waitFor(() => expect(sdkMock.setAlbumOrder).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Sort albums' })).toBeEnabled());
+
+    // The second try only has the inside of Cousins left to sort.
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Sort albums' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Sort all albums?' })).toBeNull());
+    expect(sdkMock.setAlbumOrder).toHaveBeenCalledTimes(3);
+
+    const [toast] = show.mock.calls.at(-1) as unknown as [{ button: { onclick: () => unknown } }];
+    await toast.button.onclick();
+    expect(sdkMock.setAlbumOrder).toHaveBeenCalledWith({
+      albumOrderDto: { parentId: null, albumIds: ['zion', 'family'], hierarchy: true },
+    });
+    expect(sdkMock.setAlbumOrder).toHaveBeenCalledTimes(5);
+  });
 });

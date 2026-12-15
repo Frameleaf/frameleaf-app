@@ -825,6 +825,24 @@ describe('People library bulk hide', () => {
     expect(warning).toHaveBeenCalledWith('frameleaf_people_bulk_show_failed');
   });
 
+  it('holds the selection still while a hide is on its way', async () => {
+    let finish!: (value: { id: string; success: boolean }[]) => void;
+    sdkMock.updatePeople.mockReturnValue(new Promise((resolve) => (finish = resolve)) as never);
+    const { container } = render(PeoplePage, { data: data(crowd(), false) });
+    await fireEvent.click(screen.getByRole('button', { name: 'select' }));
+    await fireEvent.click(card(container, 0));
+
+    await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_people_hide_selected' }));
+
+    expect(screen.getByRole('button', { name: 'frameleaf_people_select_unnamed' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'cancel' })).toBeDisabled();
+    await fireEvent.click(card(container, 1));
+    expect(container.querySelectorAll('.pl-card.is-selected')).toHaveLength(1);
+
+    finish([{ id: 'ada', success: true }]);
+    await waitFor(() => expect(container.querySelectorAll('.pl-card')).toHaveLength(4));
+  });
+
   it('keeps the people the server could not hide, and says how many', async () => {
     sdkMock.updatePeople.mockResolvedValue([
       { id: 'ada', success: true },
