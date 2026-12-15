@@ -27,7 +27,7 @@ test.describe('Album', () => {
     admin = await utils.adminSetup();
   });
 
-  test('sends Select from library to the Library and keeps the new album', async ({ context, page }) => {
+  test('adds photos picked in the Library straight to the album they are for (FL-2121)', async ({ context, page }) => {
     await utils.setAuthCookies(context, admin.accessToken);
 
     // Albums page -> the empty state's New album (FL-1412) opens the create dialog; creating opens
@@ -45,15 +45,29 @@ test.describe('Album', () => {
     await page.getByRole('button', { name: 'Add photos' }).click();
     await expect(page.getByRole('menuitem', { name: 'Upload from computer' })).toBeVisible();
     const albumUrl = page.url();
+    const photo = await utils.createAsset(admin.accessToken);
     await page.getByRole('menuitem', { name: 'Select from library' }).click();
 
-    // App.jsx onAddPhotos: the Library is where photos are picked, with a hint toast pointing at the
-    // selection bar's "Add to album".
+    // App.jsx onAddPhotos: the Library is where photos are picked. It says which album they are for, and the
+    // selection bar adds straight to it.
     await page.waitForURL(/\/photos/);
-    await expect(page.getByText('Select photos, then choose Add to album in the selection bar.')).toBeVisible();
+    await expect(page.getByText('Adding to Weekend trip')).toBeVisible();
+    const tile = page.locator(`[data-asset-id="${photo.id}"]`);
+    await tile.hover();
+    await tile.getByRole('checkbox').click();
+    const added = page.waitForResponse(
+      (response) => response.request().method() === 'PUT' && response.url().includes('/api/albums/'),
+    );
+    await page
+      .getByRole('region', { name: 'Selected items' })
+      .getByRole('button', { name: 'Add to Weekend trip' })
+      .click();
+    const response = await added;
+    expect(response.ok()).toBe(true);
 
     await page.goto(albumUrl);
     await expect(page.getByRole('button', { name: 'Add photos' })).toBeVisible();
+    await expect(tile).toBeVisible();
   });
 
   test('keeps a shared photo and video through viewer back and refresh (FL-40)', async ({ browser, context, page }) => {

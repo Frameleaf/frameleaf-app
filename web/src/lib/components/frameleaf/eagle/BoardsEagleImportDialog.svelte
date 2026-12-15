@@ -1127,6 +1127,7 @@
               {albums}
               value={target.inside === 'new' ? null : target.inside}
               onChange={(id) => (target.inside = id ?? 'new')}
+              boards
               name="eagle-collection"
               label={$t('frameleaf_eagle_collection')}
             />{/if}

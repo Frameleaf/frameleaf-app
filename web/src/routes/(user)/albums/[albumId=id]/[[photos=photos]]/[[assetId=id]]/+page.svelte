@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { addToAlbumTarget } from '$lib/frameleaf/add-to-album-target.svelte';
   import { refreshAlbumTrees } from '$lib/frameleaf/album-tree-cache';
   import { browser } from '$app/env';
   import { afterNavigate, beforeNavigate, goto, onNavigate } from '$app/navigation';
@@ -6,7 +7,6 @@
   import { scrollMemoryClearer } from '$lib/actions/scroll-memory';
   import ActivityPanel from '$lib/components/frameleaf/ActivityPanel.svelte';
   import AlbumFolderSections from '$lib/components/frameleaf/AlbumFolderSections.svelte';
-  import AlbumFoldersDialog from '$lib/components/frameleaf/AlbumFoldersDialog.svelte';
   import AlbumFolderStrip from '$lib/components/frameleaf/AlbumFolderStrip.svelte';
   import AlbumHeader from '$lib/components/frameleaf/AlbumHeader.svelte';
   import type AlbumCustomOrderView from '$lib/components/frameleaf/AlbumCustomOrderView.svelte';
@@ -455,12 +455,14 @@
 
   /**
    * The prototype's "Select from library" (App.jsx `onAddPhotos`): the Library is where photos are
-   * picked, and its selection bar's "Add to album" adds them, so the album keeps no picking mode.
+   * picked, and its selection bar's "Add to (this album)" adds them, so the album keeps no picking mode.
    */
-  const addPhotosFromLibrary = async () => {
-    await goto(Route.photos());
-    toastManager.primary($t('frameleaf_album_add_photos_hint'));
+  const addPhotosFromLibrary = () => {
+    pickingPhotos = true;
+    return addToAlbumTarget.pick({ id: album.id, name: album.albumName || $t('unnamed_album') });
   };
+  /** Leaving to pick photos for this album, so an album still empty and unnamed is not an abandoned draft. */
+  let pickingPhotos = false;
 
   const handleEscape = async () => {
     if (timelineManager) {
@@ -671,6 +673,7 @@
    */
   onNavigate(async ({ to }) => {
     if (
+      !pickingPhotos &&
       !isAlbumsRoute(to?.route.id) &&
       album.kind === AlbumKind.Album &&
       album.assetCount === 0 &&
@@ -1176,7 +1179,9 @@
 {/if}
 
 {#if foldersOpen && albumFolders}
-  <AlbumFoldersDialog {albumId} folders={albumFolders} bind:open={foldersOpen} onSaved={onFoldersSaved} />
+  {#await import('$lib/components/frameleaf/AlbumFoldersDialog.svelte') then { default: AlbumFoldersDialog }}
+    <AlbumFoldersDialog {albumId} folders={albumFolders} bind:open={foldersOpen} onSaved={onFoldersSaved} />
+  {/await}
 {/if}
 
 {#if downloadOpen}{#await import('$lib/components/frameleaf/BoardsDownloadDialog.svelte') then { default: BoardsDownloadDialog }}

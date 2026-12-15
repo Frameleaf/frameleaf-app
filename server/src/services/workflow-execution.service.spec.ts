@@ -2219,6 +2219,30 @@ it('preserves the schedule cursor when a plugin saves its own state', async () =
   expect(mocks.workflow.syncSchedule.mock.calls[0]?.[1]).toEqual(mocks.workflow.syncSchedule.mock.calls[1]?.[1]);
 });
 
+it('takes a run asked for while another is worked through in the same pass, each once (FL-2119)', async () => {
+  const { sut, mocks } = newTestService(WorkflowExecutionService);
+  const [first, second] = [{ id: newUuid() }, { id: newUuid() }];
+  mocks.workflow.withRuntimeLock.mockImplementation(async (run) => run(async () => {}));
+  mocks.workflow.getWaitingLimits.mockResolvedValue([]);
+  mocks.workflow.claimDueWaits.mockResolvedValue([]);
+  mocks.workflow.search.mockResolvedValue([]);
+  // neither ever leaves the list, as a run that At most paces does not
+  mocks.workflow.pendingBatches.mockResolvedValueOnce([first] as never).mockResolvedValue([first, second] as never);
+  mocks.workflow.nextBatchItem.mockResolvedValue(undefined as never);
+  mocks.workflow.finishBatch.mockResolvedValue();
+  await sut.runWorkflowPass();
+  expect(mocks.workflow.finishBatch.mock.calls).toEqual([[first.id], [second.id]]);
+});
+
+it('starts a run asked for on the library at once, and only logs when that fails (FL-2119)', async () => {
+  const { sut, mocks } = newTestService(WorkflowExecutionService);
+  mocks.workflow.withRuntimeLock.mockRejectedValueOnce(new Error('database is busy')).mockResolvedValue();
+  sut.onWorkflowRunRequested();
+  await vi.waitFor(() => expect(mocks.logger.error).toHaveBeenCalled());
+  sut.onWorkflowRunRequested();
+  expect(mocks.workflow.withRuntimeLock).toHaveBeenCalledTimes(2);
+});
+
 it('isolates an impossible imported schedule and still visits pending batches', async () => {
   const { sut, mocks } = newTestService(WorkflowExecutionService);
   mocks.workflow.withRuntimeLock.mockImplementation(async (run) => run(async () => {}));

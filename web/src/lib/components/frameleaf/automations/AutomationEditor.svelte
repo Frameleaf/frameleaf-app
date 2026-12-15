@@ -22,7 +22,12 @@
   import WorkflowAutomation from '$lib/components/frameleaf/WorkflowAutomation.svelte';
   import { advancedKinds, advancedReason, createBlock } from '$lib/frameleaf/automation-canvas';
   import { reconcileSavedDraftIds } from '$lib/frameleaf/automation-tree';
-  import { automationHasPin, automationTriggerLabel, libraryRunConfirmation } from '$lib/frameleaf/automations';
+  import {
+    automationDoesSomething,
+    automationHasPin,
+    automationTriggerLabel,
+    libraryRunConfirmation,
+  } from '$lib/frameleaf/automations';
   import '$lib/frameleaf/automations.css';
   import { confirmFrameleaf } from '$lib/frameleaf/confirm';
   import {
@@ -66,7 +71,7 @@
     mdiPauseCircleOutline,
     mdiPlayCircleOutline,
   } from '@mdi/js';
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { locale, t } from 'svelte-i18n';
 
   let {
@@ -181,6 +186,13 @@
     problems.filter((problem) => problem.step === undefined && problem.blockId === undefined),
   );
   const dirty = $derived(JSON.stringify(draft) !== saved);
+
+  /** FL-2119: an automation needs a name and something to do; said where each is missing once Save was asked for. */
+  let checked = $state(false);
+  let nameInput = $state<HTMLInputElement>();
+  let missingAction = $state<HTMLElement>();
+  const needsName = $derived(!draft.name?.trim());
+  const needsAction = $derived(!automationDoesSomething(draft, methods));
   $effect(() => onDirtyChange?.(dirty));
   const isEvent = $derived(eventTriggers.some((item) => item.trigger === draft.trigger));
   const triggerChoices = $derived([...triggers, ...eventTriggers].map((item) => item.trigger as string));
@@ -251,6 +263,14 @@
   const save = async (waitingAnswer?: 'keep' | 'cancel') => {
     askWaiting = false;
     if (blocking.length > 0 || saving) {
+      return;
+    }
+    if (needsName || needsAction) {
+      checked = true;
+      justSaved = false;
+      tab = 'build';
+      await tick();
+      (needsName ? nameInput : missingAction)?.focus();
       return;
     }
     // the server refuses to save an automation that is on while a step cannot run; say what to do instead
@@ -389,13 +409,19 @@
     </IconButton>
     <div class="titles">
       <input
+        bind:this={nameInput}
         class="name fl-large-input"
+        aria-invalid={checked && needsName}
+        aria-describedby={checked && needsName ? `${uid}-name-missing` : undefined}
         aria-label={$t('automation_name')}
         placeholder={$t('automation_new')}
         maxlength={300}
         value={draft.name ?? ''}
         oninput={(event) => update({ ...draft, name: event.currentTarget.value || null })}
       />
+      {#if checked && needsName}
+        <p id="{uid}-name-missing" role="alert" class="au-problem">{$t('automation_name_missing')}</p>
+      {/if}
       <input
         class="description"
         aria-label={$t('automation_description')}
@@ -468,6 +494,12 @@
     </p>
   {/if}
 
+  {#snippet actionMissing()}
+    {#if checked && needsAction}
+      <p bind:this={missingAction} tabindex="-1" role="alert" class="au-problem">{$t('automation_action_missing')}</p>
+    {/if}
+  {/snippet}
+
   {#snippet triggerSelect(label?: string)}
     <select aria-label={label} value={draft.trigger} onchange={(event) => chooseTrigger(event.currentTarget.value)}>
       {#if !triggerChoices.includes(draft.trigger)}
@@ -536,6 +568,7 @@
   {#if tab === 'activity'}
     {#if stored}<AutomationActivity workflow={stored} {dirty} />{/if}
   {:else if view === 'advanced'}
+    {@render actionMissing()}
     <AutomationCanvas
       {draft}
       {methods}
@@ -583,6 +616,7 @@
         <li>
           <section class="au-card" aria-labelledby="{uid}-do">
             <h2 id="{uid}-do"><Icon icon={mdiCheckCircleOutline} size="18" aria-hidden />{$t('automation_do_this')}</h2>
+            {@render actionMissing()}
             <AutomationActions
               {draft}
               {methods}

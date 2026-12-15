@@ -182,6 +182,22 @@
     gap: 0.5rem;
     color: var(--fl-text);
     font-size: 0.875rem;
+    line-height: 1.25rem;
+    cursor: pointer;
+  }
+  /* Kept at its own size beside a long description, and level with the first line of its text. */
+  label input {
+    flex: none;
+    width: 1rem;
+    height: 1rem;
+    min-width: 0;
+    min-height: 0;
+    margin: 0.125rem 0 0;
+  }
+  @media (pointer: coarse) {
+    label {
+      padding-block: 0.625rem;
+    }
   }
   .switch-text {
     display: flex;

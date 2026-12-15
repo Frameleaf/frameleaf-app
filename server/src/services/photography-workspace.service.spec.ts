@@ -32,6 +32,7 @@ const setup = () => {
     currentRevisions: vi.fn().mockResolvedValue(new Map()),
     eyeSummaries: vi.fn().mockResolvedValue(new Map()),
     coverThumbhashes: vi.fn().mockResolvedValue(new Map()),
+    galleryProgress: vi.fn().mockResolvedValue(new Map()),
   };
   const albums = {
     get: vi.fn().mockResolvedValue({
@@ -124,6 +125,38 @@ describe(PhotographyWorkspaceService.name, () => {
       shoots: [updated],
     });
     expect(repository.save).toHaveBeenCalledWith(auth.user.id, [updated], revision, [shoot.albumId]);
+  });
+
+  it.each([
+    ['Imported', { published: false, delivered: false }, 'Imported'],
+    ['Imported', { published: true, delivered: false }, 'Proofing'],
+    ['Selected', { published: true, delivered: true }, 'Delivered'],
+    ['Delivered', { published: true, delivered: false }, 'Delivered'],
+  ] as const)('shows a shoot stored as %s with gallery %o as %s (FL-2116)', async (stage, progress, shown) => {
+    const { sut, auth, shoot, repository } = setup();
+    repository.get.mockResolvedValue({ value: { shoots: [{ ...shoot, stage }] }, updateId: newUuid() });
+    repository.galleryProgress.mockResolvedValue(new Map([[shoot.id, progress]]));
+    expect((await sut.get(auth)).shoots[0].stage).toBe(shown);
+    expect(repository.galleryProgress).toHaveBeenCalledWith(auth.user.id);
+  });
+
+  it('stores a stage the photographer chose, never one that only came from the gallery (FL-2116)', async () => {
+    const { sut, auth, shoot, revision, repository } = setup();
+    repository.galleryProgress.mockResolvedValue(new Map([[shoot.id, { published: true, delivered: false }]]));
+    const stored = () => repository.save.mock.lastCall![1][0].stage;
+    const renamed = { ...shoot, client: 'Northbound', stage: 'Proofing' as const };
+    const saved = await sut.save(auth, { expectedRevision: revision, shoots: [renamed] });
+    expect(saved.shoots[0].stage).toBe('Proofing');
+    expect(stored()).toBe('Imported');
+    await sut.save(auth, { expectedRevision: revision, shoots: [{ ...shoot, stage: 'Delivered' }] });
+    expect(stored()).toBe('Delivered');
+  });
+
+  it('keeps the stored stage when the page leaves it out, whatever the gallery did since (FL-2116)', async () => {
+    const { sut, auth, shoot, revision, repository } = setup();
+    repository.galleryProgress.mockResolvedValue(new Map([[shoot.id, { published: true, delivered: true }]]));
+    await sut.save(auth, { expectedRevision: revision, shoots: [{ ...shoot, stage: undefined }] });
+    expect(repository.save.mock.lastCall![1][0].stage).toBe('Imported');
   });
 
   it('refuses stale read and raced write revisions', async () => {

@@ -179,7 +179,6 @@
   .chip.active {
     border-color: var(--fl-accent);
     background: var(--fl-accent-soft);
-    color: var(--fl-accent-text, var(--fl-text));
     font-weight: 600;
   }
   .chip:focus-visible {

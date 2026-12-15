@@ -1,5 +1,5 @@
 import { modalManager } from '@frameleaf/ui';
-import { render, screen, waitFor, within } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import ConfirmDialog from '$lib/components/frameleaf/ConfirmDialog.svelte';
@@ -61,6 +61,16 @@ afterEach(() => {
   Object.defineProperty(document, 'hidden', { configurable: true, value: false });
   setSessionLockPending(false);
   authManager.reset();
+});
+
+it('loads the notifications panel when the bell is first pressed (FL-2116)', async () => {
+  sdkMock.getAuthStatus.mockResolvedValue(authStatus(false) as never);
+  render(TopBarTestHarness);
+  const bell = screen.getByRole('button', { name: en.notifications });
+  await fireEvent.click(bell);
+  await waitFor(() => expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true));
+  await fireEvent.click(bell);
+  expect(screen.queryByRole('dialog')).toBeNull();
 });
 
 describe('TopBar session privacy', () => {

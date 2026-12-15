@@ -725,6 +725,8 @@ describe(WorkflowService.name, () => {
       expect(mocks.workflow.createBatch).toHaveBeenCalledWith(
         expect.objectContaining({ workflowId, reason: 'manual', source: definition.source }),
       );
+      // FL-2119: the job worker is told, so the run does not sit at Pending until its next pass
+      expect(mocks.websocket.serverSend).toHaveBeenCalledWith('WorkflowRunRequested', { workflowId });
       expect(mocks.workflow.update).not.toHaveBeenCalled();
     });
 

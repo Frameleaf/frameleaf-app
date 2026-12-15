@@ -40,6 +40,7 @@
     type AlbumDirectorySort,
     type AlbumDirectoryViewMode,
   } from '$lib/frameleaf/album-directory';
+  import { pollAlbumStats } from '$lib/frameleaf/album-stats-poll.svelte';
   import { albumColorStyle } from '$lib/frameleaf/album-tree';
   import { pendingPins, recentAlbumIds, togglePinned } from '$lib/frameleaf/pinned-albums';
   import { canRevealNearby, createNearbyReveal } from '$lib/frameleaf/reveal-near';
@@ -54,13 +55,7 @@
   import { getAlbumDragData, isAlbumDrag } from '$lib/utils/album-drag';
   import { openFileUploadDialog } from '$lib/utils/file-uploader';
   import { getAssetMediaUrl } from '$lib/utils';
-  import {
-    AlbumKind,
-    AssetMediaSize,
-    getAlbumStats,
-    type AlbumResponseDto,
-    type AlbumTreeResponseDto,
-  } from '@frameleaf/sdk';
+  import { AlbumKind, AssetMediaSize, type AlbumResponseDto, type AlbumTreeResponseDto } from '@frameleaf/sdk';
   import { debounce } from 'lodash-es';
   import { Icon, toastManager } from '@frameleaf/ui';
   import {
@@ -404,62 +399,8 @@
     await onRefresh();
   };
 
-  /** New albums, and a library's first load, get their numbers in the background: ask again until they arrive. */
-  const STATS_POLL_MS = 3000;
-  const STATS_POLL_LIMIT = 20;
-  /** The most ids one stats request takes. */
-  const STATS_IDS_LIMIT = 5000;
-  let statsPolls = 0;
-  /** Bumped when the numbers have not arrived yet, to wait and ask once more. */
-  let statsTick = $state(0);
-  let polledFor = new Set<string>();
-  const pendingStatIds = $derived(everything.filter((album) => album.statsPending).map((album) => album.id));
-  $effect(() => {
-    // Every new tree restarts the wait, so a slow answer never overlaps the next question.
-    void tree;
-    void statsTick;
-    if (pendingStatIds.length === 0) {
-      statsPolls = 0;
-      polledFor = new Set();
-      return;
-    }
-    // An album that has only just started waiting gets the full wait.
-    if (pendingStatIds.some((id) => !polledFor.has(id))) {
-      statsPolls = 0;
-    }
-    polledFor = new Set(pendingStatIds);
-    if (statsPolls >= STATS_POLL_LIMIT) {
-      return;
-    }
-    const ids = pendingStatIds;
-    let left = false;
-    const timer = setTimeout(() => {
-      statsPolls += 1;
-      // FL-1802: ask for the waiting albums' numbers alone (FL-1791); the whole tree is read again only
-      // once some have arrived. A server or answer without them falls back to reading the tree.
-      // an async call, so a failure to even start the request is caught below like any other
-      void (async () => getAlbumStats({ albumStatsDto: { albumIds: ids.slice(0, STATS_IDS_LIMIT) } }))()
-        .then(({ albums }) => {
-          const stillWaiting = new Set(albums.filter((album) => album.statsPending).map((album) => album.id));
-          return ids.slice(0, STATS_IDS_LIMIT).some((id) => !stillWaiting.has(id));
-        })
-        .catch(() => true)
-        .then((arrived) => {
-          if (left) {
-            return;
-          }
-          if (arrived) {
-            void refresh();
-          } else {
-            statsTick += 1;
-          }
-        });
-    }, STATS_POLL_MS);
-    return () => {
-      left = true;
-      clearTimeout(timer);
-    };
-  });
+  // New albums, and a library's first load, get their numbers in the background.
+  pollAlbumStats(() => everything, refresh);
 
   /** FL-1802: a move or a bulk change announces every album it saved; one read answers the burst. */
   const refreshSoon = debounce(() => void refresh(), 250);

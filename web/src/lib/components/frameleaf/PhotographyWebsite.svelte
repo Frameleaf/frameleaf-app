@@ -1,7 +1,6 @@
 <script lang="ts">
   import { withBase } from '$lib/utils/base-path';
   import { appOrigin } from '$lib/utils/base-path';
-  import { formatDate, formatLuxon } from '$lib/frameleaf/date-format';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import { photographyErrorKey } from '$lib/components/frameleaf/PhotographyStatus.svelte';
   import StudioDomainStatus from '$lib/components/frameleaf/StudioDomainStatus.svelte';
@@ -36,11 +35,9 @@
     type StudioSite as StoredSite,
     type Workflow,
   } from '$lib/frameleaf/photography/workflow-api';
-  import { locale } from '$lib/stores/preferences.store';
   import { getAssetMediaUrl } from '$lib/utils';
   import { AssetMediaSize, photographyBookingTypes, type PhotographyPublicBookingTypeListDto } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
-  import { DateTime } from 'luxon';
   import {
     mdiAlertCircleOutline,
     mdiArrowDown,
@@ -57,6 +54,10 @@
   } from '@mdi/js';
   import { onDestroy, onMount } from 'svelte';
   import { t } from 'svelte-i18n';
+  import { isClientsEnabled } from '$lib/frameleaf/navigation';
+  import { authManager } from '$lib/managers/auth-manager.svelte';
+  import { beforeNavigate, goto } from '$app/navigation';
+  import { confirmFrameleaf } from '$lib/frameleaf/confirm';
   import '$lib/frameleaf/photography/studio-site-editor.css';
 
   /**
@@ -110,6 +111,29 @@
   let disposed = false;
 
   const dirty = $derived(!!stored && !!draft && JSON.stringify(stored.site) !== JSON.stringify(draft));
+  /**
+   * Asks before a notification opened here, or a page outside Clients, takes unsaved edits with it (FL-2116). Not
+   * after "Stop using Clients": the workspace closes with it, so there would be nothing left to keep editing.
+   */
+  let leaving = false;
+  const stopped = () => authManager.authenticated && !isClientsEnabled(authManager.preferences);
+  beforeNavigate(({ cancel, to, type }) => {
+    if (leaving || !to || type === 'leave' || !dirty || stopped()) {
+      return;
+    }
+    cancel();
+    void confirmFrameleaf({
+      title: $t('frameleaf_prints_leave_unsaved'),
+      confirmText: $t('frameleaf_workflows.discard_confirm'),
+      cancelText: $t('frameleaf_workflows.discard_keep'),
+      danger: true,
+    }).then((discard) => {
+      if (discard) {
+        leaving = true;
+        void goto(to.url);
+      }
+    });
+  });
   const collection = $derived(
     draft?.collections.find((item) => item.id === collectionId) ?? draft?.collections[0] ?? null,
   );
@@ -141,7 +165,7 @@
         : !domainOk
           ? { tone: 'problem', text: $t('frameleaf_studio_site_save_fix_domain') }
           : dirty
-            ? { tone: 'dirty', text: $t('frameleaf_studio_site_unsaved') }
+            ? { tone: 'dirty', text: $t('frameleaf_develop_status_unsaved') }
             : { tone: 'saved', text: $t('frameleaf_studio_site_all_saved') },
   );
   let stage = $state<HTMLDivElement>();
@@ -344,7 +368,7 @@
       return;
     }
     const id = `collection-${Date.now().toString(36)}`;
-    draft.collections.push({ id, name: $t('frameleaf_studio_site_new_collection'), items: [] });
+    draft.collections.push({ id, name: $t('frameleaf_albums_create_collection'), items: [] });
     collectionId = id;
   }
 
@@ -376,6 +400,14 @@
     disposed = true;
   });
 </script>
+
+<svelte:window
+  onbeforeunload={(event) => {
+    if (dirty && !leaving) {
+      event.preventDefault();
+    }
+  }}
+/>
 
 <div class="phd" aria-busy={busy}>
   <!-- The page header names the page (approved design, 2026-11-04); this row publishes and saves it. -->
@@ -856,35 +888,13 @@
                 <strong>{seo.title}</strong>
                 <p>{seo.description}</p>
               </div>
-              <div class="sse-share" aria-label={$t('frameleaf_studio_site_link_preview')}>
+              <div class="sse-share" aria-label={$t('frameleaf_sharing.link_preview')}>
                 {#if preview.cover}<img src={preview.cover.url} alt="" />{/if}
                 <span
                   ><small>{siteAddress(draft, origin).replace(/^https?:\/\//, '')}</small><strong>{seo.title}</strong
                   ></span
                 >
               </div>
-            {/if}
-            <h2>{$t('frameleaf_studio_site_inquiries')}</h2>
-            {#if stored && stored.inquiries.length > 0}
-              <ul class="sse-inquiries">
-                {#each stored.inquiries.slice(0, 20) as item (item.id)}
-                  <li>
-                    {#if item.kind === 'gallery-link'}
-                      <strong>{$t('frameleaf_studio_site_gallery_link_request')}</strong>
-                      <a href={`mailto:${item.email}`}>{item.email}</a>
-                    {:else}
-                      <strong>{item.name}</strong>{item.type ? ` · ${item.type}` : ''}{item.date
-                        ? ` · ${formatDate(`${item.date}T00:00:00Z`, { dateStyle: 'medium', timeZone: 'UTC' }, $locale) || item.date}`
-                        : ''}
-                      <a href={`mailto:${item.email}`}>{item.email}</a>
-                      <small>{item.message}</small>
-                    {/if}
-                    <small>{formatLuxon(DateTime.fromISO(item.createdAt), DateTime.DATETIME_MED, $locale)}</small>
-                  </li>
-                {/each}
-              </ul>
-            {:else}
-              <p class="sse-help">{$t('frameleaf_studio_site_inquiries_empty')}</p>
             {/if}
           {/if}
         </div>
@@ -897,7 +907,7 @@
       <div class="sse-state" role="status">
         <strong>{$t('frameleaf_studio_site_load_failed')}</strong>
         <p>{$t('frameleaf_studio_site_load_failed_body')}</p>
-        <Button onclick={reload}>{$t('frameleaf_studio_site_try_again')}</Button>
+        <Button onclick={reload}>{$t('frameleaf_create_try_again')}</Button>
       </div>
     {/if}
   {/if}

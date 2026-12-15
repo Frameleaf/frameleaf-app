@@ -74,8 +74,34 @@
     }
   };
 
+  /** FL-2119: while a run on the library goes on, the page follows it, and reads the log again when it ends. */
+  const FOLLOW_MS = 2000;
+  let follow: ReturnType<typeof setTimeout> | undefined;
+  const isGoing = ({ status }: WorkflowBatchResponseDto) => status === 'pending' || status === 'running';
+  /** The newest read wins, and a run that ended since the last one, however fast, is in the log by now. */
+  let batchesRequest = 0;
+  let batchesRead = false;
   const loadBatches = async () => {
-    batches = (await getWorkflowBatches({ id: workflow.id })) ?? [];
+    clearTimeout(follow);
+    const request = ++batchesRequest;
+    try {
+      const list = (await getWorkflowBatches({ id: workflow.id })) ?? [];
+      if (!mounted || request !== batchesRequest) {
+        return;
+      }
+      const ended = new Set(batches.filter((batch) => !isGoing(batch)).map(({ id }) => id));
+      const news = batchesRead && list.some((batch) => !isGoing(batch) && !ended.has(batch.id));
+      batches = list;
+      batchesRead = true;
+      if (news) {
+        void loadLogs(true);
+      }
+    } finally {
+      if (mounted && request === batchesRequest && batches.some((batch) => isGoing(batch))) {
+        // a read that fails is simply tried again
+        follow = setTimeout(() => void loadBatches().catch(() => {}), FOLLOW_MS);
+      }
+    }
   };
   const perform = async (operation: () => Promise<unknown>) => {
     busy = true;
@@ -103,7 +129,10 @@
         // without the settings there are no library runs to list
       }
     })();
-    return () => (mounted = false);
+    return () => {
+      mounted = false;
+      clearTimeout(follow);
+    };
   });
 
   /** Running an automation on the whole library is always confirmed first (FL-1970). */
@@ -206,10 +235,11 @@
         >
         <Button disabled={busy} onclick={() => void perform(async () => {})}>{$t('refresh')}</Button>
       </div>
-      <ul aria-live="polite" aria-busy={busy}>
+      <ul aria-busy={busy}>
         {#each batches as batch (batch.id)}
           <li>
-            <span
+            <!-- only the run's state is announced, not its counts as they change -->
+            <span aria-live="polite"
               >{formatDateTime(
                 new Date(batch.createdAt),
                 {

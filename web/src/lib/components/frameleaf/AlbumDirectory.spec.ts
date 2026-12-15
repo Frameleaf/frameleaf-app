@@ -495,7 +495,7 @@ describe('AlbumDirectory', () => {
       expect(dialog.getAllByRole('radio')).toHaveLength(11);
       expect(dialog.queryByRole('radio', { name: /Trip 04/ })).toBeNull();
 
-      await fireEvent.input(dialog.getByRole('searchbox', { name: 'Find a collection' }), {
+      await fireEvent.input(dialog.getByRole('searchbox', { name: 'Find an album' }), {
         target: { value: 'trip 04' },
       });
       expect(dialog.getByRole('radio', { name: /Trip 04/ })).toBeEnabled();
@@ -548,7 +548,7 @@ describe('AlbumDirectory', () => {
       const bar = await choose('Summer in the Rockies', 'Winter 2026');
       await fireEvent.click(bar.getByRole('button', { name: /Move to…/ }));
       const dialog = within(await screen.findByRole('dialog', { name: 'Move 2 albums' }));
-      await fireEvent.input(dialog.getByRole('searchbox', { name: 'Find a collection' }), {
+      await fireEvent.input(dialog.getByRole('searchbox', { name: 'Find an album' }), {
         target: { value: 'trips' },
       });
       await fireEvent.click(dialog.getByRole('radio', { name: /Trips/ }));
@@ -1098,7 +1098,7 @@ describe('AlbumDirectory', () => {
     expect(inside).toBeDisabled();
     expect(inside).toHaveAccessibleDescription('It’s inside the one you’re moving');
 
-    await fireEvent.input(dialog.getByRole('searchbox', { name: 'Find a collection' }), {
+    await fireEvent.input(dialog.getByRole('searchbox', { name: 'Find an album' }), {
       target: { value: 'cabin' },
     });
     expect(dialog.getByText('Family')).toBeInTheDocument();

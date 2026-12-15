@@ -38,7 +38,7 @@
     "/(user)/recently-added/[[assetId=id]]": 933503,
     "/(user)/recently-added/[[photos=photos]]/[[assetId=id]]": 933435,
     "/(user)/s/[slug]/[[photos=photos]]/[[assetId=id]]": 949023,
-    "/(user)/search/[[photos=photos]]/[[assetId=id]]": 886015,
+    "/(user)/search/[[photos=photos]]/[[assetId=id]]": 903870,
     "/(user)/share/[key]/[[photos=photos]]/[[assetId=id]]": 949023,
     "/(user)/shared-links/(list)": 706496,
     "/(user)/shared-links/(list)/[id]/edit": 706962,
@@ -1017,6 +1017,17 @@
         "/link": 10315,
         "/studio/[id]": 10327,
         "messages/settings": 5833
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 17855,
+      "date": "2026-12-15",
+      "raised": 1,
+      "reason": "FL-2121: the selection bar names the album photos are being added to, measured with the FL-2114 search palette from main",
+      "removed": 0,
+      "routes": {
+        "/(user)/search/[[photos=photos]]/[[assetId=id]]": 17855
       }
     }
   ]

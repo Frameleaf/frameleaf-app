@@ -91,6 +91,24 @@ it('opens the preservation export on the selection and says what was left out (F
   expect(onAction).not.toHaveBeenCalled();
 });
 
+it('adds straight to the album photos are being picked for, named on the button (FL-2121)', async () => {
+  addMessages('dev', en);
+  const onAction = vi.fn();
+  render(SelectionBar, {
+    props: {
+      count: 1,
+      assets: [{ id: 'one', ownerId: 'me' }],
+      context: { currentUserId: 'me', addTo: { id: 'trip', name: 'Weekend trip' } },
+      onAction,
+      onClear: vi.fn(),
+    },
+  });
+
+  await fireEvent.click(screen.getByRole('button', { name: 'Add to Weekend trip' }));
+  expect(onAction).toHaveBeenCalledWith('add-to-album', { albumId: 'trip' });
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
 describe('one toolbar while selecting (September 24)', () => {
   const baseProps = () => ({
     count: 2,

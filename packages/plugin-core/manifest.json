@@ -4178,7 +4178,7 @@
         "properties": {
           "inverse": {
             "type": "boolean",
-            "title": "Inverse",
+            "title": "Keep those with a time zone instead",
             "description": "Off keeps those without a time zone; on keeps those with one",
             "default": false
           }
@@ -4363,7 +4363,7 @@
     },
     {
       "name": "assetAddTags",
-      "title": "Add Tags",
+      "title": "Add tags",
       "description": "Add tags to the photo or video",
       "types": ["AssetV1"],
       "hostFunctions": true,
@@ -4489,8 +4489,8 @@
       "schema": {
         "properties": {
           "inverse": {
-            "title": "Inverse",
-            "description": "On takes archived photos and videos out of the archive instead",
+            "title": "Take out of the archive instead",
+            "description": "Off moves the photo or video to the archive; on takes it out",
             "type": "boolean"
           }
         }
@@ -4499,13 +4499,13 @@
     {
       "name": "assetLock",
       "title": "Move to locked folder",
-      "description": "Change visibility to locked",
+      "description": "Move the photo or video to your Locked folder",
       "types": ["AssetV1"],
       "schema": {
         "properties": {
           "inverse": {
-            "title": "Inverse",
-            "description": "On moves locked photos and videos back to the timeline instead",
+            "title": "Move back to the timeline instead",
+            "description": "Off moves the photo or video to your Locked folder; on moves it back to the timeline",
             "type": "boolean"
           }
         }
@@ -4513,8 +4513,8 @@
     },
     {
       "name": "assetVisibility",
-      "title": "Update visibility",
-      "description": "Change visibility to selected option",
+      "title": "Change where it is shown",
+      "description": "Choose where the photo or video is shown",
       "types": ["AssetV1"],
       "schema": {
         "properties": {
@@ -4530,16 +4530,16 @@
     },
     {
       "name": "assetFavorite",
-      "title": "Favorite",
-      "description": "Mark the photo or video as a favourite",
+      "title": "Add to favorites",
+      "description": "Add the photo or video to your favorites",
       "types": ["AssetV1"],
       "schema": {
         "type": "object",
         "properties": {
           "inverse": {
             "type": "boolean",
-            "title": "Inverse",
-            "description": "Favorite by default, set to true to unfavorite instead",
+            "title": "Remove from favorites instead",
+            "description": "Off adds the photo or video to your favorites; on removes it",
             "default": false
           }
         }
@@ -4547,7 +4547,7 @@
     },
     {
       "name": "assetAddToAlbums",
-      "title": "Add to Album(s)",
+      "title": "Add to albums",
       "description": "Add the photo or video to the albums you choose",
       "types": ["AssetV1"],
       "hostFunctions": true,
@@ -4558,7 +4558,7 @@
             "type": "string",
             "title": "Albums",
             "array": true,
-            "description": "Target album IDs",
+            "description": "The albums to add the photo or video to",
             "uiHint": {
               "type": "AlbumId"
             }
