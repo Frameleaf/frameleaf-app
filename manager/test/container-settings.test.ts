@@ -147,6 +147,30 @@ test('a failed apply blocks other operations until it is resumed or cancelled ba
   }
 });
 
+test('a Restart after a failed pull still brings the saved ML image up (#1954)', async () => {
+  const { directory, store, operations, compose, rendered, setFail } = await fixture();
+  try {
+    operations.reconfigure(ServiceOverrides.parse({}), 'key-render');
+    assert.equal((await settled(store)).state, 'complete');
+    // The graphics choice changes; the stack is rendered for it, but its up fails (say the image pull).
+    process.env.MANAGER_ML_ACCELERATION = 'openvino';
+    setFail(true);
+    const restart = operations.control('restart', 'key-restart-1');
+    assert.equal((await settled(store)).state, 'failed');
+    assert.equal((await rendered()).services['frameleaf-machine-learning'].labels['app.frameleaf.ml-acceleration'], 'openvino');
+    // The label already matches on the retry, so nothing is rendered; Restart must still apply the saved stack.
+    setFail(false);
+    compose.length = 0;
+    operations.resume(restart.id);
+    assert.equal((await settled(store)).state, 'complete');
+    assert.deepEqual(compose, [[operations.directory(), installation.project, 'up'], [operations.directory(), installation.project, 'restart']]);
+  } finally {
+    process.env.MANAGER_ML_ACCELERATION = 'cpu';
+    store.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test('the Services card shows stored settings as text and reads them back unchanged', () => {
   const services = {
     'frameleaf-server': { environment: { TZ: 'UTC', IMMICH_LOG_LEVEL: 'verbose' }, mounts: [{ source: '/mnt/a', target: '/a', readOnly: true }, { source: '/mnt/b', target: '/b', readOnly: false }], memory: '4g' },

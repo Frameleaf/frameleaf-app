@@ -2367,18 +2367,16 @@ export class Operations {
       await this.verifySourceUntilTakeover(this.store.get<Source>(`source:${installation.sourceId}`)!, installation);
     if (kind !== 'stop') await this.fencing.warnMediaWriters(installation.mounts, installation);
     // #1954: a new GPU, or a MANAGER_ML_ACCELERATION set since the stack was rendered, picks its ML image on Start.
-    let refreshed = false;
     const acceleration = kind !== 'stop' && installation.ml ? await changedAcceleration(this.directory()) : null;
     if (acceleration)
-      refreshed = await this.renderServices(installation, this.application().services, acceleration).then(() => true, (error) => {
+      await this.renderServices(installation, this.application().services, acceleration).catch((error) => {
         // ponytail: a release that is withdrawn or can't be reached keeps the saved stack; the next Start tries again.
         console.warn(`manager: kept the saved machine learning image; could not apply the new graphics: ${error?.message ?? error}`);
-        return false;
       });
     if (kind !== 'stop') await retuneDatabase(this.directory());
-    // `restart` keeps a container's old command, image and devices; `up` recreates what changed (the database's
-    // tuning, or every service after a new graphics choice).
-    if (kind === 'restart') await this.docker.compose(this.directory(), installation.project, 'up', refreshed ? [] : ['database']);
+    // `restart` keeps a container's old command, image and devices, so `up` first applies whatever compose.json holds
+    // that a container doesn't: the database's tuning, a new ML image, or one an earlier try saved but never started.
+    if (kind === 'restart') await this.docker.compose(this.directory(), installation.project, 'up');
     await this.docker.compose(this.directory(), installation.project, kind === 'start' ? 'up' : kind);
     return true;
   }
