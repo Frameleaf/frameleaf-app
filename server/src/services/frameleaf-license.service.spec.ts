@@ -1339,5 +1339,20 @@ describe(FrameleafLicenseService.name, () => {
       expect(mocks.frameleafUserLicense.delete).toHaveBeenCalledWith(authStub.user1.user.id);
       expect(mocks.user.deleteMetadata).toHaveBeenCalledWith(authStub.user1.user.id, UserMetadataKey.License);
     });
+
+    it('keeps a personal key’s removal Cloud refused for now, and retries it with its binding', async () => {
+      let accepts = false;
+      cloud.on('POST /api/v1/licenses/deactivate', () =>
+        accepts ? { status: 204 } : { status: 503, body: { code: 'down', message: 'down' } },
+      );
+      mocks.frameleafUserLicense.get.mockResolvedValue({ activationId: 'act-9', binding: 'b' } as never);
+      await sut.removeUserSupporter(authStub.user1);
+      expect(mocks.frameleafUserLicense.delete).toHaveBeenCalledWith(authStub.user1.user.id);
+      expect(store()?.pendingKeyRemovals).toEqual([{ licenseId: null, activationId: 'act-9', user: 'b' }]);
+
+      accepts = true;
+      await sut.handleRefresh({});
+      expect(store()?.pendingKeyRemovals).toBeUndefined();
+    });
   });
 });

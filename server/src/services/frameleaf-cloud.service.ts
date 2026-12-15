@@ -256,6 +256,9 @@ const linkAnswered = (error: unknown) =>
   !!pausedMessageOf(error) ||
   (error instanceof FrameleafCloudError && error.status !== null && error.status >= 400 && error.status < 500);
 
+/** Tries at one logout a check-in carries before it is given up (see `applyCloudLogouts`). */
+const LOGOUT_ATTEMPTS = 3;
+
 /**
  * Linking this server to a Frameleaf account (FL-155, CLD-002; FL-154 status).
  *
@@ -2353,13 +2356,23 @@ export class FrameleafCloudService extends BaseService {
       eventRepository: this.eventRepository,
       logger: this.logger,
     };
+    // Frameleaf Cloud counts a logout delivered once a check-in carries it, and its token is good for two minutes
+    // only, so one that fails here (a session delete, say) is retried now; a token it refused stays refused
+    // ponytail: a fault lasting through every try leaves those sessions signed in; store the ended account and retry
+    // on the next check-in if that is ever seen
     for (const { token } of logouts) {
-      try {
-        if (!(await frameleafBackchannelLogout(deps, token))) {
-          this.logger.warn('Frameleaf Cloud sent a logout for another sign-in client; it is ignored');
+      for (let attempt = 1; ; attempt++) {
+        try {
+          if (!(await frameleafBackchannelLogout(deps, token))) {
+            this.logger.warn('Frameleaf Cloud sent a logout for another sign-in client; it is ignored');
+          }
+          break;
+        } catch (error) {
+          if (error instanceof BadRequestException || attempt >= LOGOUT_ATTEMPTS) {
+            this.logger.error(`Could not apply a logout from Frameleaf Cloud: ${error}`);
+            break;
+          }
         }
-      } catch (error) {
-        this.logger.warn(`Could not apply a logout from Frameleaf Cloud: ${error}`);
       }
     }
   }

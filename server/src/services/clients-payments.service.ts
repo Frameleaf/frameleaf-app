@@ -174,16 +174,20 @@ export class ClientsPaymentsService {
   private async remember(ownerId: string, account: CloudAccount) {
     const link = await this.link();
     if (!link) return;
-    if (account.status === 'none' && !(await this.state()).accounts[ownerId]) return;
-    await this.systemMetadataRepository.setEntry(SystemMetadataKey.ClientsPayments, 'accounts', ownerId, {
+    const entry = {
       fingerprint: ClientsPaymentsService.fingerprint(link.instanceId, ownerId),
-      status: account.status === 'none' ? 'disconnected' : account.status,
+      status: account.status === 'none' ? ('disconnected' as const) : account.status,
       chargesEnabled: account.chargesEnabled,
       requirementsDue: account.requirementsDue,
       country: account.country,
       defaultCurrency: account.defaultCurrency,
       updatedAt: new Date().toISOString(),
-    });
+    };
+    // merged into the entry there is, so a checkout pause (`pausedUntil`) outlives a refresh: `/account` can't tell
+    if (await this.systemMetadataRepository.mergeEntry(SystemMetadataKey.ClientsPayments, 'accounts', ownerId, entry))
+      return;
+    if (account.status === 'none') return;
+    await this.systemMetadataRepository.setEntry(SystemMetadataKey.ClientsPayments, 'accounts', ownerId, entry);
   }
 
   private view(account: Omit<CloudAccount, 'payoutsEnabled'> | null, ownerId: string): ClientsPaymentAccount {
@@ -280,13 +284,9 @@ export class ClientsPaymentsService {
               ? { chargesEnabled: false }
               : null;
       if (!change) throw error;
-      // The studio's next look at its payment account asks Frameleaf Cloud again and replaces this.
-      const account = (await this.state()).accounts[ownerId];
-      if (account)
-        await this.systemMetadataRepository.setEntry(SystemMetadataKey.ClientsPayments, 'accounts', ownerId, {
-          ...account,
-          ...change,
-        });
+      // The studio's next look at its payment account asks Frameleaf Cloud again (a pause stays until it ends).
+      // merged into what is stored now, so a disconnect written meanwhile isn't undone
+      await this.systemMetadataRepository.mergeEntry(SystemMetadataKey.ClientsPayments, 'accounts', ownerId, change);
       this.logger.warn(`Frameleaf Cloud refused a checkout (${error.status} ${detail ?? error.envelope?.code ?? ''})`);
       throw paymentsUnavailable();
     }

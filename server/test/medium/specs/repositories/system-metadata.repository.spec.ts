@@ -125,4 +125,29 @@ describe(SystemMetadataRepository.name, () => {
       if (existing) expect(accounts.kept.fingerprint).toBe(entry(9).fingerprint);
     }
   });
+
+  it('merges into a studio payment account as stored now, and never makes one up', async () => {
+    const sut = new SystemMetadataRepository(defaultDatabase);
+    await sut.delete(SystemMetadataKey.ClientsPayments);
+    const stored = {
+      fingerprint: 'a'.repeat(64),
+      status: 'active' as const,
+      chargesEnabled: true,
+      requirementsDue: [],
+      country: null,
+      defaultCurrency: null,
+      updatedAt: new Date().toISOString(),
+    };
+    await sut.setEntry(SystemMetadataKey.ClientsPayments, 'accounts', 'owner', stored);
+    await sut.setEntry(SystemMetadataKey.ClientsPayments, 'accounts', 'owner', { ...stored, status: 'disconnected' });
+    await expect(
+      sut.mergeEntry(SystemMetadataKey.ClientsPayments, 'accounts', 'owner', { pausedUntil: 'later' }),
+    ).resolves.toBe(true);
+    await expect(
+      sut.mergeEntry(SystemMetadataKey.ClientsPayments, 'accounts', 'missing', { pausedUntil: 'later' }),
+    ).resolves.toBe(false);
+    const { accounts } = (await sut.get(SystemMetadataKey.ClientsPayments))!;
+    expect(accounts.owner).toEqual({ ...stored, status: 'disconnected', pausedUntil: 'later' });
+    expect(accounts.missing).toBeUndefined();
+  });
 });

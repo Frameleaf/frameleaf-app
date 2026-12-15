@@ -31,6 +31,11 @@ const setup = (answers: Record<string, unknown>) => {
       state = { accounts: { ...state?.accounts, [entry]: value as ClientsPaymentsState['accounts'][string] } };
       return Promise.resolve();
     }),
+    mergeEntry: vi.fn((_key: SystemMetadataKey, _field: string, entry: string, patch: object) => {
+      const current = state?.accounts[entry];
+      if (current) state = { accounts: { ...state?.accounts, [entry]: { ...current, ...patch } } };
+      return Promise.resolve(!!current);
+    }),
   };
   const cloud = {
     discovery: vi.fn(() => Promise.resolve({ api: 'https://api.cloud.example' })),
@@ -192,6 +197,9 @@ describe(ClientsPaymentsService.name, () => {
       status: 409,
       response: { code: 'payments-unavailable' },
     });
+    expect(await s.service.ready(ownerId)).toBe(false);
+    // Frameleaf Cloud's account answer can't show the licence, so a refresh keeps the pause
+    await s.service.account(auth);
     expect(await s.service.ready(ownerId)).toBe(false);
     vi.useFakeTimers({ now: Date.now() + 61 * 60_000 });
     expect(await s.service.ready(ownerId)).toBe(true);

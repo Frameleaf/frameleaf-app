@@ -1,4 +1,4 @@
-import { ForbiddenException, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, ServiceUnavailableException } from '@nestjs/common';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { type KeyObject, createPublicKey, generateKeyPairSync, verify } from 'node:crypto';
 import { access, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
@@ -2398,7 +2398,8 @@ describe(FrameleafCloudService.name, () => {
     it('applies the logouts a check-in carries as back-channel logouts, and a failed one never fails the check-in', async () => {
       const logout = vi
         .mocked(frameleafBackchannelLogout)
-        .mockRejectedValueOnce(new Error('token validation failed'))
+        .mockRejectedValueOnce(new BadRequestException('token validation failed'))
+        .mockRejectedValueOnce(new Error('session delete failed'))
         .mockResolvedValueOnce(true);
       cloud.on('POST /api/v1/instance/heartbeat', () => ({
         status: 200,
@@ -2406,7 +2407,8 @@ describe(FrameleafCloudService.name, () => {
       }));
       makeDue();
       await expect(sut.handleHeartbeat()).resolves.toBe(JobStatus.Success);
-      expect(logout.mock.calls.map(([, token]) => token)).toEqual(['a.b.c', 'd.e.f']);
+      // a refused token isn't tried again; one that failed while ending sessions is
+      expect(logout.mock.calls.map(([, token]) => token)).toEqual(['a.b.c', 'd.e.f', 'd.e.f']);
       const beat = cloud.requests.find(({ path }) => path === '/api/v1/instance/heartbeat')!.json();
       expect(beat.capabilities).toContain('oidc.logouts');
       logout.mockReset();

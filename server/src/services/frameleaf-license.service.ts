@@ -517,10 +517,7 @@ export class FrameleafLicenseService extends BaseService {
     }
     const stillPending: NonNullable<FrameleafLicenseStore['pendingKeyRemovals']> = [];
     for (const removal of store.pendingKeyRemovals) {
-      const told = await this.deactivateWithCloud(null, {
-        activationId: removal.activationId,
-        licenseId: removal.licenseId,
-      });
+      const told = await this.deactivateWithCloud(null, removal);
       if (!told) {
         stillPending.push(removal);
       }
@@ -907,8 +904,16 @@ export class FrameleafLicenseService extends BaseService {
   async removeUserSupporter(auth: AuthDto): Promise<void> {
     const row = await this.frameleafUserLicenseRepository.get(auth.user.id);
     if (row) {
-      await this.deactivateWithCloud(null, { activationId: row.activationId, user: row.binding });
-      await this.frameleafUserLicenseRepository.delete(auth.user.id);
+      await this.databaseRepository.withLock(DatabaseLock.FrameleafLicenseRefresh, async () => {
+        const removal = { licenseId: null, activationId: row.activationId, user: row.binding };
+        if (!(await this.deactivateWithCloud(null, removal)) && row.activationId) {
+          // kept like the server key's (FL-1769), so Cloud still hears of it once it can
+          const store = await this.readStore();
+          const pendingKeyRemovals = [...(store.pendingKeyRemovals ?? []), removal].slice(-MAX_PENDING_KEY_REMOVALS);
+          await this.writeStore({ ...store, pendingKeyRemovals });
+        }
+        await this.frameleafUserLicenseRepository.delete(auth.user.id);
+      });
     }
     await this.userRepository.deleteMetadata(auth.user.id, UserMetadataKey.License);
   }

@@ -65,6 +65,17 @@ export class SystemMetadataRepository {
   }
 
   /**
+   * Merge `patch` into an entry `setEntry` wrote, in one statement, leaving its other keys as they are now. Changes
+   * nothing, and says so, when there is no such entry.
+   */
+  async mergeEntry(key: SystemMetadataKey, field: string, entry: string, patch: object): Promise<boolean> {
+    const result = await sql`UPDATE system_metadata SET value = jsonb_set(value, ARRAY[${field}::text, ${entry}::text],
+        (value #> ARRAY[${field}::text, ${entry}::text]) || ${JSON.stringify(patch)}::text::jsonb)
+      WHERE key = ${key} AND jsonb_typeof(value #> ARRAY[${field}::text, ${entry}::text]) = 'object'`.execute(this.db);
+    return Number(result.numAffectedRows ?? 0) > 0;
+  }
+
+  /**
    * Replace a value only while its `field` still holds `expected`, in one statement: a writer that lost the
    * race (another writer changed it first) changes nothing and is told so.
    */

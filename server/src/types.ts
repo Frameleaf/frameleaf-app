@@ -1514,7 +1514,8 @@ export type FrameleafLicenseStore = {
    * FL-1769: supporter keys removed here that Frameleaf Cloud was not told about yet. Each refresh
    * retries the deactivation first and never restores a key listed here.
    */
-  pendingKeyRemovals?: { licenseId: string | null; activationId: string | null }[];
+  /** `user`: a member's personal supporter key (its binding), not the server's */
+  pendingKeyRemovals?: { licenseId: string | null; activationId: string | null; user?: string }[];
 };
 
 /**
