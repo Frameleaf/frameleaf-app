@@ -61,6 +61,8 @@ test('NAS Manager packages authenticate the component, both architectures and ex
       await fs.readFile(path.join(__dirname, '../../LICENSE'), 'utf8'));
     assert((await fs.readFile(path.join(output, 'unraid/README.md'), 'utf8')).includes('No claim key is needed'));
     assert(xml.includes('Target="MANAGER_ORIGIN" Default=""') && !/MANAGER_ORIGIN[^>]*Required="true"/.test(xml));
+    // #1954: an empty value keeps detection; Manager reads only cpu, cuda, rocm or openvino.
+    assert(xml.includes('Target="MANAGER_ML_ACCELERATION" Default=""') && !/MANAGER_ML_ACCELERATION[^>]*Required="true"/.test(xml));
     execFileSync('python3', ['-c', `
 import pathlib, re, sys, xml.etree.ElementTree as ET
 root = pathlib.Path(sys.argv[1])
