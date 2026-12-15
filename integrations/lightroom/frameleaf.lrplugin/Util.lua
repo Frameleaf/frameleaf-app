@@ -362,4 +362,21 @@ function Util.uploadFilename(path)
   return stem:sub(1, 240) .. '.jpg'
 end
 
+-- Only metadata Frameleaf receives marks a published photo for republishing. Lightroom's default (every
+-- field, other plug-ins' fields included) kept photos flagged and each republish added another copy.
+-- Develop edits always trigger it.
+function Util.republishTriggers(settings)
+  settings = settings or {}
+  return {
+    default = false,
+    title = true,
+    caption = true,
+    copyright = true,
+    dateCreated = true,
+    keywords = settings.addKeywordTags == true,
+    gps = settings.includeLocation == true,
+    gpsAltitude = settings.includeLocation == true,
+  }
+end
+
 return Util
