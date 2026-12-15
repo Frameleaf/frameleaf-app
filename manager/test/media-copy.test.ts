@@ -1,11 +1,12 @@
-import { test } from 'node:test';
+import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readFile, readlink, rm, symlink, chmod, stat, utimes } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, readdir, readlink, rm, symlink, chmod, stat, utimes } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
-const { freeze, copy, verify, manifestLines } = createRequire(import.meta.url)('../media-copy.cjs');
+const require = createRequire(import.meta.url);
+const { freeze, copy, verify, compare, manifestLines } = require('../media-copy.cjs');
 
 async function fixture(run: (source: string, destination: string, manifest: string, cancel: string) => Promise<void>) {
   const root = await mkdtemp(join(tmpdir(), 'manager-media-move-'));
@@ -78,6 +79,81 @@ test('any other link, or the landmark-icon link aimed outside its folder, is sti
       await assert.rejects(freeze(source, manifest), /unsupported_media_entry/, `${path} -> ${target}`);
     });
   }
+});
+test('a changed permission mode refuses verification where the filesystem keeps modes', async () => {
+  await fixture(async (source, destination, manifest, cancel) => {
+    await writeFile(join(source, 'photo.jpg'), 'original');
+    await chmod(join(source, 'photo.jpg'), 0o640);
+    await freeze(source, manifest);
+    await copy(source, destination, manifest, cancel);
+    await chmod(join(destination, 'photo.jpg'), 0o604);
+    await assert.rejects(verify(source, destination, manifest), /media_copy_mismatch/);
+  });
+});
+test('a destination that ignores chmod (UGOS ugacl) is found by the probe, which leaves nothing behind (FL-2151)', async () => {
+  await fixture(async (source, destination, manifest, cancel) => {
+    await writeFile(join(source, 'photo.jpg'), 'original');
+    await freeze(source, manifest);
+    // The probe's chmod is ignored, as on UGOS; cp itself runs in its own process.
+    const fs = require('node:fs/promises');
+    const ignored = mock.method(fs, 'chmod', async () => {});
+    try {
+      await copy(source, destination, manifest, cancel);
+    } finally {
+      ignored.mock.restore();
+    }
+    assert.deepEqual(await readdir(destination), ['photo.jpg'], 'the probe file is removed');
+    await stat(join(manifest, '..', 'modes-not-kept'));
+    await verify(source, destination, manifest);
+    // A destination that keeps modes clears the marker again.
+    await copy(source, destination, manifest, cancel);
+    await assert.rejects(stat(join(manifest, '..', 'modes-not-kept')), { code: 'ENOENT' });
+  });
+});
+test("the probe never touches a copied entry of its name, and a retry clears a probe left behind (FL-2151)", async () => {
+  await fixture(async (source, destination, manifest, cancel) => {
+    await mkdir(join(source, '.frameleaf-mode-probe'));
+    await writeFile(join(source, '.frameleaf-mode-probe', 'photo.jpg'), 'original');
+    await writeFile(join(source, '.frameleaf-mode-probe-00112233aabbccdd'), 'copied');
+    await freeze(source, manifest);
+    await copy(source, destination, manifest, cancel);
+    // An interrupted probe's file is left behind; the retry removes it and keeps the copied entries.
+    await writeFile(join(destination, '.frameleaf-mode-probe-ffeeddccbbaa9988'), '');
+    await copy(source, destination, manifest, cancel);
+    await verify(source, destination, manifest);
+    assert.deepEqual((await readdir(destination)).sort(), ['.frameleaf-mode-probe', '.frameleaf-mode-probe-00112233aabbccdd']);
+  });
+});
+test('without the mode, every other field is still compared exactly (FL-2151)', async () => {
+  // On UGOS the modes differ while getfacl matches; on Linux getfacl shows the mode, so the manifest stands in.
+  await fixture(async (source, _destination, manifest) => {
+    await writeFile(join(source, 'photo.jpg'), 'original');
+    await freeze(source, manifest);
+    const original = await readFile(manifest, 'utf8');
+    const rewrite = (change: (entry: any) => void) =>
+      writeFile(
+        manifest,
+        original
+          .split('\n')
+          .map((line) => {
+            if (!line) return line;
+            const entry = JSON.parse(line);
+            change(entry);
+            return JSON.stringify(entry);
+          })
+          .join('\n'),
+      );
+    await rewrite((entry) => (entry.mode = entry.directory ? 0o70 : 0));
+    await compare(source, manifest, 'media_copy_mismatch', true);
+    await assert.rejects(compare(source, manifest, 'media_copy_mismatch'), /media_copy_mismatch/);
+    for (const field of ['sha256', 'uid', 'mtime']) {
+      await rewrite((entry) => {
+        entry.mode = 0;
+        if (entry[field] !== undefined) entry[field] = field === 'uid' ? entry.uid + 1 : '0';
+      });
+      await assert.rejects(compare(source, manifest, 'media_copy_mismatch', true), /media_copy_mismatch/, field);
+    }
+  });
 });
 test('changed source or destination bytes and unexpected files refuse verification', async () => {
   await fixture(async (source, destination, manifest, cancel) => {
