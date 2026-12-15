@@ -682,7 +682,7 @@ export const SearchFacetFieldSchema = z.enum(SearchFacetField).meta({ id: 'Searc
 
 export const SEARCH_FACET_DEFAULT_LIMIT = 10;
 export const SEARCH_FACET_MAX_LIMIT = 100;
-/** smart search ranks every eligible asset; its scope count stops here and says so */
+/** a smart search's scope count stops here and says so */
 export const SMART_SEARCH_COUNT_CAP = 1000;
 
 const facetRequestShape = {

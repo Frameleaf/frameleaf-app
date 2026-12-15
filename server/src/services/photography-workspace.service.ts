@@ -23,6 +23,7 @@ import {
   PhotographyRatingDto,
   PhotographyWorkspaceDto,
   PhotographyWorkspaceSaveDto,
+  SHOOT_STAGES,
   type StoredShoot,
 } from 'src/dtos/photography-workspace.dto.js';
 import { MetadataSearchDto } from 'src/dtos/search.dto.js';
@@ -41,6 +42,18 @@ import {
   readPhotographyLogo,
   renderPhotographyRendition,
 } from 'src/utils/photography-rendition.js';
+
+/**
+ * FL-2116: the stage a shoot shows. The photographer's own stage, but never behind its client gallery: a published
+ * gallery is at least Proofing, and one whose ordered photographs the client has all downloaded is Delivered.
+ */
+const shownStage = (
+  shoot: StoredShoot,
+  progress?: { published: boolean; delivered: boolean },
+): StoredShoot['stage'] => {
+  const reached = progress?.delivered ? 'Delivered' : progress?.published ? 'Proofing' : 'Imported';
+  return SHOOT_STAGES[Math.max(SHOOT_STAGES.indexOf(shoot.stage), SHOOT_STAGES.indexOf(reached))];
+};
 
 @Injectable()
 export class PhotographyWorkspaceService {
@@ -310,12 +323,14 @@ export class PhotographyWorkspaceService {
     revision: string | null,
   ): Promise<PhotographyWorkspaceDto> {
     const result: PhotographyWorkspaceDto['shoots'] = [];
+    const progress = await this.repository.galleryProgress(auth.user.id);
     // ponytail: at most 200 shoots; batch authorized summaries if directory latency requires it.
     for (const shoot of shoots) {
       try {
         const album = await this.ownedAlbum(auth, shoot.albumId);
         result.push({
           ...shoot,
+          stage: shownStage(shoot, progress.get(shoot.id)),
           unavailable: false,
           coverAssetId: album.albumThumbnailAssetId,
           assetCount: album.assetCount,
@@ -346,6 +361,7 @@ export class PhotographyWorkspaceService {
     }
     const shoots: StoredShoot[] = [];
     const validateAlbumIds: string[] = [];
+    const progress = await this.repository.galleryProgress(auth.user.id);
     for (const shoot of dto.shoots) {
       if (shoot.albumId === null) {
         const previous = stored?.value.shoots.find(({ id }) => id === shoot.id);
@@ -361,6 +377,13 @@ export class PhotographyWorkspaceService {
         defaultArtist: previous?.defaultArtist,
         defaultCopyright: previous?.defaultCopyright,
         ...shoot,
+        // A stage that only came from the gallery is not the photographer's choice, so it is not stored as one: a
+        // new order can then bring a delivered shoot back to Proofing. The web leaves out a stage nobody changed,
+        // because the gallery may have moved on since the page read it.
+        stage:
+          shoot.stage && !(previous && shoot.stage === shownStage(previous, progress.get(shoot.id)))
+            ? shoot.stage
+            : (previous?.stage ?? 'Imported'),
         albumId: shoot.albumId,
       });
       validateAlbumIds.push(shoot.albumId);

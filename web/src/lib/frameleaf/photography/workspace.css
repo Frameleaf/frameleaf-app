@@ -1118,6 +1118,9 @@
   margin-bottom: var(--fl-space-4);
   font-size: var(--fl-font-small);
 }
+.phw-field > small {
+  color: var(--fl-muted);
+}
 .phw-field > span {
   font-size: var(--fl-font-micro);
   color: var(--fl-muted);

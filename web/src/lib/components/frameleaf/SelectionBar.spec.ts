@@ -1,5 +1,5 @@
 import { SharedLinkType } from '@frameleaf/sdk';
-import { fireEvent, render, screen, within } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { addMessages } from 'svelte-i18n';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
@@ -87,6 +87,24 @@ it('opens the preservation export on the selection and says what was left out (F
   expect(within(dialog).getByText('2 selected items of yours')).toBeInTheDocument();
   expect(within(dialog).getByText('1 selected item belongs to someone else and is left out.')).toBeInTheDocument();
   expect(onAction).not.toHaveBeenCalled();
+});
+
+it('adds straight to the album photos are being picked for, named on the button (FL-2121)', async () => {
+  addMessages('dev', en);
+  const onAction = vi.fn();
+  render(SelectionBar, {
+    props: {
+      count: 1,
+      assets: [{ id: 'one', ownerId: 'me' }],
+      context: { currentUserId: 'me', addTo: { id: 'trip', name: 'Weekend trip' } },
+      onAction,
+      onClear: vi.fn(),
+    },
+  });
+
+  await fireEvent.click(screen.getByRole('button', { name: 'Add to Weekend trip' }));
+  expect(onAction).toHaveBeenCalledWith('add-to-album', { albumId: 'trip' });
+  expect(screen.queryByRole('dialog')).toBeNull();
 });
 
 describe('one toolbar while selecting (September 24)', () => {
@@ -355,6 +373,32 @@ it('opens the approved right-click list at the pointer: the bar’s actions, the
     }),
   );
   expect(onAction).toHaveBeenCalledWith('mark-sensitive');
+});
+
+it.each([
+  ['opens down where there is room', 100, 100],
+  ['flips up from a pointer low in the window', 850, 250],
+  ['moves up only as far as it must when it fits neither way', 450, 292],
+])('%s, so nothing is cut off (FL-2126)', async (_, pointer, top) => {
+  vi.stubGlobal('innerHeight', 900);
+  const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(600);
+  try {
+    const { component } = render(SelectionBar, {
+      props: {
+        count: 1,
+        assets: [{ id: 'mine', ownerId: 'me' }],
+        context: { currentUserId: 'me' },
+        onAction: vi.fn(),
+        onClear: vi.fn(),
+      },
+    });
+    component.openContextMenu(40, pointer);
+    const menu = await screen.findByTestId('selection-context-menu');
+    await waitFor(() => expect(menu.style.top).toBe(`${top}px`));
+  } finally {
+    height.mockRestore();
+    vi.unstubAllGlobals();
+  }
 });
 
 it('leaves the editors out of the right-click menu for a multiple selection', async () => {

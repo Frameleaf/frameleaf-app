@@ -2,6 +2,7 @@
   import { withBase } from '$lib/utils/base-path';
   import Brand from '$lib/components/frameleaf/Brand.svelte';
   import Logo from '$lib/components/frameleaf/Logo.svelte';
+  import { serverLogo, serverLogoName } from '$lib/frameleaf/server-logo';
   import '$lib/frameleaf/tokens.css';
   import { Theme as AppTheme, themeManager } from '@frameleaf/ui';
   import type { Snippet } from 'svelte';
@@ -28,14 +29,19 @@
   let { header, belowHeader, hero = false, footer = true, children }: Props = $props();
 
   const appTheme = $derived(themeManager.value === AppTheme.Dark ? 'dark' : 'light');
+  /** FL-1886: visitors see the server's own logo too. */
+  const brand = $derived({
+    custom: serverLogo(),
+    customName: serverLogoName() || $t('frameleaf_server_identity_logo'),
+  });
 </script>
 
 <div class="frameleaf public-viewer" data-theme={appTheme}>
   <header class="pv-header">
     <a class="pv-brand" href={withBase('/')} data-sveltekit-preload-data="hover">
       <!-- SHARING-P6: on phones the mark alone, as in the app's top bar, so the actions fit beside it. -->
-      <span class="pv-brand-full"><Brand /></span>
-      <span class="pv-brand-mark"><Logo variant="symbol" size="tiny" clearSpace /></span>
+      <span class="pv-brand-full"><Brand {...brand} /></span>
+      <span class="pv-brand-mark"><Logo variant="symbol" size="tiny" clearSpace {...brand} /></span>
     </a>
     {@render header?.()}
   </header>

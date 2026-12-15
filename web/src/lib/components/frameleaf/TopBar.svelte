@@ -9,7 +9,6 @@
   import ActivityIndicator from '$lib/components/frameleaf/ActivityIndicator.svelte';
   import FrameleafLogo from '$lib/components/frameleaf/Logo.svelte';
   import UploadMenuButton from '$lib/components/frameleaf/UploadMenuButton.svelte';
-  import NotificationPanel from '$lib/components/shared-components/navigation-bar/NotificationPanel.svelte';
   import SearchEntry from '$lib/components/frameleaf/SearchEntry.svelte';
   import TabBar from '$lib/components/frameleaf/TabBar.svelte';
   import SkipLink from '$lib/elements/SkipLink.svelte';
@@ -392,10 +391,17 @@
         </button>
 
         {#if showNotifications}
-          <!-- Anchored to the bar's bottom edge, whatever height the bar has at this width. -->
-          <div class="fl-notifications-panel">
-            <NotificationPanel onClose={() => closeNotifications(true)} onNavigate={() => closeNotifications()} />
-          </div>
+          <!-- Anchored to the bar's bottom edge, whatever height the bar has at this width. Loaded on first use. -->
+          {#await import('$lib/components/shared-components/navigation-bar/NotificationPanel.svelte') then { default: NotificationPanel }}
+            <div class="fl-notifications-panel">
+              <NotificationPanel onClose={() => closeNotifications(true)} onNavigate={() => closeNotifications()} />
+            </div>
+          {:catch}
+            <!-- Offline, or an update replaced the file while this tab was open. -->
+            <div class="fl-notifications-panel">
+              <p class="fl-notifications-failed" role="alert">{$t('frameleaf_explore_section_failed')}</p>
+            </div>
+          {/await}
         {/if}
       </div>
 
@@ -597,6 +603,15 @@
     right: 0.75rem;
     z-index: 40;
     padding-top: 0.5rem;
+  }
+  .fl-notifications-failed {
+    margin: 0;
+    padding: var(--fl-space-4);
+    background: var(--fl-panel);
+    color: var(--fl-text);
+    border: 1px solid var(--fl-border);
+    border-radius: var(--fl-radius-card);
+    box-shadow: var(--fl-shadow-2);
   }
   @media (max-width: 80rem) {
     .fl-topbar-grid {

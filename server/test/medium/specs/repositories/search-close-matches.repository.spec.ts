@@ -1,4 +1,6 @@
 import { Kysely } from 'kysely';
+import type { HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
+import { SMART_SEARCH_COUNT_CAP } from 'src/dtos/search.dto.js';
 import { AssetVisibility, LibraryScope } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
@@ -6,7 +8,7 @@ import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { DatabaseRepository } from 'src/repositories/database.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { PartnerRepository } from 'src/repositories/partner.repository.js';
-import { SearchRepository } from 'src/repositories/search.repository.js';
+import { SearchRepository, type SmartRankOptions } from 'src/repositories/search.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { DB } from 'src/schema/index.js';
 import { SearchService } from 'src/services/search.service.js';
@@ -179,5 +181,84 @@ describe('close matches of a search by meaning (FL-1393)', () => {
     await library(Array.from({ length: 30 }, () => 0.5));
 
     await expect(repository.getUnrelatedSearchDistance(query, [userId])).resolves.toBeCloseTo(1, 4);
+  });
+
+  it('never counts photos the person hides from themselves (FL-2114)', async () => {
+    const { repository, userId, ctx } = await library(Array.from({ length: 29 }, () => 1));
+    const { asset } = await ctx.newAsset({ ownerId: userId, is_nsfw: true });
+    await repository.upsert(asset.id, atDistance(1, 700));
+
+    const measure = (hidden?: HiddenContentQueryOptions) =>
+      repository.getUnrelatedSearchDistance(query, [userId], LibraryScope.Personal, hidden);
+    await expect(measure()).resolves.toBeCloseTo(1, 4);
+    await expect(measure({ excludeNsfw: true })).resolves.toBeNull();
+  });
+
+  describe('where results end (FL-2114)', () => {
+    // what nonsense scores here: no nearer than 0.955, and standing out no more than 0.955 does from 1
+    const line = { unrelated: 1.04, atLeast: 0.955, bestUnder: 0.96 };
+    const found = async (
+      { repository, userId }: Awaited<ReturnType<typeof library>>,
+      options: Pick<SmartRankOptions, 'line' | 'query' | 'queryAssetId'>,
+    ) => {
+      const scope = { userIds: [userId], lockedOwnerId: userId, viewingUserId: userId };
+      const rank = { embedding: query, ...options };
+      const { items } = await repository.searchSmartV3({ take: 100 }, { filter: {}, ...rank }, scope);
+      const legacy = await repository.searchSmart({ page: 1, size: 100 }, { userIds: [userId], ...rank });
+      // the count, in either shape, is the number of results
+      const counts = [
+        await repository.searchSmartCountV3({ filter: {} }, scope, rank),
+        await repository.searchSmartCount({ userIds: [userId] }, rank),
+      ];
+      expect(legacy.items.map(({ id }) => id)).toEqual(items.map(({ id }) => id));
+      expect(counts).toEqual(counts.map(() => ({ total: items.length, capped: false })));
+      return items.map(({ id }) => id);
+    };
+
+    it('keeps what matches and leaves the rest of the library out', async () => {
+      const photos = await library([...others, ...lakes]);
+
+      await expect(found(photos, { query: 'lake', line })).resolves.toHaveLength(lakes.length);
+      await expect(found(photos, { query: 'lake' })).resolves.toHaveLength(others.length + lakes.length);
+    });
+
+    it('finds nothing when the best photo stands out no more than nonsense does, unless its words name it', async () => {
+      const photos = await library(others);
+      await expect(found(photos, { query: 'zzzzqqq', line })).resolves.toEqual([]);
+
+      const { asset } = await photos.ctx.newAsset({ ownerId: photos.userId });
+      await photos.ctx.newExif({ assetId: asset.id, description: 'Our zzzzqqq boat' });
+      await photos.repository.upsert(asset.id, atDistance(1.1, 700));
+      const { asset: other } = await photos.ctx.newAsset({ ownerId: photos.userId });
+      await photos.ctx.newExif({ assetId: other.id, description: 'Our old boat' });
+      await photos.repository.upsert(other.id, atDistance(1.1, 701));
+      await expect(found(photos, { query: 'zzzzqqq', line })).resolves.toEqual([asset.id]);
+    });
+
+    it('counts only what the results can page to', async () => {
+      const photos = await library([0.9]);
+      const add = async (distance: number, description?: string) => {
+        const { asset } = await photos.ctx.newAsset({ ownerId: photos.userId });
+        await photos.ctx.newExif({ assetId: asset.id, description: description ?? '' });
+        await photos.repository.upsert(asset.id, atDistance(distance, 2));
+      };
+      for (let index = 1; index < SMART_SEARCH_COUNT_CAP; index++) {
+        await add(1.1);
+      }
+      // its words name the search, but it looks too little like it to be one of the candidates
+      await add(1.2, 'lake house');
+
+      await expect(found(photos, { query: 'lake house', line })).resolves.toHaveLength(1);
+    }, 60_000);
+
+    it('keeps the photo itself and those like it in a search for similar photos', async () => {
+      const photos = await library([0.1, 0.15, 0.3, ...Array.from({ length: 30 }, () => 0.4)]);
+      const { asset } = await photos.ctx.newAsset({ ownerId: photos.userId });
+      await photos.repository.upsert(asset.id, query);
+
+      const similar = await found(photos, { queryAssetId: asset.id, line: { unrelated: 0.4, atLeast: 0.2 } });
+      expect(similar).toHaveLength(3);
+      expect(similar[0]).toBe(asset.id);
+    });
   });
 });

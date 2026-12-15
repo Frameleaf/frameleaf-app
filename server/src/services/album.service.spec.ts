@@ -3480,6 +3480,7 @@ describe(AlbumService.name, () => {
         id: album.id,
         userIds: album.albumUsers.map(({ user }) => user.id),
         recipientIds: [owner.id],
+        senderName: user.name,
       });
     });
 
@@ -3706,11 +3707,13 @@ describe(AlbumService.name, () => {
         id: album1.id,
         userIds: album1.albumUsers.map(({ user }) => user.id),
         recipientIds: [owner1.id],
+        senderName: user.name,
       });
       expect(mocks.event.emit).toHaveBeenCalledWith('AlbumUpdate', {
         id: album2.id,
         userIds: album2.albumUsers.map(({ user }) => user.id),
         recipientIds: [owner2.id],
+        senderName: user.name,
       });
     });
 

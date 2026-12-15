@@ -480,7 +480,7 @@ export class PhotographySiteService {
     site: PhotographySite,
     inquiry: Omit<PhotographyInquiry, 'id' | 'createdAt'>,
     /** FL-1606: the workspace section the bell and the email open (a booking opens Bookings). */
-    section = 'website',
+    section = 'inquiries',
   ) {
     const saved: PhotographyInquiry = { id: randomUUID(), createdAt: new Date().toISOString(), ...inquiry };
     await this.repository.mutateStudio(ownerId, undefined, (record) => {
@@ -515,7 +515,7 @@ export class PhotographySiteService {
   }
 
   /** The studio hears about it in Frameleaf and, when email is set up, by email (FL-701 decision B). */
-  private async tell(ownerId: string, site: PhotographySite, inquiry: PhotographyInquiry, section = 'website') {
+  private async tell(ownerId: string, site: PhotographySite, inquiry: PhotographyInquiry, section = 'inquiries') {
     const title =
       inquiry.kind === 'gallery-link' ? 'Gallery link requested' : `New inquiry from ${inquiry.name || inquiry.email}`;
     // The inquiry is already saved: a notification or mail problem is logged, never sent back to the visitor,

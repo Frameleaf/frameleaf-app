@@ -507,7 +507,7 @@ describe('AlbumHeader', () => {
       expect(menu.getByRole('menuitem', { name: 'Delete album' }).querySelector('.danger-item')).not.toBeNull();
     });
 
-    it('opens activity from the menu, with its count', async () => {
+    it('opens activity from the menu, counting comments and not likes (FL-2121)', async () => {
       const onToggleActivity = vi.fn();
       render(AlbumHeader, {
         album: albumAs(AlbumUserRole.Owner),
@@ -520,7 +520,7 @@ describe('AlbumHeader', () => {
       });
 
       const menu = await openMore();
-      await fireEvent.click(menu.getByRole('menuitemcheckbox', { name: 'Comments (3)' }));
+      await fireEvent.click(menu.getByRole('menuitemcheckbox', { name: 'Comments (1)' }));
       expect(onToggleActivity).toHaveBeenCalledOnce();
     });
   });

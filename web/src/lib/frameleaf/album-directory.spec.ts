@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { albumFactory } from '@test-data/factories/album-factory';
 import { userAdminFactory } from '@test-data/factories/user-factory';
 import {
+  albumsSharedWith,
   albumAncestors,
   arrangeInGroup,
   browseAlbumDirectory,
@@ -480,5 +481,50 @@ describe('edit rights from a slim rail item', () => {
   ])('a %s may edit: %s, owns it: %s', (role, edit, own) => {
     expect(canEdit({ role }, 'me')).toBe(edit);
     expect(isOwner({ role }, 'me')).toBe(own);
+  });
+});
+
+describe('albums shared with someone (FL-2121)', () => {
+  const me = userAdminFactory.build({ id: 'me' });
+  const owner = userAdminFactory.build({ id: 'owner' });
+  const album = (id: string, role: AlbumUserRole, partial: Partial<AlbumResponseDto> = {}) =>
+    albumFactory.build({
+      id,
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      albumUsers: [
+        { user: me, role },
+        ...(role === AlbumUserRole.Owner ? [] : [{ user: owner, role: AlbumUserRole.Owner }]),
+      ],
+      ...partial,
+    });
+
+  it('lists other people’s albums once, newest first, without own albums or shared spaces', () => {
+    const family = album('family', AlbumUserRole.Viewer, { kind: AlbumKind.Collection });
+    const result = albumsSharedWith(
+      {
+        collections: [
+          {
+            collection: family,
+            albums: [album('inside-family', AlbumUserRole.Viewer, { parentId: 'family' })],
+            albumCount: 1,
+            assetCount: 0,
+          },
+          {
+            collection: album('mine', AlbumUserRole.Owner, { kind: AlbumKind.Collection }),
+            albums: [album('filed-by-me', AlbumUserRole.Viewer, { parentId: 'mine' })],
+            albumCount: 1,
+            assetCount: 0,
+          },
+        ],
+        albums: [
+          album('own', AlbumUserRole.Owner),
+          album('newest', AlbumUserRole.Editor, { updatedAt: '2026-06-01T00:00:00.000Z' }),
+        ],
+        spaces: [album('space', AlbumUserRole.Editor, { kind: AlbumKind.Space })],
+      },
+      'me',
+    );
+    expect(result.map(({ album: { id } }) => id)).toEqual(['newest', 'family', 'filed-by-me']);
+    expect(result[1]).toMatchObject({ inside: 1 });
   });
 });

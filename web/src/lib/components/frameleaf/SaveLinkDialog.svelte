@@ -235,6 +235,7 @@
         onChange={(next) => (collection = next)}
         allowTop
         topLabel={$t('frameleaf_boards_save_link_unfiled')}
+        boards
         name="save-link-collection"
         label={$t('frameleaf_boards_save_link_collection')}
       />

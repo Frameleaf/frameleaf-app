@@ -10,6 +10,7 @@
   import TimelineAssetViewer from '$lib/components/timeline/TimelineAssetViewer.svelte';
   import { AssetAction } from '$lib/constants';
   import Portal from '$lib/elements/Portal.svelte';
+  import { addToAlbumTarget } from '$lib/frameleaf/add-to-album-target.svelte';
   import { brandedArchiveName } from '$lib/frameleaf/archive-name';
   import { formatMapArea, parseMapArea } from '$lib/frameleaf/map-settings';
   import { libraryView } from '$lib/frameleaf/library-view.svelte';
@@ -20,7 +21,7 @@
   import { AssetVisibility } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiClose } from '@mdi/js';
-  import { onMount } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import { t } from 'svelte-i18n';
 
   /**
@@ -60,6 +61,8 @@
       // No storage (private mode): nothing was kept there either.
     }
   });
+  onDestroy(() => addToAlbumTarget.clear());
+
   const options = $derived({
     visibility: AssetVisibility.Timeline,
     withStacked: true,
@@ -74,10 +77,18 @@
     title={area ? undefined : $t('library')}
     destination={{ kind: 'library' }}
     downloadFileName={brandedArchiveName($t('frameleaf_archive_name_photos'))}
+    bulkContext={{ addTo: addToAlbumTarget.current }}
     selectAll={area ? 'loaded' : 'matching'}
     enableRouting
     onOpen={(asset) => void navigate({ targetRoute: 'current', assetId: asset.id })}
   >
+    <!-- FL-2121: photos are being picked for this album, from its own "Add photos". -->
+    {#if addToAlbumTarget.current}
+      <div class="adding" role="status">
+        <span>{$t('frameleaf_bulk_album_adding_to', { values: { names: addToAlbumTarget.current.name } })}</span>
+        <button type="button" class="fl-control" onclick={() => addToAlbumTarget.clear()}>{$t('done')}</button>
+      </div>
+    {/if}
     <!-- FL-326: Locked items from a partner stay hidden without a PIN; offer one, once. -->
     <PartnerLockedNotice />
     <!-- Once, after first-run setup: where Library Care, Cloud backup and Activity are. -->
@@ -109,3 +120,28 @@
     {/snippet}
   </LibraryView>
 </UserPageLayout>
+
+<style>
+  .adding {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--fl-space-3);
+    margin: var(--fl-space-2);
+    padding: var(--fl-space-2) var(--fl-space-3);
+    border: 1px solid var(--fl-border);
+    border-radius: var(--fl-radius-control);
+    background: var(--fl-accent-soft);
+    color: var(--fl-text);
+    font-size: 0.875rem;
+  }
+  .adding span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .adding button {
+    flex: none;
+    padding: 0 var(--fl-space-3);
+    font-weight: 600;
+  }
+</style>

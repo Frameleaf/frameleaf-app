@@ -8,7 +8,6 @@
   import DateFixDialog from '$lib/components/frameleaf/DateFixDialog.svelte';
   import BulkCreditsDialog from './BulkCreditsDialog.svelte';
   import BulkDescriptionDialog from '$lib/components/frameleaf/BulkDescriptionDialog.svelte';
-  import BulkLocationDialog from '$lib/components/frameleaf/BulkLocationDialog.svelte';
   import BulkOperationStatus from '$lib/components/frameleaf/BulkOperationStatus.svelte';
   import BulkTagDialog from '$lib/components/frameleaf/BulkTagDialog.svelte';
   import { dockLift } from '$lib/frameleaf/panel-dock.svelte';
@@ -449,15 +448,17 @@
     leading.filter((action) => !action.disabled && !(count > 1 && EDITING_ACTIONS.has(action.id))),
   );
 
-  /** Opens up from a click in the lower half, and never runs past the window. */
+  /** The context menu's own height (FL-2126), so it is moved only as far as it needs to be. */
+  let contextHeight = $state(0);
+
+  /** Opens down from the pointer, up when it only fits above it, and otherwise against the window's edge. */
   const contextPlacement = (at: { x: number; y: number }) => {
-    const up = at.y > innerHeight / 2;
+    const lowest = innerHeight - 8 - contextHeight;
+    const up = at.y > lowest && at.y - contextHeight >= 8;
     return {
       up,
       left: `${Math.max(8, Math.min(at.x, innerWidth - 264))}px`,
-      top: up ? undefined : `${at.y}px`,
-      bottom: up ? `${innerHeight - at.y}px` : undefined,
-      maxHeight: `${(up ? at.y : innerHeight - at.y) - 8}px`,
+      top: `${Math.max(8, up ? at.y - contextHeight : Math.min(at.y, lowest))}px`,
     };
   };
 
@@ -596,18 +597,22 @@
 
     <div class="actions" role="group" aria-label={$t('frameleaf_selection_actions')} bind:this={actionRow}>
       {#each primary as action (action.id)}
+        {@const addTo = action.id === 'add-to-album' ? context.addTo : undefined}
+        {@const label = addTo
+          ? $t('frameleaf_album_suggestions_add_to', { values: { album: addTo.name } })
+          : $t(action.labelKey)}
         <button
           type="button"
           class="action fl-control"
           class:is-danger={action.danger}
           class:icon-only={leading.length > 0}
           class:is-labelled={LABELLED.has(action.id)}
-          title={$t(action.labelKey)}
-          aria-label={$t(action.labelKey)}
-          onclick={() => perform(action.id)}
+          title={label}
+          aria-label={label}
+          onclick={() => (addTo ? onAction(action.id, { albumId: addTo.id }) : perform(action.id))}
         >
           <Icon icon={icon(action.icon)} size="1.125rem" />
-          <span>{$t(action.labelKey)}</span>
+          <span class:album-name={!!addTo}>{label}</span>
         </button>
       {/each}
       {#if leading.length > 0 && primary.length > 0}
@@ -747,13 +752,12 @@
   {@const place = contextPlacement(menuAt)}
   <div
     bind:this={menu}
+    bind:offsetHeight={contextHeight}
     id={menuId}
     class="menu is-context fl-pop"
     class:fl-origin-bottom-start={place.up}
     style:left={place.left}
     style:top={place.top}
-    style:bottom={place.bottom}
-    style:max-block-size={place.maxHeight}
     role="menu"
     tabindex="-1"
     inert={!menuOpen}
@@ -826,7 +830,13 @@
 {:else if dialog === 'change-credits'}
   <BulkCreditsDialog {count} bind:open={dialogOpen} onSubmit={(payload) => submitDialog('change-credits', payload)} />
 {:else if dialog === 'change-location'}
-  <BulkLocationDialog {count} bind:open={dialogOpen} onSubmit={(payload) => submitDialog('change-location', payload)} />
+  {#await import('$lib/components/frameleaf/BulkLocationDialog.svelte') then { default: BulkLocationDialog }}
+    <BulkLocationDialog
+      {count}
+      bind:open={dialogOpen}
+      onSubmit={(payload) => submitDialog('change-location', payload)}
+    />
+  {/await}
 {:else if dialog === 'tag'}
   <BulkTagDialog
     {count}
@@ -990,6 +1000,12 @@
   .action.icon-only.is-labelled span {
     display: inline;
   }
+  .action span.album-name {
+    max-width: 14rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   @media (min-width: 701px) {
     .pill.is-compact .action {
       padding-inline: var(--fl-space-2);
@@ -1094,7 +1110,8 @@
     inset-block-end: calc(100% + var(--fl-space-3));
     inset-inline-end: 0;
     min-inline-size: 15rem;
-    max-block-size: 60dvh;
+    /* All of the window above the bar, so nothing is cut off until the window is shorter than the menu. */
+    max-block-size: calc(100dvh - 10rem);
     overflow: auto;
     /* Solid, not frosted: it hangs inside the frosted capsule, which leaves it nothing to blur. */
     background: var(--fl-panel);
@@ -1109,6 +1126,7 @@
     inset-inline-end: auto;
     z-index: 40;
     inline-size: 16rem;
+    max-block-size: calc(100dvh - 16px);
   }
   .menu button {
     inline-size: 100%;
