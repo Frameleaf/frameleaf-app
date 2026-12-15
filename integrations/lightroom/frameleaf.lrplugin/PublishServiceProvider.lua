@@ -1,3 +1,4 @@
+local LrBinding = import 'LrBinding'
 local LrDialogs = import 'LrDialogs'
 local LrFileUtils = import 'LrFileUtils'
 local LrTasks = import 'LrTasks'
@@ -23,6 +24,10 @@ provider.exportPresetFields = {
   { key = 'addKeywordTags', default = false },
   { key = 'includeLocation', default = false },
 }
+
+function provider.metadataThatTriggersRepublish(publishSettings)
+  return Util.republishTriggers(publishSettings)
+end
 
 function provider.updateExportSettings(settings)
   settings.LR_format = 'JPEG'
@@ -81,7 +86,7 @@ function provider.sectionsForTopOfDialog(f, props)
       synopsis = bind { key = 'status', object = props },
       f:row {
         f:static_text { title = LOC '$$$/Frameleaf/Library/Label=Library address:', alignment = 'right', width = LrView.share 'label' },
-        f:edit_field { value = bind 'libraryUrl', width_in_chars = 32, immediate = false, enabled = LrView.negativeOfKey 'connected' },
+        f:edit_field { value = bind 'libraryUrl', width_in_chars = 32, immediate = false, enabled = LrBinding.negativeOfKey 'connected' },
       },
       f:row {
         f:spacer { width = LrView.share 'label' },
@@ -89,7 +94,7 @@ function provider.sectionsForTopOfDialog(f, props)
       },
       f:row {
         f:static_text { title = LOC '$$$/Frameleaf/ClientId/Label=App ID (optional):', alignment = 'right', width = LrView.share 'label' },
-        f:edit_field { value = bind 'clientId', width_in_chars = 32, enabled = LrView.negativeOfKey 'connected' },
+        f:edit_field { value = bind 'clientId', width_in_chars = 32, enabled = LrBinding.negativeOfKey 'connected' },
       },
       f:row {
         f:spacer { width = LrView.share 'label' },
