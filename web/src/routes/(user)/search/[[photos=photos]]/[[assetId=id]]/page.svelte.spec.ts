@@ -528,9 +528,9 @@ describe('search results for words (FL-1393)', () => {
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Results for “lake”' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { level: 1, name: en.library })).toBeNull();
-    const chips = document.querySelector('#search-chips')!;
-    expect(chips.querySelectorAll('.search-chip')).toHaveLength(1);
-    expect(chips).not.toHaveTextContent('lake');
+    // the chips' words load with the first search that has conditions (FL-2119)
+    await waitFor(() => expect(document.querySelectorAll('#search-chips .search-chip')).toHaveLength(1));
+    expect(document.querySelector('#search-chips')).not.toHaveTextContent('lake');
   });
 
   it('clears the words and keeps the filters; with nothing else it goes back to the whole Library', async () => {
@@ -799,8 +799,10 @@ it('asks for fewer words or clearing the filters when a word search has filters'
   state.url = new URL(discoveryUrl(query), 'http://localhost');
   render(SearchPage);
 
-  expect(await screen.findByTestId('frameleaf-empty-state')).toHaveTextContent(
-    en.frameleaf_search_empty_fewer_words_or_filters,
+  await waitFor(() =>
+    expect(screen.getByTestId('frameleaf-empty-state')).toHaveTextContent(
+      en.frameleaf_search_empty_fewer_words_or_filters,
+    ),
   );
 });
 
