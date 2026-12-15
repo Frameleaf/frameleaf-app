@@ -1,18 +1,25 @@
 <script lang="ts">
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import { isStaleDirectoryError } from '$lib/services/album.service';
-  import { planRailSort, RAIL_SORTS, type RailSort, type RailSortGroup } from '$lib/frameleaf/rail-moves';
+  import { planRailSort, RAIL_SORTS, type RailSort, type RailSortGroup } from '$lib/frameleaf/rail-sort';
+  import { eventManager } from '$lib/managers/event-manager.svelte';
   import { toastUndo } from '$lib/frameleaf/toast';
   import { handleError } from '$lib/utils/handle-error';
-  import { setAlbumOrder, type AlbumRailItemDto, type AlbumResponseDto, type LibraryViewScope } from '@frameleaf/sdk';
+  import {
+    getAlbumInfo,
+    setAlbumOrder,
+    type AlbumRailItemDto,
+    type AlbumResponseDto,
+    type LibraryViewScope,
+  } from '@frameleaf/sdk';
   import { toastManager } from '@frameleaf/ui';
-  import { t, type Translations } from 'svelte-i18n';
+  import { locale, t, type Translations } from 'svelte-i18n';
 
   /**
    * "Sort all albums?" (FL-2142, approved mock 2026-12-14, RailAlbumMenu.jsx): puts every album and
    * collection under All albums, and the albums inside each collection, in one order. It is a one-time
    * reorder saved as the person's own order (`setAlbumOrder`), so it replaces what they set by dragging;
-   * albums added later go to the end. Pinned albums are a separate list and shared spaces keep their place.
+   * albums added later are not sorted in. Pinned albums are a separate list and shared spaces keep their place.
    */
   interface Props {
     open?: boolean;
@@ -37,9 +44,13 @@
   let sort = $state<RailSort>('name');
   let saving = $state(false);
 
+  /** What a run of saves got through: the groups written, and whether every one was. */
+  type Saved = { groups: RailSortGroup[]; complete: boolean };
+
   // ponytail: one request per group of siblings whose order changes, one after another. A library with
   // hundreds of collections wants a single server endpoint that sorts every group at once.
-  const save = async (groups: RailSortGroup[], order: (group: RailSortGroup) => string[]) => {
+  const save = async (groups: RailSortGroup[], order: (group: RailSortGroup) => string[]): Promise<Saved> => {
+    const written: RailSortGroup[] = [];
     try {
       for (const group of groups) {
         await setAlbumOrder({
@@ -50,39 +61,56 @@
             ...(libraryScope && { libraryScope }),
           },
         });
+        written.push(group);
       }
-      return true;
+      return { groups: written, complete: true };
     } catch (error) {
       if (isStaleDirectoryError(error)) {
         toastManager.warning($t('frameleaf_albums_stale'));
       } else {
         handleError(error, $t('frameleaf_albums_order_failed'));
       }
-      return false;
+      return { groups: written, complete: false };
     } finally {
-      // Whatever was saved shows, also after a failure part way.
+      // Whatever was saved shows, also after a failure part way: in the sidebar, and on an open Albums
+      // page, which reads its albums again on `AlbumUpdate` (as after a move by dragging).
       await onRefresh();
+      const changed = written[0]?.albumIds[0];
+      if (changed) {
+        void getAlbumInfo({ id: changed })
+          .then((album) => eventManager.emit('AlbumUpdate', album))
+          .catch(() => {});
+      }
+    }
+  };
+
+  const undo = async (groups: RailSortGroup[]) => {
+    const { complete } = await save(groups, ({ previousIds }) => previousIds);
+    if (complete) {
+      toastManager.primary($t('frameleaf_rail_sort_undone'));
     }
   };
 
   const apply = async () => {
+    // The order asked for, however the choice changes while this runs.
+    const chosen = sort;
     saving = true;
     try {
-      const byDate = sort === 'newest' || sort === 'oldest';
+      const byDate = chosen === 'newest' || chosen === 'oldest';
       const createdAt = new Map(byDate ? (await fullAlbums()).map(({ id, createdAt }) => [id, createdAt]) : []);
-      const groups = planRailSort(albums, sort, createdAt);
+      const groups = planRailSort(albums, chosen, { createdAt, locale: $locale ?? undefined });
       if (groups.length === 0) {
         toastManager.primary($t('frameleaf_rail_sort_already'));
         open = false;
         return;
       }
-      if (await save(groups, ({ albumIds }) => albumIds)) {
+      const saved = await save(groups, ({ albumIds }) => albumIds);
+      if (saved.complete) {
         open = false;
-        toastUndo($t('frameleaf_rail_sorted', { values: { order: $t(LABELS[sort]) } }), async () => {
-          if (await save(groups, ({ previousIds }) => previousIds)) {
-            toastManager.primary($t('frameleaf_rail_sort_undone'));
-          }
-        });
+        toastUndo($t('frameleaf_rail_sorted', { values: { order: $t(LABELS[chosen]) } }), () => undo(groups));
+      } else if (saved.groups.length > 0) {
+        // Stopped part way: the groups already sorted can still be put back.
+        toastUndo($t('frameleaf_rail_sort_partial'), () => undo(saved.groups));
       }
     } catch (error) {
       handleError(error, $t('frameleaf_albums_order_failed'));
@@ -92,9 +120,10 @@
   };
 </script>
 
-<Dialog title={$t('frameleaf_rail_sort_title')} closeLabel={$t('close')} bind:open>
+<!-- It stays open while it saves, so a sort that was dismissed cannot write after a later one. -->
+<Dialog title={$t('frameleaf_rail_sort_title')} closeLabel={$t('close')} stay={saving} bind:open>
   <div class="sort">
-    <fieldset>
+    <fieldset disabled={saving}>
       <legend>{$t('frameleaf_rail_sort_by')}</legend>
       {#each RAIL_SORTS as value (value)}
         <label>

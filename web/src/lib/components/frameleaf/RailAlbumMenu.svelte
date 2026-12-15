@@ -9,7 +9,6 @@
   import { Route } from '$lib/route';
   import { handleError } from '$lib/utils/handle-error';
   import { openFileUploadDialog } from '$lib/utils/file-uploader';
-  import RailSortDialog from '$lib/components/frameleaf/RailSortDialog.svelte';
   import {
     AlbumKind,
     getAlbumInfo,
@@ -310,9 +309,10 @@
   {/if}
 </Menu>
 
-{#if sortOpen}
-  <RailSortDialog bind:open={sortOpen} {albums} {fullAlbums} {libraryScope} {onRefresh} />
-{/if}
+<!-- Loaded when asked for, so the sidebar of every page does not carry it. -->
+{#if sortOpen}{#await import('$lib/components/frameleaf/RailSortDialog.svelte') then { default: RailSortDialog }}
+    <RailSortDialog bind:open={sortOpen} {albums} {fullAlbums} {libraryScope} {onRefresh} />
+  {/await}{/if}
 
 {#if used}{#await import('$lib/components/frameleaf/AlbumActions.svelte') then { default: LoadedAlbumActions }}
     <LoadedAlbumActions bind:this={actions} {tree} {onRefresh} />

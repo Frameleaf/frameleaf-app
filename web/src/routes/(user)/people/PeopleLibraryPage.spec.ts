@@ -787,6 +787,44 @@ describe('People library bulk hide', () => {
     );
   });
 
+  it('offers nothing to hide when everyone selected is hidden already', async () => {
+    const hidden = peopleListItemFactory.build({ id: 'gone', name: 'Gone', isHidden: true });
+    const { container } = render(PeoplePage, { data: data([...crowd(), hidden], false) });
+    await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_people_show_hidden' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'select' }));
+
+    await fireEvent.click(container.querySelector('.is-hidden')!.querySelector<HTMLButtonElement>('.pl-select')!);
+
+    expect(container.querySelectorAll('.pl-card.is-selected')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'frameleaf_people_hide_selected' })).toBeDisabled();
+  });
+
+  it('says how many people Undo could not show again', async () => {
+    sdkMock.updatePeople
+      .mockResolvedValueOnce([
+        { id: 'ada', success: true },
+        { id: 'ben', success: true },
+      ])
+      .mockResolvedValueOnce([
+        { id: 'ada', success: true },
+        { id: 'ben', success: false },
+      ]);
+    const show = vi.spyOn(toastManager, 'show');
+    const warning = vi.spyOn(toastManager, 'warning');
+    const { container } = render(PeoplePage, { data: data(crowd(), false) });
+    await fireEvent.click(screen.getByRole('button', { name: 'select' }));
+    await fireEvent.click(card(container, 0));
+    await fireEvent.click(card(container, 1));
+    await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_people_hide_selected' }));
+    await waitFor(() => expect(container.querySelectorAll('.pl-card')).toHaveLength(3));
+
+    const [toast] = show.mock.calls.at(-1) as unknown as [{ button: { onclick: () => unknown } }];
+    await toast.button.onclick();
+
+    await waitFor(() => expect(container.querySelectorAll('.pl-card')).toHaveLength(4));
+    expect(warning).toHaveBeenCalledWith('frameleaf_people_bulk_show_failed');
+  });
+
   it('keeps the people the server could not hide, and says how many', async () => {
     sdkMock.updatePeople.mockResolvedValue([
       { id: 'ada', success: true },

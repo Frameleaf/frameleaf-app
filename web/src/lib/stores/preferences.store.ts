@@ -158,6 +158,9 @@ export const placesViewSettings = persisted<PlacesViewSettings>('places-view-set
 
 // FL-2143: the People page opens in the order last chosen (Name, Photo count or Recently seen).
 export const peopleGridSort = persisted<string>('frameleaf-people-sort', 'name');
+// The page and its loader only read it; a standing subscriber keeps it in step with a change made in another tab.
+// eslint-disable-next-line unicorn/no-top-level-side-effects
+peopleGridSort.subscribe(() => {});
 
 export const showDeleteModal = persisted<boolean>('delete-confirm-dialog', true, {});
 

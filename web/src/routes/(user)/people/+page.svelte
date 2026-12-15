@@ -800,7 +800,13 @@
     pickedIds = [];
     anchorId = undefined;
   };
+  /** The selected people a hide would change: the ones not hidden already (Show hidden lists those too). */
+  const hideable = $derived(ticked.filter((person) => !person.isHidden));
   const togglePicked = (person: PeopleListItemDto, range: boolean) => {
+    // The selection holds still while its hide is on its way, so the answer never clears a newer one.
+    if (hidingPicked) {
+      return;
+    }
     const ids = cards.map(({ id }) => id);
     const from = anchorId === undefined ? -1 : ids.indexOf(anchorId);
     const to = ids.indexOf(person.id);
@@ -828,12 +834,8 @@
     return { done: [...done], failed: ids.length - done.size };
   };
   const hidePicked = async () => {
-    const ids = ticked.filter((person) => !person.isHidden).map(({ id }) => id);
-    if (!isCurrentSession() || hidingPicked) {
-      return;
-    }
-    if (ids.length === 0) {
-      stopSelecting();
+    const ids = hideable.map(({ id }) => id);
+    if (!isCurrentSession() || hidingPicked || ids.length === 0) {
       return;
     }
     hidingPicked = true;
@@ -850,7 +852,12 @@
         announce($t('frameleaf_people_bulk_hidden_status', { values: { count: done.length } }), async () => {
           try {
             const shown = await setHiddenForMany(done, false);
-            announce($t('frameleaf_people_bulk_shown_status', { values: { count: shown.done.length } }));
+            if (shown.failed > 0 && isCurrentSession()) {
+              toastManager.warning($t('frameleaf_people_bulk_show_failed', { values: { count: shown.failed } }));
+            }
+            if (shown.done.length > 0) {
+              announce($t('frameleaf_people_bulk_shown_status', { values: { count: shown.done.length } }));
+            }
           } catch (error) {
             if (isCurrentSession()) {
               handleError(error, $t('errors.unable_to_change_visibility', { values: { count: done.length } }));
@@ -977,6 +984,7 @@
           <!-- FL-2141: tick several people, then hide them together from the bar at the foot of the page. -->
           <FrameleafButton
             pressed={selecting}
+            disabled={hidingPicked}
             onclick={() => {
               if (selecting) {
                 stopSelecting();
@@ -1128,14 +1136,14 @@
               {$t('frameleaf_people_select_unnamed', { values: { count: shownUnnamed.length } })}
             </FrameleafButton>
           {/if}
-          <FrameleafButton onclick={stopSelecting}>{$t('cancel')}</FrameleafButton>
+          <FrameleafButton disabled={hidingPicked} onclick={stopSelecting}>{$t('cancel')}</FrameleafButton>
           <FrameleafButton
             variant="primary"
-            disabled={ticked.length === 0 || hidingPicked}
+            disabled={hideable.length === 0 || hidingPicked}
             onclick={() => void hidePicked()}
           >
             <Icon icon={mdiEyeOffOutline} size={ICON_SIZE.lg} aria-hidden="true" />
-            {$t('frameleaf_people_hide_selected', { values: { count: ticked.length } })}
+            {$t('frameleaf_people_hide_selected', { values: { count: hideable.length } })}
           </FrameleafButton>
         </div>
       </footer>

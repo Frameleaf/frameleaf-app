@@ -8,6 +8,7 @@ import {
   type AlbumResponseDto,
   type UserPreferencesResponseDto,
 } from '@frameleaf/sdk';
+import { toastManager } from '@frameleaf/ui';
 import { mdiAccountGroupOutline, mdiCameraBurst, mdiFolderOutline, mdiHeartOutline } from '@mdi/js';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
@@ -1437,5 +1438,43 @@ describe('LibraryRail right-click menu (approved design, 2026-11-04)', () => {
     // the sidebar reads its albums again
     await waitFor(() => expect(sdkMock.getAlbumRail.mock.calls.length).toBeGreaterThan(before));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Sort all albums?' })).toBeNull());
+  });
+
+  it('keeps Undo for the groups sorted before a later one failed', async () => {
+    sdkMock.setAlbumOrder.mockResolvedValueOnce(undefined as never).mockRejectedValueOnce(new Error('offline'));
+    const show = vi.spyOn(toastManager, 'show');
+    serve({
+      roots: [
+        { album: mine({ id: 'zion', albumName: 'Zion', kind: AlbumKind.Album }), children: [] },
+        {
+          album: family,
+          children: [
+            { album: rockies, children: [] },
+            { album: mine({ id: 'alps', albumName: 'Alps', kind: AlbumKind.Album, parentId: 'family' }), children: [] },
+          ],
+        },
+      ],
+    });
+    render(LibraryRail);
+    await screen.findByRole('link', { name: 'Rockies' });
+    await fireEvent.contextMenu(screen.getByRole('link', { name: 'All albums' }), { clientX: 10, clientY: 10 });
+    await fireEvent.click(within(await screen.findByRole('menu', { name: 'New' })).getByText('Sort albums…'));
+    const dialog = await screen.findByRole('dialog', { name: 'Sort all albums?' });
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Sort albums' }));
+
+    // The top level saved (Cousins, Zion); the inside of Cousins did not. The dialog stays for another try.
+    await waitFor(() => expect(sdkMock.setAlbumOrder).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(show.mock.calls.at(-1)?.[0]).toMatchObject({
+        description: 'Some albums were sorted before this stopped.',
+      }),
+    );
+    expect(screen.getByRole('dialog', { name: 'Sort all albums?' })).toBeInTheDocument();
+
+    const [toast] = show.mock.calls.at(-1) as unknown as [{ button: { onclick: () => unknown } }];
+    await toast.button.onclick();
+    expect(sdkMock.setAlbumOrder).toHaveBeenLastCalledWith({
+      albumOrderDto: { parentId: null, albumIds: ['zion', 'family'], hierarchy: true },
+    });
   });
 });
