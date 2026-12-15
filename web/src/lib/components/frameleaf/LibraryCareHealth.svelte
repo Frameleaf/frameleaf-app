@@ -57,6 +57,7 @@
     type LibraryCareRow,
     libraryCareActivityKey,
   } from '$lib/frameleaf/library-care';
+  import { reviewGroupCount } from '$lib/frameleaf/duplicate-group-count';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { Route } from '$lib/route';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
@@ -71,6 +72,7 @@
     dismiss as dismissFindings,
     getAuthStatus,
     getMediaOperation,
+    getDuplicateReviewSummary,
     getSummary,
     list as listMediaHealth,
     locateMissing,
@@ -96,7 +98,7 @@
   import { Icon } from '@frameleaf/ui';
   import { mdiCheckCircleOutline, mdiClose, mdiImageOffOutline, mdiUndo } from '@mdi/js';
   import { DateTime } from 'luxon';
-  import { onDestroy } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import { t } from 'svelte-i18n';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
@@ -141,6 +143,15 @@
   let loadFailed = $state(false);
   let list = $state(initial);
   let summary = $state(initialSummary);
+  /** FL-2130: the groups the review lists; the care summary also counts photos already stacked. */
+  let reviewGroups = $state<number>();
+  onMount(async () => {
+    try {
+      reviewGroups = reviewGroupCount(await getDuplicateReviewSummary());
+    } catch {
+      // the line is left without a count
+    }
+  });
   let owner = $state<string>(initialOwner ?? authManager.user.id);
   let query = $state('');
   let statusFilter = $state<MediaHealthStatus | undefined>(initialStatus);
@@ -687,9 +698,12 @@
       <span>
         <strong>{$t('library_care_queue_duplicates')}</strong>
         <small>
-          {summary.care && !summary.care.duplicateReview
+          <!-- groups found earlier still wait after grouping is turned off, as the other pages count them -->
+          {summary.care && !summary.care.duplicateReview && !reviewGroups
             ? $t('library_care_queue_duplicates_off')
-            : $t('library_care_queue_groups', { values: { count: summary.queues.duplicates } })}
+            : reviewGroups === undefined
+              ? ''
+              : $t('library_care_queue_groups', { values: { count: reviewGroups } })}
         </small>
       </span>
       <Button onclick={() => goto(utilitiesUrl('duplicates'))}>{$t('library_care_queue_review')}</Button>

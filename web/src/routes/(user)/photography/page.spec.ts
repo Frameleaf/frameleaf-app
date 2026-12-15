@@ -12,10 +12,15 @@ import PhotographyPage from './+page.svelte';
 
 const app = vi.hoisted(() => ({
   goto: vi.fn().mockResolvedValue(undefined),
-  workspace: undefined as undefined | { onRemoveFromTopBar?: () => void },
+  workspace: undefined as undefined | { onRemoveFromTopBar?: () => void; initialSection?: string },
+  mounts: 0,
+  afterNavigate: undefined as undefined | ((navigation: unknown) => void),
 }));
 
-vi.mock('$app/navigation', () => ({ goto: app.goto }));
+vi.mock('$app/navigation', () => ({
+  goto: app.goto,
+  afterNavigate: (callback: (navigation: unknown) => void) => (app.afterNavigate = callback),
+}));
 vi.mock(
   '$lib/components/layouts/UserPageLayout.svelte',
   async () => import('@test-data/mocks/UserPageLayout.mock.svelte'),
@@ -24,6 +29,7 @@ vi.mock(
 vi.mock('$lib/components/frameleaf/PhotographyWorkspace.svelte', () => ({
   default: (_anchor: unknown, props: { onRemoveFromTopBar?: () => void }) => {
     app.workspace = props;
+    app.mounts++;
   },
 }));
 
@@ -36,6 +42,7 @@ describe('Clients page (opt-in, owner October 28)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     app.workspace = undefined;
+    app.mounts = 0;
     authManager.setUser(userAdminFactory.build());
   });
 
@@ -75,6 +82,20 @@ describe('Clients page (opt-in, owner October 28)', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Start using Clients' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Start using Clients' })).toBeEnabled());
     expect(app.workspace).toBeUndefined();
+  });
+
+  it('opens the page a notification names while Clients is already on screen (FL-2116)', async () => {
+    authManager.setPreferences(withClients(true));
+    render(PhotographyPage, { data: { ...data, section: 'inquiries' } as PageData });
+    app.afterNavigate?.({ from: null, to: { route: { id: '/(user)/photography' } } });
+    expect(app.mounts).toBe(1);
+    // the same address again, after moving to another page of the workspace
+    app.afterNavigate?.({
+      from: { route: { id: '/(user)/photography' } },
+      to: { route: { id: '/(user)/photography' } },
+    });
+    await waitFor(() => expect(app.mounts).toBe(2));
+    expect(app.workspace?.initialSection).toBe('inquiries');
   });
 
   it('removes Clients from the top bar: preference off, back to Library, and says what was kept', async () => {

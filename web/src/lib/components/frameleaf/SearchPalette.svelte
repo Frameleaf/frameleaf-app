@@ -21,7 +21,13 @@
     type DiscoveryFilterSection,
     type DiscoveryQuery,
   } from '$lib/components/discovery/query';
-  import { isCommandQuery, navigationCommands, searchCommands, type CommandItem } from '$lib/frameleaf/command-palette';
+  import {
+    buildCommandIndex,
+    isCommandQuery,
+    navigationCommands,
+    searchCommands,
+    type CommandItem,
+  } from '$lib/frameleaf/command-palette';
   import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
   import { applyFilterQuery } from '$lib/frameleaf/search-shortcuts';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
@@ -77,6 +83,7 @@
   import '$lib/frameleaf/tokens.css';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
+  import { Route } from '$lib/route';
   import { savedSearchesStore } from '$lib/stores/saved-searches.svelte';
   import { searchStore } from '$lib/stores/search.svelte';
   import { getAssetMediaUrl, handlePromiseError } from '$lib/utils';
@@ -103,11 +110,13 @@
     mdiHeartOutline,
     mdiHelpCircleOutline,
     mdiHistory,
+    mdiImageAlbum,
     mdiImageMultipleOutline,
     mdiImageSearchOutline,
     mdiMagnify,
     mdiMapMarker,
     mdiMapMarkerRadiusOutline,
+    mdiPawOutline,
     mdiPlayCircleOutline,
     mdiPoundBox,
     mdiTagMultipleOutline,
@@ -390,9 +399,32 @@
     mode !== 'speech' && text.trim() ? suggestSearchTokens(text, catalog, 6, operators) : [],
   );
   // "Go to" reuses the shared command index; a filter being typed ("person:…") is not a destination
+  // FL-2114: the person's own albums and pets come first, then pages and settings
+  const ownDestinations = $derived(
+    buildCommandIndex({
+      collections: options.albums.map((album) => ({
+        id: album.value,
+        title: album.label,
+        subtitle: $t('album'),
+        icon: mdiImageAlbum,
+        href: Route.viewAlbum({ id: album.value }),
+      })),
+      people: options.pets.map((pet) => ({
+        id: pet.id,
+        title: pet.name,
+        subtitle: $t('frameleaf_pets_title'),
+        icon: mdiPawOutline,
+        href: Route.viewPet({ id: pet.id }),
+      })),
+      // found by name alone: "album" is not every album
+    }).map((item) => ({ ...item, haystack: '' })),
+  );
   const destinations = $derived(
     text.trim().length >= 2 && !isCommandQuery(text) && !/\S:/.test(text)
-      ? searchCommands(navigationCommands(commandIndex), text, 4)
+      ? [
+          ...searchCommands(ownDestinations, text, 4, false),
+          ...searchCommands(navigationCommands(commandIndex), text, 4, false),
+        ]
       : [],
   );
 
@@ -916,6 +948,17 @@
     return compilePaletteQuery(target, live, mode) ?? compilePaletteQuery(target, live, 'originalFileName')!;
   };
 
+  /**
+   * FL-2114: nothing is asked for, so there are no results to show. A palette opened on a search or for a
+   * page's filters still applies, which is how the last filter is taken off.
+   */
+  const openedBlank = untrack(
+    () => !section && unsupported.length === 0 && isEmptyDiscoverySearch(withoutPaletteScope(initialQuery, scope)),
+  );
+  const isBlank = (query: DiscoveryQuery) =>
+    openedBlank && isEmptyDiscoverySearch(query) && query.filter.libraryScope !== LibraryViewScope.Design;
+  const blank = $derived(isBlank(next));
+
   const run = () => {
     const query = submitted();
     // FL-48: until something is edited, "Show results" keeps the page's own (wider) search. Searches are
@@ -926,6 +969,9 @@
         JSON.stringify(paletteSearchBody(initialQuery, includeArchived))
     ) {
       onClose();
+      return;
+    }
+    if (isBlank(query)) {
       return;
     }
     remember();
@@ -1720,8 +1766,10 @@
           <kbd>⇥</kbd>
           {$t('frameleaf_search_key_complete')}
         {/if}
-        <kbd>{MOD_ENTER}</kbd>
-        {$t('frameleaf_search_key_all')}
+        {#if !blank}
+          <kbd>{MOD_ENTER}</kbd>
+          {$t('frameleaf_search_key_all')}
+        {/if}
         <kbd>esc</kbd>
         {$t('frameleaf_search_key_close')}
       </span>
@@ -1730,13 +1778,15 @@
         <Icon icon={mdiContentSaveOutline} size="16" aria-hidden={true} />
         {$t('frameleaf_search_save_search')}
       </button>
-      <button type="submit" class="sp-primary">
-        {selectedCount
-          ? $t('frameleaf_search_show_count', {
-              values: { count: selectedCount.total, label: formatScopeCount(selectedCount) },
-            })
-          : $t('frameleaf_search_show_results')}
-      </button>
+      {#if !blank}
+        <button type="submit" class="sp-primary">
+          {selectedCount
+            ? $t('frameleaf_search_show_count', {
+                values: { count: selectedCount.total, label: formatScopeCount(selectedCount) },
+              })
+            : $t('frameleaf_search_show_results')}
+        </button>
+      {/if}
     </footer>
   </form>
 </dialog>

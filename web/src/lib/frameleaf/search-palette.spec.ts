@@ -97,6 +97,16 @@ describe('parseSearchInput', () => {
     expect(parseSearchInput('is:nonsense', catalog).filter).toEqual({});
   });
 
+  it('reads is:video and is:photo as their type, and labels them so (FL-2114)', () => {
+    const { text, filter, tokens } = parseSearchInput('lake is:video', catalog);
+    expect({ text, filter }).toEqual({ text: 'lake', filter: { type: { eq: AssetTypeEnum.Video } } });
+    expect(tokenLabel(((key: string) => key) as never, tokens[0])).toBe('videos');
+    expect(parseSearchInput('-is:photo', catalog).filter).toEqual({ type: { ne: AssetTypeEnum.Image } });
+    // the chip is the one the side panel's Videos toggle adds and takes off
+    expect(commitCompletedTokens('is:videos ', catalog).tokens).toEqual(['type:video']);
+    expect(commitCompletedTokens('is:"video" ', catalog).tokens).toEqual(['type:video']);
+  });
+
   it('compiles every operator to the structured search filter', () => {
     const { text, filter, tokens } = parseSearchInput(
       'hiking person:Jamie -person:"Robin Lee" tag:water place:Banff type:video camera:sony lens:24-70 ' +

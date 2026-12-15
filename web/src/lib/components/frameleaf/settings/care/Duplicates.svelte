@@ -59,6 +59,7 @@
   import KeepRules from '$lib/components/frameleaf/settings/care/KeepRules.svelte';
   import { identicalProblems, PROBLEM_COPY } from '$lib/components/frameleaf/settings/care/identical-files';
   import { backupWhen } from '$lib/frameleaf/backup-overview';
+  import { reviewGroupCount } from '$lib/frameleaf/duplicate-group-count';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { unusedFilesAccess } from '$lib/frameleaf/unused-files.svelte';
   import { locale } from '$lib/stores/preferences.store';
@@ -74,9 +75,9 @@
     getAllLibraries,
     getAnalyticsReport,
     getDuplicateEstimate,
+    getDuplicateReviewSummary,
     getIdenticalFilesExtraCopies,
     getIdenticalFilesStatus,
-    getSummary,
     recompareDuplicates,
     type AnalyticsReportResponseDto,
     type DuplicateEstimateResponseDto,
@@ -175,9 +176,13 @@
   });
 
   onMount(() => {
-    getSummary({})
-      .then((summary) => (groups = summary.queues.duplicates))
-      .catch(() => (groups = null));
+    void (async () => {
+      try {
+        groups = reviewGroupCount(await getDuplicateReviewSummary());
+      } catch {
+        groups = null;
+      }
+    })();
     void (async () => {
       try {
         estimate = await getDuplicateEstimate({ maxDistances: ALIKE_CHOICES.map((choice) => choice.maxDistance) });
@@ -242,7 +247,8 @@
     }
   };
 
-  const waiting = $derived(looking && groups ? groups : 0);
+  /** Groups found earlier still wait for an answer after looking is turned off. */
+  const waiting = $derived(groups ?? 0);
   const savedSize = $derived(report ? formatBytes(report.summary.savedBytes, $locale) : undefined);
   const running = $derived(status?.status === 'running');
   /** The files the last check skipped, by kind (./identical-files.ts). Nothing was merged on a guess. */
@@ -255,13 +261,26 @@
       return $t('frameleaf_dupes_checking_now');
     }
     if (!finishedAt) {
-      return $t('frameleaf_dupes_not_checked');
+      return $t(status ? 'frameleaf_dupes_not_checked' : 'frameleaf_dupes_unread');
     }
     const words = backupWhen(finishedAt, { locale: $locale });
     return $t(words.key, { values: words.values });
   });
 
+  /** FL-2130: no finished check to go by (never run, running now, or not read), so nothing is claimed. */
+  const unchecked = $derived(!finishedAt);
+
   const hero = $derived.by(() => {
+    if (unchecked) {
+      return {
+        tone: 'quiet' as const,
+        icon: mdiContentCopy,
+        title: lastChecked,
+        body: $t(
+          status?.status === 'never-run' ? 'frameleaf_dupes_fact_checked_tonight' : 'frameleaf_dupes_exact_description',
+        ),
+      };
+    }
     if (problemCount > 0) {
       return {
         tone: 'warn' as const,
@@ -280,6 +299,15 @@
         body: savedSize
           ? $t('frameleaf_dupes_hero_saved_groups_body', { values: { count: waiting, size: savedSize } })
           : $t('frameleaf_dupes_hero_once_groups_body', { values: { count: waiting } }),
+      };
+    }
+    if (looking && groups === null) {
+      // not read (yet): nothing is said about look-alikes
+      return {
+        tone: 'good' as const,
+        icon: mdiContentCopy,
+        title: $t('frameleaf_dupes_hero_once'),
+        body: $t('frameleaf_dupes_exact_description'),
       };
     }
     if (looking) {
@@ -341,11 +369,13 @@
           icon: mdiContentCopy,
           name: $t('frameleaf_dupes_exact'),
           detail: $t('frameleaf_dupes_exact_detail'),
-          tone: problemCount > 0 ? 'warn' : 'good',
+          tone: problemCount > 0 ? 'warn' : unchecked ? 'off' : 'good',
           value:
             problemCount > 0
               ? $t('frameleaf_dupes_exact_not_checked', { values: { count: problemCount } })
-              : $t('frameleaf_dupes_exact_stored_once'),
+              : unchecked
+                ? lastChecked
+                : $t('frameleaf_dupes_exact_stored_once'),
           note: savedSize
             ? $t('frameleaf_dupes_saved', { values: { size: savedSize } })
             : $t('frameleaf_dupes_exact_automatic'),
@@ -354,19 +384,24 @@
           icon: mdiImageMultipleOutline,
           name: $t('frameleaf_dupes_alike'),
           detail: $t('frameleaf_dupes_alike_detail'),
-          tone: waiting > 0 || !looking ? 'off' : 'good',
-          value: looking
-            ? waiting > 0
+          tone: waiting > 0 || !looking || groups === null ? 'off' : 'good',
+          value:
+            waiting > 0
               ? $t('frameleaf_dupes_alike_groups', { values: { count: waiting } })
-              : $t('frameleaf_dupes_alike_none')
-            : $t('frameleaf_dupes_alike_off'),
+              : looking
+                ? $t(groups === null ? 'frameleaf_dupes_unread' : 'frameleaf_dupes_alike_none')
+                : $t('frameleaf_dupes_alike_off'),
           note: looking ? $t('frameleaf_dupes_alike_you_choose') : $t('frameleaf_dupes_alike_not_looking'),
         },
       ]}
     />
   </Hero>
 
-  <Section title={$t('frameleaf_dupes_once_title')} description={$t('frameleaf_dupes_exact_description')}>
+  <!-- FL-2130: "stored once" is a result, so it waits for a finished check -->
+  <Section
+    title={$t(finishedAt ? 'frameleaf_dupes_once_title' : 'frameleaf_dupes_exact')}
+    description={$t('frameleaf_dupes_exact_description')}
+  >
     {#snippet action()}
       <Button disabled={disabled || checking || running} onclick={checkAgain}>
         <Icon icon={mdiRefresh} size="1em" aria-hidden />
@@ -387,9 +422,11 @@
           label: $t('frameleaf_dupes_fact_checked'),
           value: lastChecked,
           detail:
-            status && status.status !== 'never-run'
+            status && finishedAt
               ? $t('frameleaf_dupes_fact_checked_detail', { values: { count: status.totalOriginals } })
-              : $t('frameleaf_dupes_fact_checked_tonight'),
+              : running
+                ? undefined
+                : $t('frameleaf_dupes_fact_checked_tonight'),
         },
         {
           label: $t('frameleaf_dupes_fact_extra'),
@@ -420,7 +457,9 @@
       label={$t('frameleaf_dupes_recent')}
       help={merges > 0
         ? $t('frameleaf_dupes_recent_help', { values: { count: merges } })
-        : $t('frameleaf_dupes_recent_none')}
+        : finishedAt
+          ? $t('frameleaf_dupes_recent_none')
+          : lastChecked}
     >
       <Button onclick={openReview}>
         {$t('frameleaf_dupes_see_merges')}
@@ -445,9 +484,11 @@
       <span>
         {problemCount > 0
           ? $t('frameleaf_dupes_problems_some')
-          : external.length > 0
-            ? $t('frameleaf_dupes_problems_none_external')
-            : $t('frameleaf_dupes_problems_none')}
+          : unchecked
+            ? lastChecked
+            : external.length > 0
+              ? $t('frameleaf_dupes_problems_none_external')
+              : $t('frameleaf_dupes_problems_none')}
       </span>
     </div>
     {#if problems.length > 0 || external.length > 0}

@@ -7,6 +7,7 @@
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { Route } from '$lib/route';
   import { notificationManager } from '$lib/stores/notification-manager.svelte';
+  import { withBase } from '$lib/utils/base-path';
   import { handleError } from '$lib/utils/handle-error';
   import HouseholdInvitation from '$lib/components/frameleaf/households/HouseholdInvitation.svelte';
   import { householdInviteShareId } from '$lib/frameleaf/linked-households';
@@ -145,6 +146,16 @@
           await goto(Route.missingMediaUtility());
         } else if (typeof data?.kind === 'string' && data.kind.startsWith('legacy-')) {
           await goto(commandCenterUrl('privacy', 'legacy-contact'));
+        }
+        break;
+      }
+
+      // FL-2116: a notice that names a page of this app opens it (a website inquiry opens Clients › Inquiries).
+      case NotificationType.Custom: {
+        const data = typeof notification.data === 'string' ? JSON.parse(notification.data) : notification.data;
+        const link: unknown = data?.link;
+        if (typeof link === 'string' && /^\/(?![/\\])/.test(link)) {
+          await goto(withBase(link));
         }
         break;
       }

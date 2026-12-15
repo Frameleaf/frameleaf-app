@@ -801,6 +801,29 @@ describe(StudioProjectRepository.name, () => {
       expect((await sut.listVisible(member.id, { take: 10, skip: 0 })).total).toBe(0);
     });
 
+    it('counts each shelf by itself (FL-2118)', async () => {
+      const { ctx, sut } = setup();
+      const { user: owner } = await ctx.newUser();
+      const projects = [];
+      for (const name of ['One', 'Two', 'Three', 'Four', 'Five', 'Six']) {
+        projects.push(await sut.create({ ownerId: owner.id, name }));
+      }
+      await sut.update(projects[1].id, { archivedAt: new Date() });
+      await sut.update(projects[2].id, { archivedAt: new Date() });
+      await sut.trash(projects[0].id, new Date(Date.now() + 60_000));
+      await sut.trash(projects[1].id, new Date(Date.now() + 60_000));
+
+      for (const [state, count] of [
+        ['active', 3],
+        ['archived', 1],
+        ['trashed', 2],
+      ] as const) {
+        const list = await sut.listVisible(owner.id, { take: 1, skip: 0, state });
+        expect(list.total, state).toBe(count);
+        expect(list.items).toHaveLength(1);
+      }
+    });
+
     it('unlinks the space when it is deleted and takes the project with a deleted owner', async () => {
       const { ctx, sut } = setup();
       const { user: owner } = await ctx.newUser();

@@ -104,7 +104,7 @@
 
   // A new batch opens the panel expanded, whatever the last one was left as.
   $effect(() => {
-    if ($isUploading) {
+    if (active) {
       minimized = false;
     }
   });
@@ -420,7 +420,7 @@
             <li class="fl-row" data-status={statusAttribute(item)}>
               <span class="fl-thumb">
                 {#if item.file.type.startsWith('image/')}
-                  <img use:thumbnail={item.file} alt="" />
+                  <img use:thumbnail={item.file} alt="" loading="lazy" />
                 {:else}
                   <Icon
                     icon={item.file.type.startsWith('video/') ? mdiVideoOutline : mdiImageOutline}

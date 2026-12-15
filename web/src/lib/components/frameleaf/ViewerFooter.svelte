@@ -242,7 +242,6 @@
     padding: var(--fl-space-2) max(var(--fl-space-5), env(safe-area-inset-right))
       max(var(--fl-space-2), env(safe-area-inset-bottom)) max(var(--fl-space-5), env(safe-area-inset-left));
     overflow-x: auto;
-    border-top: 1px solid var(--fl-viewer-border);
     color: var(--fl-viewer-text);
   }
 
@@ -251,6 +250,8 @@
     position: absolute;
     inset: 0;
     z-index: -1;
+    /* On the frost, not a border outside it, where the photo would show through (FL-2129). */
+    box-shadow: inset 0 1px var(--fl-viewer-border);
     background: color-mix(in srgb, var(--fl-viewer-panel) 60%, transparent);
     backdrop-filter: var(--fl-material-blur);
   }

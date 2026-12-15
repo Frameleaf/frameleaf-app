@@ -488,6 +488,21 @@ describe('Studio route, engine absent', () => {
     await waitFor(() => expect(screen.queryByTestId('studio-restore-panel')).not.toBeInTheDocument());
   });
 
+  it('tells the editor while the Restore panel is open, and closes it when another tab is chosen (FL-2118)', async () => {
+    const engine = stubEngine();
+    const props = { ...baseProps(), onUseRestoration: vi.fn(), loadEngine: engine.load };
+    const { rerender } = render(StudioHost, props);
+    await waitFor(() => expect(engine.module.mount).toHaveBeenCalledTimes(1));
+
+    await rerender({ ...props, restoreRequest: { assetId: null, focus: 'restore' as const, nonce: 1 } });
+    await waitFor(() => expect(engine.update).toHaveBeenLastCalledWith(expect.objectContaining({ restoreOpen: true })));
+
+    const services = vi.mocked(engine.module.mount).mock.calls[0][2];
+    services.closeRestore!();
+    await waitFor(() => expect(screen.queryByTestId('studio-restore-panel')).not.toBeInTheDocument());
+    expect(engine.update).toHaveBeenLastCalledWith(expect.objectContaining({ restoreOpen: false }));
+  });
+
   it('opens the Restore tab when a command sends a Frameleaf Cloud job there to confirm (FL-162)', () => {
     render(StudioHost, {
       ...baseProps(),
@@ -582,6 +597,7 @@ describe('Studio route, engine present', () => {
       'projectImports',
       // FL-42: what qualified render workers verified, for the export sheet (no credentials).
       'renderEvidence',
+      'restoreOpen',
       // FL-1545: a playhead jump asked for from an import note, as an exact frame; never a credential.
       'seekRequest',
       // FL-96: whether the host shows the server preview itself; a boolean, never the stream.
@@ -605,6 +621,7 @@ describe('Studio route, engine present', () => {
       expect(url.pathname).toMatch(/\/studio\/projects\/[\w-]+\/imports\/[\da-f-]+\/file$/);
     }
     expect(Object.keys(passedServices).sort()).toEqual([
+      'closeRestore',
       'navigate',
       'notify',
       'reloadProject',

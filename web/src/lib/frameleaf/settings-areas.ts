@@ -24,8 +24,6 @@ export type SettingsHostSection = {
   load?: () => Promise<{ default: Component }>;
   /** True for server settings, which only administrators see. */
   admin?: boolean;
-  /** Other words the Command Center search finds the section by, such as a setting it holds (FL-168). */
-  keywords?: readonly string[];
 };
 
 export type SettingsAreaId =
@@ -484,8 +482,11 @@ export const presentedArea = (area: SettingsAreaId, section?: string | null): Se
 
 /** The area a server section is shown in (its address may name another; see `BACKUP_PAGES`). */
 export const presentedAreaForSection = (sectionKey: string): SettingsAreaId | undefined => {
-  const area = SETTINGS_AREAS.find((item) => item.sections.includes(sectionKey))?.id;
-  return area ? presentedArea(area, sectionKey) : undefined;
+  // Some server settings sit on a page every account has (People & sharing, Things to fix).
+  const area =
+    SETTINGS_AREAS.find((item) => item.sections.includes(sectionKey)) ??
+    SETTINGS_AREAS.find((item) => item.personal?.includes(sectionKey));
+  return area ? presentedArea(area.id, sectionKey) : undefined;
 };
 
 /**
@@ -689,24 +690,6 @@ export const resolveSettingsSection = (
     }
   }
   return DIRECT_SECTION[area];
-};
-
-export type SearchableSection = { key: string; title: string; subtitle?: string; keywords?: readonly string[] };
-
-export const normalizeSettingsQuery = (query: string | null | undefined) => (query ?? '').trim().toLowerCase();
-
-/** Sections whose title, help or keywords mention the query, in their area order. Empty query matches nothing. */
-export const searchSettingsSections = <T extends SearchableSection>(sections: readonly T[], query: string): T[] => {
-  const needle = normalizeSettingsQuery(query);
-  if (!needle) {
-    return [];
-  }
-  return sections.filter(
-    (section) =>
-      section.title.toLowerCase().includes(needle) ||
-      (section.subtitle ?? '').toLowerCase().includes(needle) ||
-      (section.keywords ?? []).some((keyword) => keyword.toLowerCase().includes(needle)),
-  );
 };
 
 /** Sections of one area that the caller offers, in the area's display order; unknown keys are ignored. */

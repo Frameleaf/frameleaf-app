@@ -242,6 +242,18 @@ describe(AlbumCleanupReview.name, () => {
     render(AlbumCleanupReview);
     await screen.findByText('frameleaf_album_cleanup_intro');
     await fireEvent.click(screen.getByRole('tab', { name: /frameleaf_album_cleanup_tab_days/ }));
-    expect(screen.getByText('frameleaf_album_cleanup_no_trips')).toBeInTheDocument();
+    expect(screen.getByText('frameleaf_album_cleanup_nothing_to_tidy')).toBeInTheDocument();
+  });
+
+  it('says there is nothing to tidy, and offers no Apply, when nothing would change (FL-2130)', async () => {
+    sdkMock.getAlbumCleanupSnapshot.mockResolvedValue(snapshot({ albums: [fact('a', 'Rome')], sameName: [] }));
+    render(AlbumCleanupReview);
+
+    expect(await screen.findByText('frameleaf_album_cleanup_nothing_to_tidy')).toBeInTheDocument();
+    expect(screen.getByText('frameleaf_album_cleanup_nothing_to_apply')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'frameleaf_album_cleanup_apply' })).toBeDisabled();
+
+    await fireEvent.input(screen.getByRole('searchbox'), { target: { value: 'zzz' } });
+    expect(screen.getByText('frameleaf_album_cleanup_no_groups')).toBeInTheDocument();
   });
 });

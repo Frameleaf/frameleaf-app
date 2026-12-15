@@ -24,7 +24,7 @@ import {
   QueueName,
   SystemMetadataKey,
 } from 'src/enum.js';
-import { deferJobAdoption, queueExecution } from 'src/queue/context.js';
+import { deferJobAdoption, jobFailed, queueExecution } from 'src/queue/context.js';
 import { deferJobUntilDependency } from 'src/queue/dependency.js';
 import { publicationTransaction } from 'src/queue/transaction.js';
 import { lockDuplicateOwner } from 'src/repositories/duplicate.repository.js';
@@ -701,7 +701,7 @@ export class DuplicateService extends BaseService {
 
         if (!asset.embedding) {
           this.logger.debug(`Asset ${id} is missing embedding`);
-          return JobStatus.Failed;
+          return jobFailed('This photo has not been prepared for search yet, so it cannot be compared');
         }
 
         let duplicateAssets = await this.duplicateRepository.search({

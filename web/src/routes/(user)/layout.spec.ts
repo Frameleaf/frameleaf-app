@@ -1,4 +1,4 @@
-import { isInaccessibleAssetError, libraryUrlWithoutAsset } from '$lib/utils/navigation';
+import { isInaccessibleAssetError, libraryUrlWithoutAsset, missingItemNotice } from '$lib/utils/navigation';
 import { load } from './+layout';
 
 const state = vi.hoisted(() => ({ getAsset: vi.fn() }));
@@ -35,6 +35,7 @@ describe('(user) layout load', () => {
 
   beforeEach(() => {
     state.getAsset.mockReset();
+    missingItemNotice.due = false;
   });
 
   it('opens the library without an asset that was deleted or revoked', async () => {
@@ -43,6 +44,8 @@ describe('(user) layout load', () => {
       status: 307,
       location: '/photos?fl=x',
     });
+    // FL-2129: the layout then says why the photo did not open
+    expect(missingItemNotice.due).toBe(true);
   });
 
   it('opens the album without an item the account can no longer read', async () => {
@@ -66,6 +69,7 @@ describe('(user) layout load', () => {
     await expect(run('/photos/broken', { assetId: 'broken' }, '/(user)/photos/[[assetId=id]]')).rejects.toBeInstanceOf(
       HttpError,
     );
+    expect(missingItemNotice.due).toBe(false);
   });
 
   it('returns a readable asset as before', async () => {

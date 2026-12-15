@@ -67,7 +67,7 @@ StudioInquiryEmail.PreviewProps = {
   date: '2027-06-12',
   type: 'Family',
   message: 'A family session in Banff next June?',
-  link: 'https://photos.example.com/photography?section=website',
+  link: 'https://photos.example.com/photography?section=inquiries',
 } as StudioInquiryEmailProps;
 
 export default StudioInquiryEmail;

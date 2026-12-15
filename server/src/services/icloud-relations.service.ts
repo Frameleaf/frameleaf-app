@@ -1,11 +1,13 @@
 import { Injectable, Optional } from '@nestjs/common';
 import { OnEvent, OnJob } from 'src/decorators.js';
 import { FrameleafWorker, JobName, JobStatus, QueueName } from 'src/enum.js';
-import { queueExecution } from 'src/queue/context.js';
+import { jobFailed, queueExecution } from 'src/queue/context.js';
 import { CronRepository } from 'src/repositories/cron.repository.js';
 import { EventRepository } from 'src/repositories/event.repository.js';
 import { ICloudRelationsRepository } from 'src/repositories/icloud-relations.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
+
+const MORE_LEFT = 'More iCloud changes were waiting than one pass handles; the next pass goes on';
 
 @Injectable()
 export class ICloudRelationsService {
@@ -68,13 +70,13 @@ export class ICloudRelationsService {
             ))
           )
             return JobStatus.Success;
-        return JobStatus.Failed;
+        return jobFailed(MORE_LEFT);
       }
     }
     const target = queueExecution.getStore() ? await this.repository.resolveLocalTarget() : data;
     for (let count = 0; count < 25; count++)
       if (await this.reconcile(target.id, target.ownerId)) return JobStatus.Success;
-    return JobStatus.Failed;
+    return jobFailed(MORE_LEFT);
   }
 
   async reconcile(connectionId: string, ownerId: string): Promise<boolean> {

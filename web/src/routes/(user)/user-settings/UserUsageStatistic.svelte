@@ -28,6 +28,7 @@
     getAlbumStatistics,
     getAssetStatistics,
     getMyCalendarHeatmap,
+    getTrashSummary,
     type AlbumStatisticsResponseDto,
     type AssetStatsResponseDto,
     type CalendarHeatmapResponseDto,
@@ -40,7 +41,7 @@
     timeline: AssetStatsResponseDto;
     favorites: AssetStatsResponseDto;
     archive: AssetStatsResponseDto;
-    trash: AssetStatsResponseDto;
+    trash: number;
     albums: AlbumStatisticsResponseDto;
   };
   let usage = $state<Usage | null>(null);
@@ -53,10 +54,11 @@
         getAssetStatistics({ visibility: AssetVisibility.Timeline }),
         getAssetStatistics({ isFavorite: true }),
         getAssetStatistics({ visibility: AssetVisibility.Archive }),
-        getAssetStatistics({ isTrashed: true }),
+        // FL-2125: the same count the Trash page shows, saved links from Boards included
+        getTrashSummary(),
         getAlbumStatistics(),
       ]);
-      usage = { timeline, favorites, archive, trash, albums };
+      usage = { timeline, favorites, archive, trash: trash.count + (trash.bookmarks?.count ?? 0), albums };
     } catch {
       failed = true;
     }
@@ -145,7 +147,7 @@
           rows={[
             { label: $t('favorites'), value: count(usage.favorites.total) },
             { label: $t('frameleaf_prefs_numbers_archived'), value: count(usage.archive.total) },
-            { label: $t('frameleaf_prefs_numbers_trash'), value: count(usage.trash.total) },
+            { label: $t('frameleaf_prefs_numbers_trash'), value: count(usage.trash) },
             {
               label: $t('albums'),
               value: count(usage.albums.owned),

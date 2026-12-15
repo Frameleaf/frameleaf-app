@@ -87,6 +87,7 @@ export const newJobRepositoryMock = (): Mocked<RepositoryInterface<JobRepository
     cancelAssetJobs: vitest.fn(),
     getStoppedClaims: vitest.fn().mockResolvedValue(new Set()),
     retryFailed: vitest.fn(),
+    clearRepeatedFailures: vitest.fn().mockResolvedValue(0),
     startNow: vitest.fn(),
     findOpenJob: vitest.fn(),
     retryImportedWork: vitest.fn(),

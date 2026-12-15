@@ -31,7 +31,7 @@ export class PhotographyWorkspaceSaveDto extends createZodDto(
   z.strictObject({
     expectedRevision: z.uuid().nullable(),
     shoots: z
-      .array(ShootSchema)
+      .array(ShootSchema.extend({ stage: z.enum(SHOOT_STAGES).optional() }))
       .max(200)
       .refine((shoots) => new Set(shoots.map(({ id }) => id)).size === shoots.length, 'Duplicate shoot IDs'),
   }),

@@ -386,7 +386,7 @@
     </IconButton>
     <div class="titles">
       <input
-        class="name"
+        class="name fl-large-input"
         aria-label={$t('automation_name')}
         placeholder={$t('automation_new')}
         maxlength={300}

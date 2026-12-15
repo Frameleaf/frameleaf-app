@@ -132,7 +132,10 @@ const request = async <T>(path: string, method = 'GET', body?: unknown): Promise
   return response.status === 204 ? (undefined as T) : response.json();
 };
 export const loadWorkspace = () => request<Workspace>('');
-export const saveWorkspace = (workspace: Workspace) =>
+/** A shoot without a `stage` keeps the one it has. */
+export const saveWorkspace = (
+  workspace: Omit<Workspace, 'shoots'> & { shoots: (Omit<Shoot, 'stage'> & { stage?: Shoot['stage'] })[] },
+) =>
   request<Workspace>('', 'PUT', {
     expectedRevision: workspace.revision,
     shoots: workspace.shoots.map(

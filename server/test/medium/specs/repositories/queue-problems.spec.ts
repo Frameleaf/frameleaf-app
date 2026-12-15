@@ -1,5 +1,6 @@
 import { Kysely, sql } from 'kysely';
 import { randomUUID } from 'node:crypto';
+import type { QueueClaim, QueueExecution } from 'src/queue/types.js';
 import {
   AssetType,
   AssetVisibility,
@@ -9,6 +10,7 @@ import {
   MediaHealthStatus,
   QueueName,
 } from 'src/enum.js';
+import { queueExecution } from 'src/queue/context.js';
 import {
   listQueueProblems,
   queueHolds,
@@ -182,7 +184,19 @@ describe('listQueueProblems', () => {
 
   it('counts with the same rule the code names causes with', async () => {
     const inputs: QueueProblemInput[] = [];
-    for (const error of [ML, DEADLINE, "EACCES: permission denied, mkdir '/a'", 'premature end', 'ENOENT', 'x', null]) {
+    for (const error of [
+      ML,
+      DEADLINE,
+      "EACCES: permission denied, mkdir '/a'",
+      'premature end',
+      'ENOENT',
+      'Executor stop could not be confirmed',
+      'connect ECONNREFUSED 10.0.0.2:443',
+      'Producer lost its claim',
+      'the database system is shutting down',
+      'x',
+      null,
+    ]) {
       for (const asset of [true, false]) {
         for (const deadline of [true, false]) {
           for (const finding of [null, 'missing', 'corrupt'] as const) {
@@ -382,6 +396,118 @@ describe('progress', () => {
       'none',
       'tooLong',
     ]);
+  });
+});
+
+/** FL-2109: work a timer queues again and again only needs attention while it keeps failing. */
+describe('repeating work that failed', () => {
+  const queue = QueueName.BackgroundTask;
+  let store: SqlQueueStore;
+  let worker: string;
+  beforeEach(async () => {
+    store = new SqlQueueStore(database);
+    worker = randomUUID();
+    await store.initialize([queue], worker);
+  });
+
+  const failures = async () => (await store.attentionCounts()).get(queue)?.failed ?? 0;
+  const start = async (name: string, data: Record<string, unknown> = {}) => {
+    await store.enqueue([
+      {
+        queue,
+        name,
+        data,
+        safeToRetry: false,
+        sensitive: false,
+        deadlineMs: 60_000,
+      },
+    ]);
+    const [claim] = await store.claim(queue, worker);
+    return claim;
+  };
+  const succeed = (claim: QueueClaim, skipped = false) =>
+    queueExecution.run({ skipped } as QueueExecution, () => store.complete(claim, []));
+  const states = async () => {
+    const { rows } = await sql<{ state: string }>`select state from job order by "createdAt"`.execute(db);
+    return rows.map(({ state }) => state);
+  };
+
+  it('a check-in that fails once and then succeeds leaves nothing to look at', async () => {
+    await store.fail(await start(JobName.FrameleafHeartbeat), 'connect ECONNREFUSED');
+    expect(await failures()).toBe(1);
+
+    await succeed(await start(JobName.FrameleafHeartbeat));
+    expect(await failures()).toBe(0);
+    expect(await states()).toEqual(['cancelled', 'completed']);
+    expect(await listQueueProblems(database, {})).toEqual([]);
+  });
+
+  it('also clears one whose worker was lost, which nothing else ever removes', async () => {
+    await job(queue, JobName.CloudMlLibraryBatch, null, 'Executor stop could not be confirmed', {
+      state: 'needs_attention',
+    });
+    expect(await failures()).toBe(1);
+    await succeed(await start(JobName.CloudMlLibraryBatch));
+    expect(await failures()).toBe(0);
+  });
+
+  it('keeps the failure while the check-in only skips its turn', async () => {
+    await store.fail(await start(JobName.FrameleafHeartbeat), 'connect ECONNREFUSED');
+    await succeed(await start(JobName.FrameleafHeartbeat), true);
+    expect(await failures()).toBe(1);
+  });
+
+  it('leaves other work, other options and work about one thing alone', async () => {
+    const person = { id: randomUUID() };
+    await store.fail(await start(JobName.VersionCheck), 'boom');
+    await store.fail(await start(JobName.PersonCleanup, { force: true }), 'boom');
+    await store.fail(await start(JobName.PersonGenerateThumbnail, person), 'boom');
+    expect(await failures()).toBe(3);
+
+    await succeed(await start(JobName.PersonCleanup));
+    await succeed(await start(JobName.PersonGenerateThumbnail, person));
+    expect(await failures()).toBe(3);
+  });
+
+  it('does not mind who asked, or an option that is off', async () => {
+    await store.fail(await start(JobName.VersionCheck, { force: true }), 'boom');
+    await store.fail(await start(JobName.OvernightSequence, { manual: true }), 'boom');
+    await store.fail(await start(JobName.PersonCleanup, { force: false }), 'boom');
+    expect(await failures()).toBe(3);
+
+    await succeed(await start(JobName.VersionCheck));
+    await succeed(await start(JobName.OvernightSequence));
+    await succeed(await start(JobName.PersonCleanup));
+    expect(await failures()).toBe(0);
+  });
+
+  it('clears work that is queued for the same target again, for that target only', async () => {
+    const [first, second] = [{ id: randomUUID() }, { id: randomUUID() }];
+    await store.fail(await start(JobName.ICloudSync, first), 'boom');
+    await store.fail(await start(JobName.ICloudSync, second), 'boom');
+    await succeed(await start(JobName.ICloudSync, first));
+    expect(await failures()).toBe(1);
+
+    const owner = { userId: randomUUID() };
+    await store.fail(await start(JobName.AutoStack, owner), 'boom');
+    expect(await failures()).toBe(2);
+    await succeed(await start(JobName.AutoStack, owner));
+    expect(await failures()).toBe(1);
+  });
+
+  it('clears a removal somebody asked for once the nightly one removes the same account', async () => {
+    const [first, second] = [randomUUID(), randomUUID()];
+    await store.fail(await start(JobName.UserDelete, { id: first, force: true }), 'boom');
+    await store.fail(await start(JobName.UserDelete, { id: second, force: true }), 'boom');
+    await succeed(await start(JobName.UserDelete, { id: first }));
+    expect(await failures()).toBe(1);
+  });
+
+  it('clears every failure of work that no longer runs here', async () => {
+    await store.fail(await start(JobName.FrameleafHeartbeat), 'connect ECONNREFUSED');
+    await store.fail(await start(JobName.VersionCheck), 'boom');
+    expect(await store.clearRepeatedFailures(queue, JobName.FrameleafHeartbeat)).toBe(1);
+    expect(await failures()).toBe(1);
   });
 });
 

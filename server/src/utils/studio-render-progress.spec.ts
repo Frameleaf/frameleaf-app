@@ -94,8 +94,33 @@ describe('Studio measured render progress', () => {
     ['bundled_lottie_dependencies', 'Embed them in the animation'],
   ])('gives the producer-specific remedy for %s', (code, remedy) => {
     expect(studioExportFailure(code)).toContain(remedy);
-    expect(studioExportFailure(code)).not.toContain('worker connection');
+    expect(studioExportFailure(code)).not.toContain('render worker stopped');
   });
+  it.each([
+    ['bundled_invalid_graph', 'project could not be read'],
+    ['bundled_input_changed', 'sources are still available'],
+    ['manifest_incomplete', 'sources are still available'],
+    ['bundled_storage_full', 'available storage'],
+    ['output_bytes_exceeded', 'available storage'],
+    ['bundled_unsupported_format', 'Choose another format'],
+    ['bundled_unsupported_item', 'Remove that clip'],
+    ['bundled_unsupported_resource', 'cannot read'],
+    ['bundled_hdr_needs_gpu', 'needs a graphics card'],
+    ['bundled_font_missing', 'font'],
+    ['bundled_font_refused', 'font'],
+    ['codec_unsupported', 'Choose another format'],
+    ['studio_export_publish_failed', 'could not be saved'],
+    ['bundled_render_failed', 'the server log says why'],
+    ['anything_else', 'the server log says why'],
+    [null, 'the server log says why'],
+  ])('says what went wrong for %s without blaming the worker (FL-2117)', (code, reason) => {
+    expect(studioExportFailure(code)).toContain(reason);
+    expect(studioExportFailure(code)).not.toContain('stopped or cannot be reached');
+  });
+  it.each(['bundled_worker_stopped', 'lease_expired', 'worker_lost', 'device_lost', 'destination_unavailable'])(
+    'names the render worker for %s (FL-2117)',
+    (code) => expect(studioExportFailure(code)).toContain('render worker stopped or cannot be reached'),
+  );
   it('starts a new cursor when preparation work becomes measured render frames', () => {
     const preparing = advance(null, 1, { stage: 'preparing' }, 100, 100, 1000);
     const rendering = advance(preparing, 1, report, 0, 9000, 2000);

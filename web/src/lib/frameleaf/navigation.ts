@@ -106,14 +106,6 @@ const SETTINGS_ROOTS = ['/admin', '/user-settings'];
 export const isSettingsRoute = (pathname: string): boolean => SETTINGS_ROOTS.some((root) => isWithin(pathname, root));
 
 /**
- * Index pages the prototype's own "collections" screen (`setScreen("collections")` in App.jsx):
- * browsing every album or every shared space. The switcher leaves Library uncurrent there.
- * Opening one specific album or space (`navigateCollection` in App.jsx) lands back on the
- * library screen, so only the index itself — not its children — is excluded.
- */
-const LIBRARY_INDEX_ROOTS = new Set([pathOf(Route.albums()), pathOf(Route.sharing())]);
-
-/**
  * Roots that are the prototype's "library" screen: every named collection reached through
  * `navigate()`/`navigateCollection()`/`exploreQuery()` in App.jsx (Library, Favorites, Recently
  * added, Best Photos, Archive, Locked, Pets, Documents, an individual album or shared space), plus the
@@ -142,22 +134,32 @@ const LIBRARY_ROOTS = [
 ].map((route) => pathOf(route));
 
 /**
- * `people` is the prototype's "people" screen, in the Library-highlight set — but only its list.
- * Opening one person (`openPerson` in App.jsx) switches to a separate "person" screen that the
- * switcher leaves uncurrent, unlike every other library child route above.
+ * The other pages the Library rail opens, with their child pages (a person, a memory, a lane of Tidy).
+ * FL-2129: someone on one of them is still in Library, so the switcher says so.
  */
-const PEOPLE_ROOT = pathOf(Route.people());
+const RAIL_PAGE_ROOTS = [
+  Route.people(),
+  Route.places(),
+  Route.map(),
+  Route.memories(),
+  Route.tidy(),
+  Route.create(),
+  Route.prints(),
+  Route.wildlife(),
+  Route.tags(),
+  Route.folders(),
+  Route.sharedLinks(),
+  Route.automations(),
+].map((route) => pathOf(route));
+
+const isLibraryPage = (pathname: string) => LIBRARY_ROOTS.some((root) => isWithin(pathname, root));
 
 /**
  * Which workspace the current page belongs to, for the switcher's current state.
  *
- * Studio covers the project library and the editor (`/studio`, `/studio/projects`); Activity
- * covers its own page. Settings and administration belong to none. Library is current on its own
- * screens and "people"/"explore", exactly as the prototype's `.primary-nav` decides it in
- * App.jsx (`screen === value || (value === "library" && ["people", "explore"].includes(screen))`).
- * Every other screen the prototype has — Places, Map, Memories, Tags, Folders, the all-albums and
- * all-spaces indexes, a person's own page, a partner's library, Buy, Automations, Trash, Utilities —
- * leaves the switcher without a current item there too, even though the rail still navigates them.
+ * Studio covers the project library and the editor (`/studio`, `/studio/projects`); Activity covers
+ * its own page; Library covers every page its rail opens. In Boards (`proContext`) the library's own
+ * pages belong to Boards. Settings, administration and Buy belong to none.
  */
 export const currentPrimaryDestination = (pathname: string, proContext = false): PrimaryDestinationId | null => {
   if (isWithin(pathname, '/pro')) {
@@ -176,19 +178,10 @@ export const currentPrimaryDestination = (pathname: string, proContext = false):
   if (isSettingsRoute(pathname)) {
     return null;
   }
-  if (pathname === PEOPLE_ROOT) {
-    return 'library';
+  if (isLibraryPage(pathname)) {
+    return proContext ? 'pro' : 'library';
   }
-  if (proContext && (LIBRARY_INDEX_ROOTS.has(pathname) || LIBRARY_ROOTS.some((root) => isWithin(pathname, root)))) {
-    return 'pro';
-  }
-  if (LIBRARY_INDEX_ROOTS.has(pathname)) {
-    return null;
-  }
-  if (LIBRARY_ROOTS.some((root) => isWithin(pathname, root))) {
-    return 'library';
-  }
-  return null;
+  return RAIL_PAGE_ROOTS.some((root) => isWithin(pathname, root)) ? 'library' : null;
 };
 
 /**
@@ -609,12 +602,8 @@ export const currentTab = (pathname: string): TabBarId | null => {
   if (isWithin(pathname, pathOf(Route.search()))) {
     return 'search';
   }
-  if (
-    isWithin(pathname, pathOf(Route.explore())) ||
-    isWithin(pathname, PEOPLE_ROOT) ||
-    isWithin(pathname, pathOf(Route.pets()))
-  ) {
+  if (isWithin(pathname, pathOf(Route.explore())) || isWithin(pathname, pathOf(Route.pets()))) {
     return null;
   }
-  return currentPrimaryDestination(pathname) === 'library' ? 'library' : null;
+  return isLibraryPage(pathname) ? 'library' : null;
 };

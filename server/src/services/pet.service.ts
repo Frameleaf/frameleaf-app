@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
+import { OnEvent } from 'src/decorators.js';
 import {
   PetAssetObservationSearchDto,
   PetCandidateListResponseDto,
@@ -20,9 +21,16 @@ import {
   mapPetObservation,
   mapPetRecognitionStatus,
 } from 'src/dtos/pet.dto.js';
-import { JobName, Permission, PetObservationSource, PetObservationState } from 'src/enum.js';
+import {
+  AssetStatus,
+  FrameleafWorker,
+  JobName,
+  Permission,
+  PetObservationSource,
+  PetObservationState,
+} from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
-import { EventRepository } from 'src/repositories/event.repository.js';
+import { type ArgOf, EventRepository } from 'src/repositories/event.repository.js';
 import { JobRepository } from 'src/repositories/job.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { PetRepository } from 'src/repositories/pet.repository.js';
@@ -31,6 +39,7 @@ import { requireAccess } from 'src/utils/access.js';
 import { asDateString } from 'src/utils/date.js';
 import { getHiddenContentQueryOptions, isSuppressedWhileLocked } from 'src/utils/hidden-content.js';
 import { getLockedVisibilityOptions } from 'src/utils/locked-visibility.js';
+import { handlePromiseError } from 'src/utils/misc.js';
 import { filterReviewedCandidates, normalizePetName, placesAnimal, sortCandidatesForReview } from 'src/utils/pets.js';
 
 @Injectable()
@@ -44,6 +53,52 @@ export class PetService {
     private eventRepository: EventRepository,
   ) {
     this.logger.setContext(PetService.name);
+  }
+
+  /**
+   * FL-2127: a pet's cover leaves a photo that went to the Trash, or was deleted at once, as an album's
+   * does (FL-1791). Not awaited: the trash that announced it never waits for, or fails on, a cover.
+   */
+  @OnEvent({ name: 'AssetTrash' })
+  onAssetTrash({ assetId }: ArgOf<'AssetTrash'>) {
+    handlePromiseError(this.petRepository.releaseTrashedCovers([assetId]), this.logger);
+  }
+
+  @OnEvent({ name: 'AssetTrashAll' })
+  onAssetTrashAll({ assetIds }: ArgOf<'AssetTrashAll'>) {
+    handlePromiseError(this.petRepository.releaseTrashedCovers(assetIds), this.logger);
+  }
+
+  @OnEvent({ name: 'AssetDeleteAll' })
+  onAssetDeleteAll({ assetIds }: ArgOf<'AssetDeleteAll'>) {
+    handlePromiseError(this.petRepository.releaseTrashedCovers(assetIds), this.logger);
+  }
+
+  @OnEvent({ name: 'AssetRestoreAll' })
+  onAssetRestoreAll({ assetIds }: ArgOf<'AssetRestoreAll'>) {
+    handlePromiseError(this.petRepository.fillCovers(assetIds), this.logger);
+  }
+
+  /** Photos edited in iCloud go to the Trash, and come back, in their own ordered stream. */
+  @OnEvent({ name: 'AssetLocalEffects' })
+  onAssetLocalEffects({ assets, origin }: ArgOf<'AssetLocalEffects'>) {
+    const withStatus = (status: AssetStatus) =>
+      assets.filter((asset) => asset.status === status).map(({ assetId }) => assetId);
+    const trashed = withStatus(AssetStatus.Trashed);
+    if (trashed.length > 0) {
+      handlePromiseError(this.petRepository.releaseTrashedCovers(trashed), this.logger);
+    }
+    // a new stack or edit lists active photos too, and brings nothing back
+    const active = origin.kind === 'restore' ? withStatus(AssetStatus.Active) : [];
+    if (active.length > 0) {
+      handlePromiseError(this.petRepository.fillCovers(active), this.logger);
+    }
+  }
+
+  /** Covers left on a trashed photo before this was kept right, or by a repair that failed. */
+  @OnEvent({ name: 'AppBootstrap', workers: [FrameleafWorker.Microservices] })
+  onBootstrapCoverRepair() {
+    handlePromiseError(this.petRepository.releaseTrashedCovers(), this.logger);
   }
 
   // ------------------------------------------------------------------------- identity

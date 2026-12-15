@@ -27,14 +27,19 @@
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
   import { backupWhen } from '$lib/frameleaf/backup-overview';
   import { wrongDatesCount } from '$lib/frameleaf/date-doctor';
+  import { reviewGroupCount } from '$lib/frameleaf/duplicate-group-count';
   import { processingFailureCounts } from '$lib/frameleaf/processing-failures';
   import { fileProblemCounts } from '$lib/frameleaf/library-care';
+  import { isFeatureOff, jobQueue } from '$lib/frameleaf/job-queues';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
+  import { queueFacts, queueLeft, workStatus } from '$lib/frameleaf/work-status';
+  import { FEATURE_WORK } from '$lib/components/frameleaf/settings/intelligence/presets';
   import { formatBytes } from '$lib/frameleaf/format-bytes';
   import { getSystemConfigDraft } from '$lib/frameleaf/system-config-draft.svelte';
   import { unusedFilesAccess } from '$lib/frameleaf/unused-files.svelte';
   import { utilitiesUrl } from '$lib/frameleaf/utilities';
   import { authManager } from '$lib/managers/auth-manager.svelte';
+  import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { Route } from '$lib/route';
   import { locale } from '$lib/stores/preferences.store';
   import { handleError } from '$lib/utils/handle-error';
@@ -48,6 +53,7 @@
     undoLatestAlbumChangeRun,
     getAnalyticsReport,
     getAssetStatistics,
+    getDuplicateReviewSummary,
     getIdenticalFilesStatus,
     getIntegrityCheckRuns,
     getIntegrityOverview,
@@ -56,10 +62,12 @@
     getTidyUp,
     getUtilitiesSummary,
     getQueue,
+    getQueues,
     getServerStatistics,
     getSummary,
     ManualJobName,
     QueueName,
+    type QueueResponseDto,
     updateQueue,
     type AlbumChangeRunResponseDto,
     type AlbumCleanupStatusResponseDto,
@@ -101,6 +109,7 @@
   const isAdmin = $derived(authManager.user.isAdmin);
 
   let summary = $state<MediaHealthSummaryResponseDto>();
+  let reviewGroups = $state<number>();
   let integrity = $state<IntegrityOverviewResponseDto>();
   let runs = $state<IntegrityCheckRunsResponseDto>();
   let total = $state<number>();
@@ -184,6 +193,16 @@
   };
 
   $effect(() => {
+    void (async () => {
+      try {
+        reviewGroups = reviewGroupCount(await getDuplicateReviewSummary());
+      } catch {
+        // the row says nothing about look-alikes
+      }
+    })();
+  });
+
+  $effect(() => {
     const admin = isAdmin;
     let current = true;
     loaded = false;
@@ -198,7 +217,8 @@
         : getAssetStatistics({})
             .then((stats) => stats.total)
             .catch(() => undefined),
-    ]).then(([care, reports, checks, count]) => {
+      admin ? getQueues().catch(() => undefined) : Promise.resolve(undefined),
+    ]).then(([care, reports, checks, count, work]) => {
       if (!current) {
         return;
       }
@@ -206,6 +226,7 @@
       integrity = reports;
       runs = checks;
       total = count;
+      queueList = work;
       loaded = true;
     });
     return () => {
@@ -307,7 +328,35 @@
       careAttention.set(attention);
     }
   });
-  const lookAlikes = $derived(queues?.duplicates ?? 0);
+  /** FL-2130: the groups the review lists; the care summary also counts photos already stacked. */
+  const lookAlikes = $derived(
+    reviewGroups === undefined
+      ? undefined
+      : reviewGroups > 0
+        ? $t('frameleaf_carehome_row_dupes_groups', { values: { count: reviewGroups } })
+        : $t('frameleaf_carehome_row_dupes_none'),
+  );
+  /** "Stored once" only after a finished check; a member can't read the check, so their row is about look-alikes. */
+  const duplicatesRow = $derived.by((): { tone: KitTone; status?: string; note?: string } => {
+    if (!isAdmin || !identical) {
+      return { tone: reviewGroups === 0 ? 'good' : 'off', status: lookAlikes };
+    }
+    if (!identical.finishedAt) {
+      return {
+        tone: 'off',
+        status: $t(identical.status === 'running' ? 'frameleaf_dupes_checking_now' : 'frameleaf_dupes_not_checked'),
+        note: lookAlikes,
+      };
+    }
+    return {
+      tone: 'good',
+      status:
+        savedBytes === undefined
+          ? $t('frameleaf_carehome_row_dupes_status')
+          : $t('frameleaf_carehome_row_dupes_status_saved', { values: { size: formatBytes(savedBytes, $locale) } }),
+      note: lookAlikes,
+    };
+  });
   const waiting = $derived(queues?.enrichmentPending ?? 0);
 
   /** When the files were last checked: the newest finished check this reader can see. */
@@ -396,16 +445,70 @@
    */
   const savedSettings = getSystemConfigDraft();
   const readingOff = $derived(savedSettings?.baseline?.machineLearning?.enabled === false);
+  /** FL-2108: the recognition tasks' own queues, as Search & intelligence counts them; `waiting` is only photo details. */
+  let queueList = $state<QueueResponseDto[]>();
+  const recognition = $derived.by(() => {
+    let flags: typeof featureFlagsManager.value | undefined;
+    try {
+      flags = featureFlagsManager.value;
+    } catch {
+      // not read yet: nothing is called off
+    }
+    const names = [
+      ...Object.values(FEATURE_WORK).flat(),
+      QueueName.MetadataExtraction,
+      QueueName.DuplicateDetection,
+      QueueName.VideoDuplicateDetection,
+      QueueName.PetRecognition,
+    ].filter((name) => {
+      const queue = jobQueue(name);
+      return queue && !(flags && isFeatureOff(queue, flags));
+    });
+    return workStatus(queueFacts(queueList ?? [], names));
+  });
+  const detailsQueue = $derived(queueList?.find((queue) => queue.name === QueueName.MetadataExtraction));
+  /** Photos whose details wait for a paused task, queued or still to be picked up by the overnight schedule. */
+  const pausedReading = $derived(
+    recognition.pausedLeft + (detailsQueue?.isPaused ? Math.max(0, waiting - queueLeft(detailsQueue)) : 0),
+  );
   const readingFact = $derived.by((): { tone: KitTone; value: string; note: string } =>
     readingOff
       ? { tone: 'off', value: $t('frameleaf_attention_state_off'), note: '' }
-      : waiting > 0
+      : pausedReading > 0
         ? {
-            tone: 'good',
-            value: $t('frameleaf_carehome_reading_waiting', { values: { count: waiting } }),
-            note: $t('frameleaf_carehome_reading_waiting_note'),
+            tone: 'warn',
+            value: $t('frameleaf_bgwork_state_left', {
+              values: { state: $t('frameleaf_bgwork_state_paused'), count: pausedReading },
+            }),
+            note: '',
           }
-        : { tone: 'good', value: $t('frameleaf_carehome_reading_done'), note: $t('frameleaf_carehome_reading_none') },
+        : recognition.left > 0
+          ? {
+              tone: 'good',
+              value: $t('frameleaf_carehome_reading_waiting', { values: { count: recognition.left } }),
+              note:
+                recognition.state === 'running'
+                  ? $t('frameleaf_intel_feature_waiting_note')
+                  : $t('frameleaf_care_prog_waiting_turn'),
+            }
+          : waiting > 0
+            ? {
+                tone: 'good',
+                value: $t('frameleaf_carehome_reading_waiting', { values: { count: waiting } }),
+                // a member can't see whether that task is paused
+                note: isAdmin ? $t('frameleaf_carehome_reading_waiting_note') : '',
+              }
+            : queueList
+              ? {
+                  tone: 'good',
+                  value: $t('frameleaf_carehome_reading_done'),
+                  note: $t('frameleaf_carehome_reading_none'),
+                }
+              : {
+                  tone: 'off',
+                  value: $t(isAdmin ? 'frameleaf_computers_cover_unknown' : 'frameleaf_carehome_reading_none'),
+                  note: '',
+                },
   );
 
   /**
@@ -782,15 +885,9 @@
         icon={mdiContentCopy}
         name={$t('frameleaf_carehome_row_dupes')}
         detail={$t('frameleaf_carehome_row_dupes_detail')}
-        tone="good"
-        status={isAdmin && savedBytes !== undefined
-          ? $t('frameleaf_carehome_row_dupes_status_saved', { values: { size: formatBytes(savedBytes, $locale) } })
-          : $t('frameleaf_carehome_row_dupes_status')}
-        note={loaded
-          ? lookAlikes > 0
-            ? $t('frameleaf_carehome_row_dupes_groups', { values: { count: lookAlikes } })
-            : $t('frameleaf_carehome_row_dupes_none')
-          : undefined}
+        tone={duplicatesRow.tone}
+        status={duplicatesRow.status}
+        note={duplicatesRow.note}
       >
         {#snippet action()}
           <!-- A member has no duplicate settings: their row opens the review of their own look-alikes. -->

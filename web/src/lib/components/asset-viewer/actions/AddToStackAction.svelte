@@ -3,9 +3,9 @@
   import { AssetAction } from '$lib/constants';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { handleError } from '$lib/utils/handle-error';
-  import { openFileUploadDialog } from '$lib/utils/file-uploader';
   import { createStack, type AssetResponseDto, type StackResponseDto } from '@frameleaf/sdk';
-  import { mdiUploadMultiple } from '@mdi/js';
+  import { modalManager } from '@frameleaf/ui';
+  import { mdiImageMultipleOutline } from '@mdi/js';
   import { t } from 'svelte-i18n';
   import type { OnAction } from './action';
 
@@ -19,12 +19,15 @@
 
   let { asset, stack, onAction, text }: Props = $props();
 
-  const handleAddUploadToStack = async () => {
+  const handleAddToStack = async () => {
+    const photo = asset;
     const primaryAssetId = stack?.primaryAssetId ?? asset.id;
     const handleAction = onAction;
     const isCurrentSession = authManager.captureSession();
     try {
-      const newAssetIds = await openFileUploadDialog({ multiple: true });
+      // chosen in the library, or uploaded from there (FL-2126)
+      const { default: StackPhotoPicker } = await import('$lib/components/frameleaf/StackPhotoPicker.svelte');
+      const newAssetIds = (await modalManager.show(StackPhotoPicker, { asset: photo })) ?? [];
       if (newAssetIds.length === 0 || !isCurrentSession()) {
         return;
       }
@@ -41,4 +44,4 @@
   };
 </script>
 
-<MenuOption icon={mdiUploadMultiple} onClick={handleAddUploadToStack} text={text ?? $t('add_upload_to_stack')} />
+<MenuOption icon={mdiImageMultipleOutline} onClick={handleAddToStack} text={text ?? $t('add_upload_to_stack')} />

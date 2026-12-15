@@ -1,0 +1,887 @@
+diff --git a/src/config/editor-workspaces.ts b/src/config/editor-workspaces.ts
+index 2e1c3a0..5b8ba84 100644
+--- a/src/config/editor-workspaces.ts
++++ b/src/config/editor-workspaces.ts
+@@ -16,6 +16,7 @@ export type EditorSidebarTab =
+   | 'effects'
+   | 'transitions'
+   | 'lottie'
++  | 'captions'
+   | 'transcript'
+   | 'ai'
+ export type EditorClipInspectorTab = 'video' | 'motion' | 'audio' | 'effects'
+@@ -56,11 +57,11 @@ const EDITOR_WORKSPACE_PRESETS: Record<EditorWorkspaceId, EditorWorkspaceLayout>
+     activeTab: 'media',
+     propertiesFullColumn: false,
+   },
+-  // Captions are made and corrected in the transcript panel; their look is set in the inspector.
++  // Captions are made and listed in their own panel; their words and look are set in the inspector.
+   captions: {
+     colorScopesOpen: false,
+     clipInspectorTab: 'video',
+-    activeTab: 'transcript',
++    activeTab: 'captions',
+     propertiesFullColumn: true,
+   },
+   transcript: {
+@@ -88,7 +89,7 @@ export const EDITOR_WORKSPACE_DEFINING_PANEL: Partial<
+   >
+ > = {
+   audio: { clipInspectorTab: 'audio' },
+-  captions: { activeTab: 'transcript' },
++  captions: { activeTab: 'captions' },
+   transcript: { activeTab: 'transcript' },
+ }
+ 
+@@ -127,6 +128,7 @@ const SIDEBAR_TABS: readonly EditorSidebarTab[] = [
+   'effects',
+   'transitions',
+   'lottie',
++  'captions',
+   'transcript',
+   'ai',
+ ]
+diff --git a/src/features/editor/components/audio-meter-panel.tsx b/src/features/editor/components/audio-meter-panel.tsx
+index 880e1fb..bd00c01 100644
+--- a/src/features/editor/components/audio-meter-panel.tsx
++++ b/src/features/editor/components/audio-meter-panel.tsx
+@@ -210,7 +210,10 @@ const AudioEqPanelSurface = memo(function AudioEqPanelSurface({
+ 
+ export const AudioMeterPanel = memo(function AudioMeterPanel() {
+   const { t } = useTranslation()
+-  const [panelMode, setPanelMode] = useState<PanelMode>('meter')
++  // The Audio tab opens on every track's fader; the other tabs keep the slim meter (FL-2118).
++  const inAudio = useEditorStore((s) => s.workspace === 'audio')
++  const [panelMode, setPanelMode] = useState<PanelMode>(inAudio ? 'mixer' : 'meter')
++  useEffect(() => setPanelMode(inAudio ? 'mixer' : 'meter'), [inAudio])
+   const [eqPanelTarget, setEqPanelTarget] = useState<EqPanelTarget | null>(null)
+   const mixerFloating = useEditorStore((s) => s.mixerFloating)
+   const setMixerFloating = useEditorStore((s) => s.setMixerFloating)
+diff --git a/src/features/editor/components/captions-panel.test.tsx b/src/features/editor/components/captions-panel.test.tsx
+new file mode 100644
+index 0000000..14326f2
+--- /dev/null
++++ b/src/features/editor/components/captions-panel.test.tsx
+@@ -0,0 +1,98 @@
++import { cleanup, fireEvent, render, screen } from '@testing-library/react'
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
++import { useItemsStore } from '@/features/editor/deps/timeline-store'
++import { usePlaybackStore } from '@/shared/state/playback'
++import { useSelectionStore } from '@/shared/state/selection'
++import type { TextItem, TimelineItem, VideoItem } from '@/types/timeline'
++import { CaptionsPanel } from './captions-panel'
++
++vi.mock('@/features/editor/deps/timeline-panels', () => ({
++  importClipCaptionsAction: async () => ({
++    ClipCaptionsAction: ({ item }: { item: TimelineItem }) => (
++      <button>Captions for {item.id}</button>
++    ),
++  }),
++}))
++
++const video = (id: string, from: number): VideoItem => ({
++  id,
++  type: 'video',
++  trackId: 'video',
++  from,
++  durationInFrames: 90,
++  label: `${id}.mov`,
++  src: 'blob:video',
++  mediaId: id,
++})
++
++const caption = (id: string, from: number, text: string) =>
++  ({
++    id,
++    type: 'text',
++    textRole: 'caption',
++    trackId: 'captions',
++    from,
++    durationInFrames: 30,
++    label: text,
++    text,
++  }) as TextItem
++
++/** FL-2118: the Captions tab has its own panel, not the transcript. */
++describe('CaptionsPanel', () => {
++  beforeEach(() => {
++    useSelectionStore.getState().clearSelection()
++    useItemsStore.getState().setItems([])
++  })
++  afterEach(cleanup)
++
++  it('says what to add while nothing can be captioned', () => {
++    render(<CaptionsPanel />)
++    expect(
++      screen.getByText('Add a clip where people are talking to give it captions.'),
++    ).toBeInTheDocument()
++  })
++
++  it('offers captions for the first clip, or the selected one', async () => {
++    useItemsStore.getState().setItems([video('second', 90), video('first', 0)])
++    useSelectionStore.getState().selectItems(['second'])
++    const { unmount } = render(<CaptionsPanel />)
++    expect(await screen.findByText('Captions for second')).toBeInTheDocument()
++    expect(screen.getByText('No captions yet.')).toBeInTheDocument()
++    unmount()
++
++    useSelectionStore.getState().clearSelection()
++    render(<CaptionsPanel />)
++    expect(await screen.findByText('Captions for first')).toBeInTheDocument()
++  })
++
++  it('lists every line in time order and goes to the one chosen', () => {
++    useItemsStore
++      .getState()
++      .setItems([
++        video('clip', 0),
++        caption('late', 60, 'And then the lake.'),
++        caption('early', 0, 'Good morning.'),
++      ])
++    render(<CaptionsPanel />)
++    const lines = screen.getByRole('list', { name: 'Caption lines' })
++    expect([...lines.querySelectorAll('button')].map((line) => line.textContent)).toEqual([
++      '0:00.00Good morning.',
++      '0:02.00And then the lake.',
++    ])
++    fireEvent.click(screen.getByRole('button', { name: /And then the lake/ }))
++    expect(useSelectionStore.getState().selectedItemIds).toEqual(['late'])
++    expect(usePlaybackStore.getState().currentFrame).toBe(60)
++  })
++
++  it('keeps to the clip a chosen line was made from', async () => {
++    const line: TextItem = {
++      ...caption('line', 100, 'From the second clip.'),
++      captionSource: { type: 'transcript', clipId: 'second', mediaId: 'second' },
++    }
++    useItemsStore.getState().setItems([video('first', 0), video('second', 90), line])
++    render(<CaptionsPanel />)
++    expect(await screen.findByText('Captions for first')).toBeInTheDocument()
++    fireEvent.click(screen.getByRole('button', { name: /From the second clip/ }))
++    expect(await screen.findByText('Captions for second')).toBeInTheDocument()
++  })
++})
+diff --git a/src/features/editor/components/captions-panel.tsx b/src/features/editor/components/captions-panel.tsx
+new file mode 100644
+index 0000000..c3e001b
+--- /dev/null
++++ b/src/features/editor/components/captions-panel.tsx
+@@ -0,0 +1,104 @@
++/**
++ * Captions panel (FL-2118): make captions from a clip's speech and see every line of the film.
++ *
++ * It works on the selected clip, or the clip a chosen line was made from, else the first clip in the timeline that can have captions. Making
++ * them opens the same dialog as the clip's own menu. Choosing a line selects its captions, whose
++ * words and style are edited in the inspector, and moves the playhead there.
++ */
++import { lazy, Suspense, useMemo } from 'react'
++import { useTranslation } from 'react-i18next'
++import { Captions } from 'lucide-react'
++import { useItemsStore } from '@/features/editor/deps/timeline-store'
++import { importClipCaptionsAction } from '@/features/editor/deps/timeline-panels'
++import { useSelectionStore } from '@/shared/state/selection'
++import { listCaptionLines } from '../utils/caption-quality'
++import { captionTime, useCaptionSequence } from '../utils/caption-sequence'
++
++const LazyClipCaptionsAction = lazy(() =>
++  importClipCaptionsAction().then(({ ClipCaptionsAction }) => ({ default: ClipCaptionsAction })),
++)
++
++export function CaptionsPanel() {
++  const { t } = useTranslation()
++  const selectedItemIds = useSelectionStore((state) => state.selectedItemIds)
++  const { items, fps, duration, goTo } = useCaptionSequence()
++  const lines = useMemo(() => listCaptionLines(items, fps, duration), [items, fps, duration])
++  const linkedItems = useItemsStore((state) => state.linkedItemsByItemId)
++  const clip = useMemo(() => {
++    const clips = items
++      .filter(
++        (item) =>
++          !!item.mediaId &&
++          item.isReversed !== true &&
++          (item.type === 'video' ||
++            // A video's own sound is captioned through the video.
++            (item.type === 'audio' &&
++              !linkedItems[item.id]?.some(
++                (other) => other.type === 'video' && other.mediaId === item.mediaId,
++              ))),
++      )
++      .toSorted((a, b) => a.from - b.from)
++    // A chosen line stands for the clip it was made from.
++    const wanted = new Set(selectedItemIds)
++    for (const item of items) {
++      if (!selectedItemIds.includes(item.id)) continue
++      if (item.type === 'text' && item.captionSource) wanted.add(item.captionSource.clipId)
++      if (item.type === 'subtitle' && 'clipId' in item.source) wanted.add(item.source.clipId)
++    }
++    return clips.find((item) => wanted.has(item.id)) ?? clips[0]
++  }, [items, linkedItems, selectedItemIds])
++
++  if (!clip && lines.length === 0) {
++    return (
++      <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
++        <Captions className="h-8 w-8 text-muted-foreground/60" />
++        <p className="max-w-[34ch] text-sm text-muted-foreground">
++          {t('transcript.captions.empty')}
++        </p>
++      </div>
++    )
++  }
++
++  return (
++    <div
++      className="flex h-full flex-col"
++      role="region"
++      aria-label={t('toolbar.workspaces.captions')}
++    >
++      {clip && (
++        <div className="flex flex-col gap-3 border-b border-border p-3">
++          <h3 className="truncate text-sm font-medium text-foreground">{clip.label}</h3>
++          <Suspense fallback={null}>
++            <LazyClipCaptionsAction key={clip.id} item={clip} />
++          </Suspense>
++        </div>
++      )}
++      {lines.length === 0 ? (
++        <p className="p-3 text-sm text-muted-foreground">{t('transcript.captions.none')}</p>
++      ) : (
++        // ponytail: every line is mounted; virtualise if films with thousands of lines feel slow.
++        <ol
++          aria-label={t('transcript.captions.lines')}
++          className="min-h-0 flex-1 space-y-1 overflow-y-auto p-3"
++        >
++          {lines.map((line) => (
++            <li key={line.id}>
++              <button
++                type="button"
++                onClick={() => goTo(line)}
++                className={`w-full rounded border p-2 text-left text-xs hover:bg-secondary/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary ${
++                  selectedItemIds.includes(line.itemId) ? 'border-primary/50' : 'border-border'
++                }`}
++              >
++                <span className="block tabular-nums text-muted-foreground">
++                  {captionTime(line.startSeconds) ?? t('captionQuality.unknownTime')}
++                </span>
++                <span className="block whitespace-pre-wrap">{line.text}</span>
++              </button>
++            </li>
++          ))}
++        </ol>
++      )}
++    </div>
++  )
++}
+diff --git a/src/features/editor/components/media-sidebar.test.tsx b/src/features/editor/components/media-sidebar.test.tsx
+index a17945c..860eb43 100644
+--- a/src/features/editor/components/media-sidebar.test.tsx
++++ b/src/features/editor/components/media-sidebar.test.tsx
+@@ -18,9 +18,9 @@ describe('Add panel (FL-1822)', () => {
+     useEditorStore.setState({ activeTab: 'media', leftSidebarOpen: true })
+   })
+ 
+-  it('keeps the rail to Media, Add, Transcript and AI', () => {
++  it('keeps the rail to Media, Add, Captions, Transcript and AI', () => {
+     render(<MediaSidebar />)
+-    for (const name of ['Media', 'Add', 'Transcript', 'AI']) {
++    for (const name of ['Media', 'Add', 'Captions', 'Transcript', 'AI']) {
+       expect(screen.getByRole('button', { name })).toBeInTheDocument()
+     }
+     expect(screen.queryByRole('button', { name: 'Lottie' })).not.toBeInTheDocument()
+diff --git a/src/features/editor/components/media-sidebar.tsx b/src/features/editor/components/media-sidebar.tsx
+index 4e672ae..995df31 100644
+--- a/src/features/editor/components/media-sidebar.tsx
++++ b/src/features/editor/components/media-sidebar.tsx
+@@ -19,6 +19,7 @@ import {
+   Blend,
+   Pen,
+   Captions,
++  FileText,
+   Sticker,
+   WandSparkles,
+ } from 'lucide-react'
+@@ -42,6 +43,7 @@ import {
+ } from '@/features/editor/deps/media-library'
+ import { importTranscriptEditorPanel } from '@/features/editor/deps/timeline-panels'
+ import { LottieBrowserPanel } from '@/features/editor/deps/lottie-browser'
++import { CaptionsPanel } from './captions-panel'
+ import { TransitionsPanel } from './transitions-panel'
+ import {
+   createDefaultGradientItem,
+@@ -659,7 +661,8 @@ export const MediaSidebar = memo(function MediaSidebar() {
+   const categories = [
+     { id: 'media' as const, icon: Film, label: t('editor.mediaSidebar.media') },
+     { id: 'add' as const, icon: Plus, label: t('editor.mediaSidebar.add') },
+-    { id: 'transcript' as const, icon: Captions, label: t('transcript.tabLabel') },
++    { id: 'captions' as const, icon: Captions, label: t('toolbar.workspaces.captions') },
++    { id: 'transcript' as const, icon: FileText, label: t('transcript.tabLabel') },
+     { id: 'ai' as const, icon: WandSparkles, label: t('editor.mediaSidebar.ai') },
+   ]
+ 
+@@ -1318,6 +1321,13 @@ export const MediaSidebar = memo(function MediaSidebar() {
+               {lottieTabActivated && <LottieBrowserPanel />}
+             </div>
+ 
++            {/* Captions Tab */}
++            <div
++              className={`min-h-0 flex-1 overflow-hidden ${activeTab === 'captions' ? 'block' : 'hidden'}`}
++            >
++              {activeTab === 'captions' && <CaptionsPanel />}
++            </div>
++
+             {/* Transcript Tab */}
+             <div
+               className={`min-h-0 flex-1 overflow-hidden ${activeTab === 'transcript' ? 'block' : 'hidden'}`}
+diff --git a/src/features/editor/components/preview-area.test.tsx b/src/features/editor/components/preview-area.test.tsx
+index f0cd2d6..762f724 100644
+--- a/src/features/editor/components/preview-area.test.tsx
++++ b/src/features/editor/components/preview-area.test.tsx
+@@ -253,6 +253,15 @@ describe('PreviewArea mask editor toolbar', () => {
+     expect(screen.getByTestId('timecode-display')).toHaveAttribute('data-total-frames', '240')
+   })
+ 
++  it('gives an empty film no length, while its transport keeps the placeholder (FL-2117)', () => {
++    useItemsStore.getState().setItems([])
++
++    render(<PreviewArea project={{ width: 1920, height: 1080, fps: 30 }} />)
++
++    expect(screen.getByTestId('timecode-display')).toHaveAttribute('data-total-frames', '0')
++    expect(screen.getByTestId('playback-controls')).toHaveAttribute('data-total-frames', '300')
++  })
++
+   it('uses color preview chrome in color workspace', () => {
+     useEditorStore.setState({ workspace: 'color' })
+ 
+diff --git a/src/features/editor/components/preview-area.tsx b/src/features/editor/components/preview-area.tsx
+index 2aa3a2a..722e61f 100644
+--- a/src/features/editor/components/preview-area.tsx
++++ b/src/features/editor/components/preview-area.tsx
+@@ -761,7 +761,13 @@ export const PreviewArea = memo(function PreviewArea({
+                   style={{ height: EDITOR_LAYOUT_CSS_VALUES.previewControlsHeight }}
+                 >
+                   <div className="flex flex-shrink-0 items-center gap-2">
+-                    <TimecodeDisplay fps={fps} totalFrames={totalFrames} />
++                    {/* The placeholder length keeps an empty film playable; it is never a duration to show. */}
++                    <TimecodeDisplay
++                      fps={fps}
++                      totalFrames={
++                        durationInFrames === undefined && maxItemEndFrame === 0 ? 0 : totalFrames
++                      }
++                    />
+                     <ProgramShuttleIndicator />
+                   </div>
+ 
+diff --git a/src/features/editor/components/properties-sidebar/caption-quality-panel.tsx b/src/features/editor/components/properties-sidebar/caption-quality-panel.tsx
+index a45f353..f831998 100644
+--- a/src/features/editor/components/properties-sidebar/caption-quality-panel.tsx
++++ b/src/features/editor/components/properties-sidebar/caption-quality-panel.tsx
+@@ -1,16 +1,10 @@
+ import { useEffect, useMemo, useState } from 'react'
+ import { useTranslation } from 'react-i18next'
+ import { ListChecks } from 'lucide-react'
+-import {
+-  useItemsStore,
+-  useTimelineStore,
+-  useCompositionNavigationStore,
+-  useCompositionsStore,
+-} from '@/features/editor/deps/timeline-store'
+-import { useSelectionStore } from '@/shared/state/selection'
+-import { usePlaybackStore } from '@/shared/state/playback'
++import { useItemsStore } from '@/features/editor/deps/timeline-store'
+ import { PropertySection } from './components'
+ import { reviewCaptionQuality } from '../../utils/caption-quality'
++import { captionTime, useCaptionSequence } from '../../utils/caption-sequence'
+ 
+ /**
+  * Choosing a warning selects its clip, and the inspector remounts for the new selection. This
+@@ -38,23 +32,8 @@ export function CaptionQualityPanel() {
+     },
+     [],
+   )
+-  const items = useItemsStore((state) => state.items)
+   const tracks = useItemsStore((state) => state.tracks)
+-  const timelineFps = useTimelineStore((state) => state.fps)
+-  const activeId = useCompositionNavigationStore((state) => state.activeCompositionId)
+-  const composition = useCompositionsStore((state) =>
+-    activeId ? state.compositionById[activeId] : undefined,
+-  )
+-  const fps = composition?.fps ?? timelineFps
+-  const duration =
+-    composition?.durationInFrames ??
+-    items.reduce(
+-      (last, item) =>
+-        Number.isFinite(item.from + item.durationInFrames)
+-          ? Math.max(last, item.from + item.durationInFrames)
+-          : last,
+-      0,
+-    )
++  const { items, fps, duration, goTo } = useCaptionSequence()
+   const warnings = useMemo(() => reviewCaptionQuality(items, fps, duration), [items, fps, duration])
+   const hasCaptions = useMemo(
+     () =>
+@@ -74,13 +53,7 @@ export function CaptionQualityPanel() {
+       return null
+     }
+   }, [locale])
+-  const time = (seconds: number) => {
+-    if (!Number.isFinite(seconds)) return t('captionQuality.unknownTime')
+-    const centiseconds = Math.round(Math.abs(seconds) * 100)
+-    const minutes = Math.floor(centiseconds / 6000)
+-    const rest = ((centiseconds % 6000) / 100).toFixed(2).padStart(5, '0')
+-    return `${seconds < 0 && centiseconds > 0 ? '−' : ''}${minutes}:${rest}`
+-  }
++  const time = (seconds: number) => captionTime(seconds) ?? t('captionQuality.unknownTime')
+   const languageName = (code: string) => {
+     try {
+       return names?.of(code) ?? code
+@@ -124,15 +97,7 @@ export function CaptionQualityPanel() {
+                   onClick={() => {
+                     keepOpenOnNextMount = true
+                     setChoices((count) => count + 1)
+-                    useSelectionStore.getState().selectItems([warning.itemId])
+-                    const item = useItemsStore.getState().itemById[warning.itemId]
+-                    const seconds = Number.isFinite(warning.startSeconds)
+-                      ? warning.startSeconds
+-                      : (item?.from ?? 0) / fps
+-                    const frame = Number.isFinite(seconds * fps) ? Math.round(seconds * fps) : 0
+-                    usePlaybackStore
+-                      .getState()
+-                      .setCurrentFrame(Math.max(0, Math.min(Math.max(0, duration - 1), frame)))
++                    goTo(warning)
+                   }}
+                 >
+                   <span className="block font-medium">
+diff --git a/src/features/editor/components/properties-sidebar/index.test.tsx b/src/features/editor/components/properties-sidebar/index.test.tsx
+index 8ab2328..8527e8f 100644
+--- a/src/features/editor/components/properties-sidebar/index.test.tsx
++++ b/src/features/editor/components/properties-sidebar/index.test.tsx
+@@ -25,6 +25,12 @@ vi.mock('./clip-panel', () => ({
+   })(),
+ }))
+ 
++vi.mock('./voice-music-panel', () => ({
++  VoiceMusicPanel: ({ defaultOpen }: { defaultOpen?: boolean }) => (
++    <div>Voice and Music {defaultOpen ? 'open' : 'closed'}</div>
++  ),
++}))
++
+ vi.mock('./marker-panel', () => ({
+   MarkerPanel: () => <div>Marker Panel</div>,
+ }))
+@@ -74,6 +80,7 @@ const CLIP_A_VIDEO_LINKED: VideoItem = {
+ 
+ function resetStores(items: Array<VideoItem | AudioItem>, selectedItemIds: string[]) {
+   useEditorStore.setState({
++    workspace: 'edit',
+     rightSidebarOpen: true,
+     rightSidebarWidth: 320,
+   })
+@@ -110,6 +117,16 @@ describe('PropertiesSidebar', () => {
+     expect(screen.getByText('Canvas Panel')).toBeInTheDocument()
+   })
+ 
++  it('opens Audio on the sound of the film, not the canvas (FL-2118)', () => {
++    resetStores([CLIP_A], [])
++    useEditorStore.setState({ workspace: 'audio' })
++
++    render(<PropertiesSidebar />)
++
++    expect(screen.getByText('Voice and Music open')).toBeInTheDocument()
++    expect(screen.queryByText('Canvas Panel')).not.toBeInTheDocument()
++  })
++
+   it('identifies the active composition when Motion has no layer selection', () => {
+     resetStores([], [])
+     useEditorStore.setState({ workspace: 'motion' })
+diff --git a/src/features/editor/components/properties-sidebar/index.tsx b/src/features/editor/components/properties-sidebar/index.tsx
+index c6d50cb..bd1d7c6 100644
+--- a/src/features/editor/components/properties-sidebar/index.tsx
++++ b/src/features/editor/components/properties-sidebar/index.tsx
+@@ -25,6 +25,7 @@ import { useSelectionStore } from '@/shared/state/selection'
+ import type { TimelineItem } from '@/types/timeline'
+ import { CanvasPanel } from './canvas-panel'
+ import { CaptionQualityPanel } from './caption-quality-panel'
++import { VoiceMusicPanel } from './voice-music-panel'
+ import { useSettingsStore } from '@/features/editor/deps/settings'
+ import {
+   EDITOR_LAYOUT_CSS_VALUES,
+@@ -412,7 +413,8 @@ export const PropertiesSidebar = memo(function PropertiesSidebar() {
+                       {/* With nothing selected, the film's caption warnings stay reachable; the
+                           panel hides itself when the film has no captions. */}
+                       <CaptionQualityPanel />
+-                      <CanvasPanel />
++                      {/* Audio is about the film's sound, so its tab opens on that, not the canvas. */}
++                      {workspace === 'audio' ? <VoiceMusicPanel defaultOpen /> : <CanvasPanel />}
+                     </div>
+                   )}
+                 </>
+diff --git a/src/features/editor/components/properties-sidebar/voice-music-panel.tsx b/src/features/editor/components/properties-sidebar/voice-music-panel.tsx
+index bc5585c..c12d426 100644
+--- a/src/features/editor/components/properties-sidebar/voice-music-panel.tsx
++++ b/src/features/editor/components/properties-sidebar/voice-music-panel.tsx
+@@ -21,7 +21,7 @@ import {
+   type VoiceMixSettings,
+ } from '../../utils/voice-music-mix'
+ 
+-export function VoiceMusicPanel() {
++export function VoiceMusicPanel({ defaultOpen = false }: { defaultOpen?: boolean }) {
+   const { t } = useTranslation()
+   const tracks = useItemsStore((state) => state.tracks)
+   // Bind the review to the complete current graph, including nested sources and automation.
+@@ -136,7 +136,7 @@ export function VoiceMusicPanel() {
+     }
+   }
+   return (
+-    <PropertySection title={t('voiceMix.title')} icon={AudioLines} defaultOpen={false}>
++    <PropertySection title={t('voiceMix.title')} icon={AudioLines} defaultOpen={defaultOpen}>
+       <section aria-label={t('voiceMix.title')} className="space-y-3 text-xs">
+         <p className="text-muted-foreground">{t('voiceMix.note')}</p>
+         <p className="text-muted-foreground">{t('voiceMix.range')}</p>
+@@ -171,27 +171,27 @@ export function VoiceMusicPanel() {
+         >
+           <summary className="cursor-pointer font-medium">{t('voiceMix.advanced')}</summary>
+           <div className="space-y-3 pt-2">
+-        {(
+-          [
+-            { key: 'targetLufs', min: -36, max: -6, step: 1 },
+-            { key: 'duckDb', min: -36, max: -1, step: 1 },
+-            { key: 'attackSec', min: 0, max: 2, step: 0.01 },
+-            { key: 'releaseSec', min: 0, max: 5, step: 0.01 },
+-          ] as const
+-        ).map(({ key, ...range }) => (
+-          <label key={key} className="flex justify-between gap-2 items-center">
+-            {t(`voiceMix.${key}`)}
+-            <input
+-              type="number"
+-              {...range}
+-              value={Number.isFinite(settings[key]) ? settings[key] : ''}
+-              onChange={(event) =>
+-                update({ [key]: event.target.value === '' ? NaN : Number(event.target.value) })
+-              }
+-              className="w-24 rounded border px-3 py-1 bg-background"
+-            />
+-          </label>
+-        ))}
++            {(
++              [
++                { key: 'targetLufs', min: -36, max: -6, step: 1 },
++                { key: 'duckDb', min: -36, max: -1, step: 1 },
++                { key: 'attackSec', min: 0, max: 2, step: 0.01 },
++                { key: 'releaseSec', min: 0, max: 5, step: 0.01 },
++              ] as const
++            ).map(({ key, ...range }) => (
++              <label key={key} className="flex justify-between gap-2 items-center">
++                {t(`voiceMix.${key}`)}
++                <input
++                  type="number"
++                  {...range}
++                  value={Number.isFinite(settings[key]) ? settings[key] : ''}
++                  onChange={(event) =>
++                    update({ [key]: event.target.value === '' ? NaN : Number(event.target.value) })
++                  }
++                  className="w-24 rounded border px-3 py-1 bg-background"
++                />
++              </label>
++            ))}
+           </div>
+         </details>
+         {plan && (
+diff --git a/src/features/editor/components/workspace-switcher.tsx b/src/features/editor/components/workspace-switcher.tsx
+index 8da8cd5..4194297 100644
+--- a/src/features/editor/components/workspace-switcher.tsx
++++ b/src/features/editor/components/workspace-switcher.tsx
+@@ -3,7 +3,12 @@ import { useTranslation } from 'react-i18next'
+ import { useEditorStore } from '@/shared/state/editor'
+ import { cn } from '@/shared/ui/cn'
+ import type { EditorWorkspaceId } from '@/config/editor-workspaces'
+-import { requestRestore, restoreAvailable } from '@/features/editor/restore-service'
++import {
++  closeRestore,
++  requestRestore,
++  restoreAvailable,
++  useRestoreOpen,
++} from '@/features/editor/restore-service'
+ 
+ const WORKSPACE_ITEMS: readonly {
+   id: EditorWorkspaceId
+@@ -20,17 +25,23 @@ const WORKSPACE_ITEMS: readonly {
+ const TAB_CLASS =
+   'relative flex items-center px-3 text-sm whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset'
+ 
++const ACTIVE_CLASS =
++  'font-medium text-foreground after:absolute after:inset-x-3 after:bottom-0 after:h-0.5 after:rounded-full after:bg-primary'
++const IDLE_CLASS = 'text-muted-foreground hover:text-foreground'
++
+ /**
+  * Workspace tabs. Switching applies a panel layout preset (scopes, inspector tab, sidebar tab,
+  * timeline split) without touching selection, playhead, or project state. Drawn as the approved
+  * Studio's text tabs (FL-1822): the chosen one is full-strength text over an accent underline.
+  * Restore, last, is the host's own panel rather than a layout, so it is a button styled as a tab
+- * that asks the host to open it, and only where a host offers one.
++ * that asks the host to open it, and only where a host offers one. While that panel is open its
++ * tab is the underlined one, and choosing a workspace closes it (FL-2118).
+  */
+ export const WorkspaceSwitcher = memo(function WorkspaceSwitcher() {
+   const { t } = useTranslation()
+   const workspace = useEditorStore((s) => s.workspace)
+   const setWorkspace = useEditorStore((s) => s.setWorkspace)
++  const restoreOpen = useRestoreOpen()
+ 
+   return (
+     <div className="flex items-stretch gap-1">
+@@ -40,20 +51,18 @@ export const WorkspaceSwitcher = memo(function WorkspaceSwitcher() {
+         className="flex items-stretch gap-1"
+       >
+         {WORKSPACE_ITEMS.map(({ id, labelKey }) => {
+-          const isActive = workspace === id
++          const isActive = workspace === id && !restoreOpen
+           return (
+             <button
+               key={id}
+               type="button"
+               role="tab"
+               aria-selected={isActive}
+-              onClick={() => setWorkspace(id)}
+-              className={cn(
+-                TAB_CLASS,
+-                isActive
+-                  ? 'font-medium text-foreground after:absolute after:inset-x-3 after:bottom-0 after:h-0.5 after:rounded-full after:bg-primary'
+-                  : 'text-muted-foreground hover:text-foreground',
+-              )}
++              onClick={() => {
++                if (restoreOpen) closeRestore()
++                setWorkspace(id)
++              }}
++              className={cn(TAB_CLASS, isActive ? ACTIVE_CLASS : IDLE_CLASS)}
+             >
+               {t(labelKey)}
+             </button>
+@@ -63,8 +72,9 @@ export const WorkspaceSwitcher = memo(function WorkspaceSwitcher() {
+       {restoreAvailable && (
+         <button
+           type="button"
++          aria-pressed={restoreOpen}
+           onClick={requestRestore}
+-          className={cn(TAB_CLASS, 'text-muted-foreground hover:text-foreground')}
++          className={cn(TAB_CLASS, restoreOpen ? ACTIVE_CLASS : IDLE_CLASS)}
+         >
+           {t('toolbar.workspaces.restore')}
+         </button>
+diff --git a/src/features/editor/deps/timeline-panels-contract.ts b/src/features/editor/deps/timeline-panels-contract.ts
+index 678bcda..4d1aebd 100644
+--- a/src/features/editor/deps/timeline-panels-contract.ts
++++ b/src/features/editor/deps/timeline-panels-contract.ts
+@@ -2,3 +2,6 @@
+ 
+ export const importTranscriptEditorPanel = () =>
+   import('@/features/timeline/components/transcript-editor/transcript-editor-panel')
++
++export const importClipCaptionsAction = () =>
++  import('@/features/timeline/components/timeline-item/clip-captions-action')
+diff --git a/src/features/editor/restore-service.ts b/src/features/editor/restore-service.ts
+index bd17788..a139604 100644
+--- a/src/features/editor/restore-service.ts
++++ b/src/features/editor/restore-service.ts
+@@ -8,3 +8,9 @@
+ export const restoreAvailable: boolean = false
+ 
+ export function requestRestore(): void {}
++
++/** Whether the host's Restore panel is open, so its tab is the one drawn as chosen (FL-2118). */
++export const useRestoreOpen = (): boolean => false
++
++/** A workspace tab was chosen while that panel was open. */
++export function closeRestore(): void {}
+diff --git a/src/features/editor/stores/editor-store.test.ts b/src/features/editor/stores/editor-store.test.ts
+index 1028df0..78a05c0 100644
+--- a/src/features/editor/stores/editor-store.test.ts
++++ b/src/features/editor/stores/editor-store.test.ts
+@@ -195,7 +195,7 @@ describe('editor-store', () => {
+     expect(useEditorStore.getState().propertiesFullColumn).toBe(false)
+ 
+     useEditorStore.getState().setWorkspace('captions')
+-    expect(useEditorStore.getState().activeTab).toBe('transcript')
++    expect(useEditorStore.getState().activeTab).toBe('captions')
+     expect(useEditorStore.getState().propertiesFullColumn).toBe(true)
+ 
+     useEditorStore.getState().setWorkspace('audio')
+@@ -212,7 +212,7 @@ describe('editor-store', () => {
+     useEditorStore.getState().setWorkspace('audio')
+     expect(useEditorStore.getState().clipInspectorTab).toBe('audio')
+     useEditorStore.getState().setWorkspace('captions')
+-    expect(useEditorStore.getState().activeTab).toBe('transcript')
++    expect(useEditorStore.getState().activeTab).toBe('captions')
+   })
+ 
+   it('leaves the left panel open on return when the user opened it (FL-1822)', () => {
+diff --git a/src/features/editor/utils/caption-quality.ts b/src/features/editor/utils/caption-quality.ts
+index 46f9f0b..220d5a8 100644
+--- a/src/features/editor/utils/caption-quality.ts
++++ b/src/features/editor/utils/caption-quality.ts
+@@ -12,8 +12,8 @@ export interface CaptionQualityWarning {
+   reasons: CaptionQualityReason[]
+ }
+ 
+-/** Review authored cues without changing text, style, word timing or the graph. */
+-export function reviewCaptionQuality(
++/** Every caption line of the sequence in time order, each with what is wrong with it, if anything. */
++export function listCaptionLines(
+   items: readonly TimelineItem[],
+   fps: number,
+   durationInFrames: number,
+@@ -137,11 +137,18 @@ export function reviewCaptionQuality(
+       if (!longest || cue.endSeconds > longest.endSeconds) longest = cue
+     }
+   }
+-  return cues
+-    .filter((cue) => cue.reasons.length > 0)
+-    .sort(
+-      (a, b) =>
+-        (Number.isFinite(a.startSeconds) ? a.startSeconds : Infinity) -
+-        (Number.isFinite(b.startSeconds) ? b.startSeconds : Infinity),
+-    )
++  return cues.sort(
++    (a, b) =>
++      (Number.isFinite(a.startSeconds) ? a.startSeconds : Infinity) -
++      (Number.isFinite(b.startSeconds) ? b.startSeconds : Infinity),
++  )
++}
++
++/** Review authored cues without changing text, style, word timing or the graph. */
++export function reviewCaptionQuality(
++  items: readonly TimelineItem[],
++  fps: number,
++  durationInFrames: number,
++): CaptionQualityWarning[] {
++  return listCaptionLines(items, fps, durationInFrames).filter((cue) => cue.reasons.length > 0)
+ }
+diff --git a/src/features/editor/utils/caption-sequence.ts b/src/features/editor/utils/caption-sequence.ts
+new file mode 100644
+index 0000000..87b5060
+--- /dev/null
++++ b/src/features/editor/utils/caption-sequence.ts
+@@ -0,0 +1,48 @@
++import {
++  useCompositionNavigationStore,
++  useCompositionsStore,
++  useItemsStore,
++  useTimelineStore,
++} from '@/features/editor/deps/timeline-store'
++import { usePlaybackStore } from '@/shared/state/playback'
++import { useSelectionStore } from '@/shared/state/selection'
++import type { CaptionQualityWarning } from './caption-quality'
++
++/** `m:ss.cc`, or null for a caption whose time cannot be worked out. */
++export function captionTime(seconds: number): string | null {
++  if (!Number.isFinite(seconds)) return null
++  const centiseconds = Math.round(Math.abs(seconds) * 100)
++  const minutes = Math.floor(centiseconds / 6000)
++  const rest = ((centiseconds % 6000) / 100).toFixed(2).padStart(5, '0')
++  return `${seconds < 0 && centiseconds > 0 ? '−' : ''}${minutes}:${rest}`
++}
++
++/** The open sequence as the caption panels read it, and how both of them go to one of its lines. */
++export function useCaptionSequence() {
++  const items = useItemsStore((state) => state.items)
++  const timelineFps = useTimelineStore((state) => state.fps)
++  const activeId = useCompositionNavigationStore((state) => state.activeCompositionId)
++  const composition = useCompositionsStore((state) =>
++    activeId ? state.compositionById[activeId] : undefined,
++  )
++  const fps = composition?.fps ?? timelineFps
++  const duration =
++    composition?.durationInFrames ??
++    items.reduce(
++      (last, item) =>
++        Number.isFinite(item.from + item.durationInFrames)
++          ? Math.max(last, item.from + item.durationInFrames)
++          : last,
++      0,
++    )
++  const goTo = ({ itemId, startSeconds }: CaptionQualityWarning) => {
++    useSelectionStore.getState().selectItems([itemId])
++    const item = useItemsStore.getState().itemById[itemId]
++    const seconds = Number.isFinite(startSeconds) ? startSeconds : (item?.from ?? 0) / fps
++    const frame = Number.isFinite(seconds * fps) ? Math.round(seconds * fps) : 0
++    usePlaybackStore
++      .getState()
++      .setCurrentFrame(Math.max(0, Math.min(Math.max(0, duration - 1), frame)))
++  }
++  return { items, fps, duration, goTo }
++}
+diff --git a/src/features/timeline/components/timeline-item/clip-captions-action.tsx b/src/features/timeline/components/timeline-item/clip-captions-action.tsx
+new file mode 100644
+index 0000000..c45ea96
+--- /dev/null
++++ b/src/features/timeline/components/timeline-item/clip-captions-action.tsx
+@@ -0,0 +1,53 @@
++import { useCallback } from 'react'
++import { useTranslation } from 'react-i18next'
++import { Captions } from 'lucide-react'
++import { Button } from '@/components/ui/button'
++import { useMediaLibraryStore } from '@/features/timeline/deps/media-library-store'
++import type { TimelineItem } from '@/types/timeline'
++import { useItemsStore } from '../../stores/items-store'
++import { selectReplaceableCaptionClipIds } from '../../stores/items-store-indexes'
++import { TranscribeDialogController } from './transcribe-dialog-controller'
++import { useCaptionDialogState } from './use-caption-dialog-state'
++
++const NO_ITEMS: TimelineItem[] = []
++
++/** The clip menu's Generate captions as a button, for the Captions panel (FL-2118). */
++export function ClipCaptionsAction({ item }: { item: TimelineItem }) {
++  const { t } = useTranslation()
++  const linked = useItemsStore((state) => state.linkedItemsByItemId[item.id] ?? NO_ITEMS)
++  const isBroken = useMediaLibraryStore(
++    useCallback(
++      (state) =>
++        !!item.mediaId &&
++        (state.brokenMediaIds.includes(item.mediaId) ||
++          state.orphanedClips.some((clip) => clip.itemId === item.id)),
++      [item.id, item.mediaId],
++    ),
++  )
++  const hasCaptions = useItemsStore((state) => {
++    const ids = selectReplaceableCaptionClipIds(state)
++    return ids.has(item.id) || linked.some((other) => ids.has(other.id))
++  })
++  const caption = useCaptionDialogState({ item, isBroken, linkedItemsForCaptionOwnership: linked })
++  if (!caption.canManageCaptions) return null
++  return (
++    <>
++      <Button
++        size="sm"
++        variant={hasCaptions ? 'secondary' : 'default'}
++        className="w-full gap-2"
++        onClick={caption.openDialog}
++      >
++        <Captions className="h-3.5 w-3.5" />
++        {t(hasCaptions ? 'transcript.captions.again' : 'transcript.captions.make')}
++      </Button>
++      <TranscribeDialogController
++        key={item.mediaId}
++        itemId={item.id}
++        itemMediaId={item.mediaId}
++        hasGeneratedCaptions={hasCaptions}
++        caption={caption}
++      />
++    </>
++  )
++}
+diff --git a/src/i18n/locales/partials/en/transcript.json b/src/i18n/locales/partials/en/transcript.json
+index dd458af..ae9fc33 100644
+--- a/src/i18n/locales/partials/en/transcript.json
++++ b/src/i18n/locales/partials/en/transcript.json
+@@ -45,6 +45,13 @@
+     "toastNothingRemoved": "Nothing was removed",
+     "toastRemoveFailed": "Could not remove the selected words",
+     "toastTranscribeFailed": "Transcription failed",
++    "captions": {
++      "empty": "Add a clip where people are talking to give it captions.",
++      "make": "Make captions",
++      "again": "Make captions again",
++      "none": "No captions yet.",
++      "lines": "Caption lines"
++    },
+     "edit": {
+       "empty": "Add a clip where people are talking to edit it by its words.",
+       "removeSilences": "Remove silences",

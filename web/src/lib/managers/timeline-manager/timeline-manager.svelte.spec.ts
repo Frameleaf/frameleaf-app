@@ -182,6 +182,28 @@ describe('TimelineManager', () => {
       }
     });
 
+    it('stays at the top, above the photos, when uploads arrive (FL-2127)', async () => {
+      const { manager, position } = await setup();
+      try {
+        // the page's own header sits above the first month, as Memories does in Photos
+        manager.topSectionHeight = 187;
+        manager.updateViewportProximities();
+        sdkMock.getTimeBuckets.mockResolvedValue([
+          { count: 3, timeBucket: '2026-12-01' },
+          { count: 40, timeBucket: '2026-09-01' },
+        ]);
+
+        await manager.refresh();
+        expect(position()).toBe(0);
+        // the estimated height of the month on screen gives way to its real one
+        manager.months[0].height += 500;
+        manager.batchHeights(() => (manager.months[0].height += 500));
+        expect(position()).toBe(0);
+      } finally {
+        manager.destroy();
+      }
+    });
+
     it('holds the same point in the first month when its height changes under the viewport', async () => {
       const { manager, position } = await setup();
       try {
@@ -1034,7 +1056,7 @@ describe('TimelineManager', () => {
       timelineManager.destroy();
     });
 
-    it('reloads once for a run of new uploads, not once per upload', async () => {
+    it('reloads for the first new upload at once, then once for the rest of the run (FL-2127)', async () => {
       sdkMock.getTimelineDatesToCheck.mockResolvedValue({ count: 0, timeBuckets: [], years: [], pages: [] });
       await timelineManager.updateOptions({ visibility: AssetVisibility.Timeline });
       expect(timelineManager.calendarPaged).toBe(true);
@@ -1045,11 +1067,12 @@ describe('TimelineManager', () => {
           timelineManager.upsertAssetsFromLiveEvent([
             deriveLocalDateTimeFromFileCreatedAt(timelineAssetFactory.build()),
           ]);
+          expect(refresh).toHaveBeenCalledOnce();
           vi.advanceTimersByTime(2500);
         }
-        expect(refresh).not.toHaveBeenCalled();
-        vi.advanceTimersByTime(5000);
         expect(refresh).toHaveBeenCalledOnce();
+        vi.advanceTimersByTime(5000);
+        expect(refresh).toHaveBeenCalledTimes(2);
       } finally {
         vi.useRealTimers();
       }

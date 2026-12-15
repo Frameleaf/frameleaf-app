@@ -38,7 +38,6 @@
 }
 .crt-head h1 {
   margin: 0 0 var(--fl-space-2);
-  font-size: var(--fl-font-title);
 }
 .crt-head p {
   margin: 0;

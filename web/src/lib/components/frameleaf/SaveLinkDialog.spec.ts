@@ -1,6 +1,8 @@
 import { LibraryScope, type AlbumResponseDto, type BookmarkResponseDto } from '@frameleaf/sdk';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import { eventManager } from '$lib/managers/event-manager.svelte';
 import { fileUploadHandler } from '$lib/utils/file-uploader';
 import SaveLinkDialog from './SaveLinkDialog.svelte';
 
@@ -88,6 +90,33 @@ describe('SaveLinkDialog', () => {
     expect(sdkMock.createBookmark).toHaveBeenCalledWith({
       bookmarkCreateDto: expect.objectContaining({ url: 'https://example.com/slow', title: 'Slow page' }),
     });
+  });
+
+  // FL-2127: leaving the address for the button starts the page read, which disabled the button mid-click
+  it('saves on the first click right after the address is typed', async () => {
+    let finish!: (value: { title: string | null; image: null }) => void;
+    sdkMock.previewBookmark.mockReturnValue(new Promise((resolve) => (finish = resolve)) as never);
+    const changed = vi.fn();
+    const off = eventManager.on({ BookmarksChange: changed });
+    const onSaved = vi.fn();
+    render(SaveLinkDialog, { open: true, onSaved });
+    const address = screen.getByRole('textbox', { name: 'frameleaf_boards_save_link_address' });
+    const save = screen.getByRole('button', { name: 'frameleaf_boards_save_link_action' });
+    const user = userEvent.setup();
+
+    await user.type(address, 'https://example.com/typed');
+    await user.click(save);
+    await waitFor(() => expect(sdkMock.previewBookmark).toHaveBeenCalledOnce());
+    finish({ title: 'Typed page', image: null });
+
+    await waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
+    expect(sdkMock.previewBookmark).toHaveBeenCalledOnce();
+    expect(sdkMock.createBookmark).toHaveBeenCalledWith({
+      bookmarkCreateDto: expect.objectContaining({ url: 'https://example.com/typed', title: 'Typed page' }),
+    });
+    // the rail's counts read themselves again
+    expect(changed).toHaveBeenCalledOnce();
+    off();
   });
 
   it('refuses an address that is not a web page', async () => {

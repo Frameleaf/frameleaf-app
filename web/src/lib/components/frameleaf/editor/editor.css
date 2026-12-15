@@ -77,9 +77,6 @@
   width: 100%;
   min-width: 0;
 }
-.fl-editor select {
-  appearance: auto;
-}
 .fl-editor input[type='color'] {
   width: 34px;
   height: 34px;
@@ -796,13 +793,14 @@
   font-size: 13px;
   font-weight: 550;
 }
-.ed-panel p {
+/* Studio's Restore drawer holds the same panel without the editor's shell around it (FL-2118). */
+:is(.ed-panel, .fl-studio-restore-body) p {
   margin: var(--fl-space-2) 0;
   font-size: var(--fl-font-small);
   line-height: 1.5;
   color: var(--fl-viewer-muted);
 }
-.ed-panel h3 {
+:is(.ed-panel, .fl-studio-restore-body) h3 {
   margin: var(--fl-space-5) 0 var(--fl-space-2);
   font-size: var(--fl-font-micro);
   font-weight: 500;

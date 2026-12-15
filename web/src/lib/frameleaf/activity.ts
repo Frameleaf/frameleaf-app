@@ -1097,11 +1097,11 @@ export const activityCounts = (items: readonly ActivityItem[]): ActivityCounts =
  * zero makes the whole thing read as stalled.
  */
 /**
- * Activity's In progress count, which the top-bar indicator shows too: the work that is running or
- * paused, plus one per background work card.
+ * The top-bar indicator's count: the viewer's running work, plus one per background work card or cloud row.
+ * Paused work is not in progress, so it is left out (FL-2108); Activity lists it.
  */
-export const activityInProgressCount = (items: readonly ActivityItem[], backgroundCards: number) =>
-  items.filter((item) => matchesActivityFilter(item, 'running')).length + backgroundCards;
+export const activityInProgressCount = (items: readonly ActivityItem[], background: readonly { stage: string }[]) =>
+  items.filter((item) => item.running).length + background.filter(({ stage }) => stage !== 'paused').length;
 
 export const activityIndicatorState = (
   items: readonly ActivityItem[],

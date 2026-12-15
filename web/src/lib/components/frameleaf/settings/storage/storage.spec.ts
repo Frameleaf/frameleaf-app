@@ -7,7 +7,7 @@ import DeletedItems from './DeletedItems.svelte';
 import FolderLayout from './FolderLayout.svelte';
 import MoveOrExport from './MoveOrExport.svelte';
 import StorageLanding from './StorageLanding.svelte';
-import { growthPerDay, keepChoice, layoutOf, placeSample, roomLeft } from './storage';
+import { growthPerDay, keepChoice, layoutOf, placeSample, roomLeft, spaceLow, spaceTight } from './storage';
 
 const draft = vi.hoisted(() => ({ store: undefined as unknown }));
 const auth = vi.hoisted(() => ({
@@ -108,6 +108,63 @@ describe('Storage & originals (FL-365)', () => {
     expect((draft.store as { draft: Config }).draft.storageWarning.percent).toBe(95);
   });
 
+  it('gives a forecast while there is room, and none once the drive is nearly full (FL-2125)', async () => {
+    const report = analyticsReportFixture();
+    const measured = report.series.at(-1)!;
+    sdk.getAnalyticsReport.mockResolvedValue({
+      ...report,
+      series: [
+        { ...measured, through: '2026-01-01', physicalBytes: 1e12 },
+        { ...measured, through: '2026-09-19', physicalBytes: 1.01e12 },
+      ],
+    });
+    const forecast = 'At the rate you add photos, this drive has room for many more years.';
+    const roomy = render(StorageLanding);
+    expect(await screen.findByText(forecast)).toBeInTheDocument();
+    roomy.unmount();
+
+    sdk.getStorage.mockResolvedValue({
+      diskSizeRaw: 100e12,
+      diskUseRaw: 97e12,
+      diskAvailableRaw: 3e12,
+      diskUsagePercentage: 97,
+    });
+    render(StorageLanding);
+    expect(await screen.findByText('This drive is nearly full: 3 TB is left')).toBeInTheDocument();
+    expect(screen.queryByText(new RegExp(forecast))).toBeNull();
+  });
+
+  it('only says what is free at 92% with the warning at 95%, and calls 8 GB left nearly full', async () => {
+    const report = analyticsReportFixture();
+    const measured = report.series.at(-1)!;
+    sdk.getAnalyticsReport.mockResolvedValue({
+      ...report,
+      series: [
+        { ...measured, through: '2026-01-01', physicalBytes: 1e12 },
+        { ...measured, through: '2026-09-19', physicalBytes: 1.01e12 },
+      ],
+    });
+    const at95 = () => ({ ...config(), storageWarning: { percent: 95 } });
+    draft.store = { draft: at95(), baseline: at95() };
+    const disk = (diskUsagePercentage: number, diskAvailableRaw: number) => ({
+      diskSizeRaw: 4000e9,
+      diskUseRaw: 4000e9 - diskAvailableRaw,
+      diskAvailableRaw,
+      diskUsagePercentage,
+    });
+    sdk.getStorage.mockResolvedValue(disk(92, 320e9));
+    const first = render(StorageLanding);
+    await waitFor(() => expect(document.body).toHaveTextContent(/320 GB (is )?free/));
+    expect(screen.queryByText(/nearly full:/)).toBeNull();
+    expect(screen.queryByText(/this drive has room/)).toBeNull();
+    first.unmount();
+
+    // under 10 GB left is nearly full whatever the share used, here read as 80%
+    sdk.getStorage.mockResolvedValue(disk(80, 8e9));
+    render(StorageLanding);
+    expect(await screen.findByText('This drive is nearly full: 8 GB is left')).toBeInTheDocument();
+  });
+
   it('offers no “delete straight away”, and warns what a shorter time removes tonight', async () => {
     sdk.getTrashEveryone.mockImplementation(({ days }: { days?: number }) =>
       Promise.resolve(everyone(days ? { days, removedTonight: 12 } : {})),
@@ -176,6 +233,25 @@ describe('storage rules', () => {
     ]);
     expect(roomLeft(120e9, perDay)).toEqual({ unit: 'months', count: 4 });
     expect(roomLeft(120e9, null)).toBeNull();
+  });
+
+  it('calls space low where the person is warned, at 90% at the latest, and under 10 GB left', () => {
+    const disk = (diskUsagePercentage: number, diskAvailableRaw = 1e12, diskSizeRaw = 10e12) => ({
+      diskUsagePercentage,
+      diskAvailableRaw,
+      diskSizeRaw,
+    });
+    expect([84, 85].map((used) => spaceLow(disk(used), 85))).toEqual([false, true]);
+    for (const warnAt of [95, 0, undefined]) {
+      expect([89, 90].map((used) => spaceLow(disk(used), warnAt))).toEqual([false, true]);
+    }
+    // a 60 GB drive at 84% has 9.6 GB left: the server says it is out of space
+    expect(spaceLow(disk(84, 9.6e9), 0)).toBe(true);
+    // "nearly full" is said only where the server warns: not at 92% when the warning is off or at 95%
+    expect([95, 0, 90, undefined].map((warnAt) => spaceTight(disk(92), warnAt))).toEqual([false, false, true, true]);
+    expect(spaceTight(disk(84, 9.6e9), 0)).toBe(true);
+    // a drive whose size could not be read is not full
+    expect(spaceLow(disk(0, 0, 0), 90)).toBe(false);
   });
 
   it('places the sample photo and names unknown placeholders', () => {

@@ -584,6 +584,10 @@ export const createFrameStudioEngine = ({
           services.requestRestore?.();
           break;
         }
+        case 'close-restore': {
+          services.closeRestore?.();
+          break;
+        }
         case 'playhead': {
           const { num, den } = message.time ?? {};
           if (Number.isSafeInteger(num) && Number.isSafeInteger(den) && den > 0) {

@@ -163,6 +163,38 @@ describe('NotificationPanel', () => {
     await waitFor(() => expect(goto).toHaveBeenCalledWith(backupPageUrl('local')));
   });
 
+  it.each([
+    ['as text', JSON.stringify({ link: '/photography?section=inquiries' })],
+    ['as an object', { link: '/photography?section=inquiries' }],
+  ])('opens Clients › Inquiries from a website inquiry, its data %s (FL-2116)', async (_, data) => {
+    sdkMock.updateNotification.mockResolvedValue(undefined as never);
+    notificationManager.notifications = [
+      { ...notification('inquiry', 'New inquiry from Sam'), type: NotificationType.Custom, data: data as never },
+    ];
+    render(NotificationPanel, { onNavigate: vi.fn() });
+
+    await fireEvent.click(screen.getByText('New inquiry from Sam'));
+
+    await waitFor(() => expect(goto).toHaveBeenCalledWith('/photography?section=inquiries'));
+  });
+
+  it.each(['https://elsewhere.example', '//elsewhere.example', String.raw`/\elsewhere.example`])(
+    'never leaves the app for a notice that links to %s',
+    async (link) => {
+      sdkMock.updateNotification.mockResolvedValue(undefined as never);
+      const onNavigate = vi.fn();
+      notificationManager.notifications = [
+        { ...notification('outside', 'Look here'), type: NotificationType.Custom, data: { link } as never },
+      ];
+      render(NotificationPanel, { onNavigate });
+
+      await fireEvent.click(screen.getByText('Look here'));
+
+      await waitFor(() => expect(onNavigate).toHaveBeenCalledOnce());
+      expect(goto).not.toHaveBeenCalled();
+    },
+  );
+
   it('brings a notification back when the server refuses to dismiss it', async () => {
     sdkMock.deleteNotification.mockRejectedValue(new Error('offline'));
     render(NotificationPanel);

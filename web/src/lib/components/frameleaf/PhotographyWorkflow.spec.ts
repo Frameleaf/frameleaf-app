@@ -345,6 +345,15 @@ it('shows the running total by currency and, before any selection, leads to the 
   render(PhotographyWorkflow, { shoot, panel: 'orders', onSection });
   expect(await screen.findByRole('heading', { name: 'Waiting for the first selection' })).toBeInTheDocument();
   expect(screen.getByText('Order total so far').closest('p')).toHaveTextContent('25.00');
+  // Cancel quote needs a reference first, and says so until one is typed (FL-2116).
+  const cancel = screen.getByRole('button', { name: en.frameleaf_photography_cancel_quote });
+  expect(cancel).toBeDisabled();
+  expect(screen.getByText(en.frameleaf_photography_payment_reference_needed)).toBeInTheDocument();
+  await fireEvent.input(screen.getByLabelText(en.frameleaf_photography_payment_reference), {
+    target: { value: 'Client changed plans' },
+  });
+  expect(cancel).toBeEnabled();
+  expect(screen.queryByText(en.frameleaf_photography_payment_reference_needed)).toBeNull();
   await fireEvent.click(screen.getByRole('button', { name: 'Configure the package' }));
   expect(onSection).toHaveBeenCalledWith('workflow');
 });

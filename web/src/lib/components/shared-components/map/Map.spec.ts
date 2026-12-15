@@ -1,6 +1,9 @@
-import { render } from '@testing-library/svelte';
+import '@testing-library/jest-dom/vitest';
+import { render, screen } from '@testing-library/svelte';
 import type { Feature, Point } from 'geojson';
-import { tick } from 'svelte';
+import { tick, type Snippet } from 'svelte';
+import { addMessages } from 'svelte-i18n';
+import en from '$i18n/en.json';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { deferredPromise } from '@test-data/deferred';
 import { setMapLibreStubMap } from '@test-data/frameleaf/map-libre-stub';
@@ -9,6 +12,8 @@ import MapComponent from './Map.svelte';
 const layers = vi.hoisted(() => ({
   cluster: undefined as ((event: unknown) => void) | undefined,
   asset: undefined as ((event: unknown) => void) | undefined,
+  /** The one item whose marker is drawn; none by default, as the cluster tests need no marker. */
+  drawn: undefined as { properties: Record<string, unknown> } | undefined,
 }));
 vi.mock('$app/navigation', () => ({ afterNavigate: vi.fn() }));
 vi.mock('maplibre-gl', () => ({
@@ -25,11 +30,23 @@ vi.mock('svelte-maplibre', async () => {
   return {
     MapLibre: (await import('@test-data/frameleaf/EmbeddedMapFixture.svelte')).default,
     GeoJSON: (await import('@test-data/mocks/UserPageLayout.mock.svelte')).default,
-    MarkerLayer: (_anchor: unknown, props: { applyToClusters: boolean; onclick: (event: unknown) => void }) => {
+    MarkerLayer: (
+      anchor: Comment,
+      props: {
+        applyToClusters: boolean;
+        onclick: (event: unknown) => void;
+        children: Snippet<[{ feature: unknown }]>;
+      },
+    ) => {
       if (props.applyToClusters) {
         layers.cluster = props.onclick;
       } else {
         layers.asset = props.onclick;
+        if (layers.drawn) {
+          (props.children as unknown as (node: Comment, args: () => unknown) => void)(anchor, () => ({
+            feature: layers.drawn,
+          }));
+        }
       }
     },
     AttributionControl: empty,
@@ -58,9 +75,11 @@ const leaf = (id: string): Feature<Point> => ({
   geometry: { type: 'Point', coordinates: [0, 0] },
   properties: { id },
 });
+beforeAll(() => addMessages('dev', en));
 beforeEach(() => {
   layers.cluster = undefined;
   layers.asset = undefined;
+  layers.drawn = undefined;
   authManager.reset();
 });
 
@@ -126,3 +145,14 @@ it.each(['close', 'session', 'new cluster', 'single asset', 'markers', 'source']
     }
   },
 );
+
+// FL-2123: the Info panel's pin is a button, so it needs a name; it had none.
+it.each([
+  ['Map marker for image taken in Banff, Canada', { shownCity: 'Banff', shownCountry: 'Canada' }],
+  ['Map marker with image', { shownCity: null, shownCountry: null }],
+])('names the location pin "%s"', (name, properties) => {
+  layers.drawn = { properties: { id: 'a', ...properties } };
+  setMapLibreStubMap(new FakeMap());
+  render(MapComponent, { useLocationPin: true });
+  expect(screen.getByRole('img', { name })).toBeInTheDocument();
+});

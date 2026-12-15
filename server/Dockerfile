@@ -470,6 +470,8 @@ COPY ./scripts/frameleaf-studio-contracts.mjs ./scripts/frameleaf-studio-contrac
 COPY ./scripts/frameleaf-studio-rights.mjs ./scripts/frameleaf-studio-rights.mjs
 COPY ./studio ./studio/
 COPY ./web/src/lib/frameleaf/studio ./web/src/lib/frameleaf/studio/
+# The editor's own Inter (frameleaf-theme.css); without it the build leaves a dead path behind (FL-2118).
+COPY ./web/src/lib/assets/fonts/Inter ./web/src/lib/assets/fonts/Inter/
 COPY ./web/src/lib/frameleaf/brand-tokens.json ./web/src/lib/frameleaf/
 RUN node studio/tools/engine.mjs prepare && \
   npm --prefix studio/engine ci --ignore-scripts --no-audit --no-fund && \

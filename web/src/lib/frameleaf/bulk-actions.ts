@@ -152,6 +152,8 @@ export type BulkActionContext = {
   count?: number;
   /** Set when the results are an album's contents; enables the album-scoped actions. */
   albumId?: string | null;
+  /** The album photos are being picked for (FL-2121): the bar's Add to album button adds straight to it. */
+  addTo?: { id: string; name: string };
   /** Set when the results are a shared link's contents. */
   sharedLinkId?: string | null;
   /** True on the trash destination: the live actions are replaced by restore and permanent delete. */

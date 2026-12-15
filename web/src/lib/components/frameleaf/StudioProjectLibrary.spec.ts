@@ -221,6 +221,28 @@ describe('StudioProjectLibrary states and cards', () => {
     );
   });
 
+  it('counts the open shelf only, whatever the shelf before it answers late (FL-2118)', async () => {
+    const card = (id: string) => ({ ...project(null), id, name: id });
+    const active = { items: [card('a-1'), card('a-2')], total: 5 };
+    sdkMock.searchStudioProjects.mockResolvedValue(active);
+    render(StudioProjectLibrary);
+    await screen.findByRole('link', { name: 'a-1' });
+
+    // The next page of Projects is still on its way when Trash is opened.
+    let answerLate: (list: typeof active) => void = () => {};
+    sdkMock.searchStudioProjects.mockReturnValueOnce(new Promise((resolve) => (answerLate = resolve)) as never);
+    await fireEvent.click(screen.getByRole('button', { name: 'Show more projects' }));
+    sdkMock.searchStudioProjects.mockResolvedValue({ items: [card('t-1'), card('t-2')], total: 2 });
+    const shelves = screen.getByRole('group', { name: 'Project shelves' });
+    const trash = fireEvent.click(within(shelves).getByRole('button', { name: 'Trash' }));
+    answerLate({ items: [card('a-3')], total: 5 });
+    await trash;
+
+    expect(await screen.findByText('t-2')).toBeInTheDocument();
+    expect(screen.getByText('2 projects')).toBeInTheDocument();
+    expect(screen.queryByText('a-3')).not.toBeInTheDocument();
+  });
+
   it('marks a poster with the key the opening screen shares, and only where there is a picture', async () => {
     sdkMock.searchStudioProjects.mockResolvedValue({
       items: [project('asset-1'), { ...project(null), id: 'p-2', name: 'Winter cut' }],

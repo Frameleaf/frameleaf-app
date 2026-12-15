@@ -4,6 +4,7 @@ import { goto } from '$app/navigation';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import Duplicates from '$lib/components/frameleaf/settings/care/Duplicates.svelte';
 import { alikeChoiceOf } from '$lib/components/frameleaf/settings/care/duplicates';
+import TidyHub from '$lib/components/frameleaf/tidy/TidyHub.svelte';
 import { unusedFilesAccess } from '$lib/frameleaf/unused-files.svelte';
 import en from '../../../../../../../i18n/en.json';
 
@@ -14,7 +15,7 @@ vi.mock('$app/state', () => ({
   page: { url: new URL('http://localhost/user-settings?area=care&section=duplicates') },
 }));
 vi.mock('$lib/managers/feature-flags-manager.svelte', () => ({
-  featureFlagsManager: { value: { configFile: false } },
+  featureFlagsManager: { value: { configFile: false, trash: false } },
 }));
 vi.mock('$lib/frameleaf/system-config-draft.svelte', async (original) => ({
   ...(await original<object>()),
@@ -50,7 +51,7 @@ const makeDraft = (overrides: Parameters<typeof config>[0] = {}) => {
   return store;
 };
 
-const summary = (duplicates: number) => ({ queues: { duplicates } }) as never;
+const summary = (groups: number) => ({ same: { groups }, alike: { groups: 0 } }) as never;
 
 /** FL-416: where the identical-files check stands. */
 const status = (overrides: Record<string, unknown> = {}) =>
@@ -87,7 +88,7 @@ describe('Library care › Duplicates (FL-366)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     unusedFilesAccess.reset();
-    sdkMock.getSummary.mockResolvedValue(summary(0));
+    sdkMock.getDuplicateReviewSummary.mockResolvedValue(summary(0));
     sdkMock.getIdenticalFilesStatus.mockResolvedValue(status());
     sdkMock.getAnalyticsReport.mockResolvedValue(report);
     sdkMock.getAllLibraries.mockResolvedValue([]);
@@ -95,11 +96,11 @@ describe('Library care › Duplicates (FL-366)', () => {
 
   it('answers first: look-alike groups waiting, exact copies stored once', async () => {
     makeDraft();
-    sdkMock.getSummary.mockResolvedValue(summary(38));
+    sdkMock.getDuplicateReviewSummary.mockResolvedValue(summary(38));
     render(Duplicates);
 
     expect(await hero().findByText(/38 groups of look-alike photos are waiting/)).toBeInTheDocument();
-    expect(hero().getByRole('heading', { name: en.frameleaf_dupes_hero_once })).toBeInTheDocument();
+    expect(await hero().findByRole('heading', { name: en.frameleaf_dupes_hero_once })).toBeInTheDocument();
     expect(hero().getByText('38 groups to review')).toBeInTheDocument();
     expect(hero().getByText(en.frameleaf_dupes_exact_stored_once)).toBeInTheDocument();
     await fireEvent.click(hero().getByRole('button', { name: en.frameleaf_dupes_review }));
@@ -141,7 +142,8 @@ describe('Library care › Duplicates (FL-366)', () => {
     expect(sdkMock.checkIdenticalFiles).toHaveBeenCalled();
     expect(await screen.findByText(en.frameleaf_dupes_check_started)).toBeInTheDocument();
     expect(await block.findByRole('button', { name: en.frameleaf_dupes_checking })).toBeDisabled();
-    expect(block.getByText(en.frameleaf_dupes_checking_now)).toBeInTheDocument();
+    // both lines of the check: when it ran, and what it found
+    expect(block.getAllByText(en.frameleaf_dupes_checking_now)).toHaveLength(2);
   });
 
   it('lists the three kinds of files the check skipped, and warns (FL-416)', async () => {
@@ -263,6 +265,73 @@ describe('Library care › Duplicates (FL-366)', () => {
     render(Duplicates);
 
     expect(await screen.findByText(/214 extra files of 97 photos and videos take/)).toBeInTheDocument();
+  });
+
+  it('claims nothing about identical files before a first check has finished (FL-2130)', async () => {
+    sdkMock.getIdenticalFilesStatus.mockResolvedValue(status({ status: 'never-run', finishedAt: null }));
+    sdkMock.getDuplicateReviewSummary.mockResolvedValue(summary(2));
+    makeDraft();
+    render(Duplicates);
+
+    expect(await hero().findByRole('heading', { name: en.frameleaf_dupes_not_checked })).toBeInTheDocument();
+    expect(hero().queryByText(en.frameleaf_dupes_exact_stored_once)).not.toBeInTheDocument();
+    expect(hero().queryByText(/stored once/)).not.toBeInTheDocument();
+    expect(hero().getByText('2 groups to review')).toBeInTheDocument();
+    // nor anywhere else on the page
+    expect(screen.getByRole('region', { name: en.frameleaf_dupes_exact })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /stored once/i })).not.toBeInTheDocument();
+  });
+
+  it('claims nothing while a check runs, even after it has skipped a file (FL-2130)', async () => {
+    sdkMock.getIdenticalFilesStatus.mockResolvedValue(
+      status({
+        status: 'running',
+        finishedAt: null,
+        problems: [{ kind: 'changed', assetId: 'b', path: null, detail: null }],
+      }),
+    );
+    makeDraft();
+    render(Duplicates);
+
+    expect(await hero().findByRole('heading', { name: en.frameleaf_dupes_checking_now })).toBeInTheDocument();
+    expect(hero().queryByText(/stored once/i)).not.toBeInTheDocument();
+    expect(hero().queryByText(en.frameleaf_dupes_fact_checked_tonight)).not.toBeInTheDocument();
+  });
+
+  it('does not say nothing is waiting when the groups could not be read (FL-2130)', async () => {
+    sdkMock.getDuplicateReviewSummary.mockRejectedValue(new Error('no'));
+    makeDraft();
+    render(Duplicates);
+
+    expect(await hero().findByRole('heading', { name: en.frameleaf_dupes_hero_once })).toBeInTheDocument();
+    expect(hero().getByText(en.frameleaf_dupes_unread)).toBeInTheDocument();
+    expect(hero().queryByText(en.frameleaf_dupes_alike_none)).not.toBeInTheDocument();
+  });
+
+  it('shows the same number of groups as the Tidy card (FL-2130)', async () => {
+    const figures = {
+      same: { groups: 1, editable: 1 },
+      alike: { groups: 1, editable: 0 },
+      bestGroups: 1,
+      bestCopies: 1,
+      bestBytes: 1_000_000,
+    };
+    sdkMock.getDuplicateReviewSummary.mockResolvedValue(figures);
+    sdkMock.getTidySummary.mockResolvedValue({
+      rewind: { total: 0, years: [], decided: 0 },
+      queues: [],
+      freed: { bytes: 0, since: null, inTrashBytes: 0 },
+    } as never);
+    sdkMock.getTidyRewind.mockResolvedValue({ totals: { total: 0, years: [], decided: 0 }, items: [] } as never);
+    sdkMock.getTidyLane.mockResolvedValue({ total: 0, bytes: 0, available: true, items: [], nextPage: null } as never);
+    makeDraft();
+
+    const tidy = render(TidyHub);
+    expect(await screen.findByRole('link', { name: /Duplicates/ })).toHaveTextContent('2 groups to review');
+    tidy.unmount();
+
+    render(Duplicates);
+    expect(await hero().findByText('2 groups to review')).toBeInTheDocument();
   });
 
   it('shows a number that matches no choice as Custom', () => {

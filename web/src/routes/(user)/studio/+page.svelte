@@ -99,6 +99,7 @@
   import {
     createStudioProjectSession,
     isEmptyStudioExport,
+    studioProjectSize,
     STUDIO_DRAFT_PROJECT_ID,
     type StudioProjectSessionState,
   } from '$lib/frameleaf/studio/project-session';
@@ -2058,7 +2059,7 @@
   {quickEditWaiting}
   handoffPlayhead={data.at}
   {seekRequest}
-  banner={sessionState?.access === 'owner' && project.id !== STUDIO_DRAFT_PROJECT_ID ? importNotes : undefined}
+  banner={sessionState?.access === 'owner' && sessionState.importedFromEditor ? importNotes : undefined}
   draftHeld={studioDraftHeld(sessionState?.status, sessionState?.hasDraft === true)}
   {onOpenActivity}
   onExportBundle={canExportBundle ? onExportBundle : undefined}
@@ -2119,6 +2120,7 @@
   revision={storedRevision}
   captionLanguages={captionExportLanguages}
   empty={isEmptyStudioExport(project.graph)}
+  projectSize={studioProjectSize(project.graph)}
   hdrPicture={studioKeepsHdrPicture(project.graph, sessionState?.resources)}
   mixedHdr={studioMixesHdrKinds(project.graph, sessionState?.resources)}
   onExport={(choice) => void onExportVideo(choice)}
