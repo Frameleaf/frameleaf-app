@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { configureUnraidCompose, detectAcceleration, detectNpu, detectTranscoding, mlVariant, releaseImages, renderCompose } from '../src/compose.js';
+import { configureUnraidCompose, detectAcceleration, detectNpu, detectTranscoding, mlVariant, releaseImages, renderCompose, renderedAcceleration } from '../src/compose.js';
 import { checkHost, detectPlatform } from '../src/server-check.js';
 import type { Installation } from '../src/contracts.js';
 import type { VerifiedRelease } from '../src/releases.js';
@@ -291,9 +291,29 @@ test('the pull list matches the images in the rendered compose file, with ML on 
         const referenced = new Set(Object.values(compose.services).map((service: any) => service.image));
         const pulled = new Set(await releaseImages(release.nas.images, installation, accel));
         assert.deepEqual(pulled, referenced, `ml=${ml} ${accel}`);
+        // #1954: Start compares this with detection, so it re-renders once after the host or override changes.
+        assert.equal(await renderedAcceleration(stack), ml ? accel : null);
       }
   } finally {
     await rm(folder, { recursive: true, force: true });
+  }
+});
+
+test('a stack saved before the acceleration label is read from its passthrough (#1954)', async () => {
+  const stack = await mkdtemp(join(tmpdir(), 'manager-rendered-accel-'));
+  const saved = (ml: unknown) => writeFile(join(stack, 'compose.json'), JSON.stringify({ services: { 'frameleaf-machine-learning': ml } }));
+  try {
+    assert.equal(await renderedAcceleration(stack), null);
+    await saved({ deploy: { resources: { reservations: { devices: [{ driver: 'nvidia', count: 1, capabilities: ['gpu'] }] } } } });
+    assert.equal(await renderedAcceleration(stack), 'cuda');
+    await saved({ device_cgroup_rules: ['c 189:* rmw'], devices: ['/dev/dri:/dev/dri'] });
+    assert.equal(await renderedAcceleration(stack), 'openvino');
+    await saved({ group_add: ['video'], devices: ['/dev/dri:/dev/dri', '/dev/kfd:/dev/kfd'] });
+    assert.equal(await renderedAcceleration(stack), 'rocm');
+    await saved({ image: 'cpu' });
+    assert.equal(await renderedAcceleration(stack), 'cpu');
+  } finally {
+    await rm(stack, { recursive: true, force: true });
   }
 });
 

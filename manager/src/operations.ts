@@ -20,7 +20,7 @@ import { rollbackCommonImport } from './common-import-lifecycle.js';
 import type { ImportPreparationSeal, ImportSourceAuthoritySeal } from './import-source-authority.js';
 import type { AutostartFile } from './unraid-autostart.js';
 import { containerNumber } from './dockerman.js';
-import { ApplicationConfig, changedOutsideManager, checkServiceOverrides, OVERRIDABLE_SERVICES, detectAcceleration, releaseImages, renderCompose, retuneDatabase, ServiceOverrides, STUDIO_WORKER_TARGET, storagePath } from './compose.js';
+import { ApplicationConfig, changedOutsideManager, checkServiceOverrides, OVERRIDABLE_SERVICES, detectAcceleration, releaseImages, renderCompose, renderedAcceleration, retuneDatabase, ServiceOverrides, STUDIO_WORKER_TARGET, storagePath } from './compose.js';
 import { atomicJson, copyVerified, fileHash } from './files.js';
 import { PostgresStorage } from './postgres-storage.js';
 import { toHost } from './host-paths.js';
@@ -2366,6 +2366,9 @@ export class Operations {
     if (kind !== 'stop' && installation.sourceId)
       await this.verifySourceUntilTakeover(this.store.get<Source>(`source:${installation.sourceId}`)!, installation);
     if (kind !== 'stop') await this.fencing.warnMediaWriters(installation.mounts, installation);
+    // #1954: a new GPU, or a MANAGER_ML_ACCELERATION set since the stack was rendered, picks its ML image on Start.
+    if (kind !== 'stop' && installation.ml && (await renderedAcceleration(this.directory())) !== (await detectAcceleration()))
+      await this.renderServices(installation, this.application().services);
     if (kind !== 'stop') await retuneDatabase(this.directory());
     // `restart` keeps a container's old command and shm_size; `up` recreates the database when they changed.
     if (kind === 'restart') await this.docker.compose(this.directory(), installation.project, 'up', ['database']);

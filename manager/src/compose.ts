@@ -207,6 +207,24 @@ async function isTegra(sys: string): Promise<boolean> {
   return compatible.includes('nvidia,tegra');
 }
 
+const ML_ACCELERATION_LABEL = 'app.frameleaf.ml-acceleration';
+/**
+ * #1954: the acceleration the saved stack was rendered for, so Start can notice a changed host or a new
+ * MANAGER_ML_ACCELERATION; Start otherwise reuses compose.json as it is. Stacks rendered before the label are read
+ * from their passthrough. Null when nothing is rendered or machine learning is off.
+ */
+export async function renderedAcceleration(directory: string): Promise<Acceleration | null> {
+  const compose = await readFile(join(directory, 'compose.json'), 'utf8').then(JSON.parse, () => null);
+  const ml = compose?.services?.['frameleaf-machine-learning'];
+  if (!ml) return null;
+  if (ml.labels?.[ML_ACCELERATION_LABEL]) return ml.labels[ML_ACCELERATION_LABEL];
+  const devices: unknown[] = ml.devices ?? [];
+  if (ml.deploy?.resources?.reservations?.devices?.some((d: any) => d.driver === 'nvidia')) return 'cuda';
+  if (devices.some((d) => String(d).startsWith('/dev/kfd'))) return 'rocm';
+  if (ml.device_cgroup_rules) return 'openvino';
+  return 'cpu';
+}
+
 /** FL-984: an Intel NPU (Core Ultra) the kernel exposes as an accel device, for the OpenVINO image. */
 export async function detectNpu(sys = '/sys'): Promise<boolean> {
   const nodes = await readdir(join(sys, 'class/accel')).catch(() => []);
@@ -707,7 +725,7 @@ export async function renderCompose(
       networks: { default: { aliases: ['immich-machine-learning'] } },
       image: variant ?? machineLearning,
       ...(npu ? { ...passthrough, devices: [...(passthrough?.devices as string[]), '/dev/accel:/dev/accel'] } : passthrough),
-      labels,
+      labels: { ...labels, [ML_ACCELERATION_LABEL]: accel },
       restart: 'unless-stopped',
       volumes: [
         { type: 'volume', source: 'model-cache', target: '/cache' },
