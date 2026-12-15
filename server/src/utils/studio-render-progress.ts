@@ -1,4 +1,4 @@
-import { MediaOperationKind, MediaOperationStatus } from 'src/enum.js';
+import { MediaOperationKind, MediaOperationStatus, RenderWorkerRefusalReason } from 'src/enum.js';
 
 export type StudioRenderStage = 'preparing' | 'rendering' | 'finalising';
 export type StudioRenderReport = { stage: StudioRenderStage; unit?: 'frames' };
@@ -120,7 +120,7 @@ export const studioRenderProgressOf = (operation: {
   };
 };
 
-const BUNDLED_EXPORT_FAILURE_GUIDANCE = new Map([
+const EXPORT_FAILURE_GUIDANCE = new Map<string, string>([
   [
     'bundled_effects_need_gpu',
     'Give the machine-learning container a GPU, or remove the enabled effects, then export again from Studio.',
@@ -172,17 +172,80 @@ const BUNDLED_EXPORT_FAILURE_GUIDANCE = new Map([
     'bundled_inputs_too_large',
     'Choose a worker with a larger input size limit, or reduce the project’s source media, then export again from Studio.',
   ],
+  [
+    'bundled_invalid_graph',
+    'This project could not be read. Open it in Studio, check that it plays and save it, then export again.',
+  ],
+  [
+    'bundled_unsupported_item',
+    'This project uses a kind of clip that this render worker cannot draw. Remove that clip, or export with a dedicated render worker.',
+  ],
+  [
+    'bundled_unsupported_resource',
+    'This project uses a kind of file that this render worker cannot read. Remove it from the project, or export with a dedicated render worker.',
+  ],
+  [
+    'bundled_hdr_needs_gpu',
+    'An HDR export needs a graphics card, which this render worker could not use. Choose an SDR video format, or export with a render worker that has one.',
+  ],
+  [
+    'bundled_font_missing',
+    'A title uses a font that this export did not include. Open the project in Studio, choose the title’s font again and save, then export again.',
+  ],
+  [
+    'bundled_font_refused',
+    'A font used by this project changed or could not be read. Export again from Studio. If it stops again, choose another font for the title.',
+  ],
+  [
+    'bundled_unsupported_source',
+    'A clip uses media from outside your library. Add that file to the library and relink the clip, then export again from Studio.',
+  ],
+  [
+    RenderWorkerRefusalReason.WallClockExceeded,
+    'The export took longer than the render worker allows. Choose a shorter range or a smaller size, then export again from Studio.',
+  ],
+]);
+
+/** FL-2117: the only codes that mean the render worker itself is the problem. */
+const WORKER_FAILURES: ReadonlySet<string> = new Set([
+  'bundled_worker_stopped',
+  'worker_lost',
+  'lease_expired',
+  'device_lost',
+  RenderWorkerRefusalReason.InvalidCredential,
+  RenderWorkerRefusalReason.WorkerRevoked,
+  RenderWorkerRefusalReason.SessionExpired,
+  RenderWorkerRefusalReason.ConformanceStale,
+  RenderWorkerRefusalReason.ConformanceReplayed,
+  RenderWorkerRefusalReason.EngineDigestMismatch,
+  RenderWorkerRefusalReason.SoftwareRenderer,
+  RenderWorkerRefusalReason.DestinationMismatch,
+  RenderWorkerRefusalReason.WorkerMismatch,
+  RenderWorkerRefusalReason.ScopeExceeded,
+  RenderWorkerRefusalReason.DestinationUnavailable,
 ]);
 
 /** Worker error text can contain paths or credentials. Only fixed, actionable copy leaves the server. */
 export const studioExportFailure = (code: string | null): string => {
-  const bundledGuidance = BUNDLED_EXPORT_FAILURE_GUIDANCE.get(code ?? '');
-  if (bundledGuidance) return bundledGuidance;
-  if (code && /(?:source|input|media|project).*(?:changed|unavailable|missing|access)/.test(code)) {
+  const guidance = EXPORT_FAILURE_GUIDANCE.get(code ?? '');
+  if (guidance) return guidance;
+  if (code && WORKER_FAILURES.has(code)) {
+    return 'The render worker stopped or cannot be reached. Check that it is running, then export again from Studio.';
+  }
+  if (
+    code &&
+    /(?:(?:source|input|media|project).*(?:changed|unavailable|missing|access)|manifest_incomplete)/.test(code)
+  ) {
     return 'Check that the project and its sources are still available, then export again from Studio.';
   }
-  if (code && /(?:too_large|storage|output_limit|quota)/.test(code)) {
+  if (code && /(?:too_large|storage|output_limit|output_bytes|quota)/.test(code)) {
     return 'Check available storage and the export size limits, then export again from Studio.';
   }
-  return 'Check the render worker connection and supported export settings, then export again from Studio.';
+  if (code && /(?:unsupported|unqualified|needs_10bit|reframe_|gpu_memory_insufficient)/.test(code)) {
+    return 'The render worker cannot make a film with these export settings. Choose another format, size or shape, then export again from Studio.';
+  }
+  if (code === 'studio_export_publish_failed') {
+    return 'The film was made but could not be saved to your library. Check that the library storage has free space and can be written to, then export again from Studio.';
+  }
+  return 'The export stopped before it was finished. Export again from Studio. If it stops again, the server log says why.';
 };

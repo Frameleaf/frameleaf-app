@@ -135,13 +135,6 @@ export const evaluateStudioRender = (
   if (candidates.length === 0) {
     return { supported: false, refusal: 'no-qualified-worker' };
   }
-  const withMemory = candidates.filter(
-    (candidate) =>
-      candidate.gpuMemoryBytes !== null && candidate.gpuMemoryBytes >= MEMORY_BY_RESOLUTION[settings.resolution],
-  );
-  if (withMemory.length === 0) {
-    return { supported: false, refusal: 'insufficient-memory' };
-  }
   // The API derives this list with requiredOutput/provesOutput, including exact writer/container proof.
   const sidecar = settings.subtitleMode === StudioExportSubtitleMode.Sidecar;
   const embedded = settings.subtitleMode === StudioExportSubtitleMode.Embedded;
@@ -159,7 +152,7 @@ export const evaluateStudioRender = (
   if (reshaped && (!isSdrVideoFormat(settings.format) || settings.color !== StudioExportColor.Preserve)) {
     return { supported: false, refusal: 'codec-unavailable' };
   }
-  const withOutput = withMemory.filter(
+  const withOutput = candidates.filter(
     (candidate) =>
       candidate.outputFormats.includes(settings.format) &&
       (!reshaped || candidate.reframe === true) &&
@@ -170,7 +163,15 @@ export const evaluateStudioRender = (
   if (withOutput.length === 0) {
     return { supported: false, refusal: 'codec-unavailable' };
   }
-  if (withOutput.every((candidate) => !colorSupported(settings, candidate))) {
+  // FL-2117: after the format, so one no worker writes is never called too large.
+  const withMemory = withOutput.filter(
+    (candidate) =>
+      candidate.gpuMemoryBytes !== null && candidate.gpuMemoryBytes >= MEMORY_BY_RESOLUTION[settings.resolution],
+  );
+  if (withMemory.length === 0) {
+    return { supported: false, refusal: 'insufficient-memory' };
+  }
+  if (withMemory.every((candidate) => !colorSupported(settings, candidate))) {
     return { supported: false, refusal: 'incompatible-color' };
   }
   return { supported: true };

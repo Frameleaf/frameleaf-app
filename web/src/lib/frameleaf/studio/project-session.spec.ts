@@ -200,6 +200,14 @@ describe('studio project session', () => {
       expect(states.every((state) => state.project.hasLease)).toBe(true);
     });
 
+    it('knows which projects came from another editor, so only those are asked for notes (FL-2118)', async () => {
+      await create().open();
+      expect(last().importedFromEditor).toBe(false);
+      api.get.mockResolvedValue(detail({ importedFromEditor: 'finalcut' as never }));
+      await create().open();
+      expect(last().importedFromEditor).toBe(true);
+    });
+
     it('opens read-only for a reviewer and never asks for a lease', async () => {
       api.get.mockResolvedValue(
         detail({ access: StudioProjectAccess.Reviewer, withheld: true, envelope: null, digest: null }),
@@ -1496,7 +1504,8 @@ describe('studio project session', () => {
       expect(isEmptyStudioExport(nestedOnly)).toBe(true);
       expect(isEmptyStudioExport(null)).toBe(true);
       expect(isEmptyStudioExport({ timeline: { items: [{ id: 'clip' }] } })).toBe(false);
-      expect(isEmptyStudioExport({ tracks: [] })).toBe(false);
+      // FL-2117: a new project nobody has touched has no timeline yet.
+      expect(isEmptyStudioExport({ id: 'p', metadata: { width: 1920, height: 1080 } })).toBe(true);
     });
 
     it('calls a graph empty only when nothing is placed (FL-677)', () => {

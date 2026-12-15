@@ -113,6 +113,7 @@
     revision = null,
     captionLanguages = [],
     empty = false,
+    projectSize = null,
     hdrPicture = false,
     mixedHdr = false,
     onExport,
@@ -128,6 +129,8 @@
     mixedHdr?: boolean;
     /** FL-677: nothing is placed on the timeline, so there is nothing to export yet. */
     empty?: boolean;
+    /** FL-2117: the project's own canvas, which the starting size and the presets never go above. */
+    projectSize?: { width: number; height: number } | null;
     /** FL-641: other caption languages that go with the export as subtitle files, already named. */
     captionLanguages?: readonly string[];
     open?: boolean;
@@ -263,7 +266,7 @@
       declarePqMastering = false;
       smoothFactor = null;
     } else if (resolution === StudioExportResolution.Original) {
-      resolution = StudioExportResolution.$2160P;
+      resolution = fittingSizes[0];
     }
   });
   let color = $state<StudioExportColor>(StudioExportColor.Preserve);
@@ -394,21 +397,40 @@
     }
   };
 
+  /**
+   * FL-2117: the sizes worth offering first, largest first: the project's own size (the smallest one
+   * that holds its short side) and below. Anything larger makes a bigger file without more detail.
+   */
+  const SHORT_SIDES: Partial<Record<StudioExportResolution, number>> = {
+    [StudioExportResolution.$2160P]: 2160,
+    [StudioExportResolution.$1440P]: 1440,
+    [StudioExportResolution.$1080P]: 1080,
+    [StudioExportResolution.$720P]: 720,
+  };
+  const fittingSizes = $derived.by(() => {
+    const sizes = videoResolutions.map(({ value }) => value);
+    const shortSide = projectSize ? Math.min(projectSize.width, projectSize.height) : NaN;
+    const own = sizes.findLastIndex((size) => SHORT_SIDES[size]! >= shortSide);
+    return own === -1 ? sizes : sizes.slice(own);
+  });
+  const presetResolution = (preset: (typeof presets)[number]) =>
+    fittingSizes.includes(preset.resolution) ? preset.resolution : fittingSizes[0];
+
   /** FL-674: the export's picture, which decides whether a 10-bit format is an HDR master or SDR. */
   const picture = $derived({ hdrPicture });
 
   /**
-   * FL-674: where an opening starts. The prototype's defaults (HEVC Main10 at 2160p) when the render
+   * FL-674: where an opening starts. HEVC Main10 at the project's size when the render
    * workers can produce them; otherwise the first video format in the list they can produce, at the
-   * largest resolution they can produce it, so the dialog never opens on a choice that is refused.
+   * project's own size or the largest below it they can produce (FL-2117), so the dialog never opens on a choice that is refused.
    * With nothing supported it keeps the prototype's defaults and says why.
    */
   const startingChoice = (): { format: StudioExportFormat; resolution: StudioExportResolution } => {
-    const fallback = { format: StudioExportFormat.Mp4HevcMain10, resolution: StudioExportResolution.$2160P };
+    const fallback = { format: StudioExportFormat.Mp4HevcMain10, resolution: untrack(() => fittingSizes[0]) };
     const evidence = untrack(() => renderEvidence);
     const keepsHdr = untrack(() => hdrPicture);
     for (const { value: candidate } of [...videoFormats, ...moreVideoFormats]) {
-      for (const { value: size } of videoResolutions) {
+      for (const size of untrack(() => fittingSizes)) {
         const supported = evaluateStudioRender(evidence, MediaOperationDestination.Local, {
           format: candidate,
           color: StudioExportColor.Preserve,
@@ -467,6 +489,7 @@
   $effect(() => {
     void renderEvidence;
     void hdrPicture;
+    void fittingSizes;
     if (!untrack(() => open) || untrack(() => chosen)) {
       return;
     }
@@ -717,14 +740,32 @@
   );
   const unsupported = (list: { value: string; verdict: StudioRenderVerdict }[], value: string) =>
     list.find((entry) => entry.value === value)?.verdict.supported === false;
+  const isStill = (value: string) => (STUDIO_STILL_FORMATS as readonly string[]).includes(value);
+  const noStills = $derived(
+    availableChoices.formats
+      .filter(({ value }) => isStill(value))
+      .every(({ verdict }) => !verdict.supported && verdict.refusal === 'codec-unavailable'),
+  );
   /**
    * A refusal in words. A colour refusal while keeping the source colour of a standard-colour or
    * mixed-HDR film says which, as the prototype does (`studio-delivery.mjs` unavailableReasons).
    */
-  const refusalText = (refusal: StudioRenderRefusal, forColor = color) =>
-    refusal === 'incompatible-color' && forColor === StudioExportColor.Preserve && !hdrPicture
-      ? $t(mixedHdr ? 'frameleaf_studio_render_refusal_mixed_hdr' : 'frameleaf_studio_render_refusal_sdr_source')
-      : $t(studioRenderRefusalKey(refusal));
+  const refusalText = (refusal: StudioRenderRefusal, forColor = color, forFormat: string = format) => {
+    if (refusal === 'incompatible-color' && forColor === StudioExportColor.Preserve && !hdrPicture) {
+      return $t(mixedHdr ? 'frameleaf_studio_render_refusal_mixed_hdr' : 'frameleaf_studio_render_refusal_sdr_source');
+    }
+    if (isStill(forFormat)) {
+      // FL-2117: "no still images" only when no still format can be written at all
+      if (refusal === 'codec-unavailable' && noStills) {
+        return $t('frameleaf_studio_render_refusal_still');
+      }
+      // a still is always the project's size, so a smaller one is no advice
+      if (refusal === 'insufficient-memory') {
+        return $t('frameleaf_studio_render_refusal_still_memory');
+      }
+    }
+    return $t(studioRenderRefusalKey(refusal));
+  };
   /**
    * "Not available for this export": every format and colour this export can't use, grouped by
    * reason, as visible text (an option's title isn't shown on touch or to most screen readers).
@@ -740,7 +781,7 @@
     for (const entry of availableChoices.formats) {
       const item = formatNames.find((candidate) => candidate.value === entry.value);
       if (item && !entry.verdict.supported) {
-        add(refusalText(entry.verdict.refusal, StudioExportColor.Preserve), $t(item.label));
+        add(refusalText(entry.verdict.refusal, StudioExportColor.Preserve, entry.value), $t(item.label));
       }
     }
     for (const entry of availableChoices.colors) {
@@ -751,24 +792,24 @@
     }
     return [...groups].map(([text, names]) => ({ text, names: names.join(', ') }));
   });
-  /** Why a choice is unavailable, shown on the disabled option so it is explained before any job. */
+  /** Why a format is unavailable, shown on the disabled option so it is explained before any job. */
   const refusalTitle = (list: { value: string; verdict: StudioRenderVerdict }[], value: string) => {
     const verdict = list.find((entry) => entry.value === value)?.verdict;
-    return verdict && !verdict.supported ? refusalText(verdict.refusal) : undefined;
+    return verdict && !verdict.supported ? refusalText(verdict.refusal, color, value) : undefined;
   };
 
   const presetSupported = (preset: (typeof presets)[number]) =>
     evaluateStudioRender(renderEvidence, destination, {
       format: preset.format,
       color: StudioExportColor.Preserve,
-      resolution: preset.resolution,
+      resolution: presetResolution(preset),
       ...picture,
     }).supported;
   const activePreset = $derived(
     presets.find(
       (preset) =>
         preset.format === format &&
-        preset.resolution === resolution &&
+        presetResolution(preset) === resolution &&
         preset.quality === quality &&
         color === StudioExportColor.Preserve,
     )?.id ?? null,
@@ -777,7 +818,7 @@
     chosen = true;
     format = preset.format;
     color = StudioExportColor.Preserve;
-    resolution = preset.resolution;
+    resolution = presetResolution(preset);
     quality = preset.quality;
   };
 

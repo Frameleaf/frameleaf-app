@@ -1218,6 +1218,41 @@ describe('bundled worker executor', () => {
     }
   });
 
+  it('says the disk is full rather than blaming the render (FL-2117)', async () => {
+    const claim = claimOf();
+    const server = await fakeServer(claim);
+    const renderer = fakeRenderer({
+      onRender: async () => {
+        throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' });
+      },
+    });
+    try {
+      await run(claim, server, renderer);
+      const fail = server.calls.find((call) => call.route.endsWith('/fail'));
+      assert.equal(fail.body.errorCode, 'bundled_storage_full');
+      assert.match(fail.body.error, /disk space/);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('says the disk is full when it fills up while the chosen format is written (FL-2117)', async () => {
+    const claim = claimOf();
+    claim.settings = { ...claim.settings, format: 'webm-vp9' };
+    const ffmpeg = path.join(workRoot, 'full-disk.sh');
+    const report = 'echo "frame= 12" >&2\necho "av_interleaved_write_frame(): No space left on device" >&2';
+    await writeFile(ffmpeg, `#!/bin/sh\n${report}\nexit 1\n`, { mode: 0o700 });
+    const server = await fakeServer(claim);
+    const renderer = Object.assign(fakeRenderer(), { encoders: ['libvpx-vp9', 'libopus'] });
+    try {
+      assert.equal((await run(claim, server, renderer, { ffmpeg })).code, 'storage_full');
+      const fail = server.calls.find((call) => call.route.endsWith('/fail'));
+      assert.equal(fail.body.errorCode, 'bundled_storage_full');
+    } finally {
+      await server.close();
+    }
+  });
+
   it('reuses the artifact a lost attempt finished instead of rendering it again', async () => {
     const claim = claimOf();
     const { chunkKey } = bundledRecipe(claim, { softwareRenderer: true });

@@ -89,8 +89,7 @@ export const STUDIO_DRAFT_PROJECT_ID = 'draft';
 
 /**
  * FL-677: a Freecut graph with nothing placed: no timeline item and no nested sequence holding one.
- * A missing graph counts as empty; any other shape is never called empty here (the server mirrors
- * this in `isEmptyStudioTimeline`).
+ * A missing graph counts as empty; any other shape is never called empty here.
  */
 export const isEmptyStudioGraph = (graph: unknown): boolean => {
   if (graph === null || graph === undefined) {
@@ -114,15 +113,19 @@ export const isEmptyStudioGraph = (graph: unknown): boolean => {
 
 /**
  * FL-677: whether an export of this graph would render nothing. What is exported is the main
- * timeline, so a nested sequence that holds items but is placed nowhere still renders nothing; the
- * server refuses the same graphs (`hasNoMainTimelineItems`). Drafts keep `isEmptyStudioGraph`.
+ * timeline, so a nested sequence that holds items but is placed nowhere still renders nothing, and
+ * so does a new project with no timeline yet (FL-2117). The server refuses the same graphs
+ * (`isEmptyStudioExport`). Drafts keep `isEmptyStudioGraph`.
  */
 export const isEmptyStudioExport = (graph: unknown): boolean => {
-  if (isEmptyStudioGraph(graph)) {
-    return true;
-  }
   const items = ((graph as { timeline?: unknown } | null)?.timeline as { items?: unknown } | null | undefined)?.items;
-  return Array.isArray(items) && items.length === 0;
+  return !Array.isArray(items) || items.length === 0;
+};
+
+/** FL-2117: the project's own canvas size, or null when the graph names none. */
+export const studioProjectSize = (graph: unknown): { width: number; height: number } | null => {
+  const { width, height } = (graph as { metadata?: { width?: unknown; height?: unknown } } | null)?.metadata ?? {};
+  return typeof width === 'number' && typeof height === 'number' && width > 0 && height > 0 ? { width, height } : null;
 };
 
 /* ------------------------------------------------------------------ */
@@ -240,6 +243,8 @@ export interface StudioProjectSessionState {
   /** The server withheld the graph because a source is unavailable to this account. */
   withheld: boolean;
   resources: StudioProjectResourcesDto | null;
+  /** The owner's project came from another editor, so it has import notes to ask for (FL-2118). */
+  importedFromEditor: boolean;
   /** Developer-facing detail for `error`; never the primary message. */
   error: string | null;
 }
@@ -443,6 +448,7 @@ export const createStudioProjectSession = (options: StudioProjectSessionOptions)
     lastSavedAt: null,
     withheld: false,
     resources: null,
+    importedFromEditor: false,
     error: null,
   };
 
@@ -660,6 +666,7 @@ export const createStudioProjectSession = (options: StudioProjectSessionOptions)
       access: detail.access,
       withheld: detail.withheld,
       resources: detail.resources,
+      importedFromEditor: !!detail.importedFromEditor,
       error: null,
     });
   };
@@ -892,6 +899,7 @@ export const createStudioProjectSession = (options: StudioProjectSessionOptions)
             project: { ...state.project, id: created.id, name: created.name, hasLease: created.lease.heldByYou },
             access: 'owner',
             resources: created.resources,
+            importedFromEditor: !!created.importedFromEditor,
           });
           createdDetail = created;
           // Replay returns the current head, but this request only acknowledged the initial document.

@@ -8,6 +8,12 @@
  * formatter as a literal.
  */
 export const TRANSCRIPT_ENGINE_STRINGS = {
+  // The Captions panel beside it (FL-2118).
+  captionsEmpty: { host: 'frameleaf_studio_captions_empty', engine: 'transcript.captions.empty' },
+  captionsMake: { host: 'frameleaf_studio_captions_make', engine: 'transcript.captions.make' },
+  captionsAgain: { host: 'frameleaf_studio_captions_again', engine: 'transcript.captions.again' },
+  captionsNone: { host: 'frameleaf_studio_captions_none', engine: 'transcript.captions.none' },
+  captionsLines: { host: 'frameleaf_studio_captions_lines', engine: 'transcript.captions.lines' },
   transcriptEmpty: { host: 'frameleaf_studio_transcript_empty', engine: 'transcript.edit.empty' },
   transcriptRemoveSilences: {
     host: 'frameleaf_studio_transcript_remove_silences',

@@ -6,6 +6,7 @@ name: Frameleaf Studio engine
       - studio/**
       - server/resources/studio-fonts/**
       - web/src/lib/frameleaf/studio/**
+      - web/src/lib/assets/fonts/Inter/**
       - scripts/frameleaf-studio-contracts.mjs
       - scripts/frameleaf-studio-rights.mjs
       - scripts/frameleaf-studio-evidence.mjs
@@ -23,6 +24,7 @@ name: Frameleaf Studio engine
       - studio/**
       - server/resources/studio-fonts/**
       - web/src/lib/frameleaf/studio/**
+      - web/src/lib/assets/fonts/Inter/**
       - scripts/frameleaf-studio-contracts.mjs
       - scripts/frameleaf-studio-rights.mjs
       - scripts/frameleaf-studio-evidence.mjs
@@ -381,6 +383,7 @@ jobs:
           node studio/tools/adapter.mjs build
           test -f web/static/studio-engine/manifest.json
           test -f web/static/studio-engine/notices/freecut.txt
+          node studio/tools/editor-page-fonts.browser.mjs
       # FL-112 (STU-405): record which conformance.json command-axis rows
       # studio/adapters/web/test/command-matrix.test.ts's own report - written by the adapter test
       # run just above, on the real command bridge/engine command handlers/graph history, not any
