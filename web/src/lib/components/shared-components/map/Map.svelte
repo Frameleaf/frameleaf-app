@@ -43,6 +43,11 @@
     ScaleControl,
   } from 'svelte-maplibre';
 
+  const markerName = (place: { shownCity?: string | null; shownCountry?: string | null } | null) =>
+    place?.shownCity && place.shownCountry
+      ? $t('map_marker_for_image', { values: { city: place.shownCity, country: place.shownCountry } })
+      : $t('map_marker_with_image');
+
   /**
    * The small embedded map (asset detail, location pickers, a shared space's places, an album's
    * public map). It always draws the markers it is given; the Map screen is `MapScreen`.
@@ -350,16 +355,17 @@
         >
           {#snippet children({ feature }: { feature: Feature })}
             {#if useLocationPin}
-              <Icon icon={mdiMapMarker} size="50px" class="translate-y-[calc(5px-50%)] text-primary" />
+              <Icon
+                icon={mdiMapMarker}
+                size="50px"
+                title={markerName(feature.properties)}
+                class="translate-y-[calc(5px-50%)] text-primary"
+              />
             {:else}
               <img
                 src={getAssetMediaUrl({ id: feature.properties?.id })}
                 class="size-15 rounded-full border-2 border-immich-primary bg-immich-primary object-cover shadow-lg transition-all duration-200 hover:scale-150 hover:border-immich-dark-primary"
-                alt={feature.properties?.shownCity && feature.properties.shownCountry
-                  ? $t('map_marker_for_image', {
-                      values: { city: feature.properties.shownCity, country: feature.properties.shownCountry },
-                    })
-                  : $t('map_marker_with_image')}
+                alt={markerName(feature.properties)}
               />
             {/if}
             {#if popup}

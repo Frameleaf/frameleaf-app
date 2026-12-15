@@ -106,6 +106,19 @@ it('saves an invoice in minor units and records a manual payment', async () => {
   );
 });
 
+it('names every box in a new invoice, and its label reaches the box (FL-2123)', async () => {
+  sdkMock.photographyInvoices.mockResolvedValue({ items: [], mailReady: true, paymentsReady: true });
+  render(PhotographyInvoices);
+  await fireEvent.click(await screen.findByRole('button', { name: 'New invoice' }));
+  const form = screen.getByLabelText('Client').closest('form')!;
+  const boxes = [...form.querySelectorAll<HTMLInputElement>('input, select, textarea')];
+  expect(boxes.length).toBeGreaterThan(8);
+  for (const box of boxes) {
+    expect(box).toHaveAccessibleName();
+    expect(box.labels?.[0]?.control).toBe(box);
+  }
+});
+
 describe('voiding and deleting (FL-2115)', () => {
   const draft = { ...invoice, status: PhotographyInvoiceStatus.Draft };
   const list = (...items: unknown[]) =>

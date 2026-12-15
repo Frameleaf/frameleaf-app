@@ -132,6 +132,21 @@ describe('Frameleaf theme contract', () => {
       }
     });
 
+    it(`keeps the Boards "Free" badge readable on its soft fill in the ${theme} theme (FL-2123)`, () => {
+      const rail = readFileSync('src/lib/components/frameleaf/LibraryRail.svelte', 'utf8');
+      const share = Number(
+        /color: color-mix\(in srgb, var\(--fl-accent\), var\(--fl-text\) (\d+)%\)/.exec(
+          blockAfter(rail, '.fl-free {'),
+        )?.[1],
+      );
+      const label = composite(hex(theme, 'text'), hex(theme, 'accent'), share / 100);
+      for (const surface of surfaces) {
+        // --fl-accent-soft: 14% of the accent over the surface
+        const fill = composite(hex(theme, 'accent'), hex(theme, surface), 0.14);
+        expect(contrast(label, fill), `Free on ${surface} (${theme})`).toBeGreaterThanOrEqual(4.5);
+      }
+    });
+
     it(`keeps ${theme} status fills readable and the viewer chrome legible`, () => {
       // Status is never carried by hue alone, but where it is, the text on it must be read.
       for (const [fill, onFill] of fillPairs) {

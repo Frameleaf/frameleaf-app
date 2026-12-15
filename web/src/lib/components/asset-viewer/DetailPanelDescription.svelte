@@ -43,6 +43,7 @@
 
   let { asset, isOwner, review = null, onAssetRefresh, evidence }: Props = $props();
 
+  const inputId = $props.id();
   const source = $derived(review?.source ?? 'none');
   /** "Written by AI · model · 87% confident", as the template's badge title. */
   const confidence = $derived(review?.confidencePercent ?? null);
@@ -138,7 +139,7 @@
 {#if isOwner}
   <section data-testid="frameleaf-info-description">
     <div class="fl-info-heading-row">
-      <h3 class="fl-info-heading">{$t('frameleaf_info_description')}</h3>
+      <h3 class="fl-info-heading"><label for={inputId}>{$t('frameleaf_info_description')}</label></h3>
       {#if source === 'generated'}
         <span class="fl-provenance fl-provenance-ai" title={aiDetail} data-testid="frameleaf-description-provenance">
           <Icon icon={mdiShimmer} size="12" aria-hidden />
@@ -157,6 +158,7 @@
       {/if}
     </div>
     <Textarea
+      id={inputId}
       bind:value={description}
       class="max-h-40 resize-none border-b border-gray-500 bg-transparent ps-0 ring-0 outline-none focus:border-b-2 focus:border-immich-primary focus:ring-0 dark:bg-transparent dark:focus:border-immich-dark-primary"
       rows={1}
