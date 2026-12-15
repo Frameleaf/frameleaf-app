@@ -35,14 +35,14 @@
   let controller: AbortController | undefined;
   let disposed = false;
   const labels: Record<NativeSyncField, Translations> = {
-    exposureEV: 'frameleaf_photography_sync_exposure',
-    whiteBalance: 'frameleaf_photography_sync_white_balance',
+    exposureEV: 'frameleaf_editor_param_exposure',
+    whiteBalance: 'frameleaf_develop_white_balance',
     shadows: 'frameleaf_photography_sync_shadows',
-    highlights: 'frameleaf_photography_sync_highlights',
-    saturation: 'frameleaf_photography_sync_saturation',
+    highlights: 'frameleaf_editor_param_highlights',
+    saturation: 'frameleaf_editor_param_saturation',
     contrast: 'frameleaf_photography_sync_contrast',
     curve: 'frameleaf_photography_sync_curve',
-    noiseThreshold: 'frameleaf_photography_sync_noise',
+    noiseThreshold: 'frameleaf_editor_param_noise_reduction',
     sharpen: 'frameleaf_photography_sync_sharpen',
     lensCorrection: 'frameleaf_photography_sync_lens',
     masks: 'frameleaf_photography_sync_masks',
@@ -185,7 +185,7 @@
         {$t('frameleaf_photography_sync_body')}
       </p>
     </div>
-    <a href={Route.queues()}>{$t('frameleaf_photography_sync_open_activity')}</a>
+    <a href={Route.queues()}>{$t('frameleaf_status_open_activity')}</a>
   </div>
   {#if error}<p role="alert">{error}</p>{/if}<label
     >{$t('frameleaf_photography_sync_source')}<select

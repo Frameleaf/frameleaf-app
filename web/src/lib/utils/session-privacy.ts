@@ -23,6 +23,8 @@ export const revokeSessionView = (destination: string) => {
   // Keep the old document concealed if navigation fails: a reload must authorize
   // fresh results before they can be displayed again.
   document.documentElement.style.setProperty('display', 'none', 'important');
+  // An editor's "unsaved changes" question must not hold the hidden document here (FL-2116).
+  addEventListener('beforeunload', (event) => event.stopImmediatePropagation(), { capture: true });
   clearPrivateBrowserState();
   const exitingPictureInPicture = clearSessionMedia();
 

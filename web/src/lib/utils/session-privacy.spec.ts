@@ -37,6 +37,16 @@ describe('revokeSessionView', () => {
     expect(sessionStorage.getItem('frameleaf.editor.continuity.locked-id')).toBeNull();
   });
 
+  it('is not held up by an editor that asks about unsaved changes (FL-2116)', () => {
+    vi.spyOn(location, 'replace').mockImplementation(() => {});
+    const ask = vi.fn((event: Event) => event.preventDefault());
+    addEventListener('beforeunload', ask);
+    revokeSessionView('/photos');
+    dispatchEvent(new Event('beforeunload', { cancelable: true }));
+    removeEventListener('beforeunload', ask);
+    expect(ask).not.toHaveBeenCalled();
+  });
+
   it('leaves a browser paired as a frame where it is, with its token (FL-858)', () => {
     localStorage.setItem('frameleaf-frame-token', 'secret');
     history.replaceState(null, '', '/frame');

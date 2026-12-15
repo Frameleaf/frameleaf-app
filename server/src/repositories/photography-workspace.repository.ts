@@ -95,6 +95,43 @@ export class PhotographyWorkspaceRepository {
         .executeTakeFirst();
     });
   }
+  /**
+   * FL-2116: how far each shoot's client gallery has got. `published`: the gallery is online. `delivered`: the
+   * client has downloaded every photograph of every order that still stands, and no one's selections are newer than
+   * their own last order.
+   */
+  async galleryProgress(ownerId: string) {
+    const { rows } = await sql<{ shootId: string; published: boolean; delivered: boolean }>`
+      SELECT workflow.id AS "shootId",
+        COALESCE(workflow.value->'published', 'null'::jsonb) <> 'null'::jsonb AS published,
+        (
+          WITH standing AS (
+            SELECT entry->>'id' AS id, entry->'captureIds' AS "captureIds"
+            FROM jsonb_array_elements(COALESCE(workflow.value->'orders', '[]'::jsonb)) entry
+            WHERE entry->>'status' NOT IN ('refunded', 'cancelled')
+          )
+          SELECT EXISTS (SELECT 1 FROM standing)
+            AND NOT EXISTS (
+              SELECT standing.id, capture FROM standing, jsonb_array_elements_text(standing."captureIds") capture
+              EXCEPT
+              SELECT receipt->>'orderId', split_part(receipt->>'reference', ':', 1)
+              FROM jsonb_array_elements(COALESCE(workflow.value->'receipts', '[]'::jsonb)) receipt
+              WHERE receipt->>'action' = 'delivered'
+            )
+            AND NOT EXISTS (
+              SELECT 1 FROM jsonb_array_elements(COALESCE(workflow.value->'rounds', '[]'::jsonb)) round
+              WHERE NOT EXISTS (
+                SELECT 1 FROM jsonb_array_elements(COALESCE(workflow.value->'orders', '[]'::jsonb)) answer
+                WHERE answer->>'recipientId' = round->>'recipientId'
+                  AND (answer->>'createdAt')::timestamptz >= (round->>'createdAt')::timestamptz
+              )
+            )
+        ) AS delivered
+      FROM public.photography_workflow workflow
+      WHERE workflow."ownerId" = ${ownerId}::uuid
+    `.execute(this.db);
+    return new Map(rows.map(({ shootId, published, delivered }) => [shootId, { published, delivered }]));
+  }
   /** Shoot covers' thumbhashes: an asset has one once its thumbnail is made. Locked and trashed assets are left out. */
   async coverThumbhashes(assetIds: string[]) {
     if (assetIds.length === 0) {

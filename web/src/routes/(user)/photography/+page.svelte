@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { goto } from '$app/navigation';
+  import { afterNavigate, goto } from '$app/navigation';
   import ClientsIntro from '$lib/components/frameleaf/ClientsIntro.svelte';
   import PhotographyWorkspace from '$lib/components/frameleaf/PhotographyWorkspace.svelte';
   import UserPageLayout from '$lib/components/layouts/UserPageLayout.svelte';
@@ -23,6 +23,14 @@
   let saving = $state(false);
   /** Removing from the top bar keeps the workspace on screen until Library opens, never the introduction. */
   let leaving = $state(false);
+
+  /** A notification opened while Clients is already on screen (FL-2116): the workspace starts again at its page. */
+  let visit = $state(0);
+  afterNavigate(({ from, to }) => {
+    if (from && from.route.id === to?.route.id) {
+      visit++;
+    }
+  });
 
   const setClients = async (on: boolean) => {
     if (saving) {
@@ -55,12 +63,14 @@
 
 <UserPageLayout rail={false} fill>
   {#if enabled || leaving}
-    <PhotographyWorkspace
-      initialShoot={data.shoot}
-      initialSection={data.section}
-      onRemoveFromTopBar={removeFromTopBar}
-      removing={saving}
-    />
+    {#key visit}
+      <PhotographyWorkspace
+        initialShoot={data.shoot}
+        initialSection={data.section}
+        onRemoveFromTopBar={removeFromTopBar}
+        removing={saving}
+      />
+    {/key}
   {:else}
     <ClientsIntro onStart={start} starting={saving} />
   {/if}
