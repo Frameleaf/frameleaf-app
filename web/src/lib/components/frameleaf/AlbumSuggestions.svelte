@@ -11,6 +11,7 @@
   import { formatDate, formatTime } from '$lib/frameleaf/date-format';
   import AlbumLostDates from '$lib/components/frameleaf/AlbumLostDates.svelte';
   import Button from '$lib/components/frameleaf/Button.svelte';
+  import { mayAddToAlbums } from '$lib/frameleaf/locked-access';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import { toastUndo } from '$lib/frameleaf/toast';
   import { locale } from '$lib/stores/preferences.store';
@@ -277,6 +278,11 @@
       return;
     }
     saving = true;
+    // FL-2107: a locked album locks what is added to it
+    if (adding.length > 0 && !(await mayAddToAlbums([albumId]))) {
+      saving = false;
+      return;
+    }
     alert = null;
     const autoAddChanged = autoAdd !== suggestions?.autoAdd;
     let added = 0;

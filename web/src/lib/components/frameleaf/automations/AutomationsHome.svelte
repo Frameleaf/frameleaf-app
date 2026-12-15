@@ -29,6 +29,7 @@
     automationShareUserIds,
     automationSummary,
     availableTemplates,
+    automationHasPin,
     libraryRunConfirmation,
     draftFromTemplate,
     templateText,
@@ -428,6 +429,10 @@
     error = '';
     notice = '';
     try {
+      if (enabled && !(await automationHasPin(draftFromWorkflow(workflow), pluginManager.methods))) {
+        workflow.enabled = false;
+        return;
+      }
       const response = await updateWorkflow({ id: workflow.id, workflowUpdateDto: { enabled } });
       workflows = workflows.map((item) => (item.id === response.id ? response : item));
       notice = response.enabled ? $t('automation_turned_on_toast') : $t('automation_paused_toast');
@@ -455,7 +460,10 @@
     error = '';
     notice = '';
     try {
-      if (!(await confirmFrameleaf(libraryRunConfirmation(draftFromWorkflow(workflow), pluginManager.methods, $t)))) {
+      if (
+        !(await automationHasPin(draftFromWorkflow(workflow), pluginManager.methods)) ||
+        !(await confirmFrameleaf(libraryRunConfirmation(draftFromWorkflow(workflow), pluginManager.methods, $t)))
+      ) {
         return;
       }
       await runWorkflow({ id: workflow.id });

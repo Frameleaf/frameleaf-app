@@ -5,11 +5,13 @@
   let {
     options,
     children,
+    subheader,
     toolbarStart,
     empty,
   }: {
     options?: Record<string, unknown>;
     children?: Snippet;
+    subheader?: Snippet;
     toolbarStart?: Snippet;
     empty?: Snippet;
   } = $props();
@@ -17,5 +19,6 @@
 
 <output data-testid="library-options">{JSON.stringify(options)}</output>
 {@render children?.()}
+{@render subheader?.()}
 <div data-testid="library-toolbar-start">{@render toolbarStart?.()}</div>
 <div data-testid="library-empty">{@render empty?.()}</div>

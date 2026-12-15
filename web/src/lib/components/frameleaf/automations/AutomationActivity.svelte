@@ -5,7 +5,7 @@
    * its title.
    */
   import Button from '$lib/components/frameleaf/Button.svelte';
-  import { libraryRunConfirmation } from '$lib/frameleaf/automations';
+  import { automationHasPin, libraryRunConfirmation } from '$lib/frameleaf/automations';
   import { confirmFrameleaf } from '$lib/frameleaf/confirm';
   import { formatDateTime, formatLuxon } from '$lib/frameleaf/date-format';
   import { draftFromWorkflow, findMethod } from '$lib/frameleaf/workflows';
@@ -144,7 +144,11 @@
     }
     asking = true;
     try {
-      if (!(await confirmFrameleaf(libraryRunConfirmation(draftFromWorkflow(workflow), pluginManager.methods, $t)))) {
+      const draft = draftFromWorkflow(workflow);
+      if (
+        !(await automationHasPin(draft, pluginManager.methods)) ||
+        !(await confirmFrameleaf(libraryRunConfirmation(draft, pluginManager.methods, $t)))
+      ) {
         return;
       }
       await perform(() => runWorkflow({ id: workflow.id }));

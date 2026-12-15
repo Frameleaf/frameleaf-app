@@ -33,12 +33,15 @@
   import ViewerInlineEditError from '$lib/components/frameleaf/ViewerInlineEditError.svelte';
   import { staleReasonKey } from '$lib/frameleaf/enrichment';
   import { descriptionReview, sensitivityReview, type DescriptionReview } from '$lib/frameleaf/info-panel';
+  import { ensureLockedPin, undoLock } from '$lib/frameleaf/locked-access';
+  import { toastUndo } from '$lib/frameleaf/toast';
   import { classifyInlineEditError, type InlineEditFailure } from '$lib/frameleaf/inline-edit';
   import { handlePromiseError } from '$lib/utils';
   import { handleError } from '$lib/utils/handle-error';
   import {
     AssetImageEnrichmentAction,
     AssetTypeEnum,
+    AssetVisibility,
     getAssetImageEnrichment,
     getAssetInfo,
     isHttpError,
@@ -188,6 +191,20 @@
     }
   };
 
+  /** Whether this action of the sensitive-content check moves the photo, not yet Locked, there. */
+  const locks = (action: string) =>
+    asset.visibility !== AssetVisibility.Locked &&
+    (action === AssetImageEnrichmentAction.MarkNsfw ||
+      (action === AssetImageEnrichmentAction.AcceptNsfwResult && !!enrichment?.nsfwDetection.effectiveIsNsfw));
+
+  const undoLocked = async (id: string) => {
+    try {
+      await undoLock([id]);
+    } catch (error) {
+      handleError(error, $t('frameleaf_lock_unlock_failed'));
+    }
+  };
+
   /** FL-2126: what each action did, in words. The two checks are queued, so they say what is under way. */
   const DONE_MESSAGES: Record<AssetImageEnrichmentAction | 'accept-description' | 'clear-description', Translations> = {
     [AssetImageEnrichmentAction.RerunImageDescription]: 'frameleaf_enrichment_done_describe',
@@ -212,11 +229,15 @@
   ) => {
     // A result that lands after the viewer moved to another photo belongs to that earlier photo.
     const assetId = asset.id;
+    const locking = locks(key);
     activeAction = key;
     failure = null;
     try {
       await run();
-      if (asset.id === assetId) {
+      if (locking) {
+        // said even when the viewer has moved on, since the photo is gone from the library
+        toastUndo($t('frameleaf_lock_done', { values: { count: 1 } }), () => undoLocked(assetId));
+      } else if (asset.id === assetId) {
         toastManager.primary($t(DONE_MESSAGES[key]));
       }
     } catch (error) {
@@ -234,7 +255,23 @@
     }
   };
 
-  const runAction = (action: AssetImageEnrichmentAction) =>
+  const runAction = async (action: AssetImageEnrichmentAction) => {
+    // FL-2107: without a PIN a locked photo could not be opened again, so one is set first
+    const assetId = asset.id;
+    if (locks(action)) {
+      activeAction = action; // a second click meanwhile would ask, and lock, twice
+      const allowed = await ensureLockedPin();
+      activeAction = null;
+      if (!allowed) {
+        return;
+      }
+    }
+    if (asset.id === assetId) {
+      await performAction(action);
+    }
+  };
+
+  const performAction = (action: AssetImageEnrichmentAction) =>
     perform(action, async () => {
       const assetId = asset.id;
       const result = await updateAssetImageEnrichment({

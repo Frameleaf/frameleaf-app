@@ -10,10 +10,15 @@ import {
   type AssetImageEnrichmentResponseDto,
 } from '@frameleaf/sdk';
 import { fireEvent, screen, waitFor } from '@testing-library/svelte';
+import { ensureLockedPin } from '$lib/frameleaf/locked-access';
 import { renderWithTooltips } from '$tests/helpers';
 import { assetFactory } from '@test-data/factories/asset-factory';
 import DetailPanelImageEnrichment from './DetailPanelImageEnrichment.svelte';
 
+vi.mock('$lib/frameleaf/locked-access', () => ({
+  ensureLockedPin: vi.fn().mockResolvedValue(true),
+  undoLock: vi.fn(),
+}));
 vi.mock('@frameleaf/sdk', async () => {
   const sdk = await vi.importActual<typeof import('@frameleaf/sdk')>('@frameleaf/sdk');
   return {
@@ -102,6 +107,18 @@ describe('DetailPanelImageEnrichment', () => {
     );
     await waitFor(() => expect(getAssetInfo).toHaveBeenCalledWith({ id: asset.id }));
     expect(onAssetSuppressed).toHaveBeenCalledWith(asset);
+  });
+
+  it('does not mark a photo sensitive, which locks it, when the person will not set a PIN (FL-2107)', async () => {
+    const asset = assetFactory.build({ type: AssetTypeEnum.Image });
+    vi.mocked(getAssetImageEnrichment).mockResolvedValue(enrichmentFactory(asset.id, false));
+    vi.mocked(ensureLockedPin).mockResolvedValueOnce(false);
+    renderWithTooltips(DetailPanelImageEnrichment, { asset, isOwner: true });
+
+    await fireEvent.click(await screen.findByRole('button', { name: 'frameleaf_info_mark_sensitive' }));
+
+    await waitFor(() => expect(ensureLockedPin).toHaveBeenCalled());
+    expect(updateAssetImageEnrichment).not.toHaveBeenCalled();
   });
 
   // FL-36 AI provenance (MediaViewer.jsx:2608-2743): who wrote the description, how the check was made.

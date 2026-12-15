@@ -73,6 +73,13 @@ export const addAssetsToAlbums = async (albumIds: string[], assetIds: string[], 
     );
   };
   const $t = await getFormatter();
+  // FL-2107: a locked album locks what is added to it. An upload (not announced here) asked before it began.
+  if (notify && owner && !sharedLink) {
+    const { mayAddToAlbums } = await import('$lib/frameleaf/locked-access');
+    if (!(await mayAddToAlbums(albumIds))) {
+      return false;
+    }
+  }
   if (!isCurrent()) {
     return false;
   }

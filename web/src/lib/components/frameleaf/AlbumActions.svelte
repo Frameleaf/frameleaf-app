@@ -19,6 +19,7 @@
     moveTargets,
     type AlbumDetailsDraft,
   } from '$lib/frameleaf/album-directory';
+  import { ensureLockedPin, prepareAlbumLock, undoAlbumLocks, type AlbumLock } from '$lib/frameleaf/locked-access';
   import { loadRuleSources, type RuleSources } from '$lib/frameleaf/classification-sources';
   import { searchContextFor } from '$lib/frameleaf/search-context';
   import { toastUndo } from '$lib/frameleaf/toast';
@@ -345,14 +346,40 @@
     void setLockedMany(changing, false);
   };
   const setLockedMany = async (albums: AlbumResponseDto[], isLocked: boolean) => {
-    const done = await eachAlbum(albums, (album) => updateAlbumInfo({ id: album.id, updateAlbumDto: { isLocked } }));
+    // FL-2107: without a PIN the album's photos could not be opened again, so one is set first
+    if (isLocked && !(await ensureLockedPin())) {
+      return;
+    }
+    const locks: (AlbumLock | undefined)[] = [];
+    const done = await eachAlbum(albums, async (album) => {
+      const lock = isLocked ? await prepareAlbumLock(album) : undefined;
+      await updateAlbumInfo({ id: album.id, updateAlbumDto: { isLocked } });
+      locks.push(lock);
+    });
     if (done.length > 0) {
       announce(
         $t(isLocked ? 'frameleaf_albums_locked_many' : 'frameleaf_albums_unlocked_many', {
           values: { count: done.length },
         }),
+        isLocked ? undoOf(locks) : undefined,
       );
     }
+  };
+  /** The Undo of locked albums; none when one of them was too large to put back from here. */
+  const undoOf = (locks: (AlbumLock | undefined)[]) => {
+    const known = locks.filter((lock) => lock !== undefined);
+    return known.length === locks.length ? () => undoLocked(known) : undefined;
+  };
+  const undoLocked = async (locks: AlbumLock[]) => {
+    try {
+      if (!(await undoAlbumLocks(locks))) {
+        return;
+      }
+      announce($t('frameleaf_albums_unlocked_many', { values: { count: locks.length } }));
+    } catch (error) {
+      handleError(error, $t('errors.unable_to_update_album_info'));
+    }
+    await refresh();
   };
 
   export const removeMany = (albums: AlbumResponseDto[]) => {
@@ -447,10 +474,27 @@
   };
 
   const setLocked = async (album: AlbumResponseDto, isLocked: boolean) => {
-    const message = $t(isLocked ? 'frameleaf_albums_locked' : 'frameleaf_albums_unlocked', {
-      values: { name: nameOf(album) },
-    });
-    if (await handleUpdateAlbumInfo(album.id, { isLocked }, { message })) {
+    const values = { name: nameOf(album) };
+    if (!isLocked) {
+      if (
+        await handleUpdateAlbumInfo(album.id, { isLocked }, { message: $t('frameleaf_albums_unlocked', { values }) })
+      ) {
+        await refresh();
+      }
+      return;
+    }
+    if (!(await ensureLockedPin())) {
+      return;
+    }
+    let lock: AlbumLock | undefined;
+    try {
+      lock = await prepareAlbumLock(album);
+    } catch (error) {
+      handleError(error, $t('errors.unable_to_update_album_info'));
+      return;
+    }
+    if (await handleUpdateAlbumInfo(album.id, { isLocked })) {
+      announce($t('frameleaf_albums_locked', { values }), undoOf([lock]));
       await refresh();
     }
   };

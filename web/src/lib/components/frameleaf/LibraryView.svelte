@@ -209,6 +209,12 @@
     toolbar?: Snippet;
     /** A page's own choices at the start of the results toolbar, after the count (Locked's reasons). */
     toolbarStart?: Snippet;
+    /**
+     * A choice of the page's own narrows the view (Locked's reason, a tag without the tags inside it). It is not
+     * one of the session's filters, so the page says so: with nothing to show the toolbar stays, as it does for
+     * a filter, since that choice is how to change it (FL-2107).
+     */
+    narrowed?: boolean;
     /** Album, shared-link and trash context for the bulk actions (FL-32). */
     bulkContext?: Omit<BulkActionContext, 'assets' | 'count' | 'currentUserId' | 'snapshot'>;
     /**
@@ -306,6 +312,7 @@
     subheader,
     toolbar,
     toolbarStart,
+    narrowed = false,
     selectionBar,
     noSelectionBar = false,
     headerHasSlideshow = false,
@@ -1562,7 +1569,12 @@
    * Thumbnail size) goes whenever there is nothing to count or size.
    */
   const bare = $derived(
-    !publicView && !selectionMode && !session.filterActive && resultCount === 0 && (!libraryRoot || view.partnerPhotos),
+    !publicView &&
+      !selectionMode &&
+      !session.filterActive &&
+      !narrowed &&
+      resultCount === 0 &&
+      (!libraryRoot || view.partnerPhotos),
   );
   /** Selected items this view does not show (chosen elsewhere with the same session), App.jsx's "outside". */
   const selectedOutside = $derived(snapshot ? 0 : session.selection.filter((id) => !findAsset(id)).length);

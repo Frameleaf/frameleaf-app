@@ -108,6 +108,7 @@
   } from '@mdi/js';
   import type { BulkActionContext } from '$lib/frameleaf/bulk-actions';
   import type { BulkPayload } from '$lib/frameleaf/bulk-operations';
+  import { mayAddToAlbums } from '$lib/frameleaf/locked-access';
   import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
   import { libraryGridPreferences, designLibraryGridPreferences } from '$lib/frameleaf/library-grid-preferences.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
@@ -746,8 +747,8 @@
   const runSelection = async (
     change: (keys: string[], owner: string, current: () => boolean) => Promise<void>,
     done?: (count: number) => void,
+    keys = [...session.selection],
   ) => {
-    const keys = [...session.selection];
     const owner = authManager.user.id;
     const current = authManager.captureSession();
     const version = accessVersion;
@@ -774,8 +775,23 @@
     }
   };
   const collectionName = $derived(album?.albumName || $t('unnamed_album'));
-  const organize = (payload: BulkPayload, operation: 'add' | 'remove' = 'add') => {
+  const organize = async (payload: BulkPayload, operation: 'add' | 'remove' = 'add') => {
     const name = collectionName;
+    const targets = operation === 'add' ? (payload.albumIds ?? (payload.albumId ? [payload.albumId] : [])) : [];
+    const keys = [...session.selection];
+    // FL-2107: a locked album locks what is added to it
+    if (targets.length > 0) {
+      const current = authManager.captureSession();
+      organizing = true;
+      const mayAdd = await mayAddToAlbums(targets);
+      if (!current()) {
+        return;
+      }
+      organizing = false;
+      if (!mayAdd) {
+        return;
+      }
+    }
     return runSelection(
       async (keys, owner, current) => {
         if (!payload.albumIds) {
@@ -795,6 +811,7 @@
       operation === 'remove'
         ? (count) => toastManager.primary($t('frameleaf_boards_removed_from', { values: { count, name } }))
         : undefined,
+      keys,
     );
   };
   const rate = (rating: number | null) =>

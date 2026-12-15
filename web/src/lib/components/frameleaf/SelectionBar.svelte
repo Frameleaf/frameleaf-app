@@ -11,8 +11,6 @@
   import BulkOperationStatus from '$lib/components/frameleaf/BulkOperationStatus.svelte';
   import BulkTagDialog from '$lib/components/frameleaf/BulkTagDialog.svelte';
   import { dockLift } from '$lib/frameleaf/panel-dock.svelte';
-  import PreservationExportDialog from '$lib/components/frameleaf/PreservationExportDialog.svelte';
-  import RestorationBatchDialog from '$lib/components/frameleaf/RestorationBatchDialog.svelte';
   import SharedLinkForm from '$lib/components/frameleaf/SharedLinkForm.svelte';
   import {
     bulkActionById,
@@ -872,28 +870,32 @@
     "Originals & preservation") opened on this selection. The dialog starts its own durable job, so
     nothing is dispatched to the bulk runner; only the viewer's own items are sent.
   -->
-  <PreservationExportDialog
-    bind:open={dialogOpen}
-    selection={selectionForPreservation(selectedIds, assets, context.currentUserId)}
-    includeLockedDefault={locked}
-    onCreated={() => {
-      dialog = null;
-      dialogOpen = false;
-      onDialogSettled?.('export-preservation', true);
-      toastManager.info($t('frameleaf_preservation_export_started'));
-    }}
-  />
+  {#await import('$lib/components/frameleaf/PreservationExportDialog.svelte') then { default: PreservationExportDialog }}
+    <PreservationExportDialog
+      bind:open={dialogOpen}
+      selection={selectionForPreservation(selectedIds, assets, context.currentUserId)}
+      includeLockedDefault={locked}
+      onCreated={() => {
+        dialog = null;
+        dialogOpen = false;
+        onDialogSettled?.('export-preservation', true);
+        toastManager.info($t('frameleaf_preservation_export_started'));
+      }}
+    />
+  {/await}
 {:else if dialog === 'repair-colourise'}
   <!-- FL-955: the sheet starts its own background jobs, so nothing is dispatched to the bulk runner. -->
-  <RestorationBatchDialog
-    assetIds={assets.length === count
-      ? assets
-          .filter((asset) => !asset.isVideo && (!context.currentUserId || asset.ownerId === context.currentUserId))
-          .map((asset) => asset.id)
-      : [...selectedIds]}
-    bind:open={dialogOpen}
-    onStarted={() => onDialogSettled?.('repair-colourise', true)}
-  />
+  {#await import('$lib/components/frameleaf/RestorationBatchDialog.svelte') then { default: RestorationBatchDialog }}
+    <RestorationBatchDialog
+      assetIds={assets.length === count
+        ? assets
+            .filter((asset) => !asset.isVideo && (!context.currentUserId || asset.ownerId === context.currentUserId))
+            .map((asset) => asset.id)
+        : [...selectedIds]}
+      bind:open={dialogOpen}
+      onStarted={() => onDialogSettled?.('repair-colourise', true)}
+    />
+  {/await}
 {:else if dialog === 'create-shared-link'}
   <!-- The form creates the link itself, so nothing is dispatched to the bulk runner. -->
   <SharedLinkForm

@@ -13,12 +13,14 @@ import { beforeNavigate, goto } from '$app/navigation';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { emptyDiscoveryQuery } from '$lib/components/discovery/query';
 import { confirmFrameleaf } from '$lib/frameleaf/confirm';
+import { ensureLockedPin } from '$lib/frameleaf/locked-access';
 import { workflowFromSearch } from '$lib/frameleaf/workflow-source';
 import { renderWithTooltips } from '$tests/helpers';
 import en from '../../../../../../i18n/en.json';
 import AutomationsHome from './AutomationsHome.svelte';
 
 vi.mock('$app/navigation', () => ({ beforeNavigate: vi.fn(), goto: vi.fn() }));
+vi.mock('$lib/frameleaf/locked-access', () => ({ ensureLockedPin: vi.fn() }));
 vi.mock('$lib/frameleaf/confirm', () => ({ confirmFrameleaf: vi.fn() }));
 vi.mock('$lib/frameleaf/workflow-source', async (original) => {
   const actual = await original<typeof import('$lib/frameleaf/workflow-source')>();
@@ -128,6 +130,23 @@ describe('AutomationsHome', () => {
     expect(sdkMock.updateWorkflow).toHaveBeenCalledWith({ id: workflow().id, workflowUpdateDto: { enabled: false } });
     await waitFor(() => expect(within(row('Receipts')).getByRole('switch')).toHaveAttribute('aria-checked', 'false'));
     expect(screen.getByRole('status')).toHaveTextContent(en.automation_paused_toast);
+  });
+
+  it('does not turn on an automation that locks photos until there is a PIN (FL-2107)', async () => {
+    plugins.pluginManager.methods = [method('assetLock', 'Lock')];
+    const locking = workflow({
+      enabled: false,
+      steps: [{ id: 's1', method: 'core#assetLock', config: {}, enabled: true, extra: {}, storedSecrets: [] }],
+    });
+    sdkMock.searchWorkflows.mockResolvedValue([locking]);
+    vi.mocked(ensureLockedPin).mockResolvedValue(false);
+    renderWithTooltips(AutomationsHome, {});
+
+    await fireEvent.click(await screen.findByRole('switch', { name: 'Receipts on or off' }));
+
+    await waitFor(() => expect(ensureLockedPin).toHaveBeenCalled());
+    expect(sdkMock.updateWorkflow).not.toHaveBeenCalled();
+    await waitFor(() => expect(within(row('Receipts')).getByRole('switch')).toHaveAttribute('aria-checked', 'false'));
   });
 
   it('puts the switch back when the change fails', async () => {

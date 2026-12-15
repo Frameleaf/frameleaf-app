@@ -199,7 +199,7 @@ export type BulkRunContext = {
    * What each loaded item had before the action (FL-529). Undo reverses favorite and archive only on
    * items known to have changed; an item missing here is never touched by the undo.
    */
-  stateById?: Record<string, { isFavorite?: boolean; isArchived?: boolean }>;
+  stateById?: Record<string, { isFavorite?: boolean; isArchived?: boolean; isLocked?: boolean }>;
   /** The view the action runs from, for what leaves it afterwards (FL-34). */
   view?: BulkView;
 };
@@ -353,7 +353,16 @@ export const bulkStateById = (
     ids.flatMap((id) => {
       const asset = find(id);
       return asset
-        ? [[id, { isFavorite: asset.isFavorite, isArchived: asset.visibility === AssetVisibility.Archive }]]
+        ? [
+            [
+              id,
+              {
+                isFavorite: asset.isFavorite,
+                isArchived: asset.visibility === AssetVisibility.Archive,
+                isLocked: asset.visibility === AssetVisibility.Locked,
+              },
+            ],
+          ]
         : [];
     }),
   );
@@ -1202,10 +1211,14 @@ export const runBulkAction = async (
 
     /*
      * POST /assets/lock and /assets/unlock — Lock (FL-34) writes a lock record, never a
-     * visibility or an album change. Only Unlock is undone here: undoing a lock would need the PIN.
+     * visibility or an album change. Undoing a lock needs the PIN, which `BulkController` asks for
+     * (FL-2107); items that were Locked already stay so.
      */
     case 'mark-sensitive': {
-      return finish(await runInChunks(runner, (batch) => gateway.lockAssets({ bulkIdsDto: { ids: batch } })));
+      return finish(
+        await runInChunks(runner, (batch) => gateway.lockAssets({ bulkIdsDto: { ids: batch } })),
+        (succeeded) => changedUndo('unmark-sensitive', succeeded, (id) => context?.stateById?.[id]?.isLocked === false),
+      );
     }
     case 'unmark-sensitive': {
       // FL-721: Advanced Security without the passphrase typed asks for it once per run, whether the

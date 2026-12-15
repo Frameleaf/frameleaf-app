@@ -1,10 +1,17 @@
 import { AlbumUserRole } from '@frameleaf/sdk';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import { ensureLockedPin } from '$lib/frameleaf/locked-access';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { albumFactory } from '@test-data/factories/album-factory';
 import { userAdminFactory } from '@test-data/factories/user-factory';
 import AlbumOptionsDialog from './AlbumOptionsDialog.svelte';
+
+vi.mock('$lib/frameleaf/locked-access', () => ({
+  ensureLockedPin: vi.fn().mockResolvedValue(true),
+  prepareAlbumLock: vi.fn(),
+  undoAlbumLocks: vi.fn(),
+}));
 
 describe('AlbumOptionsDialog lock switch', () => {
   const me = userAdminFactory.build();
@@ -30,6 +37,20 @@ describe('AlbumOptionsDialog lock switch', () => {
         updateAlbumDto: expect.objectContaining({ isLocked: true }),
       }),
     );
+  });
+
+  it('does not lock the album when the person will not set a PIN (FL-2107)', async () => {
+    vi.mocked(ensureLockedPin).mockResolvedValueOnce(false);
+    sdkMock.updateAlbumInfo.mockClear();
+    const onUpdated = vi.fn();
+    render(AlbumOptionsDialog, { album: albumWith(AlbumUserRole.Owner), open: true, onUpdated });
+
+    await fireEvent.click(screen.getByRole('switch', { name: /frameleaf_album_options_locked/ }));
+    await fireEvent.click(screen.getByRole('button', { name: 'save' }));
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'save' })).toBeEnabled());
+    expect(sdkMock.updateAlbumInfo).not.toHaveBeenCalled();
+    expect(onUpdated).not.toHaveBeenCalled();
   });
 
   it('hides the switch from editors and never sends it', async () => {

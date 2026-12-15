@@ -9,15 +9,11 @@
    * without a PIN is offered PIN settings there, and (FL-1870) the button says "Set up a PIN" as the
    * top bar's control does, instead of offering to unlock with a PIN that does not exist.
    */
-  import { invalidateAll } from '$app/navigation';
   import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
   import LibraryLayoutSwitch, { LAYOUT_HINTS } from '$lib/components/frameleaf/LibraryLayoutSwitch.svelte';
   import LockedUnlockDialog from '$lib/components/frameleaf/LockedUnlockDialog.svelte';
-  import { markLocksRevealed } from '$lib/components/timeline/lock-reveal';
   import { librarySession } from '$lib/frameleaf/library-session.svelte';
-  import { sessionAccess } from '$lib/frameleaf/session-access.svelte';
-  import { requestSessionLock } from '$lib/frameleaf/session-lock';
-  import { eventManager } from '$lib/managers/event-manager.svelte';
+  import { announceSessionUnlocked } from '$lib/frameleaf/locked-access';
   import { handlePromiseError } from '$lib/utils';
   import { Theme as AppTheme, themeManager } from '@frameleaf/ui';
   import { getAuthStatus } from '@frameleaf/sdk';
@@ -55,22 +51,6 @@
   const tabsInToolbar = $derived(width >= 960);
   // As LibraryView's root: the page area has no themed ancestor to inherit a theme from.
   const appTheme = $derived(themeManager.value === AppTheme.Dark ? 'dark' : 'light');
-
-  /**
-   * The server elevated the session. As the top bar's own unlock does (TopBar `onUnlocked`), the rest
-   * of the app is told, what the PIN reveals sharpens into view, and the pages load again, this one
-   * with its photos in place of the card. A lock asked for meanwhile wins.
-   */
-  const onUnlocked = async () => {
-    if (sessionAccess.lockPending) {
-      await requestSessionLock();
-      return;
-    }
-    markLocksRevealed();
-    eventManager.emit('SessionAccessChanged', { isElevated: true });
-    await invalidateAll();
-    markLocksRevealed();
-  };
 </script>
 
 <div class="frameleaf fl-locked-gate" data-theme={appTheme} data-testid="library-locked-gate" bind:clientWidth={width}>
@@ -98,7 +78,7 @@
   </div>
 </div>
 
-<LockedUnlockDialog bind:open={unlocking} onUnlocked={() => handlePromiseError(onUnlocked())} />
+<LockedUnlockDialog bind:open={unlocking} onUnlocked={() => handlePromiseError(announceSessionUnlocked())} />
 
 <style>
   /* The page gutter, as LibraryView keeps it on a page of its own: 24px, and 16px on phones. */

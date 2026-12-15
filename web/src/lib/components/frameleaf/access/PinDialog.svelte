@@ -24,7 +24,16 @@
   import { t } from 'svelte-i18n';
   import './access.css';
 
-  let { mode, onClose }: { mode: PinDialogMode; onClose: (changed?: boolean) => void } = $props();
+  let {
+    mode,
+    reason,
+    onClose,
+  }: {
+    mode: PinDialogMode;
+    /** Why a PIN is needed now, in place of what a PIN does (FL-2107: locking photos without one). */
+    reason?: string;
+    onClose: (changed?: boolean) => void;
+  } = $props();
 
   let open = $state(true);
   let current = $state('');
@@ -113,7 +122,9 @@
 <Dialog title={titles[mode]} closeLabel={$t('close')} bind:open>
   <form class="fl-access-form" autocomplete="off" onsubmit={submit}>
     <p id={hintId}>
-      {mode === 'reset' ? $t('frameleaf_access_pin_reset_description') : $t('frameleaf_access_pin_description')}
+      {mode === 'reset'
+        ? $t('frameleaf_access_pin_reset_description')
+        : (reason ?? $t('frameleaf_access_pin_description'))}
     </p>
 
     {#if mode === 'reset'}

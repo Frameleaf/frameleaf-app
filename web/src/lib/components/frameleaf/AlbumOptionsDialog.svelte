@@ -1,8 +1,11 @@
 <script lang="ts">
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import { isOwner } from '$lib/frameleaf/album-directory';
+  import { ensureLockedPin, prepareAlbumLock, undoAlbumLocks, type AlbumLock } from '$lib/frameleaf/locked-access';
+  import { toastUndo } from '$lib/frameleaf/toast';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { handleUpdateAlbumInfo } from '$lib/services/album.service';
+  import { handleError } from '$lib/utils/handle-error';
   import { AlbumKind, AssetOrder, type AlbumResponseDto } from '@frameleaf/sdk';
   import { t } from 'svelte-i18n';
 
@@ -45,9 +48,23 @@
 
   const customChanged = $derived((order === 'custom') !== Boolean(album.isCustomOrder));
 
+  const undoLocked = async (lock: AlbumLock) => {
+    try {
+      await undoAlbumLocks([lock]);
+    } catch (error) {
+      handleError(error, $t('errors.unable_to_update_album_info'));
+    }
+  };
+
   const save = async () => {
     saving = true;
     try {
+      // FL-2107: locking needs a PIN, or the album's photos could not be opened again
+      const locking = locked && !album.isLocked;
+      if (locking && !(await ensureLockedPin())) {
+        return;
+      }
+      const lock = locking ? await prepareAlbumLock(album) : undefined;
       const updated = await handleUpdateAlbumInfo(
         album.id,
         {
@@ -58,12 +75,19 @@
           // Only the owner may send it; unchanged it stays out so editors can still save.
           ...(locked !== (album.isLocked ?? false) && { isLocked: locked }),
         },
-        { message: $t('frameleaf_album_options_saved') },
+        lock ? undefined : { message: $t('frameleaf_album_options_saved') },
       );
       if (updated) {
+        if (lock) {
+          toastUndo($t('frameleaf_albums_locked', { values: { name: album.albumName || $t('unnamed_album') } }), () =>
+            undoLocked(lock),
+          );
+        }
         onUpdated(updated);
         open = false;
       }
+    } catch (error) {
+      handleError(error, $t('errors.unable_to_update_album_info'));
     } finally {
       saving = false;
     }

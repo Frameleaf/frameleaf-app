@@ -13,7 +13,12 @@
   import { AssetAction } from '$lib/constants';
   import Portal from '$lib/elements/Portal.svelte';
   import { brandedArchiveName } from '$lib/frameleaf/archive-name';
-  import { lockedTimelineOptions, parseLockedFilter, type LockedFilter } from '$lib/frameleaf/locked-view';
+  import {
+    lockedFilterLabelKey,
+    lockedTimelineOptions,
+    parseLockedFilter,
+    type LockedFilter,
+  } from '$lib/frameleaf/locked-view';
   import { requestSessionLock } from '$lib/frameleaf/session-lock';
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
   import { TimelineManager } from '$lib/managers/timeline-manager/timeline-manager.svelte';
@@ -38,7 +43,7 @@
    * LIB-P2: the page opens inside the app. Until the session is unlocked it shows the template's
    * "Your Locked collection" card, and the PIN is asked in the Locked dialog over it. Unlocked, it has
    * one header as the template does: the large "Locked" title with its Timeline tab, and the reasons
-   * and Lock in the results toolbar. Locking again from anywhere brings the card back.
+   * and Lock above the results. Locking again from anywhere brings the card back.
    *
    * `locked` in the bulk context keeps this destination's own action set — Unlock, add to album,
    * download, change date and location, and the permanent delete. An unlocked person may put locked
@@ -82,6 +87,7 @@
     <LibraryView
       bind:timelineManager
       {options}
+      narrowed={filter !== 'all'}
       title={data.meta.title}
       destination={{ kind: 'library' }}
       bulkContext={{ locked: true }}
@@ -93,18 +99,21 @@
       {#snippet subheader()}
         <!-- FL-1809 (approved 2026-11-26): photos hidden by your rules had no way in. They sit behind the
              same PIN as Locked, so the way in is here, once unlocked. -->
-        <a class="hidden-rules" href={Route.suppressed()}>
-          <Icon icon={mdiEyeOffOutline} size="20" aria-hidden />
-          <span>
-            <strong>{$t('frameleaf_suppressed_gate_title')}</strong>
-            <small>{$t('frameleaf_locked_hidden_rules_body')}</small>
-          </span>
-          <Icon icon={mdiChevronRight} size="18" aria-hidden />
-        </a>
-      {/snippet}
-
-      {#snippet toolbarStart()}
-        <LockedReasonFilter value={filter} onChange={(next) => void setFilter(next)} />
+        <div class="above-toolbar">
+          <a class="hidden-rules" href={Route.suppressed()}>
+            <Icon icon={mdiEyeOffOutline} size="20" aria-hidden />
+            <span>
+              <strong>{$t('frameleaf_suppressed_gate_title')}</strong>
+              <small>{$t('frameleaf_locked_hidden_rules_body')}</small>
+            </span>
+            <Icon icon={mdiChevronRight} size="18" aria-hidden />
+          </a>
+          <!-- FL-2107: the reasons have a line of their own, so the toolbar under them fits on one. An empty
+               collection has nothing to narrow; a reason that matches nothing keeps them, to choose another. -->
+          {#if filter !== 'all' || (timelineManager?.assetCount ?? 0) > 0}
+            <LockedReasonFilter value={filter} onChange={(next) => void setFilter(next)} />
+          {/if}
+        </div>
       {/snippet}
 
       {#snippet toolbar()}
@@ -115,11 +124,20 @@
       {/snippet}
 
       {#snippet empty()}
-        <LibraryEmptyState
-          icon={mdiShieldLockOutline}
-          title={$t('frameleaf_locked_empty_title')}
-          message={$t('frameleaf_locked_empty')}
-        />
+        {#if filter === 'all'}
+          <LibraryEmptyState
+            icon={mdiShieldLockOutline}
+            title={$t('frameleaf_locked_empty_title')}
+            message={$t('frameleaf_locked_empty')}
+          />
+        {:else}
+          <LibraryEmptyState
+            icon={mdiShieldLockOutline}
+            title={$t('frameleaf_locked_empty_filter_title', { values: { filter: $t(lockedFilterLabelKey(filter)) } })}
+            message={$t('frameleaf_locked_empty_filter')}
+            action={{ label: $t('frameleaf_lock_filter_all'), onClick: () => void setFilter('all') }}
+          />
+        {/if}
       {/snippet}
 
       {#snippet viewer()}
@@ -145,6 +163,11 @@
 </UserPageLayout>
 
 <style>
+  .above-toolbar {
+    display: grid;
+    gap: var(--fl-space-4);
+    padding-bottom: var(--fl-space-3);
+  }
   .hidden-rules {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;

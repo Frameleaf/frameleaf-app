@@ -132,8 +132,16 @@ describe('bulk actions bind to existing endpoints', () => {
     expect(api.updateAssets).not.toHaveBeenCalled();
     expect(api.addAssetsToAlbum).not.toHaveBeenCalled();
     expect(api.removeAssetFromAlbum).not.toHaveBeenCalled();
-    // undoing a mark would take the PIN, so it is not offered from here
+    // what was Locked before is not known here, so nothing is offered back
     expect(result.undo).toBeUndefined();
+  });
+
+  it('undoes a lock for the items that were not Locked already (FL-2107)', async () => {
+    const result = await runBulkAction('mark-sensitive', ['a', 'b'], {
+      gateway: api,
+      context: { stateById: { a: { isLocked: false }, b: { isLocked: true } } },
+    });
+    expect(result.undo).toEqual({ action: 'unmark-sensitive', ids: ['a'] });
   });
 
   it('unmarks sensitive by unlocking, and undoes it by marking again (FL-34)', async () => {
