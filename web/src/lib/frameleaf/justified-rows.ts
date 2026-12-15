@@ -113,7 +113,7 @@ export const balancedBreaks = (
     if (!closeTail && !unfinished) {
       continue;
     }
-    const cost = best[start] + (closeTail ? (height < targetRowHeight ? miss(height) : 0) : 0);
+    const cost = best[start] + (closeTail && height < targetRowHeight ? miss(height) : 0);
     if (cost < total || (cost === total && start < tailStart && !closeTail)) {
       total = cost;
       tailStart = start;
