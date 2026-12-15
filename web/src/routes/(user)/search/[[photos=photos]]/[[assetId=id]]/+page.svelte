@@ -485,7 +485,10 @@
   let describeChips = $state<typeof describeFilterChips>();
   $effect(() => {
     if (chipQuery && !describeChips) {
-      void import('$lib/frameleaf/search-filter-chips').then((module) => (describeChips = module.describeFilterChips));
+      // a chunk that fails to load is logged, and the next change to the search tries again
+      handlePromiseError(
+        import('$lib/frameleaf/search-filter-chips').then((module) => (describeChips = module.describeFilterChips)),
+      );
     }
   });
   const filterChips = $derived(
