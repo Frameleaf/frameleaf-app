@@ -72,6 +72,7 @@ import {
   projectCloudDescriptionCost,
   serverDay,
   serverDayStart,
+  velocityLimitMessageOf,
 } from 'src/utils/cloud-description-batch.js';
 import {
   CloudConnectionState,
@@ -1787,7 +1788,9 @@ export class CloudMlBatchService extends BaseService {
 
   /**
    * Cancel (when asked) and release a cloud job: `DELETE /v2/jobs/{id}` acknowledges it, so the cloud
-   * purges what it holds for it. True when the cloud confirmed the release.
+   * purges what it holds for it. True when the cloud confirmed the release. The cancel is idempotent (an
+   * ended job answers as it is), but a started job runs until its worker stops and cannot be released
+   * before (409 `job-active`): it is left for the cleanup pass, which cancels and reads it again.
    */
   private async release(
     gateway: CloudMlGateway,
@@ -1797,13 +1800,10 @@ export class CloudMlBatchService extends BaseService {
   ): Promise<boolean> {
     try {
       if (cancel) {
-        try {
-          await this.frameleafCloudMlRepository.cancelJob(gateway, jobId);
-        } catch (error) {
-          // a job that ended already (409 `job-ended`) has nothing to stop: it is only released
-          if (cloudErrorCode(error) !== 'job-ended') {
-            throw error;
-          }
+        await this.frameleafCloudMlRepository.cancelJob(gateway, jobId);
+        const { status } = await this.frameleafCloudMlRepository.getJob(gateway, jobId);
+        if (!isFinalCloudJobStatus(status)) {
+          return false;
         }
       }
       await this.frameleafCloudMlRepository.deleteJob(gateway, jobId);
@@ -2275,12 +2275,12 @@ export class CloudMlBatchService extends BaseService {
   }
 
   /**
-   * FC-62: a batch not yet admitted, refused because the region takes no new jobs for now, waits as the
-   * cloud asked (`Retry-After`, five minutes when it names none) instead of failing; once admitted it is
+   * FC-62: a batch not yet admitted, refused because the region takes no new jobs for now (or because the
+   * AI Wallet's short-term spending limit was reached, 429 `velocity-limit`), waits as the cloud asked (`Retry-After`, five minutes when it names none) instead of failing; once admitted it is
    * never paused. The cloud's own message is what Activity shows while it waits.
    */
   private pausedWait(run: BatchRun, error: unknown): WaitUntil | null {
-    const paused = pausedMessageOf(error);
+    const paused = pausedMessageOf(error) ?? velocityLimitMessageOf(error);
     if (!paused || run.result.job) {
       return null;
     }

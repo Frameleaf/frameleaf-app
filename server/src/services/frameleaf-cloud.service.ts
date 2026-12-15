@@ -56,6 +56,7 @@ import { jobFailed } from 'src/queue/context.js';
 import { EmailTemplate } from 'src/repositories/email.repository.js';
 import { FrameleafCloudPublicCall } from 'src/repositories/frameleaf-cloud.repository.js';
 import { BaseService } from 'src/services/base.service.js';
+import { frameleafBackchannelLogout } from 'src/utils/frameleaf-backchannel-logout.js';
 import {
   CLONE_SUSPECTED_NOTICE,
   clearMlSuspension,
@@ -172,6 +173,8 @@ export const INSTANCE_CAPABILITIES: readonly string[] = [
   'entitlements.refresh',
   // FL-301 (FC-91): this server reads the heartbeat's `backupPlan` and pushes it to the owner's devices
   'backup.plan',
+  // this server ends the sessions named by the heartbeat's `logouts`, as it does a posted back-channel logout
+  'oidc.logouts',
 ];
 
 /**
@@ -195,6 +198,9 @@ const KEY_RECOVERY_RETRY_MS = 20 * 60 * 1000;
 const KEY_EXPIRED_REASON = 'This server’s identity key could not be replaced before its previous key expired.';
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
+
+/** The longest `detail` a command acknowledgement may carry (Frameleaf Cloud answers 422 to a longer one). */
+const COMMAND_ACK_DETAIL_MAX = 2000;
 
 const emptyLink = (cloudUrl: string, previous?: FrameleafCloudLink | null): FrameleafCloudLink => ({
   status: 'unlinked',
@@ -249,6 +255,9 @@ const linkTokenRefused = (error: unknown) =>
 const linkAnswered = (error: unknown) =>
   !!pausedMessageOf(error) ||
   (error instanceof FrameleafCloudError && error.status !== null && error.status >= 400 && error.status < 500);
+
+/** Tries at one logout a check-in carries before it is given up (see `applyCloudLogouts`). */
+const LOGOUT_ATTEMPTS = 3;
 
 /**
  * Linking this server to a Frameleaf account (FL-155, CLD-002; FL-154 status).
@@ -1979,6 +1988,7 @@ export class FrameleafCloudService extends BaseService {
       next = await this.refreshCustomHostnameAfterServicesChanged(cloudUrl, next, now);
     }
     await this.followCloneSuspicion(cloudUrl, document, link, response);
+    await this.applyCloudLogouts(response.logouts ?? []);
     // FC-62: dedupe by the exact id, remembered for the life of a notice; the notification's own
     // 30-day dedupe key stays as a second guard (two check-ins at once)
     const keyOf = (notice: HeartbeatResponse['notices'][number]) => notice.id ?? sha256(notice.message);
@@ -2329,6 +2339,44 @@ export class FrameleafCloudService extends BaseService {
     return error instanceof BoundTokenRefusedError;
   }
 
+  /**
+   * Logouts the check-in carried: the back-channel logout tokens Frameleaf Cloud could not post to this server
+   * (it has no address the cloud can reach), each verified and applied exactly as a posted one. One that fails
+   * is logged and never fails the check-in.
+   */
+  private async applyCloudLogouts(logouts: { token: string }[]) {
+    if (logouts.length === 0) {
+      return;
+    }
+    const deps = {
+      ...this.gatewayDeps(),
+      oauthRepository: this.oauthRepository,
+      frameleafAccountRepository: this.frameleafAccountRepository,
+      sessionRepository: this.sessionRepository,
+      eventRepository: this.eventRepository,
+      logger: this.logger,
+    };
+    // Frameleaf Cloud counts a logout delivered once a check-in carries it, and its token is good for two minutes
+    // only, so one that fails here (a session delete, say) is retried now; a token it refused stays refused
+    // ponytail: a fault lasting through every try leaves those sessions signed in; store the ended account and retry
+    // on the next check-in if that is ever seen
+    for (const { token } of logouts) {
+      for (let attempt = 1; ; attempt++) {
+        try {
+          if (!(await frameleafBackchannelLogout(deps, token))) {
+            this.logger.warn('Frameleaf Cloud sent a logout for another sign-in client; it is ignored');
+          }
+          break;
+        } catch (error) {
+          if (error instanceof BadRequestException || attempt >= LOGOUT_ATTEMPTS) {
+            this.logger.error(`Could not apply a logout from Frameleaf Cloud: ${error}`);
+            break;
+          }
+        }
+      }
+    }
+  }
+
   // ------------------------------------------------------------------ commands (FL-155)
 
   private async runCommand(
@@ -2372,7 +2420,7 @@ export class FrameleafCloudService extends BaseService {
         method: 'POST',
         url: linkEndpoints(document).commandAck(command.id),
         dpop: token,
-        body: { result, detail: detail ?? null },
+        body: { result, detail: detail?.slice(0, COMMAND_ACK_DETAIL_MAX) ?? null },
       });
     } catch (error) {
       this.logger.warn(`Could not acknowledge Frameleaf Cloud command ${command.id}: ${error}`);
@@ -2398,7 +2446,18 @@ export class FrameleafCloudService extends BaseService {
         return { ...link, desired: { ...desired, remoteAccess: false } };
       }
       case CloudCommandType.BackupRun: {
-        throw new Error('cloud backup is not set up on this server');
+        // "Back up now" from the account site: the run the schedule would start, queued now (a run already
+        // queued or running is the answer; one waiting for a check or restore starts when that has finished)
+        const { frameleafCloud } = await this.getConfig({ withCache: false });
+        const settings = frameleafCloud.cloudBackup;
+        if (!settings.enabled || settings.target === 'off') {
+          throw new Error('cloud backup is not set up on this server');
+        }
+        if (!(await this.systemMetadataRepository.get(SystemMetadataKey.FrameleafCloudBackup))) {
+          throw new Error('cloud backup is turned on but its storage is not set up yet on this server');
+        }
+        await this.jobRepository.queue({ name: JobName.CloudBackupSchedule, data: {} });
+        return link;
       }
       case CloudCommandType.SecretRotate: {
         // FL-177 (as-built decision #10): no client secret exists; tokens come from the key, so the rotation

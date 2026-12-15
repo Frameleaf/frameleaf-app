@@ -400,14 +400,27 @@ describe(FrameleafLicenseService.name, () => {
     });
 
     it('removes the key, deactivating it with the cloud, and keeps the plan', async () => {
-      cloud.on('POST /api/v1/licenses/deactivate', () => ({ status: 200, body: {} }));
+      cloud.on('POST /api/v1/licenses/deactivate', () => ({ status: 204 }));
       const status = await sut.removeKey(authStub.admin);
-      // shape matches the golden licence/deactivate-request.json fixture (FL-184, FC-22 final)
-      expect(cloud.requests.find(({ path }) => path === '/api/v1/licenses/deactivate')?.json()).toMatchObject({
+      // not linked: the body is signed by the identity key the activation is bound to, as an activation is;
+      // its fields match the golden licence/deactivate-request.json fixture (FL-184, FC-22 final) plus the key
+      const request = cloud.requests.find(({ path }) => path === '/api/v1/licenses/deactivate')!;
+      expect(request.headers['content-type']).toBe('application/jose');
+      expect(request.headers.authorization).toBeUndefined();
+      const identity = metadata.get(SystemMetadataKey.FrameleafInstance) as { kid: string };
+      const header = decodeProtectedHeader(request.body) as { jwk: Record<string, string>; kid: string };
+      expect(header.kid).toBe(identity.kid);
+      const { payload } = await jwtVerify(request.body, await importJWK(header.jwk, 'EdDSA'), {
+        audience: `${cloud.url}/api/v1/licenses/deactivate`,
+      });
+      expect(payload).toMatchObject({
         activationId: 'act-1',
         licenseId: 'lic-1',
-        fingerprint: { instanceId: instanceId() },
+        fingerprint: { instanceId: instanceId(), jkt: identity.kid },
+        jti: expect.any(String),
       });
+      expect(payload.exp! - payload.iat!).toBeLessThanOrEqual(120);
+      expect(store()?.pendingKeyRemovals).toBeUndefined();
       expect(status).toMatchObject({
         key: null,
         plan: { kind: 'plan' },
@@ -416,6 +429,21 @@ describe(FrameleafLicenseService.name, () => {
       expect(mocks.adminAudit.create).toHaveBeenCalledWith([
         expect.objectContaining({ action: AdminAuditAction.LicenseRemoved }),
       ]);
+    });
+
+    it('keeps the removal of an unlinked server when Cloud does not take signed deactivations yet, and retries it', async () => {
+      let accepts = false;
+      cloud.on('POST /api/v1/licenses/deactivate', () =>
+        accepts ? { status: 204 } : { status: 415, body: { code: 'request-invalid', message: 'Send JSON.' } },
+      );
+      await expect(sut.removeKey(authStub.admin)).resolves.toMatchObject({ key: null });
+      expect(store()?.pendingKeyRemovals).toEqual([{ licenseId: 'lic-1', activationId: 'act-1' }]);
+
+      accepts = true;
+      await sut.handleRefresh({});
+
+      expect(cloud.requests.filter(({ path }) => path === '/api/v1/licenses/deactivate')).toHaveLength(2);
+      expect(store()?.pendingKeyRemovals).toBeUndefined();
     });
 
     it('removes the key locally even when the cloud cannot be reached', async () => {
@@ -1310,6 +1338,21 @@ describe(FrameleafLicenseService.name, () => {
       await sut.removeUserSupporter(authStub.user1);
       expect(mocks.frameleafUserLicense.delete).toHaveBeenCalledWith(authStub.user1.user.id);
       expect(mocks.user.deleteMetadata).toHaveBeenCalledWith(authStub.user1.user.id, UserMetadataKey.License);
+    });
+
+    it('keeps a personal key’s removal Cloud refused for now, and retries it with its binding', async () => {
+      let accepts = false;
+      cloud.on('POST /api/v1/licenses/deactivate', () =>
+        accepts ? { status: 204 } : { status: 503, body: { code: 'down', message: 'down' } },
+      );
+      mocks.frameleafUserLicense.get.mockResolvedValue({ activationId: 'act-9', binding: 'b' } as never);
+      await sut.removeUserSupporter(authStub.user1);
+      expect(mocks.frameleafUserLicense.delete).toHaveBeenCalledWith(authStub.user1.user.id);
+      expect(store()?.pendingKeyRemovals).toEqual([{ licenseId: null, activationId: 'act-9', user: 'b' }]);
+
+      accepts = true;
+      await sut.handleRefresh({});
+      expect(store()?.pendingKeyRemovals).toBeUndefined();
     });
   });
 });

@@ -4,13 +4,15 @@ import type { DatabaseRepository } from 'src/repositories/database.repository.js
 import type { MlDestinationRepository, MlDestinationRow } from 'src/repositories/ml-destination.repository.js';
 import type { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import type { CloudJobUploadState } from 'src/utils/frameleaf-cloud-job-client.js';
-import type {
-  CloudCatalogEntry,
-  CloudConsentFeatures,
-  CloudEstimate,
-  CloudJobRouting,
-} from 'src/utils/frameleaf-cloud.js';
 import { DatabaseLock, MlAdmissionRefusal, MlDestinationKind, MlWorkload, SystemMetadataKey } from 'src/enum.js';
+import {
+  type CloudCatalogEntry,
+  type CloudConsentFeatures,
+  CloudErrorCode,
+  type CloudEstimate,
+  type CloudJobRouting,
+  FrameleafCloudError,
+} from 'src/utils/frameleaf-cloud.js';
 import { cloudRouteAllows } from 'src/utils/ml-destination.js';
 
 /**
@@ -431,6 +433,22 @@ export const CLOUD_DESCRIPTION_TRANSIENT_REFUSALS: ReadonlySet<MlAdmissionRefusa
   MlAdmissionRefusal.CloudUnavailable,
   MlAdmissionRefusal.QuotaExceeded,
 ]);
+
+/**
+ * The AI Wallet's short-term spending limit (429 `velocity-limit`, retryable with `Retry-After`): a batch
+ * not yet admitted waits as the cloud asked and is sent again, instead of failing and handing its photos
+ * back. The cloud's own message is what Activity shows while it waits; null for anything else.
+ */
+export const velocityLimitMessageOf = (error: unknown): string | null => {
+  if (
+    !(error instanceof FrameleafCloudError) ||
+    error.status !== 429 ||
+    error.envelope?.code !== CloudErrorCode.VelocityLimit
+  ) {
+    return null;
+  }
+  return error.envelope.message.trim() || 'That’s more AI Wallet spending than Frameleaf Cloud allows in a short time.';
+};
 
 /** The start of the server's calendar day `date` falls on. */
 export const serverDayStart = (date: Date, timeZone?: string): Date =>

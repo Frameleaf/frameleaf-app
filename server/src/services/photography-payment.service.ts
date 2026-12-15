@@ -14,7 +14,11 @@ import {
 } from 'src/repositories/photography-payment.repository.js';
 import { PhotographyWorkflowRepository } from 'src/repositories/photography-workflow.repository.js';
 import { PhotographyWorkspaceRepository } from 'src/repositories/photography-workspace.repository.js';
-import { type ClientsPaymentEvent, ClientsPaymentsService } from 'src/services/clients-payments.service.js';
+import {
+  type ClientsPaymentEvent,
+  ClientsPaymentsService,
+  paymentsUnavailable,
+} from 'src/services/clients-payments.service.js';
 import { refundsWholePayment } from 'src/utils/clients-payments.js';
 
 const SLUG = /^[A-Za-z0-9_-]{16}$/;
@@ -137,7 +141,7 @@ export class PhotographyPaymentService {
   /** `POST /photography/pay/:slug/checkout`: the amount always comes from the link, never the payer. */
   async checkout(slug: string, dto: PhotographyPayCheckoutDto, origin: string) {
     const link = await this.open(slug);
-    if (!(await this.payments.ready(link.ownerId))) throw unavailable();
+    if (!(await this.payments.ready(link.ownerId))) throw paymentsUnavailable();
     // ponytail: a single-use link is held for 30 minutes while someone is paying it (checked and taken in one
     // locked step); a payment that still lands after that is recorded as paid and logged for a refund in Stripe.
     // A retry after an uncertain checkout reuses that attempt and its idempotency key, so Stripe answers with the same

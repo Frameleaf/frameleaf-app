@@ -1,4 +1,4 @@
-import { ForbiddenException, Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import z from 'zod';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
@@ -22,6 +22,14 @@ const BASE = '/v1/instance/clients/payments';
 export const CLIENTS_PAYMENTS_PULL_MS = 30_000;
 /** An event nothing on this server can store is acknowledged after this long, so it can't block newer ones. */
 export const UNHANDLED_EVENT_LIMIT_MS = 7 * 86_400_000;
+/** How long "Pay online" stays hidden after Frameleaf Cloud refused a checkout for want of a Server licence. */
+export const CHECKOUT_PAUSE_MS = 60 * 60_000;
+/** What a payer is told when the studio can't take a payment online (409 `payments-unavailable`). */
+export const paymentsUnavailable = () =>
+  new ConflictException({
+    code: 'payments-unavailable',
+    message: 'This studio isn’t taking online payments right now',
+  });
 
 const cloudAccountSchema = z.object({
   status: z.enum(['none', 'pending', 'active', 'disconnected']),
@@ -58,7 +66,11 @@ export type ClientsPaymentsState = {
     { fingerprint: string; status: 'pending' | 'active' | 'disconnected' } & Pick<
       CloudAccount,
       'chargesEnabled' | 'requirementsDue' | 'country' | 'defaultCurrency'
-    > & { updatedAt: string }
+    > & {
+        updatedAt: string;
+        /** Set when Frameleaf Cloud refused a checkout for want of a Server licence; no "Pay online" until then. */
+        pausedUntil?: string;
+      }
   >;
 };
 
@@ -162,16 +174,20 @@ export class ClientsPaymentsService {
   private async remember(ownerId: string, account: CloudAccount) {
     const link = await this.link();
     if (!link) return;
-    if (account.status === 'none' && !(await this.state()).accounts[ownerId]) return;
-    await this.systemMetadataRepository.setEntry(SystemMetadataKey.ClientsPayments, 'accounts', ownerId, {
+    const entry = {
       fingerprint: ClientsPaymentsService.fingerprint(link.instanceId, ownerId),
-      status: account.status === 'none' ? 'disconnected' : account.status,
+      status: account.status === 'none' ? ('disconnected' as const) : account.status,
       chargesEnabled: account.chargesEnabled,
       requirementsDue: account.requirementsDue,
       country: account.country,
       defaultCurrency: account.defaultCurrency,
       updatedAt: new Date().toISOString(),
-    });
+    };
+    // merged into the entry there is, so a checkout pause (`pausedUntil`) outlives a refresh: `/account` can't tell
+    if (await this.systemMetadataRepository.mergeEntry(SystemMetadataKey.ClientsPayments, 'accounts', ownerId, entry))
+      return;
+    if (account.status === 'none') return;
+    await this.systemMetadataRepository.setEntry(SystemMetadataKey.ClientsPayments, 'accounts', ownerId, entry);
   }
 
   private view(account: Omit<CloudAccount, 'payoutsEnabled'> | null, ownerId: string): ClientsPaymentAccount {
@@ -235,7 +251,8 @@ export class ClientsPaymentsService {
   /** Whether this studio can take a payment through its connected account now (no network call). */
   async ready(ownerId: string) {
     const account = (await this.state()).accounts[ownerId];
-    return !!account && account.status === 'active' && account.chargesEnabled;
+    const paused = !!account?.pausedUntil && Date.parse(account.pausedUntil) > Date.now();
+    return !!account && account.status === 'active' && account.chargesEnabled && !paused;
   }
 
   /** The server's public address, for pages Stripe sends a payer back to; null when none is set. */
@@ -247,9 +264,32 @@ export class ClientsPaymentsService {
     return getExternalDomain(server, undefined, this.configRepository.getEnv().basePath)?.replace(/\/+$/, '') ?? null;
   }
 
-  /** A Stripe Checkout page on the studio's own account. */
-  checkout(ownerId: string, checkout: ClientsCheckout) {
-    return this.request(cloudCheckoutSchema, '/checkout', ownerId, { method: 'POST', body: checkout });
+  /**
+   * A Stripe Checkout page on the studio's own account. When Frameleaf Cloud says the studio can't take payments
+   * (the Server licence lapsed, or the account was disconnected or needs details), what this server remembers is
+   * brought up to date so "Pay online" hides, and the payer is told plainly (409).
+   */
+  async checkout(ownerId: string, checkout: ClientsCheckout) {
+    try {
+      return await this.request(cloudCheckoutSchema, '/checkout', ownerId, { method: 'POST', body: checkout });
+    } catch (error) {
+      if (!(error instanceof FrameleafCloudError)) throw error;
+      const detail = error.envelope?.detail;
+      const change =
+        error.status === 402
+          ? { pausedUntil: new Date(Date.now() + CHECKOUT_PAUSE_MS).toISOString() }
+          : error.status === 409 && detail === 'payments-not-connected'
+            ? { status: 'disconnected' as const }
+            : error.status === 409 && detail === 'payments-not-ready'
+              ? { chargesEnabled: false }
+              : null;
+      if (!change) throw error;
+      // The studio's next look at its payment account asks Frameleaf Cloud again (a pause stays until it ends).
+      // merged into what is stored now, so a disconnect written meanwhile isn't undone
+      await this.systemMetadataRepository.mergeEntry(SystemMetadataKey.ClientsPayments, 'accounts', ownerId, change);
+      this.logger.warn(`Frameleaf Cloud refused a checkout (${error.status} ${detail ?? error.envelope?.code ?? ''})`);
+      throw paymentsUnavailable();
+    }
   }
 
   @OnEvent({ name: 'AppBootstrap', workers: [FrameleafWorker.Microservices] })

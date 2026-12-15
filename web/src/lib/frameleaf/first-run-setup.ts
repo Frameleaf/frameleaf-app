@@ -720,6 +720,7 @@ export const validateFrameleafAccount = ({ mode, name, email, password }: Framel
  */
 const ACCOUNT_LINK_REFUSAL_MESSAGES: Record<CloudAccountLinkRefusal, Translations> = {
   [CloudAccountLinkRefusal.InvalidCredentials]: 'frameleaf_setup_frameleaf_error_invalid_credentials',
+  [CloudAccountLinkRefusal.EmailUnverified]: 'frameleaf_setup_frameleaf_error_email_unverified',
   [CloudAccountLinkRefusal.EmailTaken]: 'frameleaf_setup_frameleaf_error_email_taken',
   [CloudAccountLinkRefusal.PasswordTooShort]: 'frameleaf_setup_error_password',
   [CloudAccountLinkRefusal.PasswordBreached]: 'frameleaf_setup_frameleaf_error_password_breached',

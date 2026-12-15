@@ -17,6 +17,7 @@ import {
   CLOUD_IDEMPOTENCY_IN_FLIGHT_DEFAULT_SECONDS,
   CLOUD_IDEMPOTENCY_IN_FLIGHT_MAX_SECONDS,
   CLOUD_IDEMPOTENCY_IN_FLIGHT_RETRIES,
+  CLOUD_USAGE_MAX_PAGES,
   CloudCapabilities,
   CloudCatalog,
   CloudConsentCurrent,
@@ -34,6 +35,7 @@ import {
   CloudUpgradeEstimate,
   CloudUploadTarget,
   CloudUsage,
+  CloudUsagePage,
   CloudWallet,
   CloudWalletSettings,
   FrameleafCloudError,
@@ -640,7 +642,8 @@ export class FrameleafCloudMlRepository {
       method: 'POST',
       url: `${gateway.url}/v2/faces/selfie`,
       dpop: gateway.token,
-      headers: { 'X-Frameleaf-Min-Score': String(minScore) },
+      // the answer names the face model it comes from, which the selfie search checks against its own
+      headers: { 'X-Frameleaf-Min-Score': String(minScore), 'Frameleaf-Selfie-Details': 'identity' },
       raw: { contentType: 'image/jpeg', body: image },
       // The gateway waits up to 20 s for one CPU inference.
       timeoutMs: 25_000,
@@ -665,9 +668,28 @@ export class FrameleafCloudMlRepository {
     });
   }
 
-  getUsage(gateway: CloudMlGateway, since: Date): Promise<CloudUsage> {
-    const query = new URLSearchParams({ since: since.toISOString() });
-    return this.request(gateway, usageSchema, { url: `${gateway.url}/v2/usage?${query}`, dpop: gateway.token });
+  /**
+   * `GET /v2/usage`: this server's settled jobs since `since`, newest first. The pages a cloud names
+   * (`nextCursor`) are followed, at most `CLOUD_USAGE_MAX_PAGES`; a cloud from before paging answers
+   * its newest 1000 only.
+   */
+  async getUsage(gateway: CloudMlGateway, since: Date): Promise<CloudUsage> {
+    const usage: CloudUsage = { items: [], refused: 0 };
+    let cursor: string | null = null;
+    for (let page = 0; page < CLOUD_USAGE_MAX_PAGES; page++) {
+      const query = new URLSearchParams({ since: since.toISOString(), ...(cursor && { cursor }) });
+      const answer: CloudUsagePage = await this.request(gateway, usageSchema, {
+        url: `${gateway.url}/v2/usage?${query}`,
+        dpop: gateway.token,
+      });
+      usage.items.push(...answer.items);
+      usage.refused += answer.refused;
+      cursor = answer.nextCursor;
+      if (!cursor) {
+        break;
+      }
+    }
+    return usage;
   }
 
   /**

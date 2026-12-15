@@ -501,10 +501,33 @@ export class FrameleafLicenseService extends BaseService {
       const { linked } = await readCloudLink(this.gatewayDeps());
       if (linked) {
         await this.refresh(!!force);
+      } else {
+        // an unlinked server signs its removals, so a refused or unreachable one is retried here
+        await this.retryKeyRemovals(await this.readStore());
       }
       await this.noticeStateChange();
       return JobStatus.Success;
     });
+  }
+
+  /** FL-1769: tell Cloud about keys removed while it was unreachable; answers the store without those it took. */
+  private async retryKeyRemovals(store: FrameleafLicenseStore) {
+    if (!store.pendingKeyRemovals?.length) {
+      return store;
+    }
+    const stillPending: NonNullable<FrameleafLicenseStore['pendingKeyRemovals']> = [];
+    for (const removal of store.pendingKeyRemovals) {
+      const told = await this.deactivateWithCloud(null, removal);
+      if (!told) {
+        stillPending.push(removal);
+      }
+    }
+    if (stillPending.length === store.pendingKeyRemovals.length) {
+      return store;
+    }
+    const next = { ...store, pendingKeyRemovals: stillPending.length > 0 ? stillPending : undefined };
+    await this.writeStore(next);
+    return next;
   }
 
   /**
@@ -535,22 +558,7 @@ export class FrameleafLicenseService extends BaseService {
       (store.pendingKeyRemovals ?? []).map((removal) => removal.licenseId).filter((id): id is string => !!id),
     );
     // FL-1769: tell Cloud about keys removed while it was unreachable before asking what is active
-    if (store.pendingKeyRemovals?.length) {
-      const stillPending: NonNullable<FrameleafLicenseStore['pendingKeyRemovals']> = [];
-      for (const removal of store.pendingKeyRemovals) {
-        const told = await this.deactivateWithCloud(null, {
-          activationId: removal.activationId,
-          licenseId: removal.licenseId,
-        });
-        if (!told) {
-          stillPending.push(removal);
-        }
-      }
-      if (stillPending.length !== store.pendingKeyRemovals.length) {
-        store = { ...store, pendingKeyRemovals: stillPending.length > 0 ? stillPending : undefined };
-        await this.writeStore(store);
-      }
-    }
+    store = await this.retryKeyRemovals(store);
     const declined = store.planDeclined;
     const planDeclined =
       !options.acceptPlan &&
@@ -896,8 +904,16 @@ export class FrameleafLicenseService extends BaseService {
   async removeUserSupporter(auth: AuthDto): Promise<void> {
     const row = await this.frameleafUserLicenseRepository.get(auth.user.id);
     if (row) {
-      await this.deactivateWithCloud(null, { activationId: row.activationId, user: row.binding });
-      await this.frameleafUserLicenseRepository.delete(auth.user.id);
+      await this.databaseRepository.withLock(DatabaseLock.FrameleafLicenseRefresh, async () => {
+        const removal = { licenseId: null, activationId: row.activationId, user: row.binding };
+        if (!(await this.deactivateWithCloud(null, removal)) && row.activationId) {
+          // kept like the server key's (FL-1769), so Cloud still hears of it once it can
+          const store = await this.readStore();
+          const pendingKeyRemovals = [...(store.pendingKeyRemovals ?? []), removal].slice(-MAX_PENDING_KEY_REMOVALS);
+          await this.writeStore({ ...store, pendingKeyRemovals });
+        }
+        await this.frameleafUserLicenseRepository.delete(auth.user.id);
+      });
     }
     await this.userRepository.deleteMetadata(auth.user.id, UserMetadataKey.License);
   }
@@ -982,7 +998,9 @@ export class FrameleafLicenseService extends BaseService {
 
   /**
    * `POST /v1/licenses/deactivate`, best effort: removing a key locally never waits on the cloud.
-   * Answers whether the cloud accepted it (true when there is no cloud to tell).
+   * Answers whether the cloud accepted it (true when there is no cloud to tell). A linked server sends
+   * JSON with its instance token. An unlinked server signs the body with its identity key, as it signs
+   * an activation: Cloud frees an activation bound to a server key only with that key's proof.
    */
   private async deactivateWithCloud(
     license: FrameleafLicense | null,
@@ -992,32 +1010,57 @@ export class FrameleafLicenseService extends BaseService {
     if (!cloudUrl) {
       return true;
     }
+    let signed = false;
     try {
       const identity = await loadInstanceIdentity(this.gatewayDeps());
       const instanceId = (linked && link?.instanceId) || identity.instanceId;
       const api = linked ? await this.apiToken(cloudUrl, instanceId) : null;
       const document = api?.document ?? (await this.frameleafCloudRepository.discovery(cloudUrl));
+      const url = `${document.api.replace(/\/+$/, '')}/v1/licenses/deactivate`;
+      const body = {
+        activationId: extra.activationId ?? license?.activationId ?? null,
+        licenseId: extra.licenseId ?? license?.claims.lic?.id ?? null,
+        fingerprint: { instanceId, ...(extra.user && { user: extra.user }) },
+      };
+      if (api) {
+        // linked: DPoP-bound (FC-50)
+        await this.frameleafCloudRepository.requestJson(z.unknown(), { method: 'POST', url, dpop: api.token, body });
+        return true;
+      }
+      // not linked: no instance token, so the identity key signs it (the key the activation is bound to)
+      const signer = this.instanceIdentityRepository.currentSigner();
+      const issuedAt = Math.floor(Date.now() / 1000);
+      const proof = this.instanceIdentityRepository.signJwsWithPublicKey(
+        {
+          ...body,
+          fingerprint: { ...body.fingerprint, jkt: signer.kid },
+          aud: url,
+          iat: issuedAt,
+          exp: issuedAt + ACTIVATION_PROOF_TTL_SECONDS,
+          jti: randomUUID(),
+        },
+        { signer },
+      );
+      signed = true;
       await this.frameleafCloudRepository.requestJson(z.unknown(), {
         method: 'POST',
-        url: `${document.api.replace(/\/+$/, '')}/v1/licenses/deactivate`,
-        // linked: DPoP-bound (FC-50); not linked: there is no instance token to bind
-        ...(api ? { dpop: api.token } : { unauthenticated: FrameleafCloudPublicCall.UnlinkedLicense }),
-        body: {
-          activationId: extra.activationId ?? license?.activationId ?? null,
-          licenseId: extra.licenseId ?? license?.claims.lic?.id ?? null,
-          fingerprint: { instanceId, ...(extra.user && { user: extra.user }) },
-        },
+        url,
+        unauthenticated: FrameleafCloudPublicCall.UnlinkedLicense,
+        raw: { contentType: 'application/jose', body: proof },
       });
       return true;
     } catch (error) {
       this.logger.warn(`Frameleaf Cloud was not told about the removed licence: ${error}`);
-      // a refusal the cloud answered (it holds no such activation, say) is final: trying again changes nothing
+      // a refusal the cloud answered (it holds no such activation, say) is final: trying again changes nothing.
+      // A cloud from before signed deactivations refuses the signed body (415, or 422 as it finds no JSON); it
+      // may take it once updated, so that removal is kept
       return (
         error instanceof FrameleafCloudError &&
         error.status !== null &&
         error.status >= 400 &&
         error.status < 500 &&
-        ![401, 408, 429].includes(error.status)
+        ![401, 408, 429].includes(error.status) &&
+        !(signed && [415, 422].includes(error.status))
       );
     }
   }

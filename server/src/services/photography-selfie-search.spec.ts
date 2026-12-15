@@ -2,7 +2,9 @@ import { BadRequestException, ForbiddenException, NotFoundException } from '@nes
 import { createHash, randomUUID } from 'node:crypto';
 import { access } from 'node:fs/promises';
 import sharp from 'sharp';
+import { MlWorkload } from 'src/enum.js';
 import { PhotographySelfieService } from 'src/services/photography-selfie.service.js';
+import { localPinnedIdentity } from 'src/utils/cloud-model-identity.js';
 import * as cloudGateway from 'src/utils/frameleaf-cloud-gateway.js';
 
 vi.mock('src/services/base.service.js', () => ({
@@ -152,6 +154,39 @@ it('asks Frameleaf Cloud for the selfie faces by default when the Face route rea
   expect(detectSelfieFaces).toHaveBeenCalledWith(gateway, expect.any(Uint8Array), 0.7);
   expect(findGalleryFaces).toHaveBeenCalledWith(ownerId, expect.any(Array), embedding, 0.5);
   expect(detectFaces).not.toHaveBeenCalled();
+});
+
+it('refuses a Frameleaf Cloud selfie answer made by another face model than the pinned one', async () => {
+  const { image, workflow, rate, service, resolveRoute, findGalleryFaces } = await setup();
+  const floats = new Float32Array([1, ...Array.from({ length: 511 }, () => 0)]);
+  const data = Buffer.from(floats.buffer, floats.byteOffset, floats.byteLength).toString('base64');
+  const answer = (identity: unknown) => ({
+    image: { width: 8, height: 8 },
+    faces: [
+      {
+        boundingBox: { x1: 1, y1: 1, x2: 7, y2: 7 },
+        score: 0.9,
+        embedding: { dim: 512, encoding: 'f32le-base64', data },
+      },
+    ],
+    warnings: [],
+    identity,
+  });
+  const pinned = localPinnedIdentity(MlWorkload.Face, 'buffalo_l')!;
+  const detectSelfieFaces = vi
+    .fn()
+    .mockResolvedValueOnce(answer(pinned))
+    .mockResolvedValueOnce(answer({ ...pinned, revision: 'f'.repeat(40) }));
+  resolveRoute.mockResolvedValue([cloud]);
+  vi.spyOn(cloudGateway, 'resolveCloudGateway').mockResolvedValue({ state: 'ready', gateway: {} } as never);
+  Object.assign(service, { frameleafCloudMlRepository: { detectSelfieFaces }, logger: { warn: vi.fn() } });
+
+  await expect(service.search(workflow as never, rate as never, id, token, image)).resolves.toBeDefined();
+  expect(findGalleryFaces).toHaveBeenCalledOnce();
+  await expect(service.search(workflow as never, rate as never, id, token, image)).rejects.toMatchObject({
+    response: { code: 'selfie_unavailable' },
+  });
+  expect(findGalleryFaces).toHaveBeenCalledOnce();
 });
 
 it('turns the selfie upright and frames it with a margin so a close-up face stays detectable (FL-2059)', async () => {

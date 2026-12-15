@@ -20,7 +20,11 @@ import { InvoiceRow, PhotographyInvoiceRepository } from 'src/repositories/photo
 import { PhotographyWorkflowRepository } from 'src/repositories/photography-workflow.repository.js';
 import { PhotographyWorkspaceRepository } from 'src/repositories/photography-workspace.repository.js';
 import { BaseService } from 'src/services/base.service.js';
-import { type ClientsPaymentEvent, ClientsPaymentsService } from 'src/services/clients-payments.service.js';
+import {
+  type ClientsPaymentEvent,
+  ClientsPaymentsService,
+  paymentsUnavailable,
+} from 'src/services/clients-payments.service.js';
 import { PhotographyCampaignService } from 'src/services/photography-campaign.service.js';
 import { PhotographyWorkflowService } from 'src/services/photography-workflow.service.js';
 import { refundsWholePayment } from 'src/utils/clients-payments.js';
@@ -219,19 +223,21 @@ export class PhotographyInvoiceService extends BaseService implements OnModuleIn
   /** Checkout for the amount due now. The amount comes from the invoice, never the payer. */
   async checkout(token: string, origin: string) {
     const row = await this.byToken(token);
-    if (!(await this.payments.ready(row.ownerId)))
-      throw new ConflictException('This studio doesn’t take online payments');
+    if (!(await this.payments.ready(row.ownerId))) throw paymentsUnavailable();
     const held = await this.invoices.attempt(row.id);
     if (!held) throw new ConflictException('Nothing is due on this invoice');
     const { payment } = held;
     const back = `${origin}/photography/invoice/${token}`;
+    // A retry within the hold reuses this attempt's idempotency key, so every value comes from the attempt as saved:
+    // Stripe refuses a repeated key with different parameters. The return address is the public one whenever it is
+    // set (see checkoutOrigin), and the invoice can't be edited once the attempt has a session.
     const session = await this.payments.checkout(row.ownerId, {
       reference: `invoice:${payment.id}`,
       idempotencyKey: `payment-${payment.id}`,
       name: invoiceLabel(row.number),
       amount: payment.amount,
       currency: row.currency.toLowerCase(),
-      customerEmail: row.clientEmail,
+      customerEmail: payment.payerEmail,
       successUrl: `${back}?payment=${payment.id}`,
       cancelUrl: back,
     });

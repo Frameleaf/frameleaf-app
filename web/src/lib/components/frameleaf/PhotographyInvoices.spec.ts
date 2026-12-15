@@ -60,6 +60,17 @@ it('shows the amount due now and pays only through Stripe checkout', async () =>
   expect(sdkMock.photographyInvoiceCheckout).toHaveBeenCalledWith({ token });
 });
 
+it('hides "Pay" and says so when the studio stopped taking online payments', async () => {
+  sdkMock.photographyPublicInvoice
+    .mockResolvedValueOnce(publicInvoice)
+    .mockResolvedValueOnce({ ...publicInvoice, payOnline: false });
+  sdkMock.photographyInvoiceCheckout.mockRejectedValue({ status: 409, data: { code: 'payments-unavailable' } });
+  render(PhotographyInvoicePay, { token, paymentId: null });
+  await fireEvent.click(await screen.findByRole('button', { name: /^Pay / }));
+  expect(await screen.findByText(/isn’t taking online payments right now/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /^Pay / })).not.toBeInTheDocument();
+});
+
 it('says when an invoice is paid, and when its link no longer works', async () => {
   sdkMock.photographyPublicInvoice.mockResolvedValueOnce({ ...publicInvoice, paid: 31_500, next: null });
   const { unmount } = render(PhotographyInvoicePay, { token, paymentId: null });

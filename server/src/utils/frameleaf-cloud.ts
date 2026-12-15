@@ -763,21 +763,37 @@ export type CloudUsageItem = z.infer<typeof usageItemSchema>;
  * `GET /v2/usage?since=<ISO 8601>`. Every item is checked on its own, as catalogue entries are: one
  * that fails is left out and counted in `refused` (so its settlement is not applied from it), and
  * every other settlement is still applied, so one bad item never stops the budget from counting.
+ * `nextCursor` names the next, older page (`?cursor=`); null on the last page and from a cloud from
+ * before paging, which answers its newest 1000 only.
  */
-export const usageSchema = z.object({ items: z.array(z.unknown()).max(1000) }).transform(({ items }) => {
-  const accepted: CloudUsageItem[] = [];
-  let refused = 0;
-  for (const item of items) {
-    const parsed = usageItemSchema.safeParse(item);
-    if (parsed.success) {
-      accepted.push(parsed.data);
-    } else {
-      refused++;
+export const usageSchema = z
+  .object({
+    items: z.array(z.unknown()).max(1000),
+    nextCursor: z
+      .string()
+      .regex(/^[\w-]{1,200}$/)
+      .nullable()
+      .optional()
+      .catch(null),
+  })
+  .transform(({ items, nextCursor }) => {
+    const accepted: CloudUsageItem[] = [];
+    let refused = 0;
+    for (const item of items) {
+      const parsed = usageItemSchema.safeParse(item);
+      if (parsed.success) {
+        accepted.push(parsed.data);
+      } else {
+        refused++;
+      }
     }
-  }
-  return { items: accepted, refused };
-});
-export type CloudUsage = z.infer<typeof usageSchema>;
+    return { items: accepted, refused, nextCursor: nextCursor ?? null };
+  });
+export type CloudUsagePage = z.infer<typeof usageSchema>;
+/** Every page of `GET /v2/usage` read, together. */
+export type CloudUsage = Omit<CloudUsagePage, 'nextCursor'>;
+/** At most this many `GET /v2/usage` pages (1000 settled jobs each) are read at once. */
+export const CLOUD_USAGE_MAX_PAGES = 20;
 
 /** One input a job uploads, described by its digest; the cloud never sees a file name (FC-66 `JobInput`). */
 /** The cloud's limits for a clip sent for restoration or Smooth motion (FC-47, FC-48). */
@@ -1773,6 +1789,9 @@ export const selfieFacesSchema = z.strictObject({
     )
     .max(2000),
   warnings: z.array(z.string().max(64)).max(32),
+  // FC (cloud audit): the face model the answer comes from, sent when asked (`Frameleaf-Selfie-Details: identity`)
+  // and the cloud's face service reports it. Read leniently, as results' identities are: the identity guard decides.
+  identity: z.record(z.string(), z.unknown()).optional(),
 });
 export type CloudSelfieFaces = z.infer<typeof selfieFacesSchema>;
 
@@ -2209,6 +2228,11 @@ export enum CloudErrorCode {
   /** 403: consent is recorded for an older disclosure version (`data.requiredVersion` names the current one). */
   ConsentVersionOutdated = 'consent-version-outdated',
   DailyCap = 'daily-cap',
+  /**
+   * 429: more AI Wallet spending in a short time than the cloud allows. Retryable with `Retry-After`;
+   * the envelope labels it `budget-exceeded` like the daily cap, but it passes within minutes.
+   */
+  VelocityLimit = 'velocity-limit',
   RequestInvalid = 'request-invalid',
   /** 409: the sealed estimate does not match the job, or was already spent (`detail: "used"`). */
   EstimateMismatch = 'estimate-mismatch',
@@ -2286,6 +2310,11 @@ export const refusalFromCloudError = (
     // FL-183, as FL-185's token path: the cloud suspects a copy of this server, so it is unavailable
     // to this server until that clears, whatever `refusal` the envelope names
     return MlAdmissionRefusal.CloudUnavailable;
+  }
+  if (status === 429 && envelope?.code === CloudErrorCode.VelocityLimit) {
+    // the wallet's short-term spending limit: retryable with `Retry-After`, so a wait like any 429, never
+    // the final `budget-exceeded` label it carries (which the daily cap shares)
+    return MlAdmissionRefusal.QuotaExceeded;
   }
   if (envelope?.refusal && CLOUD_REFUSALS.has(envelope.refusal)) {
     return envelope.refusal as MlAdmissionRefusal;

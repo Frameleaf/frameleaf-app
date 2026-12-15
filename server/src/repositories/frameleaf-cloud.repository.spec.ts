@@ -869,6 +869,29 @@ describe('Frameleaf Cloud client against a fake cloud (FL-159)', () => {
       await expect(ml.getJob(gateway, jobId)).rejects.toMatchObject({ refusal: MlAdmissionRefusal.CloudUnavailable });
     });
 
+    it('follows the usage pages the cloud names, from the newest, until the last', async () => {
+      const { gateway, ml } = await ready();
+      const [item] = cloudContractFixture<{ items: Record<string, unknown>[] }>('ml/usage.json').items;
+      const older = { ...item, jobId: '0192f1b0-1a2b-7c3d-8e4f-5a6b7c8d9e10' };
+      const cursorOf = (path: string) => new URL(path, 'http://cloud').searchParams.get('cursor');
+      cloud.respond = ({ path }) => {
+        if (!path.startsWith('/ml-eu/v2/usage?')) {
+          return;
+        }
+        const last = cursorOf(path) === 'page-2';
+        return { status: 200, body: { items: [last ? older : item], nextCursor: last ? null : 'page-2' } };
+      };
+
+      const usage = await ml.getUsage(gateway, new Date('2026-09-01T00:00:00.000Z'));
+
+      expect(usage.items.map(({ jobId }) => jobId)).toEqual([item.jobId, older.jobId]);
+      const pages = cloud.requests.filter(({ path }) => path.startsWith('/ml-eu/v2/usage?')).map(({ path }) => path);
+      expect(pages.map((path) => cursorOf(path))).toEqual([null, 'page-2']);
+      expect(
+        pages.every((path) => new URL(path, 'http://cloud').searchParams.get('since') === '2026-09-01T00:00:00.000Z'),
+      ).toBe(true);
+    });
+
     it('suspends cloud processing when the gateway itself answers 403 clone_suspected, as the token path does (FL-185)', async () => {
       const emit = vi.fn().mockResolvedValue(undefined);
       deps.eventRepository = { emit };

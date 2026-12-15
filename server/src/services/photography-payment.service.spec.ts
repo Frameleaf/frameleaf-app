@@ -127,6 +127,12 @@ describe(PhotographyPaymentService.name, () => {
     expect(s.clients.onPayment).toHaveBeenCalledWith('link', expect.any(Function));
     s.clients.ready.mockResolvedValueOnce(false);
     await expect(s.service.create(auth, draft)).rejects.toBeInstanceOf(ConflictException);
+    const link = await s.service.create(auth, draft);
+    // A studio that stopped taking payments: the payer is told so, not that the link is gone.
+    s.clients.ready.mockResolvedValueOnce(false);
+    await expect(s.service.checkout(link.slug, { email: 'c@example.com' }, 'https://x.example')).rejects.toMatchObject({
+      response: { code: 'payments-unavailable' },
+    });
     await expect(s.service.links({ ...auth, sharedLink: {} } as never)).rejects.toBeInstanceOf(ForbiddenException);
   });
 

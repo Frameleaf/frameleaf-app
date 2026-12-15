@@ -215,7 +215,11 @@ export class PhotoLocationsService {
     const gateway = await this.gateway(auth.user.id);
     const available = await gateway.request(availabilitySchema, '/v1/locations/status');
     if (!available.available)
-      throw new ForbiddenException('A live Frameleaf licence covering this user and server is required');
+      // FL-2106: no licence involved; Cloud says no when the server isn't linked to an active account, looks like a
+      // copy of another server, or can't store locations now.
+      throw new ForbiddenException(
+        'Photo location scans need this server linked to an active Frameleaf account. Check the link in Settings, or try again later.',
+      );
     const count = await this.repository.countEligible(auth.user.id, body.refresh);
     if (count === 0)
       return {
