@@ -365,9 +365,9 @@ function Connect.writableAlbums(conn)
   return out
 end
 
-function Connect.createAlbum(conn, name, collectionId)
+function Connect.createAlbum(conn, name, collectionId, folder)
   local album = Connect.api(conn, 'POST', 'albums', {
-    requestId = Util.albumRequestId(collectionId),
+    requestId = Util.albumRequestId(collectionId, folder),
     name = name,
     workspace = 'photo',
   })

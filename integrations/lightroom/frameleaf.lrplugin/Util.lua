@@ -311,8 +311,15 @@ function Util.requestId(localIdentifier, sha256)
   return 'lr-' .. tostring(localIdentifier) .. '-' .. sha256
 end
 
-function Util.albumRequestId(collectionLocalIdentifier)
-  return 'lr-collection-' .. tostring(collectionLocalIdentifier)
+-- One request ID per collection, or per collection and folder name for folder albums.
+-- ponytail: folder names are hashed (32-bit djb2 plus length) to stay under the 200-character limit; a
+-- collision only matters for two new folders in one collection, since existing albums are matched by name first.
+function Util.albumRequestId(collectionLocalIdentifier, folder)
+  local id = 'lr-collection-' .. tostring(collectionLocalIdentifier)
+  if not folder then return id end
+  local h = 5381
+  for i = 1, #folder do h = (h * 33 + folder:byte(i)) % 4294967296 end
+  return id .. '-folder-' .. string.format('%08x', h) .. '-' .. #folder
 end
 
 -- First 64 hex characters in shasum/certutil output.

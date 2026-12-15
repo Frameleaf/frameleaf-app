@@ -1,4 +1,5 @@
 "$$$/Frameleaf/Album/CreateNew=Crea un nuovo album"
+"$$$/Frameleaf/Album/Folders=Album con il nome delle cartelle"
 "$$$/Frameleaf/Album/Label=Album di Frameleaf:"
 "$$$/Frameleaf/ClientId/Hint=Serve solo se il tuo amministratore ha registrato Lightroom per te."
 "$$$/Frameleaf/ClientId/Label=ID app (facoltativo):"

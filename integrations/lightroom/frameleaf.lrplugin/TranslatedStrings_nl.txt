@@ -1,4 +1,5 @@
 "$$$/Frameleaf/Album/CreateNew=Een nieuw album maken"
+"$$$/Frameleaf/Album/Folders=Albums met de naam van de map"
 "$$$/Frameleaf/Album/Label=Frameleaf-album:"
 "$$$/Frameleaf/ClientId/Hint=Alleen nodig als je beheerder Lightroom voor je heeft geregistreerd."
 "$$$/Frameleaf/ClientId/Label=App-ID (optioneel):"
