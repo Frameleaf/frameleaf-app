@@ -1,5 +1,8 @@
-import { getAllPeople, PeopleSort } from '@frameleaf/sdk';
+import { getAllPeople, type PeopleSort } from '@frameleaf/sdk';
+import { get } from 'svelte/store';
 import { QueryParameter } from '$lib/constants';
+import { asPeopleGridSort } from '$lib/frameleaf/people';
+import { peopleGridSort } from '$lib/stores/preferences.store';
 import { authenticate } from '$lib/utils/auth';
 import { getFormatter } from '$lib/utils/i18n';
 import type { PageLoad } from './$types';
@@ -12,7 +15,8 @@ export const load = (async ({ url }) => {
   const people = await getAllPeople({
     withHidden: true,
     size: PEOPLE_PAGE_SIZE,
-    sort: PeopleSort.Name,
+    // the order last chosen on the page; its values are the server's own
+    sort: asPeopleGridSort(get(peopleGridSort)) as PeopleSort,
     ...(name && { name }),
   });
   const $t = await getFormatter();

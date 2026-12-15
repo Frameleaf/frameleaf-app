@@ -1402,6 +1402,40 @@ describe('LibraryRail right-click menu (approved design, 2026-11-04)', () => {
       within(menu)
         .getAllByRole('menuitem')
         .map((item) => item.textContent?.trim()),
-    ).toEqual(['New album', 'New smart album', 'New collection']);
+    ).toEqual(['New album', 'New smart album', 'New collection', 'Sort albums…']);
+  });
+
+  // FL-2142: All albums opens the same menu; Sort albums… warns, then saves each changed group as the person's own order.
+  it('sorts every album from the All albums menu, after saying what it replaces', async () => {
+    sdkMock.setAlbumOrder.mockResolvedValue(undefined as never);
+    serve({
+      roots: [
+        { album: family, children: [{ album: rockies, children: [] }] },
+        { album: mine({ id: 'alps', albumName: 'Alps', kind: AlbumKind.Album }), children: [] },
+        { album: mine({ id: 'zion', albumName: 'Zion', kind: AlbumKind.Album }), children: [] },
+      ],
+    });
+    render(LibraryRail);
+    await screen.findByRole('link', { name: 'Rockies' });
+    const before = sdkMock.getAlbumRail.mock.calls.length;
+    await fireEvent.contextMenu(screen.getByRole('link', { name: 'All albums' }), { clientX: 10, clientY: 10 });
+    await fireEvent.click(within(await screen.findByRole('menu', { name: 'New' })).getByText('Sort albums…'));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Sort all albums?' });
+    expect(dialog).toHaveTextContent('This replaces the order you set by dragging.');
+    expect(dialog).toHaveTextContent('Pinned albums stay as they are.');
+    expect(sdkMock.setAlbumOrder).not.toHaveBeenCalled();
+
+    await fireEvent.click(within(dialog).getByRole('radio', { name: 'Name, Z to A' }));
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Sort albums' }));
+
+    // Cousins, Alps, Zion become Zion, Cousins, Alps; Rockies is alone in Cousins, so that group is not sent.
+    await waitFor(() => expect(sdkMock.setAlbumOrder).toHaveBeenCalledTimes(1));
+    expect(sdkMock.setAlbumOrder).toHaveBeenCalledWith({
+      albumOrderDto: { parentId: null, albumIds: ['zion', 'family', 'alps'], hierarchy: true },
+    });
+    // the sidebar reads its albums again
+    await waitFor(() => expect(sdkMock.getAlbumRail.mock.calls.length).toBeGreaterThan(before));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Sort all albums?' })).toBeNull());
   });
 });

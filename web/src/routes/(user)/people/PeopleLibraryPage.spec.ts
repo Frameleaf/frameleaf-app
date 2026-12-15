@@ -2,11 +2,13 @@ import { PeopleSort, PersonMergeVerdict, PersonSplitVerdict, QueueName, type Dur
 import { toastManager } from '@frameleaf/ui';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import type { ComponentProps } from 'svelte';
+import { get } from 'svelte/store';
 import { vi } from 'vitest';
 import { getIntersectionObserverMock } from '$lib/__mocks__/intersection-observer.mock';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
+import { peopleGridSort } from '$lib/stores/preferences.store';
 import { peopleListItemFactory } from '@test-data/factories/person-factory';
 import { userAdminFactory } from '@test-data/factories/user-factory';
 import PeoplePage from './+page.svelte';
@@ -30,6 +32,9 @@ const data = (people: ReturnType<typeof peopleListItemFactory.build>[], hasNextP
 });
 const page = (size: number, prefix: string) =>
   Array.from({ length: size }, (_, index) => peopleListItemFactory.build({ id: `${prefix}${index}`, isHidden: false }));
+
+// The sort is remembered between visits; every test starts from the default.
+beforeEach(() => peopleGridSort.set('name'));
 
 // FL-37 / large-library pagination: the People grid loads page 1 up front, fetches subsequent pages
 // incrementally as the user scrolls, bounds re-reads to loaded pages (1 page while scanning), and
@@ -722,7 +727,7 @@ describe('People library bulk hide', () => {
     peopleListItemFactory.build({ id: 'x2', name: '', isHidden: false }),
   ];
   const card = (container: HTMLElement, index: number) =>
-    container.querySelectorAll<HTMLButtonElement>('.pl-card .pl-select')[index];
+    container.querySelectorAll<HTMLButtonElement>('.pl-select')[index];
 
   beforeEach(() => {
     vi.resetAllMocks();
@@ -738,7 +743,7 @@ describe('People library bulk hide', () => {
 
     await fireEvent.click(screen.getByRole('button', { name: 'select' }));
 
-    expect(container.querySelectorAll('.pl-card .pl-select')).toHaveLength(5);
+    expect(container.querySelectorAll('.pl-select')).toHaveLength(5);
     expect(container.querySelector('.pl-menu')).toBeNull();
     expect(container.querySelector('.pl-add-name')).toBeNull();
     expect(screen.getByRole('button', { name: 'frameleaf_people_hide_selected' })).toBeDisabled();
@@ -797,5 +802,35 @@ describe('People library bulk hide', () => {
 
     await waitFor(() => expect(container.querySelectorAll('.pl-card')).toHaveLength(4));
     expect(warning).toHaveBeenCalledWith('frameleaf_people_bulk_hide_failed');
+  });
+});
+
+// The sort stays as chosen until it is changed, across visits.
+describe('People library remembered sort', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    localStorage.clear();
+    peopleGridSort.set('name');
+    vi.stubGlobal('IntersectionObserver', getIntersectionObserverMock());
+    sdkMock.getSplitSuggestions.mockResolvedValue({ suggestions: [] });
+    sdkMock.getMergeSuggestions.mockResolvedValue({ suggestions: [] });
+    sdkMock.getAssetStatistics.mockResolvedValue({ images: 0, videos: 0, total: 0 });
+  });
+
+  it('opens in the order chosen on the last visit', async () => {
+    const few = peopleListItemFactory.build({ id: 'few', name: 'Ada', assetCount: 1, isHidden: false });
+    const many = peopleListItemFactory.build({ id: 'many', name: 'Zed', assetCount: 9, isHidden: false });
+    const first = render(PeoplePage, { data: data([few, many], false) });
+    expect(screen.getByRole('combobox', { name: 'frameleaf_people_sort' })).toHaveValue('name');
+
+    await fireEvent.change(screen.getByRole('combobox', { name: 'frameleaf_people_sort' }), {
+      target: { value: 'count' },
+    });
+    await waitFor(() => expect(get(peopleGridSort)).toBe('count'));
+    first.unmount();
+
+    const { container } = render(PeoplePage, { data: data([few, many], false) });
+    expect(screen.getByRole('combobox', { name: 'frameleaf_people_sort' })).toHaveValue('count');
+    expect(container.querySelector('.pl-card')).toHaveTextContent('Zed');
   });
 });

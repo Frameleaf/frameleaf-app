@@ -36,6 +36,10 @@ export interface GridPerson extends NamedPerson {
 
 export type PeopleGridSort = 'name' | 'count' | 'recent';
 
+/** The remembered sort as read from storage: anything but the three sorts opens by name. */
+export const asPeopleGridSort = (value: unknown): PeopleGridSort =>
+  value === 'count' || value === 'recent' ? value : 'name';
+
 const byName = (a: NamedPerson, b: NamedPerson) =>
   Number(isUnnamedPerson(a)) - Number(isUnnamedPerson(b)) || a.name.localeCompare(b.name);
 

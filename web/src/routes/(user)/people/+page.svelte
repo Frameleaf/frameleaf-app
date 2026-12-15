@@ -16,7 +16,15 @@
   import { QueryParameter } from '$lib/constants';
   import { faceRecognitionWork, tonightLabel } from '$lib/frameleaf/background-work';
   import { categoryColour, personCategories, refreshPersonCategories } from '$lib/frameleaf/person-categories.svelte';
-  import { filterPeopleByName, isUnnamedPerson, sortPeopleForGrid, type PeopleGridSort } from '$lib/frameleaf/people';
+  import {
+    asPeopleGridSort,
+    filterPeopleByName,
+    isUnnamedPerson,
+    sortPeopleForGrid,
+    type PeopleGridSort,
+  } from '$lib/frameleaf/people';
+  import { peopleGridSort } from '$lib/stores/preferences.store';
+  import { get } from 'svelte/store';
   import { runningJobsSession } from '$lib/frameleaf/running-jobs-session.svelte';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { authManager } from '$lib/managers/auth-manager.svelte';
@@ -154,8 +162,9 @@
   let serverFiltered = $state(
     untrack(() => Boolean(appPage.url.searchParams.get(QueryParameter.SEARCHED_PEOPLE)?.trim())),
   );
-  let sort: PeopleGridSort = $state('name');
-  let appliedSort: PeopleGridSort = $state('name');
+  // The sort is remembered until it is changed; the loader read the first page in the same order.
+  let sort: PeopleGridSort = $state(asPeopleGridSort(get(peopleGridSort)));
+  let appliedSort: PeopleGridSort = $state(untrack(() => sort));
   let showHidden = $state(false);
   let editingId: string | undefined = $state();
   let librarySize: number | undefined = $state();
@@ -428,6 +437,7 @@
     }
     untrack(() => {
       appliedSort = nextSort;
+      peopleGridSort.set(nextSort);
       if (nextPage !== null || serverFiltered) {
         void reloadPeople({ pages: 1 });
       }
@@ -1266,11 +1276,15 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--fl-space-3);
-    margin: 0 calc(-1 * var(--fl-page-inline)) -2.5rem;
+    margin: 0 calc(-1 * var(--fl-page-inline));
     padding: var(--fl-space-3) var(--fl-page-inline);
     background: color-mix(in srgb, var(--fl-canvas), transparent 8%);
     backdrop-filter: blur(12px);
     border-top: 1px solid var(--fl-border);
+  }
+  /* the bar sits on the window's edge: no page padding under it for cards to show through */
+  .pl-page:has(.pl-select-bar) {
+    padding-bottom: 0;
   }
   .pl-select-status {
     color: var(--fl-muted);
