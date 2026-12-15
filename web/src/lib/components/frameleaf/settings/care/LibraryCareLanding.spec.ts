@@ -7,6 +7,7 @@ import {
   getDuplicateReviewSummary,
   getIdenticalFilesStatus,
   getQueue,
+  getQueues,
   getIntegrityCheckRuns,
   getIntegrityOverview,
   getProcessingFailures,
@@ -49,6 +50,7 @@ vi.mock('@frameleaf/sdk', async (original) => ({
   getAnalyticsReport: vi.fn(),
   getIdenticalFilesStatus: vi.fn(),
   getQueue: vi.fn(),
+  getQueues: vi.fn(),
   updateQueue: vi.fn(),
   getUtilitiesSummary: vi.fn(),
   getLocationScanStatus: vi.fn(),
@@ -146,6 +148,9 @@ describe('Library care landing (FL-366)', () => {
       importCheck({ trigger: 'manual', status: 'completed', finishedAt: new Date().toISOString() }),
     );
     vi.mocked(getQueue).mockResolvedValue({ isPaused: false } as never);
+    vi.mocked(getQueues).mockResolvedValue([]);
+    vi.mocked(getIntegrityOverview).mockResolvedValue(reports() as never);
+    vi.mocked(getIntegrityCheckRuns).mockResolvedValue(runs(null) as never);
     vi.mocked(getDateDoctorFindings).mockResolvedValue({ groups: [] } as never);
     vi.mocked(getAnalyticsReport).mockResolvedValue({ summary: { savedBytes: 3_200_000_000 } } as never);
     vi.mocked(getUtilitiesSummary).mockResolvedValue({ unusedFiles: null, unusedBytes: null } as never);
@@ -161,6 +166,48 @@ describe('Library care landing (FL-366)', () => {
     vi.mocked(getLedgerSummary).mockResolvedValue(ledger());
     unusedFilesAccess.reset();
     vi.mocked(getProcessingFailures).mockResolvedValue([]);
+  });
+
+  it.each([
+    [true, 0, 'Paused · 122 left'],
+    [false, 2, '122 still to read'],
+  ])(
+    'never says all is read while photos wait to be recognised (FL-2108, paused: %s)',
+    async (isPaused, active, says) => {
+      vi.mocked(getSummary).mockResolvedValue(summary() as never);
+      vi.mocked(getQueues).mockResolvedValue([
+        {
+          name: 'smartSearch',
+          isPaused,
+          hasUnfinishedWork: true,
+          statistics: { active, waiting: 122 - active, completed: 0, failed: 0, delayed: 0, paused: 0 },
+        } as never,
+      ]);
+      render(LibraryCareLanding);
+
+      // the page's first answer and its row say the same
+      expect(await screen.findAllByText(says)).toHaveLength(2);
+      expect(screen.queryByText(en.frameleaf_carehome_reading_done)).not.toBeInTheDocument();
+    },
+  );
+
+  it('says paused when the task that reads photo details is, whether its photos are queued yet or not (FL-2108)', async () => {
+    const health = summary() as unknown as { queues: object };
+    vi.mocked(getSummary).mockResolvedValue({
+      ...health,
+      queues: { ...health.queues, enrichmentPending: 122 },
+    } as never);
+    vi.mocked(getQueues).mockResolvedValue([
+      {
+        name: 'metadataExtraction',
+        isPaused: true,
+        hasUnfinishedWork: false,
+        statistics: { active: 0, waiting: 0, completed: 0, failed: 0, delayed: 0, paused: 0 },
+      } as never,
+    ]);
+    render(LibraryCareLanding);
+
+    expect(await screen.findAllByText('Paused · 122 left')).toHaveLength(2);
   });
 
   it('offers the album cleanup review with what the last scan found', async () => {

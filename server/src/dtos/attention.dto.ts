@@ -105,6 +105,7 @@ const AttentionWorkSchema = z
     queues: z
       .array(z.object({ name: QueueNameSchema, count: z.int().min(0) }).meta({ id: 'AttentionWorkQueueDto' }))
       .describe('Each kind of work involved, most items first'),
+    allPaused: z.boolean().optional().describe('For paused work: every kind of work that can be paused is'),
   })
   .meta({ id: 'AttentionWorkDto' });
 

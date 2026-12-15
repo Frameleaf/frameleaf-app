@@ -387,7 +387,7 @@ describe('buildWorkFeatureRows (FL-1388)', () => {
         queue(QueueName.FacialRecognition, { isPaused: true, waiting: 8, total: 8 }),
       ],
     });
-    expect(row(paused, 'faces')).toMatchObject({ state: 'paused', left: 60 });
+    expect(row(paused, 'faces')).toMatchObject({ state: 'paused', left: 0, pausedLeft: 60 });
 
     const mixed = rowsOf({
       queues: [
@@ -395,7 +395,8 @@ describe('buildWorkFeatureRows (FL-1388)', () => {
         queue(QueueName.FacialRecognition, { waiting: 8, total: 8 }),
       ],
     });
-    expect(row(mixed, 'faces').state).toBe('waiting');
+    // FL-2108: what the pause holds is counted apart from what is moving
+    expect(row(mixed, 'faces')).toMatchObject({ state: 'waiting', left: 8, pausedLeft: 52, total: 8 });
   });
 
   it('says work saved for tonight waits for tonight, with the earliest start (FL-711)', () => {

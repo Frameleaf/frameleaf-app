@@ -341,6 +341,28 @@ describe('Overview (FL-363)', () => {
     expect(screen.getByText('Not backed up')).toBeInTheDocument();
   });
 
+  it('says what is paused, and never calls paused work failed (FL-2108)', async () => {
+    sdk.getAttention.mockResolvedValue({
+      ...healthy,
+      items: [
+        {
+          id: 'work:paused',
+          kind: 'work',
+          level: 'soon',
+          reason: 'work-paused',
+          since: null,
+          work: { count: 122, queues: [{ name: 'smartSearch', count: 122 }], allPaused: false },
+        },
+      ],
+    });
+    render(Overview);
+
+    expect(await screen.findByText('Paused · 122 left')).toBeInTheDocument();
+    expect(screen.getByText('Visual search is paused')).toBeInTheDocument();
+    expect(screen.getByText('Visual search is paused.')).toBeInTheDocument();
+    expect(screen.queryByText(/122 failed|122 things failed|nothing has failed/i)).not.toBeInTheDocument();
+  });
+
   it('says something needs the person now, most urgent first', async () => {
     sdk.getAttention.mockResolvedValue({
       ...healthy,

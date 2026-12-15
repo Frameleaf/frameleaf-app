@@ -22,6 +22,7 @@ import type { BackupPlaceId } from '$lib/frameleaf/backup-overview';
 import { formatDate, formatTime } from '$lib/frameleaf/date-format';
 import { jobQueue } from '$lib/frameleaf/job-queues';
 import { backupPageUrl, commandCenterUrl } from '$lib/frameleaf/settings-areas';
+import { pausedTitle } from '$lib/frameleaf/work-status';
 
 // Same union as Pill.svelte's KitTone; .ts files can't import types from a .svelte module script.
 type KitTone = 'good' | 'warn' | 'bad' | 'off';
@@ -207,7 +208,10 @@ export const attentionView = (item: AttentionItemDto, say: AttentionSayings): At
     case AttentionReason.WorkPaused: {
       return {
         ...base,
-        title: words('frameleaf_attention_work_paused_title'),
+        title: pausedTitle(
+          { paused: (work?.queues ?? []).map(({ name }) => name), allPaused: work?.allPaused === true },
+          say,
+        ),
         detail: words('frameleaf_attention_work_paused', { work: kinds, count: work?.count ?? 0 }),
         action: toWork,
       };
