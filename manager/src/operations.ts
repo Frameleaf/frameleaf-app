@@ -20,7 +20,7 @@ import { rollbackCommonImport } from './common-import-lifecycle.js';
 import type { ImportPreparationSeal, ImportSourceAuthoritySeal } from './import-source-authority.js';
 import type { AutostartFile } from './unraid-autostart.js';
 import { containerNumber } from './dockerman.js';
-import { ApplicationConfig, changedOutsideManager, checkServiceOverrides, OVERRIDABLE_SERVICES, detectAcceleration, releaseImages, renderCompose, retuneDatabase, ServiceOverrides, STUDIO_WORKER_TARGET, storagePath } from './compose.js';
+import { ApplicationConfig, changedOutsideManager, checkServiceOverrides, OVERRIDABLE_SERVICES, changedAcceleration, detectAcceleration, releaseImages, renderCompose, retuneDatabase, ServiceOverrides, STUDIO_WORKER_TARGET, storagePath, type Acceleration } from './compose.js';
 import { atomicJson, copyVerified, fileHash } from './files.js';
 import { PostgresStorage } from './postgres-storage.js';
 import { toHost } from './host-paths.js';
@@ -2366,9 +2366,17 @@ export class Operations {
     if (kind !== 'stop' && installation.sourceId)
       await this.verifySourceUntilTakeover(this.store.get<Source>(`source:${installation.sourceId}`)!, installation);
     if (kind !== 'stop') await this.fencing.warnMediaWriters(installation.mounts, installation);
+    // #1954: a new GPU, or a MANAGER_ML_ACCELERATION set since the stack was rendered, picks its ML image on Start.
+    const acceleration = kind !== 'stop' && installation.ml ? await changedAcceleration(this.directory()) : null;
+    if (acceleration)
+      await this.renderServices(installation, this.application().services, acceleration).catch((error) => {
+        // ponytail: a release that is withdrawn or can't be reached keeps the saved stack; the next Start tries again.
+        console.warn(`manager: kept the saved machine learning image; could not apply the new graphics: ${error?.message ?? error}`);
+      });
     if (kind !== 'stop') await retuneDatabase(this.directory());
-    // `restart` keeps a container's old command and shm_size; `up` recreates the database when they changed.
-    if (kind === 'restart') await this.docker.compose(this.directory(), installation.project, 'up', ['database']);
+    // `restart` keeps a container's old command, image and devices, so `up` first applies whatever compose.json holds
+    // that a container doesn't: the database's tuning, a new ML image, or one an earlier try saved but never started.
+    if (kind === 'restart') await this.docker.compose(this.directory(), installation.project, 'up');
     await this.docker.compose(this.directory(), installation.project, kind === 'start' ? 'up' : kind);
     return true;
   }
@@ -2459,12 +2467,12 @@ export class Operations {
     if (typeof image !== 'string') return undefined;
     return image.startsWith('docker.io/frameleaf/') ? 'docker.io' : image.startsWith('ghcr.io/frameleaf/') ? 'ghcr.io' : undefined;
   }
-  private async renderServices(installation: Installation, services: ServiceOverrides): Promise<void> {
+  private async renderServices(installation: Installation, services: ServiceOverrides, acceleration?: Acceleration): Promise<void> {
     checkServiceOverrides(installation.mounts.map(({ target }) => target), services, this.mountRoots());
     this.checkExternalFolders(services, [...installation.mounts.filter((m) => m.type === 'bind').map((m) => m.source), installation.databaseRoot]);
     const application = ApplicationConfig.parse({ ...this.application(), services });
     const release = await this.releases.acquire(installation.release, await this.installedRegistry());
-    await renderCompose(release, installation, this.store.get<string>('database-password')!, this.directory(), application);
+    await renderCompose(release, installation, this.store.get<string>('database-password')!, this.directory(), application, acceleration);
     this.store.set('application-config', application);
   }
   private async applyReconfigure(operation: Operation): Promise<void> {

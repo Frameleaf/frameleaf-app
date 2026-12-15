@@ -64,6 +64,10 @@ server for Intel/AMD video acceleration, or reserves an NVIDIA GPU with compute
 and video capabilities when the NVIDIA driver and Docker runtime are present.
 This also works when ML is disabled. Hosts without a supported GPU keep their CPU
 configuration. Accelerated ML services receive their own device mappings from Manager.
+To choose what machine learning runs on yourself, set **Machine learning graphics**
+(Advanced View) to `cpu`, `cuda`, `rocm` or `openvino` and Apply. Then, in Manager,
+restart Frameleaf (or stop it and start it again) so the setting takes effect. For example, `openvino` moves machine learning to an Intel iGPU and
+leaves an NVIDIA card free for other apps.
 
 Keep **DockerMan templates** mapped to
 `/boot/config/plugins/dockerMan/templates-user`. Manager writes private XML

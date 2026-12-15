@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { configureUnraidCompose, detectAcceleration, detectNpu, detectTranscoding, mlVariant, releaseImages, renderCompose } from '../src/compose.js';
+import { changedAcceleration, configureUnraidCompose, detectAcceleration, detectNpu, detectTranscoding, mlVariant, releaseImages, renderCompose, renderedAcceleration } from '../src/compose.js';
 import { checkHost, detectPlatform } from '../src/server-check.js';
 import type { Installation } from '../src/contracts.js';
 import type { VerifiedRelease } from '../src/releases.js';
@@ -36,6 +36,7 @@ test('Manager picks the ML variant from host GPUs and Docker runtimes', async ()
     const nv = join(folder, 'nvidia');
     await mkdir(join(nv, 'bus/pci/drivers/nvidia/0000:01:00.0'), { recursive: true });
     assert.deepEqual(await detectTranscoding(nv, none), {});
+    assert.deepEqual(await detectTranscoding(nv, async () => Promise.reject(new Error('timeout'))), { nvidiaUnknown: true });
     assert.deepEqual(await detectTranscoding(nv, nvidia), {
       deploy: { resources: { reservations: { devices: [{ driver: 'nvidia', count: 1, capabilities: ['gpu', 'compute', 'video'] }] } } },
     });
@@ -225,6 +226,8 @@ test('an Unraid start drops a saved NVIDIA reservation from machine learning whe
   try {
     assert.deepEqual(await devices({}), []);
     assert.deepEqual(await devices(present), [gpu]);
+    // #1954: a failed docker info is not a missing card; the reservation stays.
+    assert.deepEqual(await devices({ nvidiaUnknown: true }), [gpu]);
     // The administrator's explicit choice stands.
     process.env.MANAGER_ML_ACCELERATION = 'cuda';
     assert.deepEqual(await devices({}), [gpu]);
@@ -291,8 +294,49 @@ test('the pull list matches the images in the rendered compose file, with ML on 
         const referenced = new Set(Object.values(compose.services).map((service: any) => service.image));
         const pulled = new Set(await releaseImages(release.nas.images, installation, accel));
         assert.deepEqual(pulled, referenced, `ml=${ml} ${accel}`);
+        // #1954: Start compares this with detection, so it re-renders once after the host or override changes.
+        assert.equal(await renderedAcceleration(stack), ml ? accel : null);
       }
   } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
+test('a stack saved before the acceleration label is read from its passthrough (#1954)', async () => {
+  const stack = await mkdtemp(join(tmpdir(), 'manager-rendered-accel-'));
+  const saved = (ml: unknown) => writeFile(join(stack, 'compose.json'), JSON.stringify({ services: { 'frameleaf-machine-learning': ml } }));
+  try {
+    assert.equal(await renderedAcceleration(stack), null);
+    await saved({ deploy: { resources: { reservations: { devices: [{ driver: 'nvidia', count: 1, capabilities: ['gpu'] }] } } } });
+    assert.equal(await renderedAcceleration(stack), 'cuda');
+    await saved({ device_cgroup_rules: ['c 189:* rmw'], devices: ['/dev/dri:/dev/dri'] });
+    assert.equal(await renderedAcceleration(stack), 'openvino');
+    await saved({ group_add: ['video'], devices: ['/dev/dri:/dev/dri', '/dev/kfd:/dev/kfd'] });
+    assert.equal(await renderedAcceleration(stack), 'rocm');
+    await saved({ image: 'cpu' });
+    assert.equal(await renderedAcceleration(stack), 'cpu');
+  } finally {
+    await rm(stack, { recursive: true, force: true });
+  }
+});
+
+test('Start renders the stack again only for a real change of graphics (#1954)', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'manager-accel-changed-'));
+  const nv = join(folder, 'sys'), stack = join(folder, 'stack');
+  await mkdir(join(nv, 'bus/pci/drivers/nvidia/0000:01:00.0'), { recursive: true });
+  await mkdir(stack);
+  await writeFile(join(stack, 'compose.json'), JSON.stringify({ services: { 'frameleaf-machine-learning': { labels: { 'app.frameleaf.ml-acceleration': 'cuda' } } } }));
+  const nvidia = async () => JSON.stringify({ nvidia: {} });
+  try {
+    assert.equal(await changedAcceleration(stack, nv, nvidia), null);
+    // A failed docker info is not "no NVIDIA runtime".
+    assert.equal(await changedAcceleration(stack, nv, async () => Promise.reject(new Error('timeout'))), null);
+    assert.equal(await changedAcceleration(stack, nv, async () => '{}'), 'cpu');
+    process.env.MANAGER_ML_ACCELERATION = 'openvino';
+    assert.equal(await changedAcceleration(stack, nv, nvidia), 'openvino');
+    // Start renders with this value; the pull-list test shows renderCompose keeps a passed acceleration.
+  } finally {
+    delete process.env.MANAGER_ML_ACCELERATION;
     await rm(folder, { recursive: true, force: true });
   }
 });

@@ -26,14 +26,18 @@ export async function detectTranscoding(
   runtimes = () => command('docker', ['info', '--format', '{{json .Runtimes}}'], { timeout: 10_000 }),
 ): Promise<Record<string, unknown>> {
   const nvidia = await hasNvidiaCard(sys);
-  const docker = nvidia ? await runtimes().then((value) => JSON.parse(value || '{}') ?? {}, () => ({})) : {};
+  let unknown = false; // #1954: a card is there but `docker info` failed, so whether Docker can use it is not known
+  const docker = nvidia ? await runtimes().then((value) => JSON.parse(value || '{}') ?? {}, () => ((unknown = true), {})) : {};
   if (nvidia && Object.hasOwn(docker, 'nvidia')) return {
     deploy: { resources: { reservations: { devices: [{ driver: 'nvidia', count: 1, capabilities: ['gpu', 'compute', 'video'] }] } } },
   };
   const nodes = (await readdir(join(sys, 'class/drm')).catch(() => [])).filter((node) => /^renderD\d+$/.test(node));
   const vendors = await Promise.all(nodes.map((node) => readFile(join(sys, 'class/drm', node, 'device/vendor'), 'utf8')
     .then((value) => value.trim(), () => '')));
-  return vendors.some((vendor) => vendor === '0x8086' || vendor === '0x1002') ? { devices: ['/dev/dri:/dev/dri'] } : {};
+  return {
+    ...(unknown ? { nvidiaUnknown: true } : {}),
+    ...(vendors.some((vendor) => vendor === '0x8086' || vendor === '0x1002') ? { devices: ['/dev/dri:/dev/dri'] } : {}),
+  };
 }
 
 /** Refresh saved installations too; starting an older stack must not retain missing or stale GPU mappings. */
@@ -53,8 +57,9 @@ export async function configureUnraidCompose(directory: string, hardware?: Recor
   if (lan) lan.healthcheck = LAN_DISCOVERY_HEALTHCHECK;
   const detected: any = hardware ?? await detectTranscoding();
   // Without the reservation the saved CUDA image starts and runs on the processor, until the next update or settings change.
+  // A failed `docker info` (nvidiaUnknown) keeps it: the stack's label still says CUDA, so nothing would put it back.
   const mlReservations = compose.services['frameleaf-machine-learning']?.deploy?.resources?.reservations;
-  if (mlReservations?.devices && !detected.deploy && process.env.MANAGER_ML_ACCELERATION !== 'cuda')
+  if (mlReservations?.devices && !detected.deploy && !detected.nvidiaUnknown && process.env.MANAGER_ML_ACCELERATION !== 'cuda')
     mlReservations.devices = mlReservations.devices.filter((device: any) => device.driver !== 'nvidia');
   const server = compose.services['frameleaf-server'];
   if (server) {
@@ -205,6 +210,39 @@ export async function detectAcceleration(
 async function isTegra(sys: string): Promise<boolean> {
   const compatible = await readFile(join(sys, 'firmware/devicetree/base/compatible'), 'latin1').catch(() => '');
   return compatible.includes('nvidia,tegra');
+}
+
+const ML_ACCELERATION_LABEL = 'app.frameleaf.ml-acceleration';
+/**
+ * #1954: the acceleration the saved stack was rendered for, so Start can notice a changed host or a new
+ * MANAGER_ML_ACCELERATION; Start otherwise reuses compose.json as it is. Stacks rendered before the label are read
+ * from their passthrough. Null when nothing is rendered or machine learning is off.
+ */
+export async function renderedAcceleration(directory: string): Promise<Acceleration | null> {
+  const compose = await readFile(join(directory, 'compose.json'), 'utf8').then(JSON.parse, () => null);
+  const ml = compose?.services?.['frameleaf-machine-learning'];
+  if (!ml) return null;
+  if (ml.labels?.[ML_ACCELERATION_LABEL]) return ml.labels[ML_ACCELERATION_LABEL];
+  const devices: unknown[] = ml.devices ?? [];
+  if (ml.deploy?.resources?.reservations?.devices?.some((d: any) => d.driver === 'nvidia')) return 'cuda';
+  if (devices.some((d) => String(d).startsWith('/dev/kfd'))) return 'rocm';
+  if (ml.device_cgroup_rules) return 'openvino';
+  return 'cpu';
+}
+
+/**
+ * #1954: the host's graphics when Start should render the stack again for them, else null. A failed `docker info`
+ * is not taken as "no NVIDIA runtime": that would swap a working CUDA stack for another image. The caller renders
+ * with this value, so the render does not ask Docker a second time.
+ */
+export async function changedAcceleration(
+  directory: string,
+  sys = '/sys',
+  runtimes = () => command('docker', ['info', '--format', '{{json .Runtimes}}'], { timeout: 10_000 }),
+): Promise<Acceleration | null> {
+  let failed = false;
+  const detected = await detectAcceleration(sys, () => runtimes().catch((error) => { failed = true; throw error; }));
+  return !failed && (await renderedAcceleration(directory)) !== detected ? detected : null;
 }
 
 /** FL-984: an Intel NPU (Core Ultra) the kernel exposes as an accel device, for the OpenVINO image. */
@@ -707,7 +745,7 @@ export async function renderCompose(
       networks: { default: { aliases: ['immich-machine-learning'] } },
       image: variant ?? machineLearning,
       ...(npu ? { ...passthrough, devices: [...(passthrough?.devices as string[]), '/dev/accel:/dev/accel'] } : passthrough),
-      labels,
+      labels: { ...labels, [ML_ACCELERATION_LABEL]: accel },
       restart: 'unless-stopped',
       volumes: [
         { type: 'volume', source: 'model-cache', target: '/cache' },
