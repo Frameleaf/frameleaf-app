@@ -74,6 +74,8 @@ export class TimelineMonth {
   flowTail: FlowItem[] = [];
   /** Comfortable's collage where this month's flow leaves off, for the month that carries its tail. */
   flowCollage: CollageState | undefined = undefined;
+  /** The collage state this month was last laid out from, so a change there lays it out again. */
+  flowCollageFrom: CollageState | undefined = undefined;
   /** Whether this month lays its unfinished last row out itself (nothing runs on from it). */
   flowClosed = true;
   /**

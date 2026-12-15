@@ -1,4 +1,4 @@
-import { isFeatured } from '$lib/frameleaf/collage-rows';
+import { isFeatured, type CollageState } from '$lib/frameleaf/collage-rows';
 import { justifiedFlowLayout, type JustifiedFlowLayout } from '$lib/frameleaf/justified-rows';
 import { cellGrid, type CellGridOptions } from '$lib/frameleaf/library-grid';
 import type { CommonPosition } from '$lib/utils/layout-utils';
@@ -121,6 +121,8 @@ function ownItems(month: TimelineMonth): FlowItem[] {
   return items;
 }
 
+const sameCollage = (a?: CollageState, b?: CollageState) => a?.blocks === b?.blocks && a?.since === b?.since;
+
 const carryOf = (month: TimelineMonth) => (month.flowLinkedTo ? month.flowLinkedTo.flowTail : []);
 
 const itemsOf = (month: TimelineMonth, carry: FlowItem[]) =>
@@ -218,7 +220,7 @@ function layoutFlowMonth(manager: TimelineManager, index: number, compensation: 
     }
   }
   month.flowTail = items.slice(tailStart);
-  // ponytail: carried only as far as the next layout; a change in parity alone does not re-lay the next month.
+  month.flowCollageFrom = month.flowLinkedTo?.flowCollage;
   month.flowCollage = layout.collage;
   const carried = carry.slice(0, Math.min(carry.length, laid));
   // Drawn by this month: a new list redraws every carried tile, so keep it when it holds the same tiles.
@@ -333,7 +335,11 @@ function relayoutChain(manager: TimelineManager, index: number, now: number) {
     const before = handedOf(current);
     layoutFlowMonth(manager, cursor, 'region', now);
     const next = months[cursor + 1];
-    if (!next || next.flowLinkedTo !== current || sameItems(before.items, current.flowTail)) {
+    if (
+      !next ||
+      next.flowLinkedTo !== current ||
+      (sameItems(before.items, current.flowTail) && sameCollage(next.flowCollageFrom, current.flowCollage))
+    ) {
       return;
     }
     if (holdsRipple(manager, next, now) && holdAt(manager, cursor + 1, before, now)) {
@@ -366,6 +372,11 @@ function runOn(manager: TimelineManager, index: number, now: number) {
     // The previous month's rows end exactly: nothing runs on and nothing moves.
     month.flowLinkedTo = previous;
     previous.flowClosed = false;
+    if (!sameCollage(month.flowCollageFrom, previous.flowCollage)) {
+      // Except Comfortable's collage, which carries on where the previous month leaves off.
+      relayoutChain(manager, index, now);
+      return true;
+    }
     return false;
   }
 
