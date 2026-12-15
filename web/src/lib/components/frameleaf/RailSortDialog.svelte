@@ -114,6 +114,8 @@
     const scope = libraryScope;
     saving = true;
     try {
+      // An Undo still on its way finishes first, so this plans from the order it leaves behind.
+      await queue;
       const byDate = chosen === 'newest' || chosen === 'oldest';
       const createdAt = new Map(byDate ? (await fullAlbums()).map(({ id, createdAt }) => [id, createdAt]) : []);
       const groups = planRailSort(albums, chosen, { createdAt, locale: $locale ?? undefined });
