@@ -143,17 +143,23 @@ containers. Restore a matched database, media, configuration and release instead
 
 ## Manual server and ML installation
 
-For compatible releases, the optional `frameleaf-server` and `frameleaf-ml`
-templates support manual installation without Manager. Create a user-defined
-Docker network named `frameleaf` first. Create `frameleaf-postgres` on that network
-using the **exact PostgreSQL image digest in the matching `nas-manifest.json`**;
-generic PostgreSQL images are not interchangeable. Mount its new host database
-parent at `/var/lib/postgresql`. Do not reuse an older PostgreSQL data directory.
+For compatible releases, the optional `frameleaf-postgres`, `frameleaf-server` and
+`frameleaf-ml` templates support manual installation without Manager. Create a
+user-defined Docker network named `frameleaf` first
+(`docker network create frameleaf`), then install them in that order.
+`frameleaf-postgres` is fixed to the **exact PostgreSQL image digest in the matching
+`nas-manifest.json`**; generic PostgreSQL images are not interchangeable. Give it a
+new, empty database folder (mounted at `/var/lib/postgresql`). Do not reuse an older
+PostgreSQL data directory.
 
 Configure the server's `DB_HOSTNAME`, `DB_DATABASE_NAME`, `DB_USERNAME` and masked
-`DB_PASSWORD` to match PostgreSQL. Map the library folder to `/data` and select the
+`DB_PASSWORD` to match PostgreSQL. Map the library folder to `/data` (the template
+suggests the `frameleaf-photos` share on the array, not appdata) and select the
 web host port. For local ML, install `frameleaf-ml` on the same network and use
-`http://frameleaf-ml:3003`; without ML set
+`http://frameleaf-ml:3003`. ML runs on the CPU unless you change its image tag:
+`latest-cuda` for NVIDIA (set `NVIDIA_VISIBLE_DEVICES` and add `--runtime=nvidia`),
+`latest-rocm` for AMD (map `/dev/dri` and `/dev/kfd`) or `latest-openvino` for Intel
+(map `/dev/dri`). Without ML set
 `FRAMELEAF_MACHINE_LEARNING_ENABLED=false`. Both templates map the same
 `studio-worker` folder (server read-write, ML read-only): the server writes the
 bundled Studio render worker's enrolment there, so web Studio opens and exports.
