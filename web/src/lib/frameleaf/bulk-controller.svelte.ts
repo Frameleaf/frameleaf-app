@@ -168,9 +168,13 @@ export class BulkController {
   async #report(action: BulkActionId, result: BulkResult, payload?: BulkPayload) {
     const translate = await getFormatter();
     const { key, values } = bulkResultSummary(result);
-    const done = `${translate(`frameleaf_bulk_${action.replaceAll('-', '_')}` as Translations)}: ${translate(key, { values })}`;
     // FL-1986: a trash from Photos says what stayed in Boards
     const kept = result.keptInBoards?.length ?? 0;
+    const done =
+      action === 'delete' && key === 'frameleaf_bulk_summary_done'
+        ? // what stayed in Boards only left Photos, so it is not counted as trashed
+          translate('frameleaf_bulk_trash_done', { values: { count: values.count - kept } })
+        : `${translate(`frameleaf_bulk_${action.replaceAll('-', '_')}` as Translations)}: ${translate(key, { values })}`;
     const message =
       kept === 0
         ? done

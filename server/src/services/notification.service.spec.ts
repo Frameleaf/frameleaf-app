@@ -593,7 +593,7 @@ describe(NotificationService.name, () => {
 
     expect(mocks.notification.create).toHaveBeenCalledWith(
       expect.objectContaining({
-        title: 'Shared Album Invitation',
+        title: 'Shared album invitation',
         description:
           senderName === undefined
             ? `An album (${album.albumName}) was shared with you`
@@ -752,6 +752,30 @@ describe(NotificationService.name, () => {
         name: JobName.NotifyAlbumUpdate,
         data: { id: 'album', recipientId: '42', delay: 300_000 },
       });
+    });
+
+    it('names the album and who added to it, in sentence case (FL-2126)', async () => {
+      const user = UserFactory.create();
+      const album = AlbumFactory.from({ albumName: 'Trip' }).albumUser({ userId: user.id }).build();
+      mocks.album.getById.mockResolvedValue(getForAlbum(album));
+      mocks.user.get.mockResolvedValue(user);
+      mocks.notification.create.mockResolvedValue(notificationStub.albumEvent);
+      mocks.email.renderEmail.mockResolvedValue({ html: '', text: '' });
+      mocks.assetJob.getAlbumThumbnailFiles.mockResolvedValue([]);
+
+      await sut.onAlbumUpdate({ id: album.id, userIds: [], recipientIds: [user.id], senderName: 'Anna' });
+      const queued = mocks.job.queue.mock.calls[0][0];
+      expect(queued).toMatchObject({ name: JobName.NotifyAlbumUpdate, data: { senderName: 'Anna' } });
+      await sut.handleAlbumUpdate({ id: album.id, recipientId: user.id, senderName: 'Anna' });
+      expect(mocks.notification.create).toHaveBeenLastCalledWith(
+        expect.objectContaining({ title: 'New in Trip', description: 'Anna added new photos or videos' }),
+      );
+
+      // an upload through a shared link has no member to name
+      await sut.handleAlbumUpdate({ id: album.id, recipientId: user.id });
+      expect(mocks.notification.create).toHaveBeenLastCalledWith(
+        expect.objectContaining({ title: 'New in Trip', description: 'New photos or videos were added' }),
+      );
     });
 
     it('should not queue email jobs when there are no recipients', async () => {

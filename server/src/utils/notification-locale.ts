@@ -16,6 +16,7 @@ const argumentsOf = {
   'space-reply': z.object({ senderName: name, albumName: name }).strict(),
   'album-invite': z.object({ senderName: name, albumName: name }).strict(),
   'album-update': z.object({ albumName: name }).strict(),
+  'album-update-by': z.object({ senderName: name, albumName: name }).strict(),
   'push-album-invite': z.object({ senderName: name, albumName: name }).strict(),
   'push-album-update': z.object({ albumName: name }).strict(),
   'push-space-reply': z.object({ senderName: name, albumName: name }).strict(),
@@ -159,8 +160,9 @@ export const NOTIFICATION_CATALOGS: NotificationCatalogs = {
       'cluster-request': { title: 'Cluster Group Request', body: '{senderName} asked you to join their cluster group' },
       'space-mention': { title: 'Mentioned in a shared space', body: '{senderName} mentioned you in {albumName}' },
       'space-reply': { title: 'Reply in a shared space', body: '{senderName} replied to your comment in {albumName}' },
-      'album-invite': { title: 'Shared Album Invitation', body: '{senderName} shared an album ({albumName}) with you' },
-      'album-update': { title: 'Shared Album Update', body: 'New media has been added to the album ({albumName})' },
+      'album-invite': { title: 'Shared album invitation', body: '{senderName} shared an album ({albumName}) with you' },
+      'album-update': { title: 'New in {albumName}', body: 'New photos or videos were added' },
+      'album-update-by': { title: 'New in {albumName}', body: '{senderName} added new photos or videos' },
       'push-album-invite': { title: 'Shared with you', body: '{senderName} shared {albumName} with you' },
       'push-album-update': { title: '{albumName}', body: 'New items were added to {albumName}' },
       'push-space-reply': { title: 'New reply', body: '{senderName} replied to your comment in {albumName}' },
@@ -216,7 +218,7 @@ export const NOTIFICATION_CATALOGS: NotificationCatalogs = {
         body: '{step} of {total} · First backup scheduled',
       },
       'album-invite-anonymous': {
-        title: 'Shared Album Invitation',
+        title: 'Shared album invitation',
         body: 'An album ({albumName}) was shared with you',
       },
       'cloud-heartbeat-failed': {
