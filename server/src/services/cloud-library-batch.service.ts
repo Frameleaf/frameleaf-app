@@ -66,7 +66,12 @@ import {
   acceptCloudFaceResult,
   localPinnedProfile,
 } from 'src/utils/cloud-model-identity.js';
-import { CloudConnectionState, CloudMlGatewayDeps, resolveCloudGateway } from 'src/utils/frameleaf-cloud-gateway.js';
+import {
+  CloudConnectionState,
+  CloudMlGatewayDeps,
+  readCloudLink,
+  resolveCloudGateway,
+} from 'src/utils/frameleaf-cloud-gateway.js';
 import {
   CloudJobInputError,
   CloudJobInputFile,
@@ -223,13 +228,28 @@ export class CloudLibraryBatchService extends BaseService {
   }
 
   /**
-   * A server that never linked to Frameleaf Cloud has no batches, so no pass is queued. One that was linked keeps its
-   * passes so batches left behind by an unlink are still released.
+   * A server that isn't linked to Frameleaf Cloud has no cloud work, so no pass is queued and earlier failed ones need
+   * nobody's attention (FL-2109). One that was linked keeps its passes until the batches or waiting photos an unlink left
+   * behind are settled; their cloud jobs can only be released once it is linked again.
    */
   private async queuePass() {
-    if (await this.systemMetadataRepository.get(SystemMetadataKey.FrameleafCloudLink)) {
+    const { link, linked } = await readCloudLink(this.gatewayDeps());
+    if (linked || (link && (await this.hasWorkLeft()))) {
       await this.jobRepository.queue({ name: JobName.CloudMlLibraryBatch, data: {} });
+    } else {
+      await this.jobRepository.clearRepeatedFailures(JobName.CloudMlLibraryBatch);
     }
+  }
+
+  private async hasWorkLeft(): Promise<boolean> {
+    const waiting = await this.systemMetadataRepository.get(SystemMetadataKey.FrameleafCloudLibraryQueue);
+    if (waiting && waiting.items.length > 0) {
+      return true;
+    }
+    const unfinished = await this.mediaOperationRepository.listUnfinishedOfKinds([
+      MediaOperationKind.CloudLibraryBatch,
+    ]);
+    return unfinished.length > 0;
   }
 
   @OnJob({ name: JobName.CloudMlLibraryBatch, queue: QueueName.BackgroundTask })

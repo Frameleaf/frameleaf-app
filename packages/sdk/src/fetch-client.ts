@@ -55803,6 +55803,8 @@ export enum QueueProblemCause {
     WriteDenied = "writeDenied",
     MlUnavailable = "mlUnavailable",
     TooLong = "tooLong",
+    Interrupted = "interrupted",
+    Connection = "connection",
     Other = "other"
 }
 export enum QueueProblemUnit {

@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { JobOf } from 'src/types.js';
 import { OnJob } from 'src/decorators.js';
 import { AssetVisibility, JobName, JobStatus, MlWorkload, QueueName } from 'src/enum.js';
-import { publishJobResult } from 'src/queue/context.js';
+import { PHOTO_NOT_READY, jobFailed, publishJobResult } from 'src/queue/context.js';
 import { deferJobUntilDependency } from 'src/queue/dependency.js';
 import { processingSetAsideOverride } from 'src/queue/processing-failure.js';
 import { OCR } from 'src/repositories/machine-learning.repository.js';
@@ -49,7 +49,7 @@ export class OcrService extends BaseService {
     await this.jobRepository.guardAssetSource(id);
     const asset = await this.assetJobRepository.getForOcr(id);
     if (!asset) {
-      return JobStatus.Failed;
+      return (await this.assetJobRepository.isGone(id)) ? JobStatus.Skipped : jobFailed(PHOTO_NOT_READY);
     }
     // Hidden first: a Live Photo's motion part never gets a preview, so waiting for one would never end
     if (asset.visibility === AssetVisibility.Hidden && !asset.isPrintBack) {

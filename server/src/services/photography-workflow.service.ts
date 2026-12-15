@@ -47,6 +47,7 @@ import {
   PhotographyZipDto,
 } from 'src/dtos/photography-workflow.dto.js';
 import { CacheControl, FrameleafWorker, JobName, JobStatus, QueueName, StorageFolder } from 'src/enum.js';
+import { jobFailed } from 'src/queue/context.js';
 import { AssetDevelopRepository } from 'src/repositories/asset-develop.repository.js';
 import { CryptoRepository } from 'src/repositories/crypto.repository.js';
 import { JobRepository } from 'src/repositories/job.repository.js';
@@ -2152,7 +2153,7 @@ export class PhotographyWorkflowService {
         p.updatedAt = iso();
       });
       return JobStatus.Success;
-    } catch {
+    } catch (error) {
       const current = await this.repository.get(id);
       if (!current) return JobStatus.Skipped;
       const failed = await this.repository.mutateKeepingRevision(
@@ -2177,7 +2178,7 @@ export class PhotographyWorkflowService {
           return true;
         },
       );
-      return failed.result ? JobStatus.Failed : JobStatus.Skipped;
+      return failed.result ? jobFailed(error instanceof Error ? error : String(error)) : JobStatus.Skipped;
     }
   }
   private async requireRevision(row: WorkflowRow, capture: PhotographyCapture, revisionId: string) {

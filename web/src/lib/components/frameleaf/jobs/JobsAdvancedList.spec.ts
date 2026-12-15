@@ -218,6 +218,17 @@ describe('Needs a look (FL-1486)', () => {
     expect(problemRow('It took too long').getByRole('button', { name: 'Try again' })).toHaveClass('primary');
   });
 
+  it('says so when none of them can be tried again (FL-2109)', async () => {
+    sdkMock.getQueueOverview.mockResolvedValue(overview([seven[2]]));
+    sdkMock.actOnQueueProblem.mockResolvedValue({ count: 0 });
+    show([row(QueueName.VideoConversion, { failed: 7348 })]);
+    await screen.findByText('It took too long');
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText(/^None of these can be started again from here/)).toBeInTheDocument();
+    expect(screen.queryByText('Queued again.')).toBeNull();
+  });
+
   it('Stop trying stops the files and says they no longer count', async () => {
     sdkMock.getQueueOverview.mockResolvedValue(overview([seven[4]]));
     sdkMock.actOnQueueProblem.mockResolvedValue({ count: 428 });

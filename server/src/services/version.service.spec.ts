@@ -158,6 +158,8 @@ describe(VersionService.name, () => {
     it('should not run if version check is disabled', async () => {
       mocks.systemMetadata.get.mockResolvedValue({ newVersionCheck: { enabled: false } });
       await expect(sut.handleVersionCheck()).resolves.toEqual(JobStatus.Skipped);
+      // FL-2109: an earlier failure of a check that is off needs no attention
+      expect(mocks.job.clearRepeatedFailures).toHaveBeenCalledWith(JobName.VersionCheck);
     });
 
     it('should skip if the last check was less than 50 seconds ago', async () => {

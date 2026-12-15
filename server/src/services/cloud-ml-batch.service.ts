@@ -73,7 +73,12 @@ import {
   serverDay,
   serverDayStart,
 } from 'src/utils/cloud-description-batch.js';
-import { CloudConnectionState, CloudMlGatewayDeps, resolveCloudGateway } from 'src/utils/frameleaf-cloud-gateway.js';
+import {
+  CloudConnectionState,
+  CloudMlGatewayDeps,
+  readCloudLink,
+  resolveCloudGateway,
+} from 'src/utils/frameleaf-cloud-gateway.js';
 import {
   CloudJobInputError,
   CloudJobInputFile,
@@ -271,13 +276,24 @@ export class CloudMlBatchService extends BaseService {
   }
 
   /**
-   * A server that never linked to Frameleaf Cloud has no batches, so no pass is queued. One that was linked keeps its
-   * passes so batches left behind by an unlink are still released.
+   * A server that isn't linked to Frameleaf Cloud has no cloud work, so no pass is queued and earlier failed ones need
+   * nobody's attention (FL-2109). One that was linked keeps its passes until the batches an unlink left
+   * behind are settled; their cloud jobs can only be released once it is linked again.
    */
   private async queuePass() {
-    if (await this.systemMetadataRepository.get(SystemMetadataKey.FrameleafCloudLink)) {
+    const { link, linked } = await readCloudLink(this.gatewayDeps());
+    if (linked || (link && (await this.hasWorkLeft()))) {
       await this.jobRepository.queue({ name: JobName.CloudMlDescriptionBatch, data: {} });
+    } else {
+      await this.jobRepository.clearRepeatedFailures(JobName.CloudMlDescriptionBatch);
     }
+  }
+
+  private async hasWorkLeft(): Promise<boolean> {
+    const unfinished = await this.mediaOperationRepository.listUnfinishedOfKinds([
+      MediaOperationKind.CloudDescriptionBatch,
+    ]);
+    return unfinished.length > 0;
   }
 
   @OnJob({ name: JobName.CloudMlDescriptionBatch, queue: QueueName.BackgroundTask })

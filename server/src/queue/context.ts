@@ -3,6 +3,7 @@ import { basename, dirname, join } from 'node:path';
 import type { Transaction } from 'kysely';
 import type { QueueExecution } from 'src/queue/types.js';
 import type { DB } from 'src/schema/index.js';
+import { JobStatus } from 'src/enum.js';
 import { publicationTransaction } from 'src/queue/transaction.js';
 
 export const queueExecution = new AsyncLocalStorage<QueueExecution>();
@@ -32,6 +33,14 @@ export const noteJobProblem = (message: string | Error) => {
 };
 export const NO_FAILURE_REASON = 'The task reported a failure and logged no reason';
 export const jobFailureReason = () => queueExecution.getStore()?.lastProblem ?? NO_FAILURE_REASON;
+
+/** FL-2109: ends a handler as Failed with the reason the job keeps, where nothing was logged that says it. */
+export const jobFailed = (reason: string | Error) => {
+  noteJobProblem(reason);
+  return JobStatus.Failed as const;
+};
+/** A photo that is still in the library, but without the rows a step reads (its metadata was not read yet). */
+export const PHOTO_NOT_READY = 'The details this step needs are missing; read the metadata of this photo again first';
 
 /** Attempt-private outputs are never a canonical media path until a fenced adoption commits. */
 export const jobStagingPath = (root: string, filename: string) => {

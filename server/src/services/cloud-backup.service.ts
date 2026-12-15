@@ -1459,6 +1459,12 @@ export class CloudBackupService {
     if (backup.keyMode !== 'own-memory' || (oldConfig.frameleafCloud.cloudBackup.enabled && !backup.enabled)) {
       this.clearMemoryKey();
     }
+    if (!backup.enabled || backup.target === 'off') {
+      // FL-2109: the hourly check stops now, so nothing else would ever clear its earlier failures
+      void this.jobRepository
+        .clearRepeatedFailures(JobName.CloudBackupVerify)
+        .catch((error: unknown) => this.logger.warn(`Could not clear old cloud backup check failures: ${error}`));
+    }
     if (!this.schedule?.update(newConfig)) {
       return;
     }
@@ -1508,6 +1514,8 @@ export class CloudBackupService {
     const { frameleafCloud } = await this.readSettings();
     const settings = frameleafCloud.cloudBackup;
     if (!metadata || !settings.enabled || settings.target === 'off') {
+      // FL-2109: turned off, so an earlier failure needs no attention
+      await this.jobRepository.clearRepeatedFailures(JobName.CloudBackupSchedule);
       return JobStatus.Skipped;
     }
     const owner = await this.userRepository.getAdmin();
@@ -1579,6 +1587,8 @@ export class CloudBackupService {
     const { frameleafCloud, server } = await this.readSettings();
     const settings = frameleafCloud.cloudBackup;
     if (!metadata || !settings.enabled || settings.target === 'off') {
+      // FL-2109: turned off, so an earlier failure needs no attention
+      await this.jobRepository.clearRepeatedFailures(JobName.CloudBackupVerify);
       return JobStatus.Skipped;
     }
     await this.resumeAfterUploadHours(metadata, settings.uploadHours, serverTimeZone(server));
@@ -1608,8 +1618,13 @@ export class CloudBackupService {
       },
       now,
     );
-    const owner = depth ? await this.userRepository.getAdmin() : undefined;
-    if (!depth || !owner) {
+    if (!depth) {
+      // FL-2109: this hour's check worked and found nothing due, so one that failed earlier needs no attention
+      await this.jobRepository.clearRepeatedFailures(JobName.CloudBackupVerify);
+      return JobStatus.Skipped;
+    }
+    const owner = await this.userRepository.getAdmin();
+    if (!owner) {
       return JobStatus.Skipped;
     }
     const created = await this.createOperation(owner.id, metadata, 'verify', { depth, scheduled: true });

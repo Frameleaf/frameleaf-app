@@ -42,6 +42,7 @@
     mdiPause,
     mdiPlay,
     mdiPlus,
+    mdiRefresh,
     mdiServerNetworkOff,
     mdiShieldCheckOutline,
     mdiTimerSandComplete,
@@ -133,6 +134,8 @@
     [QueueProblemCause.WriteDenied]: { icon: mdiFolderLockOutline, fix: 'retry' },
     [QueueProblemCause.MlUnavailable]: { icon: mdiServerNetworkOff, fix: 'retry' },
     [QueueProblemCause.TooLong]: { icon: mdiTimerSandComplete, fix: 'retry' },
+    [QueueProblemCause.Interrupted]: { icon: mdiRefresh, fix: 'retry' },
+    [QueueProblemCause.Connection]: { icon: mdiServerNetworkOff, fix: 'retry' },
     // FL-1785: no longer a dead end; the jobs and the server's words are a click away
     [QueueProblemCause.Other]: { icon: mdiAlertCircleOutline, fix: 'retry' },
   };
@@ -190,7 +193,7 @@
     acting = problem.cause;
     actionFailed = undefined;
     try {
-      await actOnQueueProblem({
+      const { count } = await actOnQueueProblem({
         queueProblemActionDto: {
           cause: problem.cause,
           action: fix === 'retry' ? QueueProblemAction.Retry : QueueProblemAction.Stop,
@@ -202,9 +205,11 @@
         problem.cause,
         fix === 'stop'
           ? $t('frameleaf_jobs_adv_done_stop')
-          : paused
-            ? $t('frameleaf_jobs_adv_done_retry_paused', { values: { name: title(paused.definition) } })
-            : $t('frameleaf_jobs_adv_done_retry'),
+          : count === 0
+            ? $t('frameleaf_jobs_adv_done_retry_none')
+            : paused
+              ? $t('frameleaf_jobs_adv_done_retry_paused', { values: { name: title(paused.definition) } })
+              : $t('frameleaf_jobs_adv_done_retry'),
       );
       onChanged();
     } catch {
