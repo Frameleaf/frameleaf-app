@@ -55,8 +55,8 @@ import {
 import { jobFailed } from 'src/queue/context.js';
 import { EmailTemplate } from 'src/repositories/email.repository.js';
 import { FrameleafCloudPublicCall } from 'src/repositories/frameleaf-cloud.repository.js';
-import { AuthService } from 'src/services/auth.service.js';
 import { BaseService } from 'src/services/base.service.js';
+import { frameleafBackchannelLogout } from 'src/utils/frameleaf-backchannel-logout.js';
 import {
   CLONE_SUSPECTED_NOTICE,
   clearMlSuspension,
@@ -2345,10 +2345,17 @@ export class FrameleafCloudService extends BaseService {
     if (logouts.length === 0) {
       return;
     }
-    const auth = BaseService.create(AuthService, this);
+    const deps = {
+      ...this.gatewayDeps(),
+      oauthRepository: this.oauthRepository,
+      frameleafAccountRepository: this.frameleafAccountRepository,
+      sessionRepository: this.sessionRepository,
+      eventRepository: this.eventRepository,
+      logger: this.logger,
+    };
     for (const { token } of logouts) {
       try {
-        if (!(await auth.frameleafBackchannelLogout(token))) {
+        if (!(await frameleafBackchannelLogout(deps, token))) {
           this.logger.warn('Frameleaf Cloud sent a logout for another sign-in client; it is ignored');
         }
       } catch (error) {

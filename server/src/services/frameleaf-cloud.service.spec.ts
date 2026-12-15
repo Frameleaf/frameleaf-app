@@ -31,9 +31,9 @@ import {
   SET_ASIDE_MARK,
 } from 'src/repositories/instance-identity.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
-import { AuthService } from 'src/services/auth.service.js';
 import { FrameleafCloudService, INSTANCE_CAPABILITIES } from 'src/services/frameleaf-cloud.service.js';
 import { clearConfigCache } from 'src/utils/config.js';
+import { frameleafBackchannelLogout } from 'src/utils/frameleaf-backchannel-logout.js';
 import {
   CloudConnectionState,
   CloudMlGatewayDeps,
@@ -56,6 +56,8 @@ import { authStub } from 'test/fixtures/auth.stub.js';
 import { cloudContractFixture } from 'test/fixtures/frameleaf-cloud-contracts.js';
 import { mlDestinationStub } from 'test/fixtures/ml-destination.stub.js';
 import { ServiceMocks, expectLocalisedSystemNotices, newTestService } from 'test/utils.js';
+
+vi.mock('src/utils/frameleaf-backchannel-logout.js', () => ({ frameleafBackchannelLogout: vi.fn() }));
 
 /** The RFC 7638 kid of an Ed25519 private key. */
 const kidOf = (privateKey: KeyObject) => {
@@ -2395,7 +2397,7 @@ describe(FrameleafCloudService.name, () => {
 
     it('applies the logouts a check-in carries as back-channel logouts, and a failed one never fails the check-in', async () => {
       const logout = vi
-        .spyOn(AuthService.prototype, 'frameleafBackchannelLogout')
+        .mocked(frameleafBackchannelLogout)
         .mockRejectedValueOnce(new Error('token validation failed'))
         .mockResolvedValueOnce(true);
       cloud.on('POST /api/v1/instance/heartbeat', () => ({
@@ -2404,10 +2406,10 @@ describe(FrameleafCloudService.name, () => {
       }));
       makeDue();
       await expect(sut.handleHeartbeat()).resolves.toBe(JobStatus.Success);
-      expect(logout.mock.calls).toEqual([['a.b.c'], ['d.e.f']]);
+      expect(logout.mock.calls.map(([, token]) => token)).toEqual(['a.b.c', 'd.e.f']);
       const beat = cloud.requests.find(({ path }) => path === '/api/v1/instance/heartbeat')!.json();
       expect(beat.capabilities).toContain('oidc.logouts');
-      logout.mockRestore();
+      logout.mockReset();
     });
 
     it('reports the settings snapshot from the real settings, never a name, path or error text (FC-61)', async () => {

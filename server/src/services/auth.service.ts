@@ -79,19 +79,17 @@ import { isGranted } from 'src/utils/access.js';
 import { DecimalSize } from 'src/utils/bytes.js';
 import { CONFIRMATION_REQUIRED, sessionIsConfirmedRecently, signInIsRecent } from 'src/utils/confirmed-recently.js';
 import { CONNECT_PATH, isConnectResource, requireConnectPolicy } from 'src/utils/connect-policy.js';
+import { frameleafBackchannelLogout } from 'src/utils/frameleaf-backchannel-logout.js';
 import { identityDirectory, readCloudLink } from 'src/utils/frameleaf-cloud-gateway.js';
 import { mailSealKey, openMailSecret, sealMailSecret } from 'src/utils/frameleaf-mail.js';
 import { type SetupClient, whileClaimable } from 'src/utils/frameleaf-setup-gate.js';
 import {
-  FRAMELEAF_EXCHANGE_CLOCK_TOLERANCE_SECONDS,
-  FRAMELEAF_EXCHANGE_TOKEN_MAX_AGE_SECONDS,
   type FrameleafVia,
   claimsFrameleafVia,
   frameleafLogoutUrl,
   frameleafOAuthConfig,
   frameleafVia,
   isRemoteVia,
-  logoutTokenAudiences,
 } from 'src/utils/frameleaf-sign-in.js';
 import { HiddenContentFilter, hasHiddenContentFilter } from 'src/utils/hidden-content.js';
 import { lockedKeys } from 'src/utils/locked-key-holder.js';
@@ -907,57 +905,20 @@ export class AuthService extends BaseService {
     }
   }
 
-  /**
-   * Returns whether the token was Frameleaf's (and was handled). Also the path of the logouts a Frameleaf
-   * Cloud check-in carries (`FrameleafCloudService`), for a server the cloud cannot reach.
-   */
-  async frameleafBackchannelLogout(logoutToken: string): Promise<boolean> {
-    const config = await frameleafOAuthConfig(this.frameleafDeps());
-    if (!config || !logoutTokenAudiences(logoutToken).includes(config.clientId)) {
-      return false;
-    }
+  /** Returns whether the token was Frameleaf's (and was handled). */
+  private frameleafBackchannelLogout(logoutToken: string): Promise<boolean> {
+    return frameleafBackchannelLogout(this.frameleafLogoutDeps(), logoutToken);
+  }
 
-    let claims;
-    try {
-      claims = await this.oauthRepository.validateLogoutToken(config, logoutToken);
-    } catch (error: Error | any) {
-      this.logger.error(`Error in Frameleaf back-channel logout: ${error.message}`);
-      throw new BadRequestException('Error backchannel logout: token validation failed');
-    }
-    if (!claims?.sub && !claims?.sid) {
-      throw new BadRequestException('Invalid logout token: it must contain either a sub or a sid claim');
-    }
-    // OIDC Back-Channel Logout 1.0 §2.4: a token with a `sid` ends that Frameleaf session only; `sub` alone
-    // ends all of the account's. Frameleaf Cloud names the account in every token, so matching on both
-    // ended every device's sessions whenever one app sign-in ended (a new device was signed out as it loaded).
-    const ended = claims.sid ? { sid: claims.sid } : { sub: claims.sub };
-
-    // FL-230: an exchange token minted before this logout is refused for as long as it could be
-    // accepted. Recorded first: an exchange that tags its session after the lookup below sees this
-    // record and ends that session. When it cannot be recorded the sessions still end, and the logout
-    // then fails so Frameleaf Cloud delivers it again.
-    // unified sign-in: also for as long as a pending step-up (`verification_required`) can still be completed
-    const seconds =
-      Math.max(FRAMELEAF_EXCHANGE_TOKEN_MAX_AGE_SECONDS, VERIFICATION_TRANSACTION_SECONDS) +
-      2 * FRAMELEAF_EXCHANGE_CLOCK_TOLERANCE_SECONDS;
-    let revocationError: unknown;
-    try {
-      await this.frameleafAccountRepository.revokeSignIns(ended, new Date(Date.now() + seconds * 1000));
-    } catch (error) {
-      this.logger.error(`Could not record a Frameleaf back-channel logout for token exchange: ${error}`);
-      revocationError = error;
-    }
-
-    const tagged = await this.frameleafAccountRepository.findSessions(ended);
-    for (const { sessionId } of tagged) {
-      await this.sessionRepository.delete(sessionId);
-      await this.eventRepository.emit('SessionDelete', { sessionId });
-    }
-    await this.frameleafAccountRepository.deleteSessions(tagged.map(({ sessionId }) => sessionId));
-    if (revocationError) {
-      throw revocationError;
-    }
-    return true;
+  private frameleafLogoutDeps() {
+    return {
+      ...this.frameleafDeps(),
+      oauthRepository: this.oauthRepository,
+      frameleafAccountRepository: this.frameleafAccountRepository,
+      sessionRepository: this.sessionRepository,
+      eventRepository: this.eventRepository,
+      logger: this.logger,
+    };
   }
 
   async changePassword(auth: AuthDto, dto: ChangePasswordDto): Promise<UserAdminResponseDto> {
