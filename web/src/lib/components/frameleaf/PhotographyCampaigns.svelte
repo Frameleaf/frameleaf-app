@@ -1,9 +1,12 @@
 <script lang="ts">
+  import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
   import { formatDateTime } from '$lib/frameleaf/date-format';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import Button from '$lib/components/frameleaf/Button.svelte';
+  import PhotographyMailNeeded from '$lib/components/frameleaf/PhotographyMailNeeded.svelte';
   import { onDestroy, onMount } from 'svelte';
   import { t } from 'svelte-i18n';
+  import { mdiEmailOutline } from '@mdi/js';
   import {
     PhotographyCampaignAudienceSource,
     PhotographyCampaignTemplate,
@@ -162,21 +165,22 @@
 </script>
 
 <section class="campaigns" aria-busy={busy}>
-  <div class="actions">
-    <h2>{$t('campaign_title')}</h2>
-    <Button disabled={busy} onclick={() => edit()}>{$t('campaign_new')}</Button><Button
-      disabled={busy}
-      onclick={() => run(reload)}>{$t('refresh')}</Button
-    >
-  </div>
+  <!-- The page's own title says "Email campaigns"; with none yet, the empty card holds the way to start one. -->
+  {#if !data || data.items.length > 0}<div class="actions">
+      <Button disabled={busy} onclick={() => run(reload)}>{$t('refresh')}</Button><Button
+        variant="primary"
+        disabled={busy}
+        onclick={() => edit()}>{$t('campaign_new')}</Button
+      >
+    </div>{/if}
   {#if error && !draft}<p role="alert">{$t('campaign_error')}</p>{/if}
-  {#if data && !data.mailReady}<p role="status">{$t('campaign_configure')}</p>{/if}
+  {#if data && !data.mailReady}<PhotographyMailNeeded message={$t('campaign_configure')} />{/if}
   {#if draft}
     <Dialog
       bind:open={editorOpen}
-      title={preview ? $t('preview') : $t('campaign_title')}
+      title={preview ? $t('preview') : (data?.items.find((row) => row.id === id)?.name ?? $t('campaign_new'))}
       closeLabel={$t('close')}
-      wide
+      size="medium"
       onRequestClose={() => {
         if (!busy) {
           editorOpen = false;
@@ -188,7 +192,7 @@
       }}
     >
       {#if error}<p role="alert">{$t('campaign_error')}</p>{/if}
-      {#if data && !data.mailReady}<p role="status">{$t('campaign_configure')}</p>{/if}
+      {#if data && !data.mailReady}<PhotographyMailNeeded message={$t('campaign_configure')} />{/if}
       <form
         onsubmit={(event) => {
           event.preventDefault();
@@ -196,7 +200,6 @@
         }}
       >
         {#if preview}
-          <h3>{$t('preview')}</h3>
           <p>{preview.sender} · {$t('campaign_recipients', { values: { count: preview.recipients } })}</p>
           <iframe title={$t('preview')} srcdoc={preview.html} sandbox="" referrerpolicy="no-referrer"></iframe>
           {#if tested}<p role="status">{$t('campaign_tested')}</p>{/if}
@@ -227,9 +230,11 @@
           {#if confirm}
             <label>{$t('campaign_date')}<input type="datetime-local" bind:value={when} /></label>
             <p>{$t('campaign_confirm')}</p>
-            <Button variant="primary" disabled={busy} onclick={() => run(send)}
-              >{when ? $t('campaign_schedule') : $t('campaign_send_now')}</Button
-            >
+            <div class="actions">
+              <Button variant="primary" disabled={busy} onclick={() => run(send)}
+                >{when ? $t('campaign_schedule') : $t('campaign_send_now')}</Button
+              >
+            </div>
           {/if}
         {:else}
           <label>{$t('name')}<input required maxlength="120" bind:value={draft.name} /></label>
@@ -275,76 +280,73 @@
         {/if}
       </form>
     </Dialog>
-  {:else if data}
-    {#if data.items.length === 0}<p>{$t('campaign_empty')}</p>{/if}
-    <ul>
-      {#each data.items as campaign (campaign.id)}<li>
-          <div>
-            <h3>{campaign.name}</h3>
-            <p>{$t(`campaign_status_${campaign.status}`)}</p>
-            {#if campaign.scheduledFor}<time datetime={campaign.scheduledFor}
-                >{formatDateTime(
-                  new Date(campaign.scheduledFor),
-                  {
-                    year: 'numeric',
-                    month: 'numeric',
-                    day: 'numeric',
-                    hour: 'numeric',
-                    minute: 'numeric',
-                    second: 'numeric',
-                  },
-                  $locale,
-                )}</time
+  {/if}
+  <!-- Stays behind the dialog, so closing it puts the focus back on the button that opened it. -->
+  {#if data}
+    {#if data.items.length === 0}<EmptyState
+        icon={mdiEmailOutline}
+        title={$t('campaign_empty_title')}
+        message={$t('campaign_empty')}
+        action={{ label: $t('campaign_new'), onClick: () => edit(), disabled: busy }}
+      />{:else}<ul class="list">
+        {#each data.items as campaign (campaign.id)}<li>
+            <div>
+              <strong>{campaign.name}</strong>
+              {#if campaign.scheduledFor}<small
+                  ><time datetime={campaign.scheduledFor}
+                    >{formatDateTime(new Date(campaign.scheduledFor), undefined, $locale)}</time
+                  ></small
+                >{/if}
+              {#if campaign.status !== 'draft'}<small>
+                  {$t('campaign_results', {
+                    values: {
+                      sent: campaign.sentCount,
+                      failed: campaign.failedCount,
+                      pending: campaign.pendingCount,
+                      unsubscribed: campaign.unsubscribedCount,
+                    },
+                  })}
+                </small>
+                {#if campaign.uncertainCount > 0}<small role="status">
+                    {$t('campaign_uncertain', { values: { count: campaign.uncertainCount } })}
+                  </small>{/if}{/if}
+            </div>
+            <span class="pill">{$t(`campaign_status_${campaign.status}`)}</span>
+            {#if campaign.status !== 'draft'}<Button
+                disabled={busy}
+                onclick={() =>
+                  run(async () => {
+                    await loadResults(campaign.id);
+                  })}>{$t('campaign_view_results')}</Button
               >{/if}
-            {#if campaign.status !== 'draft'}<p>
-                {$t('campaign_results', {
-                  values: {
-                    sent: campaign.sentCount,
-                    failed: campaign.failedCount,
-                    pending: campaign.pendingCount,
-                    unsubscribed: campaign.unsubscribedCount,
-                  },
-                })}
-              </p>
-              {#if campaign.uncertainCount > 0}<p role="status">
-                  {$t('campaign_uncertain', { values: { count: campaign.uncertainCount } })}
-                </p>{/if}{/if}
-          </div>
-          {#if campaign.status !== 'draft'}<Button
-              disabled={busy}
-              onclick={() =>
-                run(async () => {
-                  await loadResults(campaign.id);
-                })}>{$t('campaign_view_results')}</Button
-            >{/if}
-          {#if campaign.status === 'draft'}<Button disabled={busy} onclick={() => edit(campaign)}>{$t('edit')}</Button
-            >{/if}
-          {#if ['draft', 'scheduled'].includes(campaign.status)}<Button
-              disabled={busy}
-              onclick={() =>
-                run(async () => {
-                  await photographyCancelCampaign({ id: campaign.id });
-                  await reload();
-                })}>{$t('cancel')}</Button
-            >{/if}
-        </li>{/each}
-    </ul>
+            {#if campaign.status === 'draft'}<Button disabled={busy} onclick={() => edit(campaign)}>{$t('edit')}</Button
+              >{/if}
+            {#if ['draft', 'scheduled'].includes(campaign.status)}<Button
+                disabled={busy}
+                onclick={() =>
+                  run(async () => {
+                    await photographyCancelCampaign({ id: campaign.id });
+                    await reload();
+                  })}>{$t('cancel')}</Button
+              >{/if}
+          </li>{/each}
+      </ul>{/if}
   {/if}
   {#if results}
     <Dialog
       bind:open={resultsOpen}
       title={$t('campaign_view_results')}
       closeLabel={$t('close')}
-      wide
+      size="medium"
       onClosed={() => {
         results = undefined;
       }}
     >
-      <ul>
-        {#each results.items as item (item.email)}<li>
-            {item.name} · {item.email} · {$t(`campaign_delivery_${item.status}`)}
-          </li>{/each}
-      </ul>
+      {#if results.items.length > 0}<ul class="list">
+          {#each results.items as item (item.email)}<li>
+              {item.name} · {item.email} · {$t(`campaign_delivery_${item.status}`)}
+            </li>{/each}
+        </ul>{:else}<p>{$t('campaign_recipients', { values: { count: 0 } })}</p>{/if}
     </Dialog>
   {/if}
 </section>
@@ -359,9 +361,12 @@
   .actions,
   .fields {
     display: flex;
-    gap: 1rem;
+    gap: 0.75rem;
     flex-wrap: wrap;
     align-items: center;
+  }
+  .actions {
+    justify-content: flex-end;
   }
   form,
   label {
@@ -370,7 +375,6 @@
   }
   form {
     gap: 1.5rem;
-    max-width: 48rem;
   }
   label {
     flex: 1;
@@ -392,25 +396,37 @@
     border-radius: 0.75rem;
     background: white;
   }
-  ul {
-    display: grid;
-    gap: 1rem;
+  /* The same card and rows as Invoices. */
+  .list {
+    margin: 0;
     padding: 0;
     list-style: none;
+    border: 1px solid var(--fl-border);
+    border-radius: var(--fl-radius-card);
+    background: var(--fl-panel);
   }
-  li {
+  .list > li {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 1rem;
-    border-bottom: 1px solid var(--fl-border);
-    padding: 1.25rem 0;
+    gap: 0.75rem 1rem;
+    padding: 1rem 1.25rem;
   }
-  li > div {
-    flex: 1;
-    min-width: 14rem;
+  .list > li + li {
+    border-top: 1px solid var(--fl-border);
   }
-  h3 {
-    margin: 0;
+  .list > li > div {
+    flex: 1 1 10rem;
+    min-width: 0;
+  }
+  .list small {
+    display: block;
+    color: var(--fl-muted);
+  }
+  .pill {
+    border-radius: 999px;
+    padding: 0.2rem 0.6rem;
+    background: var(--fl-raised);
+    color: var(--fl-muted);
   }
 </style>

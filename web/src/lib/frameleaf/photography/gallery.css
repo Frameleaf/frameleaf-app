@@ -115,18 +115,42 @@
   padding: 0;
   border: 0;
   display: block;
-  width: 100%;
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
   cursor: default;
 }
 .pc .pc-annotated-image.marking {
   cursor: crosshair;
   touch-action: none;
 }
+/* The button is exactly as big as the photograph, so a marked area stays where it was drawn, and the
+   photograph leaves room for Favourite and Note (FL-2116). */
 .pc-dialog .pc-annotated-image img {
   display: block;
-  width: 100%;
+  width: auto;
+  max-width: 100%;
   height: auto;
-  max-height: none;
+  max-height: 42dvh;
+}
+.pc-viewer-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fl-space-5);
+  min-width: 0;
+}
+@media (min-width: 900px) {
+  .pc-dialog.pc-viewer {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 320px;
+    align-items: start;
+  }
+  .pc-viewer > :not(.pc-viewer-photo, .pc-viewer-side) {
+    grid-column: 1 / -1;
+  }
+  .pc-dialog .pc-annotated-image img {
+    max-height: calc(100dvh - 268px);
+  }
 }
 .pc-annotation {
   position: absolute;
@@ -151,6 +175,9 @@
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--fl-space-3);
   margin: var(--fl-space-3) 0;
+}
+.pc-viewer-side .pc-area-bounds {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .pc-area-bounds input {
   width: 100%;
@@ -914,6 +941,9 @@
   justify-content: space-between;
   gap: var(--fl-space-3);
   font-size: var(--fl-font-callout);
+}
+.pc-stepper:focus {
+  outline: none;
 }
 .pc-stepper button {
   display: inline-grid;

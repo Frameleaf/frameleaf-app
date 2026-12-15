@@ -22,7 +22,13 @@
   import Meter from '$lib/components/frameleaf/settings/kit/Meter.svelte';
   import Row from '$lib/components/frameleaf/settings/kit/Row.svelte';
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
-  import { growthPerDay, roomLeft, WARN_PERCENTS } from '$lib/components/frameleaf/settings/storage/storage';
+  import {
+    growthPerDay,
+    roomLeft,
+    spaceLow,
+    spaceTight,
+    WARN_PERCENTS,
+  } from '$lib/components/frameleaf/settings/storage/storage';
   import { formatBytes } from '$lib/frameleaf/format-bytes';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { getSystemConfigDraft } from '$lib/frameleaf/system-config-draft.svelte';
@@ -82,8 +88,10 @@
   const photos = $derived(report?.summary.physicalBytes ?? null);
   const free = $derived(storage?.diskAvailableRaw ?? null);
   const usedPercent = $derived(storage ? storage.diskUsagePercentage : 0);
-  const tight = $derived(!!storage && warnAt > 0 && usedPercent >= warnAt);
-  const room = $derived(free !== null && report ? roomLeft(free, growthPerDay(report.series)) : null);
+  const tight = $derived(!!storage && spaceTight(storage, warnAt));
+  // FL-2125: no "room for many more years" beside a drive that is nearly full
+  const low = $derived(!!storage && spaceLow(storage, warnAt));
+  const room = $derived(free !== null && report && !low ? roomLeft(free, growthPerDay(report.series)) : null);
   const roomWords = $derived(
     room ? $t(`frameleaf_storage_room_${room.unit}` as Translations, { values: { count: room.count } }) : '',
   );
@@ -188,8 +196,10 @@
           ? $t('frameleaf_storage_hero_free', { values: { free: size(storage.diskAvailableRaw) } })
           : $t('frameleaf_storage_hero', { values: { photos: size(photos), free: size(storage.diskAvailableRaw) } })}
     body={tight
-      ? [$t('frameleaf_storage_hero_tight_body'), roomWords].filter(Boolean).join(' ')
-      : roomWords || $t('frameleaf_storage_hero_body_new')}
+      ? $t('frameleaf_storage_hero_tight_body')
+      : low
+        ? undefined
+        : roomWords || $t('frameleaf_storage_hero_body_new')}
   >
     {#snippet actions()}
       {#if tight}

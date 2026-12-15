@@ -66322,6 +66322,22 @@
               "pattern": "^Q\\d{1,18}$",
               "type": "string"
             }
+          },
+          {
+            "name": "key",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -109418,6 +109434,10 @@
       },
       "AttentionWorkDto": {
         "properties": {
+          "allPaused": {
+            "description": "For paused work: every kind of work that can be paused is",
+            "type": "boolean"
+          },
           "count": {
             "description": "Items that failed, or that wait behind a pause, across these kinds of work",
             "maximum": 9007199254740991,
@@ -181417,7 +181437,7 @@
         "type": "object"
       },
       "QueueProblemCause": {
-        "description": "What went wrong: drive (an external library can't be reached), missing (the file is gone), damaged, unsupported (a format that can't be read), writeDenied (a folder could not be written to), mlUnavailable (the machine-learning helper did not answer), tooLong (the job ran past its deadline), or other",
+        "description": "What went wrong: drive (an external library can't be reached), missing (the file is gone), damaged, unsupported (a format that can't be read), writeDenied (a folder could not be written to), mlUnavailable (the machine-learning helper did not answer), tooLong (the job ran past its deadline), interrupted (the server restarted or lost the job before it finished), connection (another service could not be reached), or other",
         "enum": [
           "drive",
           "missing",
@@ -181426,6 +181446,8 @@
           "writeDenied",
           "mlUnavailable",
           "tooLong",
+          "interrupted",
+          "connection",
           "other"
         ],
         "type": "string"
@@ -186345,6 +186367,10 @@
       },
       "RunningJobsResponseDto": {
         "properties": {
+          "allPaused": {
+            "description": "Every job queue that can be paused is; administrators only",
+            "type": "boolean"
+          },
           "canManageQueues": {
             "description": "Whether the viewer may see and pause the server job queues",
             "type": "boolean"

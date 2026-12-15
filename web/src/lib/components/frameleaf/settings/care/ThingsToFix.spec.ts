@@ -95,6 +95,7 @@ describe('Things to fix (FL-366)', () => {
     vi.clearAllMocks();
     auth.user.isAdmin = true;
     sdkMock.getSummary.mockResolvedValue(summary());
+    sdkMock.getDuplicateReviewSummary.mockResolvedValue({ same: { groups: 0 }, alike: { groups: 0 } } as never);
     sdkMock.getIntegrityOverview.mockResolvedValue(overview());
     sdkMock.getLivePhotoCandidates.mockResolvedValue({ candidates: [], total: 0, suggestionsEnabled: true });
     sdkMock.getFileProblems.mockResolvedValue({ items: [], total: 0 });
@@ -143,8 +144,19 @@ describe('Things to fix (FL-366)', () => {
     expect(await hero().findByRole('heading', { name: 'Nothing to fix' })).toBeInTheDocument();
   });
 
+  it('never says there is nothing to fix when the look-alike groups could not be read (FL-2130)', async () => {
+    sdkMock.getDuplicateReviewSummary.mockRejectedValue(new Error('no'));
+    newStore();
+    render(ThingsToFix);
+
+    expect(await hero().findByRole('heading', { name: 'Not known yet' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Nothing to fix' })).not.toBeInTheDocument();
+  });
+
   it('counts what is waiting, each row with its own Review', async () => {
-    sdkMock.getSummary.mockResolvedValue(summary({ duplicates: 38 }));
+    // FL-2130: the care summary counts everyone's groups; the row says the ones the review lists
+    sdkMock.getSummary.mockResolvedValue(summary({ duplicates: 45 }));
+    sdkMock.getDuplicateReviewSummary.mockResolvedValue({ same: { groups: 8 }, alike: { groups: 30 } } as never);
     sdkMock.getLivePhotoCandidates.mockResolvedValue({ candidates: [], total: 3, suggestionsEnabled: true });
     newStore();
     render(ThingsToFix);

@@ -46,13 +46,15 @@
       bulk: libraryBulkOperations.operations,
     }),
   );
+  const isAiWork = (item: (typeof items)[number]) =>
+    /ai|caption|restor|upscal|speech|moment/i.test(`${item.kindKey} ${item.title}`);
   /** The server sends its background work to administrators only. */
   const isAdmin = $derived(authManager.authenticated && authManager.user.isAdmin);
   /** How long to wait before loading the administrator's part again after it failed to load. */
   const ADMIN_RETRY_MS = 30_000;
   /** Loaded for administrators only, so the bar costs nobody else anything. */
   let admin = $state<typeof import('$lib/frameleaf/activity-indicator-admin') | null>(null);
-  /** The same number as Activity's In progress: paused work and background work count too. */
+  /** What is in progress: background work counts too, paused work does not (FL-2108). */
   const indicator = $derived.by(() => {
     // As Activity: an administrator's background cards and cloud rows, and a cloud operation the
     // cloud rows already show counted once, as its row.
@@ -60,8 +62,14 @@
     const shown = isAdmin && admin ? admin.adminCloudOperationIds() : new Set<string>();
     const own = items.filter((item) => !isShownAsCloudWork(item, shown));
     const { count: running, progress } = activityIndicatorState(own, background);
-    const count = activityInProgressCount(own, background.length);
-    return { count, running, progress };
+    const count = activityInProgressCount(own, background);
+    // The panel lists what the count counts.
+    const shownItems = [
+      ...own.filter((item) => item.running).map((item) => ({ ...item, ai: isAiWork(item) })),
+      ...background.filter(({ stage }) => stage !== 'paused').map((card) => ({ ...card, title: '', ai: false })),
+    ].slice(0, 3);
+    const held = own.filter((item) => item.paused).length + background.filter(({ stage }) => stage === 'paused').length;
+    return { count, running, progress, shownItems, held };
   });
 
   // Watching keeps the count current; it polls only while work is in flight and stops with the bar.
@@ -105,30 +113,30 @@
   // When the last job ends the ring closes into a tick for a moment, then the pill fades away.
   let done = $state(false);
   let wasRunning = false;
+  let wasHeld = 0;
   let doneTimer: ReturnType<typeof setTimeout> | undefined;
   $effect(() => {
     const running = indicator.count > 0;
     if (running) {
       clearTimeout(doneTimer);
       done = false;
-    } else if (wasRunning) {
+    } else if (wasRunning && indicator.held <= wasHeld) {
+      // FL-2108: work somebody just paused is not finished, so the pill just goes
       done = true;
       doneTimer = setTimeout(() => (done = false), DONE_MS + DURATION.fade);
     }
     wasRunning = running;
+    wasHeld = indicator.held;
   });
   onDestroy(() => clearTimeout(doneTimer));
 
   let popoverOpen = $state(false);
-  const activeItems = $derived(items.filter((item) => item.running || item.paused).slice(0, 3));
-  const isAiWork = (item: (typeof items)[number]) =>
-    /ai|caption|restor|upscal|speech|moment/i.test(`${item.kindKey} ${item.title}`);
 
   const label = $derived(
     done
       ? $t('frameleaf_activity_indicator_done')
       : indicator.running < indicator.count
-        ? // Some of the work is paused or waiting: "in progress", as Activity's section says.
+        ? // Some of the work is waiting: "in progress", as Activity's section says.
           $t('frameleaf_activity_indicator_in_progress', { values: { count: indicator.count } })
         : indicator.progress === null
           ? $t('frameleaf_activity_indicator', { values: { count: indicator.count } })
@@ -189,9 +197,9 @@
           <span class="fl-status-sub">{label}</span>
         </div>
 
-        {#if activeItems.length > 0}
-          {#each activeItems as item (item.id)}
-            {@const ai = isAiWork(item)}
+        {#if indicator.shownItems.length > 0}
+          {#each indicator.shownItems as item (item.id)}
+            {@const ai = item.ai}
             {@const pct = Math.max(8, Math.min(100, Math.round(item.progress ?? 25)))}
             <div class="fl-status-task">
               <div class="fl-status-task-row">

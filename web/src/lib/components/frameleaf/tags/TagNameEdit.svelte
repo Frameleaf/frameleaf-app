@@ -101,7 +101,7 @@
 {#if editing}
   <input
     bind:this={field}
-    class="field"
+    class="field fl-large-input"
     type="text"
     maxlength="60"
     autocomplete="off"

@@ -40,6 +40,8 @@
   const title = $derived(
     data.name ?? (data.group ? wildlifeGroupLabel(data.group, (key) => $t(key)) : $t('wildlife_chips_title')),
   );
+  /** A name or group is chosen; without one the page is all wildlife (FL-2129). */
+  const chosen = $derived(!!(data.name || data.group));
   const backRoute = $derived(Route.wildlife({ name: data.name, group: data.group }));
 
   /** Reads one page of photos in one request; a photo that can't be read is left out. */
@@ -132,7 +134,7 @@
 <UserPageLayout scrollbar={false}>
   <section class="frameleaf wildlife">
     <header class="wild-head">
-      <p class="wild-eyebrow">{$t('wildlife_chips_title')}</p>
+      {#if chosen}<p class="wild-eyebrow">{$t('wildlife_chips_title')}</p>{/if}
       <h1>{title}</h1>
     </header>
     <p class="wild-hint">{$t('wildlife_results_note')}</p>
@@ -168,7 +170,10 @@
                   }}
                 />
               {:else}
-                <EmptyState icon={mdiBird} message={$t('wildlife_results_empty')} />
+                <EmptyState
+                  icon={mdiBird}
+                  message={chosen ? $t('wildlife_results_empty') : $t('wildlife_results_empty_all')}
+                />
               {/if}
             </div>
           {/if}
@@ -251,7 +256,7 @@
     font-variant-numeric: tabular-nums;
   }
   .wild-grid {
-    padding-top: var(--fl-space-half);
+    padding-top: var(--fl-space-4);
   }
   .wild-empty {
     display: grid;

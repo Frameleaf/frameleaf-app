@@ -122,6 +122,19 @@ describe('searchCommands', () => {
     expect(searchCommands(index(), '> photos').map((item) => item.id)).toEqual(['pages:photos']);
   });
 
+  it('matches whole word starts only for words typed to search a library (FL-2114)', () => {
+    const items = buildCommandIndex({
+      pages: [{ id: 'lakes', title: 'My Lake trips', href: '/lakes' }],
+      settings: [
+        { id: 'locked', title: 'Always Locked', href: '/locked' },
+        { id: 'cloud', title: 'Cloud processing', href: '/cloud' },
+      ],
+    });
+    expect(searchCommands(items, 'lake').map((item) => item.id)).toContain('settings:locked');
+    expect(searchCommands(items, 'lake', 4, false).map((item) => item.id)).toEqual(['pages:lakes']);
+    expect(searchCommands(items, 'dog', 4, false)).toEqual([]);
+  });
+
   it('breaks a score tie on group order', () => {
     const items = buildCommandIndex({
       people: [{ id: 'p', title: 'Banff', href: '/people/p' }],

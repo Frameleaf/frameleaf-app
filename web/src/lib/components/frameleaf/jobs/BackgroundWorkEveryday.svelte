@@ -17,7 +17,8 @@
   import Select from '$lib/components/frameleaf/settings/kit/Select.svelte';
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
   import type { KitTone } from '$lib/components/frameleaf/settings/kit/Pill.svelte';
-  import { summariseWork, workLeft, workState, type WorkRow } from '$lib/frameleaf/computers';
+  import { summariseWork, workState, type WorkRow } from '$lib/frameleaf/computers';
+  import { isAllPaused, pausedTitle, queueFacts, workStatus } from '$lib/frameleaf/work-status';
   import type { JobTab } from '$lib/frameleaf/job-queues';
   import type { SystemConfigDraftStore } from '$lib/frameleaf/system-config-draft.svelte';
   import { applyPreset, presetOf, type WorkNumbers, type WorkPreset } from '$lib/frameleaf/work-presets';
@@ -50,7 +51,7 @@
     mdiRefresh,
     mdiShieldCheckOutline,
   } from '@mdi/js';
-  import { t, type Translations } from 'svelte-i18n';
+  import { locale, t, type Translations } from 'svelte-i18n';
 
   export type FeatureAction = 'pause' | 'resume' | 'run' | 'force';
 
@@ -97,9 +98,10 @@
   const summary = $derived(summariseWork(rows.filter((row) => !unknown?.has(row.definition.name))));
   const unknownOf = (feature: WorkFeature) => rowsOf(feature).some((row) => unknown?.has(row.definition.name));
   const pausedRows = $derived(rows.filter((row) => row.queue.isPaused));
-  // a task that can't be paused (the background task) never counts against "all paused"
-  const pausableRows = $derived(rows.filter((row) => row.definition.canPause));
-  const allPaused = $derived(pausableRows.length > 0 && pausableRows.every((row) => row.queue.isPaused));
+  const allPaused = $derived(isAllPaused(rows.map((row) => row.queue)));
+  const work = $derived(
+    workStatus(queueFacts(rows.filter((row) => !unknown?.has(row.definition.name)).map((row) => row.queue)), allPaused),
+  );
 
   const hero = $derived.by(() => {
     if (allPaused) {
@@ -118,12 +120,27 @@
         body: $t('frameleaf_bgwork_failed_everyday_body'),
       };
     }
-    if (summary.left > 0) {
+    if (work.left > 0) {
       return {
         tone: 'good' as const,
         icon: mdiProgressClock,
-        title: $t('frameleaf_bgwork_working', { values: { count: summary.left } }),
+        title: $t('frameleaf_bgwork_working', { values: { count: work.left } }),
         body: $t('frameleaf_bgwork_working_everyday_body'),
+      };
+    }
+    if (work.state === 'paused') {
+      const title = pausedTitle(
+        { paused: work.paused, allPaused },
+        {
+          words: ({ key, values }) => $t(key, { values }),
+          list: (names) => new Intl.ListFormat($locale ?? undefined, { type: 'conjunction' }).format(names),
+        },
+      );
+      return {
+        tone: 'warn' as const,
+        icon: mdiPauseCircleOutline,
+        title: $t(title.key, { values: title.values }),
+        body: $t('frameleaf_bgwork_paused_body', { values: { count: work.pausedLeft } }),
       };
     }
     if (rows.some((row) => unknown?.has(row.definition.name))) {
@@ -206,13 +223,14 @@
         return state;
       }
     }
-    return 'up-to-date';
+    // FL-2108: what is left waits on a paused task
+    return workStatus(queueFacts(own.map((row) => row.queue))).state === 'paused' ? 'paused' : 'up-to-date';
   };
   const stateWords = (state: string) =>
     state === 'failed'
       ? $t('frameleaf_bgwork_feature_failed')
       : $t(`frameleaf_bgwork_state_${state.replaceAll('-', '_')}` as Translations);
-  const left = (feature: WorkFeature) => rowsOf(feature).reduce((total, row) => total + workLeft(row), 0);
+  const left = (feature: WorkFeature) => workStatus(queueFacts(rowsOf(feature).map((row) => row.queue)));
   const firstFailed = $derived(summary.failed[0]?.definition.name);
 
   /** Where each routed feature runs now, by the place's name (the who-does-what grid in Computers). */
@@ -325,7 +343,8 @@
     {#each WORK_FEATURES as feature (feature.id)}
       {@const own = rowsOf(feature)}
       {@const state = featureState(feature)}
-      {@const remaining = left(feature)}
+      {@const held = left(feature).pausedLeft}
+      {@const remaining = state === 'paused' ? held : left(feature).left}
       {@const name = featureName(feature)}
       <li class="feature">
         <span class="feature-icon"><Icon icon={feature.icon} size="20" aria-hidden /></span>
@@ -347,16 +366,30 @@
           {#if remaining > 0 && !unknownOf(feature)}
             <small>{$t('frameleaf_bgwork_left', { values: { count: remaining } })}</small>
           {/if}
+          {#if held > 0 && state !== 'paused' && !unknownOf(feature)}
+            <small
+              >{$t('frameleaf_bgwork_state_left', {
+                values: { state: $t('frameleaf_bgwork_state_paused'), count: held },
+              })}</small
+            >
+          {/if}
         </div>
         <Menu label={$t('frameleaf_bgwork_feature_more', { values: { name } })} align="end">
           {#snippet trigger()}<Icon icon={mdiDotsHorizontal} size="18" aria-hidden />{/snippet}
           {#if own.length === 0}
             <p class="menu-note">{$t(`frameleaf_work_feature_${feature.id}_started` as Translations)}</p>
           {:else}
-            <MenuItem onSelect={() => onFeature(feature, state === 'paused' ? 'resume' : 'pause')}>
-              <Icon icon={state === 'paused' ? mdiPlay : mdiPause} size="16" aria-hidden />
-              {state === 'paused' ? $t('frameleaf_bgwork_resume') : $t('frameleaf_bgwork_pause')}
-            </MenuItem>
+            <!-- FL-2108: a feature that is partly paused offers both -->
+            {#if state === 'paused' || held > 0}
+              <MenuItem onSelect={() => onFeature(feature, 'resume')}>
+                <Icon icon={mdiPlay} size="16" aria-hidden />{$t('frameleaf_bgwork_resume')}
+              </MenuItem>
+            {/if}
+            {#if state !== 'paused'}
+              <MenuItem onSelect={() => onFeature(feature, 'pause')}>
+                <Icon icon={mdiPause} size="16" aria-hidden />{$t('frameleaf_bgwork_pause')}
+              </MenuItem>
+            {/if}
             {#if own.some((row) => row.definition.run)}
               <MenuItem onSelect={() => onFeature(feature, 'run')}>
                 <Icon icon={mdiPlaylistCheck} size="16" aria-hidden />{$t('frameleaf_bgwork_catch_up_missing')}

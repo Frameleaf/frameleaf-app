@@ -1,4 +1,6 @@
+import type { QueueExecution } from 'src/queue/types.js';
 import { AssetFileType, AssetVisibility, FrameleafWorker, JobName, JobStatus } from 'src/enum.js';
+import { PHOTO_NOT_READY, queueExecution } from 'src/queue/context.js';
 import { OcrService } from 'src/services/ocr.service.js';
 import { AssetFactory } from 'test/factories/asset.factory.js';
 import { systemConfigStub } from 'test/fixtures/system-config.stub.js';
@@ -310,11 +312,24 @@ describe(OcrService.name, () => {
 
     it('should fail if asset could not be found', async () => {
       mocks.assetJob.getForOcr.mockResolvedValue(void 0);
+      mocks.assetJob.isGone.mockResolvedValue(false);
+      const context = {} as QueueExecution;
 
-      expect(await sut.handleOcr({ id: 'non-existent' })).toEqual(JobStatus.Failed);
+      await queueExecution.run(context, async () => {
+        expect(await sut.handleOcr({ id: 'non-existent' })).toEqual(JobStatus.Failed);
+      });
 
+      // FL-2109: the reason is recorded, not only that it failed
+      expect(context.lastProblem).toBe(PHOTO_NOT_READY);
       expect(mocks.machineLearning.ocr).not.toHaveBeenCalled();
       expect(mocks.ocr.upsert).not.toHaveBeenCalled();
+    });
+
+    it('skips a photo that was removed while it waited (FL-2109)', async () => {
+      mocks.assetJob.getForOcr.mockResolvedValue(void 0);
+      mocks.assetJob.isGone.mockResolvedValue(true);
+
+      expect(await sut.handleOcr({ id: 'removed' })).toEqual(JobStatus.Skipped);
     });
 
     describe('search tokenization', () => {

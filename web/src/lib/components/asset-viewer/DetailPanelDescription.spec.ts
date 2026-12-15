@@ -16,6 +16,15 @@ describe('DetailPanelDescription', () => {
     vi.clearAllMocks();
   });
 
+  it('connects the Description heading to its box (FL-2123)', async () => {
+    const user = userEvent.setup();
+    render(DetailPanelDescription, { asset: assetFactory.build({ exifInfo: { description: '' } }), isOwner: true });
+    // The specs run without messages, so the name is the key.
+    const box = screen.getByRole('textbox', { name: 'frameleaf_info_description' });
+    await user.click(screen.getByText('frameleaf_info_description'));
+    expect(box).toHaveFocus();
+  });
+
   it('clears unsaved draft on asset change', async () => {
     const user = userEvent.setup();
 

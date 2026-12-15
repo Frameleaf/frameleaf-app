@@ -25,6 +25,7 @@
  * session's cookies, and its media requests use them.
  */
 import { applyStudioMode } from './studio-mode'
+import { setRestoreOpen } from './shims/restore-service'
 import { applyNumberLocale } from './number-locale'
 import { StrictMode, Suspense, lazy, useEffect, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -1054,6 +1055,7 @@ async function mount(context: StudioHostContext): Promise<void> {
   applyTheme(context)
   applyNumberLocale(context)
   applyStudioMode(context)
+  setRestoreOpen(context.restoreOpen === true)
   await i18nReady
   await changeAppLanguage(context.auth.locale).catch(() => undefined)
   applyHostEngineStrings(i18n, context.strings)
@@ -1170,6 +1172,7 @@ async function mount(context: StudioHostContext): Promise<void> {
 async function update(context: StudioHostContext): Promise<void> {
   // The mode is the store's, not the session's: a switch made while the editor mounts still counts.
   applyStudioMode(context)
+  setRestoreOpen(context.restoreOpen === true)
   applyNumberLocale(context)
   const state = session
   if (!state || state.disposed) return

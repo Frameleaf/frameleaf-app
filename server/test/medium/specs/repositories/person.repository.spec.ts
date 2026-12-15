@@ -1022,6 +1022,48 @@ describe(PersonRepository.name, () => {
       await expect(sut.getMergeSuggestions(user.id, { maxDistance: 0.01 })).resolves.toEqual([]);
     });
 
+    it('suggests two people of one name at once, until it is answered (FL-2127)', async () => {
+      const { ctx, sut } = setup();
+      const { user } = await ctx.newUser();
+      const { user: stranger } = await ctx.newUser();
+      const named = async (name: string, dto: { ownerId?: string; isHidden?: boolean } = {}) =>
+        (await ctx.newPerson({ ownerId: user.id, name, ...dto })).person.personGroupId!;
+      const [a, b] = [await named('Zoë'), await named(' zoe ')].toSorted();
+      await named('Zoë', { isHidden: true });
+      await named('Zoë', { ownerId: stranger.id });
+      await named('');
+      await named('');
+      await named('Adam');
+
+      const read = () => sut.getMergeSuggestions(user.id, { maxDistance: 0.5 });
+      await expect(read()).resolves.toEqual([{ personId: a, suggestionId: b, distance: 0 }]);
+
+      await sut.setMergeVerdict(user.id, a, b, 'different');
+      await expect(read()).resolves.toEqual([]);
+    });
+
+    it('keeps places for alike faces when many people share a name, the newest name first (FL-2127)', async () => {
+      const { ctx, sut } = setup();
+      const { user } = await ctx.newUser();
+      const named = async (name: string) => (await ctx.newPerson({ ownerId: user.id, name })).person.personGroupId!;
+      for (let index = 0; index < 4; index++) {
+        await named('Baby');
+      }
+      const [personId, suggestionId] = [await named('Ann'), await named('Anna')].toSorted();
+      await ctx.database
+        .insertInto('person_merge_candidate')
+        .values({ ownerId: user.id, personId, suggestionId, distance: 0.2 })
+        .execute();
+      const newest = await named('Baby');
+
+      const found = await sut.getMergeSuggestions(user.id, { maxDistance: 0.5, limit: 4 });
+      expect(found).toHaveLength(3);
+      expect(found.at(-1)).toMatchObject({ personId, suggestionId });
+      for (const pair of found.slice(0, 2)) {
+        expect([pair.personId, pair.suggestionId]).toContain(newest);
+      }
+    });
+
     it('should not suggest a hidden person', async () => {
       const { ctx, sut } = setup();
       const { user } = await ctx.newUser();

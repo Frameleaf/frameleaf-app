@@ -395,6 +395,15 @@ const withId = (
   return { ...current, [bucket]: [...new Set([...(current?.[bucket] ?? []), id])] };
 };
 
+/** FL-2114: `is:video` and `is:photo` are `type:video` and `type:photo`, the same chip the side panel's Type uses. */
+const isTypeAsType = (input: string) =>
+  input.replaceAll(
+    /(^|\s)(-?)is:("?)(photo|image|video)s?\3(?=\s|$)/gi,
+    (_match, lead: string, minus: string, _quote: string, type: string) => {
+      return `${lead}${minus}type:${type.toLowerCase()}`;
+    },
+  );
+
 const TYPE_WORDS: Readonly<Record<string, AssetTypeEnum>> = {
   photo: AssetTypeEnum.Image,
   photos: AssetTypeEnum.Image,
@@ -415,7 +424,7 @@ export const parseSearchInput = (
   input: string,
   catalog: PaletteCatalog = emptyPaletteCatalog(),
 ): ParsedPaletteInput => {
-  const source = (input ?? '').slice(0, MAX_PARSE_INPUT);
+  const source = isTypeAsType((input ?? '').slice(0, MAX_PARSE_INPUT));
   const filter: Record<string, unknown> = {};
   const tokens: PaletteToken[] = [];
 
@@ -703,7 +712,7 @@ export const commitCompletedTokens = (value: string, catalog: PaletteCatalog): {
       searchFrom = start + match[0].length - 1;
       continue;
     }
-    tokens.push(raw);
+    tokens.push(isTypeAsType(raw));
     rest = `${rest.slice(0, start)}${match[1]}${rest.slice(start + match[0].length)}`;
     searchFrom = start;
   }

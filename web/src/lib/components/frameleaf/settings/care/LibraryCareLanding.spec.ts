@@ -4,8 +4,10 @@ import {
   getAnalyticsReport,
   getAssetStatistics,
   getDateDoctorFindings,
+  getDuplicateReviewSummary,
   getIdenticalFilesStatus,
   getQueue,
+  getQueues,
   getIntegrityCheckRuns,
   getIntegrityOverview,
   getProcessingFailures,
@@ -43,10 +45,12 @@ vi.mock('@frameleaf/sdk', async (original) => ({
   getIntegrityCheckRuns: vi.fn(),
   getIntegrityOverview: vi.fn(),
   getServerStatistics: vi.fn(),
+  getDuplicateReviewSummary: vi.fn(),
   getSummary: vi.fn(),
   getAnalyticsReport: vi.fn(),
   getIdenticalFilesStatus: vi.fn(),
   getQueue: vi.fn(),
+  getQueues: vi.fn(),
   updateQueue: vi.fn(),
   getUtilitiesSummary: vi.fn(),
   getLocationScanStatus: vi.fn(),
@@ -140,8 +144,13 @@ describe('Library care landing (FL-366)', () => {
     user.isAdmin = true;
     vi.mocked(getServerStatistics).mockResolvedValue({ photos: 900, videos: 100 } as never);
     vi.mocked(getAssetStatistics).mockResolvedValue({ images: 40, videos: 2, total: 42 });
-    vi.mocked(getIdenticalFilesStatus).mockResolvedValue(importCheck({ trigger: 'manual', status: 'completed' }));
+    vi.mocked(getIdenticalFilesStatus).mockResolvedValue(
+      importCheck({ trigger: 'manual', status: 'completed', finishedAt: new Date().toISOString() }),
+    );
     vi.mocked(getQueue).mockResolvedValue({ isPaused: false } as never);
+    vi.mocked(getQueues).mockResolvedValue([]);
+    vi.mocked(getIntegrityOverview).mockResolvedValue(reports() as never);
+    vi.mocked(getIntegrityCheckRuns).mockResolvedValue(runs(null) as never);
     vi.mocked(getDateDoctorFindings).mockResolvedValue({ groups: [] } as never);
     vi.mocked(getAnalyticsReport).mockResolvedValue({ summary: { savedBytes: 3_200_000_000 } } as never);
     vi.mocked(getUtilitiesSummary).mockResolvedValue({ unusedFiles: null, unusedBytes: null } as never);
@@ -157,6 +166,48 @@ describe('Library care landing (FL-366)', () => {
     vi.mocked(getLedgerSummary).mockResolvedValue(ledger());
     unusedFilesAccess.reset();
     vi.mocked(getProcessingFailures).mockResolvedValue([]);
+  });
+
+  it.each([
+    [true, 0, 'Paused · 122 left'],
+    [false, 2, '122 still to read'],
+  ])(
+    'never says all is read while photos wait to be recognised (FL-2108, paused: %s)',
+    async (isPaused, active, says) => {
+      vi.mocked(getSummary).mockResolvedValue(summary() as never);
+      vi.mocked(getQueues).mockResolvedValue([
+        {
+          name: 'smartSearch',
+          isPaused,
+          hasUnfinishedWork: true,
+          statistics: { active, waiting: 122 - active, completed: 0, failed: 0, delayed: 0, paused: 0 },
+        } as never,
+      ]);
+      render(LibraryCareLanding);
+
+      // the page's first answer and its row say the same
+      expect(await screen.findAllByText(says)).toHaveLength(2);
+      expect(screen.queryByText(en.frameleaf_carehome_reading_done)).not.toBeInTheDocument();
+    },
+  );
+
+  it('says paused when the task that reads photo details is, whether its photos are queued yet or not (FL-2108)', async () => {
+    const health = summary() as unknown as { queues: object };
+    vi.mocked(getSummary).mockResolvedValue({
+      ...health,
+      queues: { ...health.queues, enrichmentPending: 122 },
+    } as never);
+    vi.mocked(getQueues).mockResolvedValue([
+      {
+        name: 'metadataExtraction',
+        isPaused: true,
+        hasUnfinishedWork: false,
+        statistics: { active: 0, waiting: 0, completed: 0, failed: 0, delayed: 0, paused: 0 },
+      } as never,
+    ]);
+    render(LibraryCareLanding);
+
+    expect(await screen.findAllByText('Paused · 122 left')).toHaveLength(2);
   });
 
   it('offers the album cleanup review with what the last scan found', async () => {
@@ -388,6 +439,19 @@ describe('Library care landing (FL-366)', () => {
     expect(await hero().findByText(en.frameleaf_carehome_hero_ok)).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: en.frameleaf_import_check_title })).toBeNull();
     expect(await screen.findByText('Identical files stored once · 3.2 GB saved')).toBeInTheDocument();
+  });
+
+  it('makes no claim about identical files before a check, and counts the groups the review lists (FL-2130)', async () => {
+    vi.mocked(getSummary).mockResolvedValue(summary());
+    vi.mocked(getIntegrityOverview).mockResolvedValue(reports() as never);
+    vi.mocked(getIntegrityCheckRuns).mockResolvedValue(runs(new Date().toISOString()) as never);
+    vi.mocked(getIdenticalFilesStatus).mockResolvedValue(importCheck({ status: 'never-run' }));
+    vi.mocked(getDuplicateReviewSummary).mockResolvedValue({ same: { groups: 1 }, alike: { groups: 1 } } as never);
+    render(LibraryCareLanding);
+
+    expect(await screen.findByText(en.frameleaf_dupes_not_checked)).toBeInTheDocument();
+    expect(await screen.findByText('2 look-alike groups to review')).toBeInTheDocument();
+    expect(screen.queryByText(/Identical files stored once/)).not.toBeInTheDocument();
   });
 
   it('offers Nothing lost to everyone, and says when something can’t be accounted for (FL-940)', async () => {

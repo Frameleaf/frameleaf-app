@@ -41,7 +41,7 @@ import {
   StorageFolder,
 } from 'src/enum.js';
 import { isLockContention } from 'src/queue/catalogue.js';
-import { advanceJobProgress, jobSignal } from 'src/queue/context.js';
+import { advanceJobProgress, jobFailed, jobSignal } from 'src/queue/context.js';
 import { CronRepository } from 'src/repositories/cron.repository.js';
 import { JobRepository } from 'src/repositories/job.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
@@ -692,7 +692,8 @@ export class MediaImportService {
       } catch {
         /* A revoked claim cannot change its owner's new state. */
       }
-      return JobStatus.Failed;
+      // anything else was logged above with its own message
+      return error instanceof MediaDownloadError ? jobFailed(message) : JobStatus.Failed;
     }
   }
   private async extract<T>(

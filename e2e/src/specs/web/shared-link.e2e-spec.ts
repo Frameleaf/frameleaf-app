@@ -187,6 +187,53 @@ test.describe('Shared Links', () => {
     await expect(page.getByRole('button', { name: 'Download all' })).toBeVisible();
   });
 
+  test('a signed-out visitor sees the description and what they add, with no failed request (FL-2120)', async ({
+    page,
+  }) => {
+    const uploads = await createAlbum(
+      { createAlbumDto: { albumName: 'Visitor uploads', assetIds: [asset.id], description: 'The album’s own words' } },
+      { headers: asBearerAuth(admin.accessToken) },
+    );
+    const link = await utils.createSharedLink(admin.accessToken, {
+      type: SharedLinkType.Album,
+      albumId: uploads.id,
+      allowUpload: true,
+      description: 'Please add your photos',
+    });
+    const failed: string[] = [];
+    page.on('response', (response) => {
+      if (response.status() >= 400) {
+        failed.push(`${response.status()} ${response.request().method()} ${new URL(response.url()).pathname}`);
+      }
+    });
+
+    await page.goto(`/share/${link.key}`);
+    await page.getByRole('heading', { name: 'Visitor uploads' }).waitFor();
+    await expect(page.getByText('Please add your photos')).toBeVisible();
+    await expect(page.getByText('The album’s own words')).toBeVisible();
+    await expect(page.locator('[data-asset-id]')).toHaveCount(1);
+
+    const chooser = page.waitForEvent('filechooser');
+    await page.getByRole('button', { name: 'Add photos' }).click();
+    const picker = await chooser;
+    await picker.setFiles({ name: 'visitor.png', mimeType: 'image/png', buffer: makeRandomImage(32, 32) });
+
+    await expect(page.getByText('1 item added to this share.')).toBeVisible();
+    await expect(page.locator('[data-asset-id]')).toHaveCount(2);
+    await expect(page.getByText('2 items', { exact: false }).first()).toBeVisible();
+    // The photo itself, not the placeholder shown while its thumbnail is made.
+    await expect
+      .poll(
+        () =>
+          page
+            .locator('[data-asset-id] img')
+            .evaluateAll((images) => images.filter((img) => (img as HTMLImageElement).naturalWidth > 3).length),
+        { timeout: 30_000 },
+      )
+      .toBe(2);
+    expect(failed).toEqual([]);
+  });
+
   test('a link without downloads still plays a slideshow (FL-56, AL-37)', async ({ page }) => {
     const noDownload = await utils.createSharedLink(admin.accessToken, {
       type: SharedLinkType.Individual,

@@ -35,6 +35,7 @@
   import { aboutTime, FEATURE_WORKLOAD, waitingFor } from '$lib/frameleaf/library-progress';
   import { backupWhen } from '$lib/frameleaf/backup-overview';
   import { locale } from '$lib/stores/preferences.store';
+  import { pausedTitle, queueFacts, queueLeft, workStatus } from '$lib/frameleaf/work-status';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { requireSystemConfigDraft } from '$lib/frameleaf/system-config-draft.svelte';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
@@ -102,7 +103,7 @@
     {
       id: 'faces',
       icon: mdiFaceRecognition,
-      queues: [QueueName.FaceDetection, QueueName.FacialRecognition],
+      queues: [QueueName.FaceDetection, QueueName.FacialRecognition, QueueName.PetRecognition],
       href: commandCenterUrl('intelligence', 'faces'),
       counted: LibraryProgressFeature.Faces,
     },
@@ -131,7 +132,7 @@
     {
       id: 'alike',
       icon: mdiImageMultipleOutline,
-      queues: [QueueName.DuplicateDetection],
+      queues: [QueueName.DuplicateDetection, QueueName.VideoDuplicateDetection],
       href: commandCenterUrl('care', 'duplicates'),
     },
   ];
@@ -212,7 +213,9 @@
 
   type Progress = {
     off: boolean;
+    /** Its paused tasks with photos waiting, and how many wait on them (FL-2108). */
     paused: QueueName[];
+    pausedLeft: number;
     left: number;
     active: number;
     failed: number;
@@ -228,11 +231,15 @@
 
   const progressOf = (feature: Feature): Progress => {
     const flags = featureFlagsManager.value;
-    const found = (queues ?? []).filter((queue) => feature.queues.includes(queue.name));
-    const off = feature.queues.every((name) => {
+    const isOffQueue = (name: QueueName) => {
       const definition = jobQueue(name);
       return definition ? isFeatureOff(definition, flags) : false;
-    });
+    };
+    const found = (queues ?? []).filter((queue) => feature.queues.includes(queue.name) && !isOffQueue(queue.name));
+    // The first task is the feature itself; the others may hang on a switch of their own.
+    const off = isOffQueue(feature.queues[0]);
+    const pets = found.find((queue) => queue.name === QueueName.PetRecognition);
+    const petsLeft = pets ? queueLeft(pets) : 0;
     let left = 0;
     let active = 0;
     let failed = 0;
@@ -246,15 +253,22 @@
     if (feature.id === 'details') {
       left = Math.max(left, detailsPending);
     }
-    const counted = feature.counted ? reading?.features.find((item) => item.feature === feature.counted) : undefined;
+    // Pet recognition has a switch and a computer of its own, so it still counts with faces switched off.
+    const isOff = off && left === 0 && feature.id !== 'details';
+    const counted =
+      feature.counted && !off ? reading?.features.find((item) => item.feature === feature.counted) : undefined;
     if (counted) {
       // The server's count includes what nothing has queued yet.
       left = Math.max(left, counted.total - counted.done);
     }
-    const isOff = off && feature.id !== 'details';
+    const held = workStatus(queueFacts(found));
+    // What nothing has queued yet starts with the feature's first task, so it waits on that one's pause.
+    const first = found.find((queue) => queue.name === feature.queues[0] && queue.isPaused);
+    const heldUnqueued = first ? Math.max(0, left - held.left - held.pausedLeft) : 0;
     return {
       off: isOff,
-      paused: found.filter((queue) => queue.isPaused).map((queue) => queue.name),
+      paused: first && heldUnqueued > 0 ? [...new Set([first.name, ...held.paused])] : held.paused,
+      pausedLeft: held.pausedLeft + heldUnqueued,
       left,
       active,
       failed,
@@ -263,7 +277,9 @@
       total: counted?.total,
       secondsLeft: counted?.secondsLeft,
       waiting:
-        feature.counted && !isOff && left > 0 ? waitingFor(capabilities, FEATURE_WORKLOAD[feature.counted]) : undefined,
+        feature.counted && !off && left > petsLeft
+          ? waitingFor(capabilities, FEATURE_WORKLOAD[feature.counted])
+          : undefined,
     };
   };
 
@@ -271,6 +287,7 @@
   const working = $derived(progress.filter((row) => !row.off));
   const left = $derived(working.reduce((sum, row) => sum + row.left, 0));
   const paused = $derived(working.flatMap((row) => row.paused));
+  const pausedLeft = $derived(working.reduce((sum, row) => sum + row.pausedLeft, 0));
   const unqueued = $derived(working.some((row) => row.unqueued));
   /** FL-521: the computers work is waiting for, each named once. */
   const waitingOn = $derived([...new Set(working.flatMap((row) => (row.waiting ? [row.waiting.name] : [])))]);
@@ -318,12 +335,28 @@
         body: $t('frameleaf_care_prog_hero_waiting_body', { values: { count: waitingLeft } }),
       };
     }
+    if (paused.length > 0 && left > pausedLeft) {
+      // some of it still runs, so only what is paused is named
+      const title = pausedTitle(
+        { paused, allPaused: false },
+        {
+          words: ({ key, values }) => $t(key, { values }),
+          list: (names) => new Intl.ListFormat($locale ?? undefined, { type: 'conjunction' }).format(names),
+        },
+      );
+      return {
+        tone: 'warn' as const,
+        icon: mdiAlertCircleOutline,
+        title: $t(title.key, { values: title.values }),
+        body: $t('frameleaf_bgwork_paused_body', { values: { count: pausedLeft } }),
+      };
+    }
     if (paused.length > 0) {
       return {
         tone: 'warn' as const,
         icon: mdiAlertCircleOutline,
         title: $t('frameleaf_care_prog_hero_paused'),
-        body: $t('frameleaf_care_prog_hero_paused_body', { values: { count: left } }),
+        body: $t('frameleaf_care_prog_hero_paused_body', { values: { count: pausedLeft } }),
       };
     }
     if (left > 0) {
@@ -352,7 +385,7 @@
       return {
         tone: 'warn',
         status: $t('frameleaf_care_prog_paused'),
-        note: $t('frameleaf_care_prog_left', { values: { count: row.left } }),
+        note: $t('frameleaf_care_prog_left', { values: { count: row.pausedLeft } }),
       };
     }
     if (row.waiting) {

@@ -65,7 +65,6 @@ describe('People library page loading', () => {
     );
     sdkMock.getSplitSuggestions.mockResolvedValue({ suggestions: [] });
     sdkMock.getMergeSuggestions.mockResolvedValue({ suggestions: [] });
-    sdkMock.getAssetStatistics.mockResolvedValue({ images: 0, videos: 0, total: 0 });
   });
 
   it('does not eagerly fetch remaining pages on mount, and loads pages incrementally on scroll', async () => {
@@ -295,7 +294,6 @@ describe('People library header', () => {
     vi.stubGlobal('IntersectionObserver', getIntersectionObserverMock());
     sdkMock.getSplitSuggestions.mockResolvedValue({ suggestions: [] });
     sdkMock.getMergeSuggestions.mockResolvedValue({ suggestions: [] });
-    sdkMock.getAssetStatistics.mockResolvedValue({ images: 0, videos: 0, total: 0 });
   });
 
   it('offers Show hidden with nobody hidden, and reveals hidden people when pressed', async () => {
@@ -335,7 +333,6 @@ describe('People library merge suggestions', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     vi.stubGlobal('IntersectionObserver', getIntersectionObserverMock());
-    sdkMock.getAssetStatistics.mockResolvedValue({ images: 0, videos: 0, total: 0 });
     sdkMock.getAllPeople.mockResolvedValue({ people: [ada, eve, bob], total: 3, hidden: 0, hasNextPage: false });
     sdkMock.getSplitSuggestions.mockResolvedValue({ suggestions: [] });
     sdkMock.getMergeSuggestions.mockResolvedValue({
@@ -426,7 +423,6 @@ describe('People library mixed-person question', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     vi.stubGlobal('IntersectionObserver', getIntersectionObserverMock());
-    sdkMock.getAssetStatistics.mockResolvedValue({ images: 0, videos: 0, total: 0 });
     sdkMock.getMergeSuggestions.mockResolvedValue({ suggestions: [] });
     sdkMock.getSplitSuggestions.mockResolvedValue({ suggestions: [split] });
     sdkMock.getAllPeople.mockResolvedValue({ people: [jamie], total: 1, hidden: 0, hasNextPage: false });
@@ -513,7 +509,6 @@ describe('People library with nobody found', () => {
     vi.stubGlobal('IntersectionObserver', getIntersectionObserverMock());
     sdkMock.getSplitSuggestions.mockResolvedValue({ suggestions: [] });
     sdkMock.getMergeSuggestions.mockResolvedValue({ suggestions: [] });
-    sdkMock.getAssetStatistics.mockResolvedValue({ images: 12, videos: 0, total: 12 });
     // the waiting page re-reads People; by default it still finds nobody and photos still wait
     sdkMock.getAllPeople.mockResolvedValue({ people: [], total: 0, hidden: 0, hasNextPage: false, scanning: true });
     flags.facialRecognition = true;

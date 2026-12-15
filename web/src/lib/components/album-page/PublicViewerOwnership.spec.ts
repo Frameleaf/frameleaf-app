@@ -4,6 +4,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { librarySession } from '$lib/frameleaf/library-session.svelte';
 import { authManager } from '$lib/managers/auth-manager.svelte';
+import { eventManager } from '$lib/managers/event-manager.svelte';
+import { getSharedLink } from '$lib/utils';
 import { openFileUploadDialog } from '$lib/utils/file-uploader';
 import { handleError } from '$lib/utils/handle-error';
 import { publicViewState } from '@test-data/components/public-view-state';
@@ -156,6 +158,7 @@ it.each(['current', 'replace', 'close', 'session'])(
     vi.mocked(openFileUploadDialog).mockReturnValueOnce(pending.promise);
     const toast = vi.spyOn(toastManager, 'success').mockImplementation(() => 'toast');
     const sharedLink = albumLink();
+    sdkMock.getMySharedLink.mockResolvedValue(sharedLink);
     const view = render(AlbumViewer, { sharedLink });
     await fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
     expect(openFileUploadDialog).toHaveBeenCalledWith({ albumId: sharedLink.album!.id });
@@ -179,6 +182,54 @@ it.each(['current', 'replace', 'close', 'session'])(
     expect(toast).toHaveBeenCalledTimes(change === 'current' ? 1 : 0);
   },
 );
+
+it('shows what a visitor added to an album link without a reload (FL-2120)', async () => {
+  const refresh = vi.fn();
+  publicViewState.timeline = new (class {
+    months = [];
+    refresh = refresh;
+  })();
+  vi.mocked(openFileUploadDialog).mockResolvedValueOnce(['uploaded']);
+  vi.spyOn(toastManager, 'success').mockImplementation(() => 'toast');
+  const link = albumLink();
+  const updated = { ...link, album: { ...link.album!, assetCount: 42 } };
+  sdkMock.getMySharedLink.mockResolvedValue(updated);
+  render(AlbumViewer, { sharedLink: link });
+  await fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
+  await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+  expect(screen.getByTestId('public-count')).toHaveTextContent('42');
+  // Opening a photo loads the route again, from this copy.
+  expect(getSharedLink()).toEqual(updated);
+});
+
+it('shows what a retried upload added (FL-2120)', async () => {
+  vi.spyOn(toastManager, 'success').mockImplementation(() => 'toast');
+  const link = albumLink();
+  sdkMock.getMySharedLink.mockResolvedValue({ ...link, album: { ...link.album!, assetCount: 42 } });
+  const album = render(AlbumViewer, { sharedLink: link });
+  eventManager.emit('UploadRetry', Promise.resolve(['uploaded']));
+  await waitFor(() => expect(screen.getByTestId('public-count')).toHaveTextContent('42'));
+  album.unmount();
+
+  sdkMock.getMySharedLink.mockClear();
+  render(IndividualSharedViewer, { sharedLink: individualLink(), isOwned: false });
+  eventManager.emit('UploadRetry', Promise.resolve([undefined]));
+  await settle();
+  expect(sdkMock.getMySharedLink).not.toHaveBeenCalled();
+  eventManager.emit('UploadRetry', Promise.resolve(['uploaded']));
+  await waitFor(() => expect(sdkMock.getMySharedLink).toHaveBeenCalledOnce());
+});
+
+it('shows visitors the link’s own description beside the album’s, once when they match (FL-2120)', () => {
+  const link = albumLink();
+  const album = { ...link.album!, description: 'About the album' };
+  const view = render(AlbumViewer, { sharedLink: { ...link, album, description: 'Add your photos here' } });
+  expect(screen.getByText('Add your photos here')).toBeInTheDocument();
+  expect(screen.getByText('About the album')).toBeInTheDocument();
+  view.unmount();
+  render(AlbumViewer, { sharedLink: { ...link, album, description: 'About the album' } });
+  expect(screen.getAllByText('About the album')).toHaveLength(1);
+});
 
 it.each(['current', 'replace', 'close', 'session', 'credentials'])(
   'keeps individual upload readback with its original link: %s',

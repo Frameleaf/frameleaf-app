@@ -124,7 +124,7 @@ export const usernameProblem = (value: string): string | null => {
   if (value.length === 0) {
     return 'A username cannot be empty';
   }
-  if (value.length > MAX_USERNAME_LENGTH) {
+  if ([...value].length > MAX_USERNAME_LENGTH) {
     return `A username can have at most ${MAX_USERNAME_LENGTH} characters`;
   }
   if (value.includes('@')) {

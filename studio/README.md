@@ -192,6 +192,12 @@ mount/teardown callbacks. They qualify these ownership controls only; real
 Chromium/Firefox/Safari permission, hotplug and measured recording latency remain
 open. The adapted source digest still requires the artifact owner's binding.
 
+Patch 0233 (FL-2117, FL-2118) puts right what the editor showed. The Captions workspace opens a Captions panel
+(make captions, their lines, jump to one) instead of the Transcript, and the Audio workspace opens the mixer and
+the Voice and music panel. While the host says its Restore panel is open (`restoreOpen` in the context) Restore is
+the workspace tab that is marked, and choosing another tab asks the host to close it. An empty timeline reads
+00:00 in the preview as it does in the rulers.
+
 Patch 0232 (FL-1629, second slice) gives a title several strokes and shadows and a gradient fill.
 `moreStrokes` and `moreShadows` follow the existing `stroke` and `textShadow`, so titles made before open
 unchanged; `fillType`, `gradientStartColor`, `gradientEndColor` and `gradientAngle` are a shape's fields on a

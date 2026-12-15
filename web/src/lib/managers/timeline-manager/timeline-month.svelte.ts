@@ -354,7 +354,7 @@ export class TimelineMonth {
       }
     }
     // A flow change (FL-143) keeps the scroll position itself: it knows which part of the month moved.
-    if (!timelineManager.viewportTopMonthIntersection || timelineManager.flowHoldsScroll) {
+    if (!timelineManager.viewportTopMonthIntersection || timelineManager.flowHoldsScroll || timelineManager.isAtStart) {
       return;
     }
     const { month, monthBottomViewportRatio, viewportTopRatioInMonth } = timelineManager.viewportTopMonthIntersection;

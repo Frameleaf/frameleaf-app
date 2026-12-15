@@ -111,7 +111,7 @@ export const QUEUE_FEATURES: Partial<Record<QueueName, (machineLearning: Machine
 
 /** FL-1486: what each action may be used on. Missing and damaged files are Library care's; other is looked at. */
 const PROBLEM_ACTIONS: Record<QueueProblemActionDto['action'], QueueProblemActionDto['cause'][]> = {
-  retry: ['drive', 'writeDenied', 'mlUnavailable', 'tooLong', 'other'],
+  retry: ['drive', 'writeDenied', 'mlUnavailable', 'tooLong', 'interrupted', 'connection', 'other'],
   stop: ['unsupported'],
 };
 

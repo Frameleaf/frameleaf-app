@@ -405,6 +405,8 @@ export interface StudioHostContext {
    * Advanced. Absent means Basic.
    */
   mode?: StudioWorkspaceMode;
+  /** The host's Restore panel is open, so the editor draws its Restore tab as the chosen one (FL-2118). */
+  restoreOpen?: boolean;
   /**
    * The few words the adapter's own chrome shows (the server preview panel), already translated by
    * the host, because the engine's locale files do not carry Frameleaf strings.
@@ -659,6 +661,8 @@ export interface StudioHostServices {
    * this the tab still shows and does nothing.
    */
   requestRestore?(): void;
+  /** A workspace tab was chosen while the Restore panel was open: the host component closes it (FL-2118). */
+  closeRestore?(): void;
   /**
    * Cut out the subject (FL-639): who the editor's cut-out card can follow in a clip of the head
    * revision (the named people recognised in it, or the main subject). Optional: without these three

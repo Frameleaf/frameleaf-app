@@ -111,7 +111,10 @@ export class PhotographyBookingService {
   }
 
   async deleteType(auth: AuthDto, id: string) {
-    if (!(await this.repository.deleteType(id, this.studio(auth)))) throw new NotFoundException();
+    const ownerId = this.studio(auth);
+    if (await this.repository.deleteType(id, ownerId)) return;
+    if ((await this.repository.type(id))?.ownerId !== ownerId) throw new NotFoundException();
+    throw new ConflictException('This session has open bookings; archive it instead');
   }
 
   async bookings(auth: AuthDto) {

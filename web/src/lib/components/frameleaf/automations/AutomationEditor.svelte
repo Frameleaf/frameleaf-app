@@ -402,7 +402,7 @@
     <div class="titles">
       <input
         bind:this={nameInput}
-        class="name"
+        class="name fl-large-input"
         aria-invalid={checked && needsName}
         aria-describedby={checked && needsName ? `${uid}-name-missing` : undefined}
         aria-label={$t('automation_name')}

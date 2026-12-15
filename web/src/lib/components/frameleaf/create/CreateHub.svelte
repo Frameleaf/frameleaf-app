@@ -256,7 +256,7 @@
   <div class="crt-hub">
     <header class="crt-head">
       <div>
-        <h1>{$t('frameleaf_create_title')}</h1>
+        <h1 class="fl-type-display">{$t('frameleaf_create_title')}</h1>
         <p>{$t('frameleaf_create_intro')}</p>
       </div>
       {#if hub && linked && hub.availableUsd !== null}

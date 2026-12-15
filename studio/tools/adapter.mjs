@@ -34,9 +34,22 @@ export async function verifyEditorStyles(directory) {
   // FL-962: the engine is built with a relative base (`./assets/`) so it also loads under a sub-path
   const links = [...html.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*href="((?:\.\/|\/studio-engine\/)assets\/[^"/]+\.css)"/g)];
   assert.ok(links.length > 0, 'Production editor has no emitted stylesheet');
-  const css = (await Promise.all(links.map((link) => readFile(
-    path.join(directory, link[1].replace(/^(?:\.\/|\/studio-engine\/)/, '')), 'utf8',
-  )))).join('\n');
+  const sheets = links.map((link) => path.join(directory, link[1].replace(/^(?:\.\/|\/studio-engine\/)/, '')));
+  const css = (await Promise.all(sheets.map((sheet) => readFile(sheet, 'utf8')))).join('\n');
+  // FL-2118: a font the build could not find keeps its source path, which the app answers with a page.
+  let fonts = 0;
+  for (const sheet of sheets) {
+    for (const [face] of (await readFile(sheet, 'utf8')).matchAll(/@font-face\s*\{[^}]*\}/g)) {
+      for (const [, , url] of face.matchAll(/url\((["']?)([^"')]+)\1\)/g)) {
+        fonts += 1;
+        const bytes = url.startsWith('data:')
+          ? Buffer.from(url.slice(url.indexOf(',') + 1), 'base64')
+          : await readFile(path.resolve(path.dirname(sheet), url)).catch(() => Buffer.alloc(0));
+        assert.equal(bytes.subarray(0, 4).toString('latin1'), 'wOF2', `Production editor font is missing: ${url.slice(0, 120)}`);
+      }
+    }
+  }
+  assert.ok(fonts > 0, 'Production editor has no font');
   // These engine-owned layout classes collapse the panels when generated source is not scanned.
   for (const name of ['flex-col', 'h-full', 'min-h-0', 'absolute', 'inset-0', 'overflow-hidden', 'items-center']) {
     assert.ok(new RegExp(`\\.${name}\\s*\\{`).test(css), `Production editor is missing .${name}`);

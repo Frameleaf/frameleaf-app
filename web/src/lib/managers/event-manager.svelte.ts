@@ -46,6 +46,9 @@ export type Events = {
   AssetEditsApplied: [string];
   AssetsTag: [string[]];
 
+  /** FL-2127: links were saved, or moved to or out of the Trash, here: counts of them are read again. */
+  BookmarksChange: [];
+
   AlbumAddAssets: [{ assetIds: string[]; albumIds: string[] }];
   AlbumRemoveAssets: [{ assetIds: string[]; albumIds: string[] }];
   AlbumCreate: [AlbumResponseDto];
@@ -78,6 +81,9 @@ export type Events = {
 
   /** The Libraries manager read the libraries again (one added, removed, or a scan moved). */
   LibrariesChange: [];
+
+  /** Failed uploads were sent again; resolves to the ids that went through. */
+  UploadRetry: [Promise<(string | undefined)[]>];
 
   SharedLinkCreate: [SharedLinkResponseDto];
   SharedLinkUpdate: [SharedLinkResponseDto];

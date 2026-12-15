@@ -1,6 +1,8 @@
 <script lang="ts">
   import AlbumDestinationPicker from '$lib/components/frameleaf/AlbumDestinationPicker.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
+  import { eventManager } from '$lib/managers/event-manager.svelte';
+  import { uploadAssetsStore } from '$lib/stores/upload';
   import { fileUploadHandler } from '$lib/utils/file-uploader';
   import { handleError } from '$lib/utils/handle-error';
   import {
@@ -13,6 +15,7 @@
     type AlbumResponseDto,
   } from '@frameleaf/sdk';
   import { untrack } from 'svelte';
+  import { get } from 'svelte/store';
   import { t } from 'svelte-i18n';
 
   /**
@@ -83,11 +86,19 @@
   /** Reads the page once per address; a page that cannot be read just leaves the fields empty. */
   /** Only the latest read may change the fields; an older one (A → B → A) is ignored. */
   let readGeneration = 0;
-  const read = async () => {
+  /** The read under way, so saving during it waits for it rather than asking for the page again. */
+  let current: { address: string; done: Promise<void> } | undefined;
+  const read = (): Promise<void> => {
     const address = parsed?.href;
     if (!address || preview?.for === address) {
-      return;
+      return Promise.resolve();
     }
+    if (!reading || current?.address !== address) {
+      current = { address, done: readPage(address) };
+    }
+    return current.done;
+  };
+  const readPage = async (address: string) => {
     const generation = ++readGeneration;
     reading = true;
     try {
@@ -126,6 +137,11 @@
     const extension = image.contentType.split('/', 2)[1].replace('jpeg', 'jpg');
     const file = new File([bytes], `${hostname}-preview.${extension}`, { type: image.contentType });
     const [assetId] = await fileUploadHandler({ files: [file], libraryScope: LibraryScope.Design });
+    // the picture is the link's, not an upload of the person's: the upload panel does not stay open for it
+    const row = get(uploadAssetsStore).find((item) => item.file === file && item.assetId === assetId);
+    if (assetId && row) {
+      uploadAssetsStore.removeItem(row.id);
+    }
     return assetId ?? null;
   };
   const save = async () => {
@@ -157,6 +173,7 @@
         await addBookmarksToAlbum({ id: collection, bookmarkIdsDto: { ids: [bookmark.id] } });
       }
       open = false;
+      eventManager.emit('BookmarksChange');
       onSaved();
     } catch (error) {
       handleError(error, $t('frameleaf_boards_save_link_failed'));
@@ -229,7 +246,9 @@
   </form>
   {#snippet actions()}
     <button type="button" class="button" disabled={busy} onclick={() => (open = false)}>{$t('cancel')}</button>
-    <button type="button" class="button primary" disabled={busy || reading || !url.trim()} onclick={() => void save()}
+    <!-- FL-2127: not disabled while the page is read. Leaving the address starts that read between the press
+         and the click, which a button disabled in between never gets; saving waits for the read itself. -->
+    <button type="button" class="button primary" disabled={busy || !url.trim()} onclick={() => void save()}
       >{$t('frameleaf_boards_save_link_action')}</button
     >
   {/snippet}

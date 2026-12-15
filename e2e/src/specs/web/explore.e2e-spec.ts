@@ -98,7 +98,7 @@ test.describe('Explore', () => {
 
     const recent = page.getByRole('region', { name: 'Recent captures' }).getByRole('button');
     await expect(recent.first()).toHaveAccessibleName('Open sunset.png');
-    await expect(recent.first()).toContainText('2026-08-02');
+    await expect(recent.first()).toContainText('Aug 2, 2026');
     await expect(recent.nth(1)).toHaveAccessibleName('Open harbour.png');
   });
 

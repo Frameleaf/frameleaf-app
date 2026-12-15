@@ -86,10 +86,10 @@ export const failureCauseName = (rank: RawBuilder<unknown>) =>
 export const failureCauseSql = (columns: CauseColumns) => failureCauseName(failureCauseRank(columns));
 
 /**
- * FL-1486: what went wrong across every task, for Background work › Advanced. The run causes plus three the server can
+ * FL-1486: what went wrong across every task, for Background work › Advanced. The run causes plus those the server can
  * tell from its own message: the machine-learning helper did not answer, the job ran past its deadline, a folder could
- * not be written to. Most telling first (a photo with several failed tasks takes the first any of them has). These
- * never reach `JobRunFailureCause`, which strict clients decode.
+ * not be written to, the server restarted or lost the job (FL-2109), another service could not be reached. Most telling
+ * first (a photo with several failed tasks takes the first any of them has). These never reach `JobRunFailureCause`, which strict clients decode.
  */
 export const QUEUE_PROBLEM_CAUSES = [
   'drive',
@@ -99,6 +99,8 @@ export const QUEUE_PROBLEM_CAUSES = [
   'writeDenied',
   'mlUnavailable',
   'tooLong',
+  'interrupted',
+  'connection',
   'other',
 ] as const;
 export type QueueProblemCause = (typeof QUEUE_PROBLEM_CAUSES)[number];
@@ -112,7 +114,12 @@ export const PROBLEM_PATTERNS = {
   mlUnavailable:
     'machine learning (hardware )?request .* failed(:| with status (5[0-9][0-9]|429))|machine learning worker is busy',
   tooLong: 'job deadline',
-} as const satisfies Record<'writeDenied' | 'mlUnavailable' | 'tooLong', string>;
+  // the queue's own words for a job whose worker went away (`SqlQueueStore.fail`, `resetQueueAfterRestore`)
+  interrupted:
+    'executor stop could not be confirmed|worker lease expired|publication lease expired|interrupted before it finished|previous execution (claim|did not settle)|^worker stopped$|lost its claim',
+  connection:
+    'ECONNREFUSED|ECONNRESET|ECONNABORTED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|EPIPE|fetch failed|socket hang up|connect timeout|connection_(closed|ended|destroyed)|terminating connection|database system is (starting up|shutting down)|connect_timeout|aborted due to timeout|frameleaf cloud( storage)? did not answer',
+} as const satisfies Record<'writeDenied' | 'mlUnavailable' | 'tooLong' | 'interrupted' | 'connection', string>;
 
 export type QueueProblemInput = RunFailureInput & { deadline: boolean };
 
@@ -123,7 +130,10 @@ export const queueProblemCause = (input: QueueProblemInput): QueueProblemCause =
   if (base === 'drive' || base === 'missing') return base;
   if (matches(input.error, PROBLEM_PATTERNS.writeDenied)) return 'writeDenied';
   if (matches(input.error, PROBLEM_PATTERNS.mlUnavailable)) return 'mlUnavailable';
+  // before the deadline: a lost worker's job is also marked as past it, to fence it off
+  if (matches(input.error, PROBLEM_PATTERNS.interrupted)) return 'interrupted';
   if (input.deadline || matches(input.error, PROBLEM_PATTERNS.tooLong)) return 'tooLong';
+  if (matches(input.error, PROBLEM_PATTERNS.connection)) return 'connection';
   return base;
 };
 
@@ -137,7 +147,9 @@ export const queueProblemRank = (columns: CauseColumns & { deadline: RawBuilder<
     when base.rank in (1, 2) then base.rank
     when ${is(PROBLEM_PATTERNS.writeDenied)} then ${problemRank('writeDenied')}::int
     when ${is(PROBLEM_PATTERNS.mlUnavailable)} then ${problemRank('mlUnavailable')}::int
+    when ${is(PROBLEM_PATTERNS.interrupted)} then ${problemRank('interrupted')}::int
     when coalesce(${columns.deadline}, false) or ${is(PROBLEM_PATTERNS.tooLong)} then ${problemRank('tooLong')}::int
+    when ${is(PROBLEM_PATTERNS.connection)} then ${problemRank('connection')}::int
     when base.rank = 5 then ${problemRank('other')}::int
     else base.rank end from (select ${failureCauseRank(columns)} rank) base)`;
 };

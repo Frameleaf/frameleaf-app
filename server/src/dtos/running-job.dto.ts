@@ -63,6 +63,7 @@ const RunningJobsResponseSchema = z
     operations: z.array(MediaOperationSchema),
     memoryExports: z.array(MemoryExportResponseSchema),
     queues: z.array(QueueRunSchema).describe('Server job queues with work; always empty for non-administrators'),
+    allPaused: z.boolean().optional().describe('Every job queue that can be paused is; administrators only'),
     durableRuns: z
       .array(JobRunResponseSchema)
       .optional()

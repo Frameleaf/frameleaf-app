@@ -110,7 +110,7 @@ describe('FilterPanel', () => {
     const descriptions = within(panel).getByRole('radiogroup', { name: 'Description' });
     expect(
       within(descriptions)
-        .getByRole('radio', { name: /^No description/ })
+        .getByRole('radio', { name: /^No generated description/ })
         .closest('label'),
     ).toHaveTextContent('5');
   });

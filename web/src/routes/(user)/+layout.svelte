@@ -12,7 +12,10 @@
   import { createDropUploadContext } from '$lib/stores/drag-and-drop-files.store';
   import { mediaQueryManager } from '$lib/stores/media-query-manager.svelte';
   import { sidebarStore } from '$lib/stores/sidebar.svelte';
-  import type { Snippet } from 'svelte';
+  import { missingItemNotice } from '$lib/utils/navigation';
+  import { toastManager } from '@frameleaf/ui';
+  import { onMount, type Snippet } from 'svelte';
+  import { t } from 'svelte-i18n';
   interface Props {
     children?: Snippet;
   }
@@ -22,9 +25,19 @@
   // FL-1796: the top bar and the library rail are drawn here, once, for whichever page asks for them.
   const shell = provideUserShell();
 
+  const sayMissingItem = () => {
+    if (missingItemNotice.due) {
+      missingItemNotice.due = false;
+      toastManager.warning($t('frameleaf_viewer_item_unavailable'));
+    }
+  };
+  // A link opened in a new tab: the library rewrites its address as it starts, so `afterNavigate` may not run.
+  onMount(sayMissingItem);
+
   // First-run setup hands off into the app: the administrator who arrives that way is offered the
   // library's one-time "Next steps" card (LibraryNextSteps), wherever setup sent them first.
   afterNavigate(({ from }) => {
+    sayMissingItem();
     if (arrivedFromSetup(from) && authManager.authenticated && authManager.user.isAdmin) {
       offerNextSteps(authManager.user.id);
     }

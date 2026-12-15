@@ -615,10 +615,11 @@ describe('counts and the indicator', () => {
     expect(activityIndicatorState([], cards)).toEqual({ count: 1, progress: 20 });
   });
 
-  it('counts what Activity’s In progress counts: paused work and background cards too', () => {
+  it('counts running work and background cards, never paused ones (FL-2108)', () => {
     const paused = fromMediaOperation(operation({ status: MediaOperationStatus.Paused }));
-    expect(activityInProgressCount([...items, paused], 3)).toBe(2 + 1 + 3);
-    expect(activityInProgressCount([], 0)).toBe(0);
+    const cards = ['running', 'queued', 'paused', 'paused'].map((stage) => ({ stage }));
+    expect(activityInProgressCount([...items, paused], cards)).toBe(2 + 2);
+    expect(activityInProgressCount([paused], [{ stage: 'paused' }])).toBe(0);
   });
 });
 

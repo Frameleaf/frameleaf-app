@@ -150,6 +150,8 @@ export type AttentionWorkQueueDto = {
     name: QueueName;
 };
 export type AttentionWorkDto = {
+    /** For paused work: every kind of work that can be paused is */
+    allPaused?: boolean;
     /** Items that failed, or that wait behind a pause, across these kinds of work */
     count: number;
     /** Each kind of work involved, most items first */
@@ -13506,6 +13508,8 @@ export type QueueRunDto = {
     waiting: number;
 };
 export type RunningJobsResponseDto = {
+    /** Every job queue that can be paused is; administrators only */
+    allPaused?: boolean;
     /** Whether the viewer may see and pause the server job queues */
     canManageQueues: boolean;
     canReadJobRuns?: boolean;
@@ -45473,13 +45477,18 @@ export function getVisitedLandmarks(opts?: Oazapfts.RequestOpts) {
 /**
  * Get landmark icon
  */
-export function getLandmarkIcon({ id }: {
+export function getLandmarkIcon({ id, key, slug }: {
     id: string;
+    key?: string;
+    slug?: string;
 }, opts?: Oazapfts.RequestOpts) {
     return oazapfts.ok(oazapfts.fetchBlob<{
         status: 200;
         data: Blob;
-    }>(`/search/landmarks/${encodeURIComponent(id)}/icon`, {
+    }>(`/search/landmarks/${encodeURIComponent(id)}/icon${QS.query(QS.explode({
+        key,
+        slug
+    }))}`, {
         ...opts
     }));
 }
@@ -55798,6 +55807,8 @@ export enum QueueProblemCause {
     WriteDenied = "writeDenied",
     MlUnavailable = "mlUnavailable",
     TooLong = "tooLong",
+    Interrupted = "interrupted",
+    Connection = "connection",
     Other = "other"
 }
 export enum QueueProblemUnit {

@@ -38,6 +38,7 @@
   let chosen = $state<string | null>(null);
   const current = $derived(collections.find((collection) => collection.id === chosen) ?? collections[0]);
   const cover = $derived(site.cover ?? current?.photos[0] ?? null);
+  const showWork = $derived(!!current || !!emptyWork || thumbnail);
   const brandColours = $derived(site.colours === 'brand');
   const has = (id: PublicSite['sections'][number]['id']) => sectionOn(site.sections, id);
   const showBooking = $derived(site.booking && bookings.length > 0);
@@ -179,43 +180,45 @@
 {/snippet}
 
 {#snippet portfolio()}
-  <section class="ss-portfolio" id="ss-portfolio">
-    <div class="ss-section-head">
-      <h2>{$t('frameleaf_studio_site_selected_work')}</h2>
-      {#if collections.length > 1}
-        <div class="ss-collections" role="tablist" aria-label={$t('frameleaf_studio_site_collections')}>
-          {#each collections as collection (collection.id)}
-            <button
-              type="button"
-              role="tab"
-              aria-selected={collection.id === current?.id}
-              tabindex={tabIndex}
-              onclick={() => (chosen = collection.id)}
-            >
-              {#if site.template === 'commercial' || site.template === 'cinematic'}
-                <img src={collection.photos[0].url} alt="" loading="lazy" />
-              {/if}
-              <span>{collection.name}</span>
-              {#if site.template === 'commercial'}
-                <small>{$t('frameleaf_studio_site_photo_count', { values: { count: collection.photos.length } })}</small
-                >
-              {/if}
-            </button>
-          {/each}
-        </div>
-      {/if}
-    </div>
-    <div class="ss-work">
-      {#each current?.photos ?? [] as photo (photo.key)}
-        <figure>
-          {@render image(photo, '(max-width: 640px) 100vw, 50vw')}
-          <figcaption>{photo.alt}</figcaption>
-        </figure>
-      {:else}
-        {#if emptyWork}<p class="ss-work-empty">{emptyWork}</p>{/if}
-      {/each}
-    </div>
-  </section>
+  <!-- Visitors never see an empty section (FL-2116); the editor's preview says what goes here. -->
+  {#if showWork}<section class="ss-portfolio" id="ss-portfolio">
+      <div class="ss-section-head">
+        <h2>{$t('frameleaf_studio_site_selected_work')}</h2>
+        {#if collections.length > 1}
+          <div class="ss-collections" role="tablist" aria-label={$t('frameleaf_studio_site_collections')}>
+            {#each collections as collection (collection.id)}
+              <button
+                type="button"
+                role="tab"
+                aria-selected={collection.id === current?.id}
+                tabindex={tabIndex}
+                onclick={() => (chosen = collection.id)}
+              >
+                {#if site.template === 'commercial' || site.template === 'cinematic'}
+                  <img src={collection.photos[0].url} alt="" loading="lazy" />
+                {/if}
+                <span>{collection.name}</span>
+                {#if site.template === 'commercial'}
+                  <small
+                    >{$t('frameleaf_studio_site_photo_count', { values: { count: collection.photos.length } })}</small
+                  >
+                {/if}
+              </button>
+            {/each}
+          </div>
+        {/if}
+      </div>
+      <div class="ss-work">
+        {#each current?.photos ?? [] as photo (photo.key)}
+          <figure>
+            {@render image(photo, '(max-width: 640px) 100vw, 50vw')}
+            <figcaption>{photo.alt}</figcaption>
+          </figure>
+        {:else}
+          {#if emptyWork}<p class="ss-work-empty">{emptyWork}</p>{/if}
+        {/each}
+      </div>
+    </section>{/if}
 {/snippet}
 
 {#snippet about()}
@@ -435,7 +438,9 @@
         {#if site.brand.logoUrl}<img src={site.brand.logoUrl} alt={site.brand.name} />{:else}{site.brand.name}{/if}
       </a>
       <nav aria-label={$t('frameleaf_studio_site_navigation')}>
-        <a href="#ss-portfolio" tabindex={tabIndex}>{$t('frameleaf_studio_site_work')}</a>
+        {#if has('portfolio') && showWork}<a href="#ss-portfolio" tabindex={tabIndex}
+            >{$t('frameleaf_studio_site_work')}</a
+          >{/if}
         {#if has('about') && site.about}<a href="#ss-about" tabindex={tabIndex}>{$t('frameleaf_studio_site_about')}</a
           >{/if}
         {#if has('services') && site.packages.length > 0}<a href="#ss-services" tabindex={tabIndex}

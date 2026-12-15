@@ -164,6 +164,16 @@ describe('Search & intelligence landing', () => {
     expect(screen.getAllByText('Comes back with the switch above')).toHaveLength(6);
   });
 
+  it('says paused, never "being read now", while a paused task holds the photos (FL-2108)', async () => {
+    sdkMock.getQueues.mockResolvedValue([{ ...queue(QueueName.SmartSearch, 122), isPaused: true }]);
+    useDraft();
+    render(SearchLanding, { sections: [] });
+
+    expect(await screen.findByText('Paused · 122 left')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Visual search is paused' })).toBeInTheDocument();
+    expect(screen.queryByText('Being read now')).toBeNull();
+  });
+
   it('turns one feature off by itself and links to its page', async () => {
     const store = useDraft();
     render(SearchLanding, { sections: [] });

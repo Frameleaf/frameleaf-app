@@ -297,7 +297,8 @@
     if (next === shelf) {
       return;
     }
-    // Another shelf's cards must not sit under this shelf's heading while it is read.
+    // Another shelf's cards must not sit under this shelf's heading while it is read, nor its count.
+    generation += 1;
     items = [];
     total = 0;
     failed = false;

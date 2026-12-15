@@ -1,6 +1,7 @@
 import type { SearchLandmarkResponseDto } from '@frameleaf/sdk';
-import { describe, expect, it } from 'vitest';
-import { buildLandmarkCards, landmarkHref, landmarkKind } from '$lib/frameleaf/landmarks';
+import { describe, expect, it, vi } from 'vitest';
+import { buildLandmarkCards, landmarkHref, landmarkIconUrl, landmarkKind } from '$lib/frameleaf/landmarks';
+import { authManager } from '$lib/managers/auth-manager.svelte';
 
 const landmark = (overrides: Partial<SearchLandmarkResponseDto> = {}): SearchLandmarkResponseDto => ({
   id: 'Q181185',
@@ -23,6 +24,13 @@ describe('landmarks', () => {
   it('links a landmark to the search for everything taken there', () => {
     const query = new URL(landmarkHref('Q243'), 'http://x').searchParams.get('query');
     expect(JSON.parse(query!)).toEqual({ filter: { landmarkIds: { any: ['Q243'] } } });
+  });
+
+  it('reads a brand icon with the visitor’s link, and without one when signed in (FL-2120)', () => {
+    expect(landmarkIconUrl('Q243')).toBe('/api/search/landmarks/Q243/icon');
+    const params = vi.spyOn(authManager, 'params', 'get').mockReturnValue({ key: 'link-key', slug: undefined });
+    expect(landmarkIconUrl('Q243')).toBe('/api/search/landmarks/Q243/icon?key=link-key');
+    params.mockRestore();
   });
 
   it('builds cards in the order given, with the local days of the first and latest item', () => {
