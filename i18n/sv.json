@@ -2164,6 +2164,7 @@
   "campaign_delivery_uncertain": "Kontrollera ditt e-postkonto",
   "campaign_delivery_unsubscribed": "Avregistrerad",
   "campaign_empty": "Börja med en mall och välj mottagare.",
+  "campaign_empty_title": "Inga kampanjer än",
   "campaign_error": "Kampanjen kunde inte uppdateras. Uppdatera och försök igen.",
   "campaign_leads": "Intressenter",
   "campaign_message": "Meddelande",

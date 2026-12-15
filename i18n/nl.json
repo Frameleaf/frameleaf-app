@@ -2164,6 +2164,7 @@
   "campaign_delivery_uncertain": "Controleer je mailaccount",
   "campaign_delivery_unsubscribed": "Afgemeld",
   "campaign_empty": "Begin met een sjabloon en kies de ontvangers.",
+  "campaign_empty_title": "Nog geen campagnes",
   "campaign_error": "Campagne kon niet worden bijgewerkt. Vernieuw en probeer opnieuw.",
   "campaign_leads": "Potentiële klanten",
   "campaign_message": "Bericht",

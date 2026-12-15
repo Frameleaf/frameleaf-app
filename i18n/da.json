@@ -2163,6 +2163,7 @@
   "campaign_delivery_uncertain": "Kontrollér din mailkonto",
   "campaign_delivery_unsubscribed": "Afmeldt",
   "campaign_empty": "Start med en skabelon og vælg modtagere.",
+  "campaign_empty_title": "Ingen kampagner endnu",
   "campaign_error": "Kampagnen kunne ikke opdateres. Opdater og prøv igen.",
   "campaign_leads": "Potentielle kunder",
   "campaign_message": "Besked",

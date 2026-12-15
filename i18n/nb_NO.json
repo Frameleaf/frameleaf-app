@@ -2164,6 +2164,7 @@
   "campaign_delivery_uncertain": "Kontroller e-postkontoen",
   "campaign_delivery_unsubscribed": "Avmeldt",
   "campaign_empty": "Start med en mal og velg mottakere.",
+  "campaign_empty_title": "Ingen kampanjer ennå",
   "campaign_error": "Kampanjen kunne ikke oppdateres. Oppdater og prøv igjen.",
   "campaign_leads": "Potensielle kunder",
   "campaign_message": "Melding",

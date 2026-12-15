@@ -23,7 +23,8 @@
     type PhotographyInvoiceDto,
     type PhotographyInvoiceListDto,
   } from '@frameleaf/sdk';
-  import { mdiFileDocumentOutline } from '@mdi/js';
+  import { Icon } from '@frameleaf/ui';
+  import { mdiClose, mdiFileDocumentOutline } from '@mdi/js';
   import { onDestroy, onMount } from 'svelte';
   import { t } from 'svelte-i18n';
 
@@ -391,7 +392,8 @@
           <Button
             label={$t('frameleaf_clients_invoice_remove_line', { values: { line: index + 1 } })}
             disabled={draft.lines.length < 2}
-            onclick={() => draft!.lines.splice(index, 1)}>×</Button
+            onclick={() => draft!.lines.splice(index, 1)}
+            ><Icon icon={mdiClose} size="1.25rem" aria-hidden={true} /></Button
           >
         </div>
       {/each}
@@ -603,7 +605,10 @@
   }
   input:not([type='checkbox']),
   select {
-    padding: 0.75rem;
+    /* A browser draws a select shorter than a text field; one height keeps their labels in line (FL-2116). */
+    box-sizing: border-box;
+    height: 3rem;
+    padding: 0 0.75rem;
     border: 1px solid var(--fl-border);
     border-radius: 0.5rem;
     background: var(--fl-panel);
