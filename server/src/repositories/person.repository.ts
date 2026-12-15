@@ -1903,6 +1903,10 @@ export class PersonRepository {
    * (`refreshMergeCandidates`, FL-1384) with the same cosine distance the facial-recognition job
    * clusters faces with; this read keeps the ones still under `maxDistance` whose people are both
    * visible and that the owner has not answered.
+   *
+   * FL-2127: two people given the same name are a pair too, whatever their faces look like, and come
+   * first. Read from the names themselves, so the question is there as soon as a person is renamed and
+   * stays until it is answered or one of them is renamed.
    */
   @GenerateSql({ params: [DummyValue.UUID, { maxDistance: 0.5, limit: 20 }] })
   getMergeSuggestions(
@@ -1929,21 +1933,63 @@ export class PersonRepository {
         and verdict.verdict = 'ignore'
         and verdict."personId" in ("candidates"."personId", "candidates"."suggestionId")
     )`;
-    return this.db
-      .selectFrom('person_merge_candidate as candidates')
+    const named = (alias: 'first' | 'second') => sql<string>`lower(f_unaccent(trim(${sql.ref(`${alias}.name`)})))`;
+    const changedAt = sql<Date>`greatest(p1."updatedAt", p2."updatedAt")`;
+    const pairs = this.db
+      .selectFrom((eb) =>
+        eb
+          .selectFrom('person_merge_candidate')
+          .select(['personId', 'suggestionId', 'distance'])
+          .where('ownerId', '=', ownerId)
+          .where('distance', '<', maxDistance)
+          .unionAll(
+            eb
+              .selectFrom('person as first')
+              .innerJoin('person as second', (join) =>
+                join
+                  .onRef('second.ownerId', '=', 'first.ownerId')
+                  .onRef('second.personGroupId', '>', 'first.personGroupId')
+                  .on(named('second'), '=', named('first')),
+              )
+              .select([
+                'first.personGroupId as personId',
+                'second.personGroupId as suggestionId',
+                sql<number>`0`.as('distance'),
+              ])
+              .where('first.ownerId', '=', ownerId)
+              .where(named('first'), '!=', ''),
+          )
+          .as('candidates'),
+      )
       .innerJoin('person as p1', (join) =>
-        join.onRef('p1.ownerId', '=', 'candidates.ownerId').onRef('p1.personGroupId', '=', 'candidates.personId'),
+        join.on('p1.ownerId', '=', ownerId).onRef('p1.personGroupId', '=', 'candidates.personId'),
       )
       .innerJoin('person as p2', (join) =>
-        join.onRef('p2.ownerId', '=', 'candidates.ownerId').onRef('p2.personGroupId', '=', 'candidates.suggestionId'),
+        join.on('p2.ownerId', '=', ownerId).onRef('p2.personGroupId', '=', 'candidates.suggestionId'),
       )
-      .select(['candidates.personId', 'candidates.suggestionId', 'candidates.distance'])
-      .where('candidates.ownerId', '=', ownerId)
+      .select(['candidates.personId', 'candidates.suggestionId'])
+      .select((eb) => eb.fn.min('candidates.distance').as('distance'))
       .where('p1.isHidden', '=', false)
       .where('p2.isHidden', '=', false)
-      .where('candidates.distance', '<', maxDistance)
       .where(unanswered)
-      .orderBy('candidates.distance', 'asc')
+      .select(changedAt.as('changedAt'))
+      .select(
+        sql<number>`row_number() over (
+          partition by min("candidates"."distance") = 0
+          order by ${changedAt} desc, "candidates"."personId", "candidates"."suggestionId"
+        )`.as('place'),
+      )
+      .groupBy(['candidates.personId', 'candidates.suggestionId', 'p1.updatedAt', 'p2.updatedAt']);
+    // Several people of one name make many pairs, so those take at most half the places, the newest name
+    // first; the rest stay for people whose faces are alike.
+    return this.db
+      .selectFrom(pairs.as('pairs'))
+      .select(['personId', 'suggestionId', 'distance'])
+      .where((eb) => eb.or([eb('distance', '>', 0), eb('place', '<=', Math.ceil(limit / 2))]))
+      .orderBy('distance', 'asc')
+      .orderBy('changedAt', 'desc')
+      .orderBy('personId')
+      .orderBy('suggestionId')
       .limit(limit)
       .execute();
   }

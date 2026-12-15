@@ -3261,51 +3261,101 @@ order by
 
 -- PersonRepository.getMergeSuggestions
 select
-  "candidates"."personId",
-  "candidates"."suggestionId",
-  "candidates"."distance"
+  "personId",
+  "suggestionId",
+  "distance"
 from
-  "person_merge_candidate" as "candidates"
-  inner join "person" as "p1" on "p1"."ownerId" = "candidates"."ownerId"
-  and "p1"."personGroupId" = "candidates"."personId"
-  inner join "person" as "p2" on "p2"."ownerId" = "candidates"."ownerId"
-  and "p2"."personGroupId" = "candidates"."suggestionId"
+  (
+    select
+      "candidates"."personId",
+      "candidates"."suggestionId",
+      min("candidates"."distance") as "distance",
+      greatest(p1."updatedAt", p2."updatedAt") as "changedAt",
+      row_number() over (
+        partition by
+          min("candidates"."distance") = 0
+        order by
+          greatest(p1."updatedAt", p2."updatedAt") desc,
+          "candidates"."personId",
+          "candidates"."suggestionId"
+      ) as "place"
+    from
+      (
+        select
+          "personId",
+          "suggestionId",
+          "distance"
+        from
+          "person_merge_candidate"
+        where
+          "ownerId" = $1
+          and "distance" < $2
+        union all
+        select
+          "first"."personGroupId" as "personId",
+          "second"."personGroupId" as "suggestionId",
+          0 as "distance"
+        from
+          "person" as "first"
+          inner join "person" as "second" on "second"."ownerId" = "first"."ownerId"
+          and "second"."personGroupId" > "first"."personGroupId"
+          and lower(f_unaccent (trim("second"."name"))) = lower(f_unaccent (trim("first"."name")))
+        where
+          "first"."ownerId" = $3
+          and lower(f_unaccent (trim("first"."name"))) != $4
+      ) as "candidates"
+      inner join "person" as "p1" on "p1"."ownerId" = $5
+      and "p1"."personGroupId" = "candidates"."personId"
+      inner join "person" as "p2" on "p2"."ownerId" = $6
+      and "p2"."personGroupId" = "candidates"."suggestionId"
+    where
+      "p1"."isHidden" = $7
+      and "p2"."isHidden" = $8
+      and not exists (
+        select
+          1
+        from
+          public.person_merge_verdict verdict
+        where
+          verdict."ownerId" = $9::uuid
+          and verdict."personId" = "candidates"."personId"
+          and verdict."suggestionId" = "candidates"."suggestionId"
+          and (
+            verdict.verdict = 'different'
+            or verdict."createdAt" > now() - interval '30 days'
+          )
+      )
+      and not exists (
+        select
+          1
+        from
+          public.person_merge_verdict verdict
+        where
+          verdict."ownerId" = $10::uuid
+          and verdict.verdict = 'ignore'
+          and verdict."personId" in (
+            "candidates"."personId",
+            "candidates"."suggestionId"
+          )
+      )
+    group by
+      "candidates"."personId",
+      "candidates"."suggestionId",
+      "p1"."updatedAt",
+      "p2"."updatedAt"
+  ) as "pairs"
 where
-  "candidates"."ownerId" = $1
-  and "p1"."isHidden" = $2
-  and "p2"."isHidden" = $3
-  and "candidates"."distance" < $4
-  and not exists (
-    select
-      1
-    from
-      public.person_merge_verdict verdict
-    where
-      verdict."ownerId" = $5::uuid
-      and verdict."personId" = "candidates"."personId"
-      and verdict."suggestionId" = "candidates"."suggestionId"
-      and (
-        verdict.verdict = 'different'
-        or verdict."createdAt" > now() - interval '30 days'
-      )
-  )
-  and not exists (
-    select
-      1
-    from
-      public.person_merge_verdict verdict
-    where
-      verdict."ownerId" = $6::uuid
-      and verdict.verdict = 'ignore'
-      and verdict."personId" in (
-        "candidates"."personId",
-        "candidates"."suggestionId"
-      )
+  (
+    "distance" > $11
+    or "place" <= $12
   )
 order by
-  "candidates"."distance" asc
+  "distance" asc,
+  "changedAt" desc,
+  "personId",
+  "suggestionId"
 limit
-  $7
+  $13
 
 -- PersonRepository.refreshMergeCandidates
 begin

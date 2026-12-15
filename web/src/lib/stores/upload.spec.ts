@@ -144,10 +144,12 @@ describe('upload store contracts', () => {
       uploads.addItem(row(`item-${i}`));
     }
     uploads.updateItem('item-100', { state: UploadState.DONE });
+    uploads.track('success');
     uploads.removeItem('item-100');
     uploads.updateProgress('item-250', 50, 100);
     const items = get(uploads);
     expect(items).toHaveLength(299);
+    expect(get(uploads.stats)).toMatchObject({ success: 0, total: 299 });
     expect(items.find((item) => item.id === 'item-250')?.progress).toBe(50);
     expect(items.find((item) => item.id === 'item-100')).toBeUndefined();
   });

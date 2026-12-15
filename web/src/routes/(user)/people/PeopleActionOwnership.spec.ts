@@ -1,4 +1,4 @@
-import { PersonMergeVerdict, PersonSplitVerdict } from '@frameleaf/sdk';
+import { PersonMergeVerdict, PersonSplitVerdict, type PersonMergeSuggestionDto } from '@frameleaf/sdk';
 import { render, waitFor } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { getIntersectionObserverMock } from '$lib/__mocks__/intersection-observer.mock';
@@ -13,7 +13,8 @@ import PeoplePage from './+page.svelte';
 
 const actions = vi.hoisted(() => ({
   rename: undefined as ((name: string) => Promise<void>) | undefined,
-  banner: undefined as { onAccept: () => Promise<void>; onReject: () => Promise<void> } | undefined,
+  banner: undefined as
+    { suggestion: PersonMergeSuggestionDto; onAccept: () => Promise<void>; onReject: () => Promise<void> } | undefined,
   mixed: undefined as { onSplit: () => Promise<void> } | undefined,
 }));
 vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/people') } }));
@@ -67,7 +68,6 @@ beforeEach(() => {
     suggestions: [{ person, suggestion: other, distance: 0.2, personEvidence: null, suggestionEvidence: null }],
   });
   sdkMock.getAllPeople.mockResolvedValue(data.people);
-  sdkMock.searchPerson.mockResolvedValue([]);
 });
 
 it.each(['accept', 'reject'] as const)('ignores a late merge %s response in another session', async (kind) => {
@@ -98,8 +98,10 @@ it.each(['session', 'navigation'] as const)('does not start a rename follow-up r
     view.unmount();
   }
   pending.resolve({ ...person, name: 'New name' } as Awaited<ReturnType<typeof sdkMock.updatePerson>>);
+  // the page's own first read is the only one
+  sdkMock.getMergeSuggestions.mockClear();
   await done;
-  expect(sdkMock.searchPerson).not.toHaveBeenCalled();
+  expect(sdkMock.getMergeSuggestions).not.toHaveBeenCalled();
   expect(toastUndo).toHaveBeenCalledTimes(change === 'navigation' ? 1 : 0);
 });
 
@@ -115,7 +117,34 @@ it('keeps same-account rename Undo usable after ordinary navigation', async () =
   await waitFor(() =>
     expect(sdkMock.updatePerson).toHaveBeenLastCalledWith({ id: person.id, personUpdateDto: { name: 'Ada' } }),
   );
-  expect(sdkMock.searchPerson).toHaveBeenCalledOnce();
+});
+
+it('asks about a person given the name of another at once, with the photos to compare (FL-2127)', async () => {
+  sdkMock.updatePerson.mockResolvedValue({ ...person, name: other.name } as Awaited<
+    ReturnType<typeof sdkMock.updatePerson>
+  >);
+  render(PeoplePage, { data });
+  await waitFor(() => expect(actions.banner).toBeDefined());
+  const evidence = { assetId: 'photo', faceId: 'face', box: null };
+  const pair = { person: { ...person, name: other.name }, suggestion: other, distance: 0 };
+  sdkMock.getMergeSuggestions.mockResolvedValue({
+    suggestions: [
+      {
+        person: other,
+        suggestion: { ...other, id: 'third' },
+        distance: 0,
+        personEvidence: null,
+        suggestionEvidence: null,
+      },
+      { ...pair, personEvidence: evidence, suggestionEvidence: evidence },
+    ],
+  });
+
+  await actions.rename!(other.name);
+
+  await waitFor(() =>
+    expect(actions.banner!.suggestion).toMatchObject({ person: { id: person.id }, personEvidence: evidence }),
+  );
 });
 
 it('does not report an old mutation failure in a replacement session', async () => {
