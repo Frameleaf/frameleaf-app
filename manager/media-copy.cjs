@@ -251,7 +251,7 @@ async function verify(source, destination, manifest) {
   await compare(destination, manifest, 'media_copy_mismatch', await exists(modesNotKept(manifest)));
   return total;
 }
-module.exports = { freeze, copy, verify, manifestLines, measure: (source) => inventory(source) };
+module.exports = { freeze, copy, verify, compare, manifestLines, measure: (source) => inventory(source) };
 if (require.main === module) {
   const action = process.argv[2];
   if (!['measure', 'freeze', 'copy', 'verify'].includes(action)) throw new Error('invalid_media_copy_action');
