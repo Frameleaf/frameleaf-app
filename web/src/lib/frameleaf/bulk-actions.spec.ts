@@ -2,6 +2,7 @@ import { AssetTypeEnum, AssetVisibility, type AssetResponseDto } from '@framelea
 import { describe, expect, it } from 'vitest';
 import {
   bulkActionById,
+  bulkActionTitleKey,
   bulkActions,
   contextBulkActions,
   foreignAssets,
@@ -12,6 +13,7 @@ import {
   toBulkAsset,
   type BulkAsset,
 } from '$lib/frameleaf/bulk-actions';
+import en from '../../../../i18n/en.json';
 
 const photo = (id: string, extra: Partial<BulkAsset> = {}): BulkAsset => ({ id, isVideo: false, ...extra });
 const video = (id: string, extra: Partial<BulkAsset> = {}): BulkAsset => ({ id, isVideo: true, ...extra });
@@ -394,5 +396,21 @@ describe('Order group in an album in Custom order (FL-1936)', () => {
     );
     expect(available(context)).not.toContain('move-earlier');
     expect(available(context)).not.toContain('move-later');
+  });
+});
+
+describe('bulkActionTitleKey', () => {
+  // FL-2144: the status card and activity name an operation by its derived key, so a missing key shows raw.
+  // The album order steps never reach the bulk runner, so they have no derived name.
+  const ids = bulkActions({ assets: [photo('a'), video('b')] })
+    .map(({ id }) => id)
+    .filter((id) => id !== 'move-earlier' && id !== 'move-later');
+
+  it.each(ids)('names %s in English', (id) => {
+    expect(en).toHaveProperty(bulkActionTitleKey(id));
+  });
+
+  it('names Edit title and credits as the menu does', () => {
+    expect(en[bulkActionTitleKey('change-credits') as keyof typeof en]).toBe(en.frameleaf_metadata_bulk);
   });
 });
