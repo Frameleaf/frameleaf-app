@@ -2,6 +2,7 @@
   import Status from '$lib/components/frameleaf/Status.svelte';
   import UserAvatar from '$lib/components/shared-components/UserAvatar.svelte';
   import { pendingInvitations } from '$lib/frameleaf/shared-space';
+  import { eventManager } from '$lib/managers/event-manager.svelte';
   import { handleError } from '$lib/utils/handle-error';
   import {
     acceptSharedSpaceInvitation,
@@ -73,6 +74,10 @@
         status = $t('frameleaf_spaces_invitation_declined', { values: { name: invitation.albumName } });
       }
       await onAnswered();
+      if (accept) {
+        // The sidebar lists the space at once, not after a reload (FL-2121).
+        eventManager.emit('AlbumShare');
+      }
     } catch (error) {
       handleError(error, $t('frameleaf_spaces_error_invitation'));
     } finally {

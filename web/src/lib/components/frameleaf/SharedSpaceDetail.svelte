@@ -39,6 +39,7 @@
     SPACE_PANELS,
     type SpacePanel,
   } from '$lib/frameleaf/shared-space';
+  import { addToAlbumTarget } from '$lib/frameleaf/add-to-album-target.svelte';
   import { defaultIconFor, othersOf, removalOutcome, type AlbumDetailsDraft } from '$lib/frameleaf/album-directory';
   import { Route } from '$lib/route';
   import {
@@ -419,11 +420,8 @@
     count: space.assetCount,
   });
 
-  /** "Select from library": the Library picks, its selection bar's "Add to album" adds (as on an album). */
-  const addFromLibrary = async () => {
-    await goto(Route.photos());
-    toastManager.primary($t('frameleaf_album_add_photos_hint'));
-  };
+  /** "Select from library": the Library picks, its selection bar adds straight to this space (as on an album). */
+  const addFromLibrary = () => addToAlbumTarget.pick({ id: space.id, name });
   const upload = async () => {
     try {
       await openFileUploadDialog({ albumId: space.id });

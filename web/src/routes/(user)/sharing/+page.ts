@@ -1,4 +1,6 @@
 import { getAlbumTree, getPartners, getSharedSpaceInvitations, PartnerDirection } from '@frameleaf/sdk';
+import { albumsSharedWith } from '$lib/frameleaf/album-directory';
+import { authManager } from '$lib/managers/auth-manager.svelte';
 import { authenticate } from '$lib/utils/auth';
 import { getFormatter } from '$lib/utils/i18n';
 import type { PageLoad } from './$types';
@@ -19,6 +21,7 @@ export const load = (async ({ url, depends }) => {
 
   return {
     spaces: tree.spaces,
+    sharedAlbums: albumsSharedWith(tree, authManager.user.id),
     partners,
     sharingWith,
     invitations,

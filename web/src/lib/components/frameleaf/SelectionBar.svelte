@@ -597,18 +597,22 @@
 
     <div class="actions" role="group" aria-label={$t('frameleaf_selection_actions')} bind:this={actionRow}>
       {#each primary as action (action.id)}
+        {@const addTo = action.id === 'add-to-album' ? context.addTo : undefined}
+        {@const label = addTo
+          ? $t('frameleaf_album_suggestions_add_to', { values: { album: addTo.name } })
+          : $t(action.labelKey)}
         <button
           type="button"
           class="action fl-control"
           class:is-danger={action.danger}
           class:icon-only={leading.length > 0}
           class:is-labelled={LABELLED.has(action.id)}
-          title={$t(action.labelKey)}
-          aria-label={$t(action.labelKey)}
-          onclick={() => perform(action.id)}
+          title={label}
+          aria-label={label}
+          onclick={() => (addTo ? onAction(action.id, { albumId: addTo.id }) : perform(action.id))}
         >
           <Icon icon={icon(action.icon)} size="1.125rem" />
-          <span>{$t(action.labelKey)}</span>
+          <span class:album-name={!!addTo}>{label}</span>
         </button>
       {/each}
       {#if leading.length > 0 && primary.length > 0}
@@ -995,6 +999,12 @@
   }
   .action.icon-only.is-labelled span {
     display: inline;
+  }
+  .action span.album-name {
+    max-width: 14rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   @media (min-width: 701px) {
     .pill.is-compact .action {

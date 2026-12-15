@@ -291,6 +291,7 @@
           onChange={(id) => (parentId = id)}
           allowTop
           topLabel={$t('frameleaf_albums_no_collection')}
+          boards={boards || undefined}
           name="album-create-parent"
           label={boards ? $t('frameleaf_boards_inside') : $t('frameleaf_albums_in_collection')}
         />

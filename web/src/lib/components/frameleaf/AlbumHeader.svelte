@@ -1026,13 +1026,13 @@
         type="button"
         class="action fl-control"
         aria-pressed={activityOpen}
-        aria-label={$t('frameleaf_album_activity_button', { values: { count: likeCount + commentCount } })}
+        aria-label={$t('frameleaf_album_activity_button', { values: { count: commentCount } })}
         onclick={() => onToggleActivity?.()}
       >
         <Icon icon={mdiCommentTextOutline} size="18" />
         <span>{$t('frameleaf_album_comments_title')}</span>
-        {#if likeCount + commentCount > 0}
-          <span class="count" aria-hidden="true">{likeCount + commentCount}</span>
+        {#if commentCount > 0}
+          <span class="count" aria-hidden="true">{commentCount}</span>
         {/if}
       </button>
     {/if}
@@ -1157,8 +1157,8 @@
         {#if onToggleActivity && !inRow('activity')}
           <MenuItem checked={activityOpen} onSelect={() => onToggleActivity?.()}>
             <Icon icon={mdiCommentTextOutline} size="18" />
-            {likeCount + commentCount > 0
-              ? $t('frameleaf_album_activity_menu', { values: { count: likeCount + commentCount } })
+            {commentCount > 0
+              ? $t('frameleaf_album_activity_menu', { values: { count: commentCount } })
               : $t('frameleaf_album_comments_title')}
           </MenuItem>
         {/if}
