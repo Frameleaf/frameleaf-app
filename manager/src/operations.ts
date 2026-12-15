@@ -441,10 +441,15 @@ export class Operations {
     return operation;
   }
   /** FL-1323: review moving thumbnails to a folder on another drive; the file count and size are measured. */
-  async reviewThumbnailMove(root: string, exact = false) {
+  async reviewThumbnailMove(root: string, exact = false, fresh = false) {
     if (this.store.locked()) throw new Refusal('operation_in_progress');
     this.checkMoveDestination(root);
-    const review = await this.mediaMove.review(root, 'thumbs', exact);
+    const review = await this.mediaMove.review(root, 'thumbs', exact, fresh);
+    // FL-2152: starting fresh copies nothing; the review says how many photos and videos get new thumbnails.
+    if (review.fresh) {
+      const summary = (await this.librarySummary().catch(() => null)) as { assets?: number } | null;
+      return { ...review, assets: summary?.assets ?? null, networkShare: onNetworkShare(root, await readFile('/proc/self/mountinfo', 'utf8').catch(() => '')) };
+    }
     // A folder that already holds the thumbnails was counted, not measured: its size stays as last walked.
     if (!review.same) this.thumbnailSizes.set(review.source!, { files: review.files, bytes: review.bytes, measuredAt: Date.now() });
     // FL-1784: worth knowing, never a refusal: thumbnails on a network share load slowly and go with the share.
@@ -461,8 +466,8 @@ export class Operations {
       throw new Refusal('operation_not_recoverable');
     await this.mediaMove.stop(operation);
   }
-  private applyMove(operation: Operation): Promise<void> {
-    return this.mediaMove.run(
+  private async applyMove(operation: Operation): Promise<void> {
+    await this.mediaMove.run(
       operation,
       (name, action) => this.step(operation, name, action),
       async () => {
@@ -474,6 +479,15 @@ export class Operations {
       },
       () => this.libraryStatus(),
     );
+    // FL-2152: a fresh start ends on an empty folder: every thumbnail, person thumbnails included, is made again
+    // through the same server job that putting thumbnails back with the photos uses.
+    // A move that went back to the old folder instead (recovery) never started on the new one, and queues nothing.
+    if (
+      operation.kind === 'move-thumbnails' &&
+      operation.receipts['move-writes-intent'] &&
+      this.store.get<{ fresh?: boolean }>(`media-move:${operation.input.reviewId}`)?.fresh
+    )
+      await this.step(operation, 'thumbs-queue', () => this.serverRequest('POST', 'library-move/manager/thumbnails'));
   }
   /** The stack's compose.json as it was before a thumbnail move, which an interrupted move returns to. */
   private async checkpointSettings(operation: Operation): Promise<string> {
@@ -4212,6 +4226,11 @@ export class Operations {
         (!!receipts['database-move-intent'] || !!this.store.get<UpdateReview>(`update:${input.reviewId}`)?.databaseMove),
       /** FL-1770: false for a failed Start, Stop or Restart, which no longer keeps other operations from starting. */
       holdsLock: this.store.holdsLock(operation),
+      /** FL-2152: the folder a thumbnail move went to, and whether it started fresh; a failed copy can start fresh there. */
+      ...(operation.kind === 'move-thumbnails' && (() => {
+        const review = this.store.get<{ root: string; exact?: boolean; fresh?: boolean; source?: string }>(`media-move:${input.reviewId}`);
+        return review && { thumbnailMove: { root: review.root, exact: !!review.exact, fresh: !!review.fresh, from: review.source } };
+      })()),
       canStop: isMoveOperation(operation.kind) && operation.state === 'running' && !receipts['move-writes-intent'],
       canCancel:
         ['failed', 'interrupted', 'awaiting-review'].includes(operation.state) &&

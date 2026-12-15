@@ -48,6 +48,11 @@
     'Frameleaf restarts, which takes about a minute. Nothing is copied: these are the thumbnails you already have, reached at this folder.',
     'If thumbnails are ever missing from this folder, Frameleaf makes them again from your photos.',
   ];
+  /** FL-2152: start fresh. Nothing is copied; Frameleaf makes every thumbnail again on the new, empty folder. */
+  const FRESH_NOTES = [
+    'Frameleaf restarts, which takes about a minute, then makes new thumbnails from your photos in the background. Until each one is made, its photo shows a placeholder. On a large library this can take many hours.',
+    'Your current thumbnails folder is kept as it is. You can delete it once the new thumbnails are made.',
+  ];
   const NETWORK_SHARE_NOTE = 'This is a network share. Thumbnails load more slowly from one, and Frameleaf can’t start while it is offline.';
   /** Which review and start each move uses on the Manager API. */
   const ROUTES: Record<MoveKind, { review: string; start: string }> = {
@@ -59,7 +64,7 @@
 </script>
 
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import FolderPicker from './FolderPicker.svelte';
   import DriveLine from './DriveLine.svelte';
   import DriveSuggestion from './DriveSuggestion.svelte';
@@ -89,6 +94,8 @@
     started,
     backupRoot = '',
     goTo = () => {},
+    freshRetry = null,
+    retried = () => {},
   } = $props<{
     api: (path: string, body?: unknown) => Promise<any>;
     /** Where Manager's own folders are, when folders are chosen by browsing (dashboard.folderSetup). */
@@ -104,13 +111,17 @@
     /** FL-1476: where backups go, and a way to the pages that change the other things kept on this server. */
     backupRoot?: string;
     goTo?: (page: string) => void;
+    /** FL-2152: a thumbnail move that failed or was cancelled: open its folder again, starting fresh. */
+    freshRetry?: { root: string; exact: boolean; from?: string } | null;
+    /** Called once a fresh retry is open, so leaving and coming back doesn't open it again. */
+    retried?: () => void;
   }>();
 
   let usage = $state<Usage | null>(null),
     loadError = $state(''),
     checking = $state(false),
     picking = $state<MoveKind | null>(null),
-    moving = $state<{ kind: MoveKind; path?: string; from?: string } | null>(null),
+    moving = $state<{ kind: MoveKind; path?: string; from?: string; exact?: boolean; fresh?: boolean } | null>(null),
     review = $state<any>(null),
     reviewError = $state(''),
     accepted = $state(false),
@@ -226,22 +237,24 @@
   }
   /** Which open() the dialog belongs to: a review answered after its dialog closed is never shown in another. */
   let opened = 0;
-  async function open(kind: MoveKind, path?: string, from?: string, exact = kind === 'thumbs' && browses(kind)) {
+  async function open(kind: MoveKind, path?: string, from?: string, exact = kind === 'thumbs' && browses(kind), fresh = false) {
     const request = ++opened;
     picking = null;
     rootDialog?.close();
-    moving = { kind, path, from };
+    if (review) keys.delete(review.id);
+    moving = { kind, path, from, exact, fresh };
     review = null;
     reviewError = '';
     accepted = false;
     await tick();
-    dialog?.showModal();
+    if (!dialog?.open) dialog?.showModal();
     try {
       const route = ROUTES[kind].review;
       const answer = await api(
         route,
         // FL-1784: a browsed thumbnails folder is used as it is; a saved root still gets a folder of Manager's own inside it.
-        kind === 'rebuild' ? {} : kind === 'database' ? { databaseRoot: path } : kind === 'thumbs' && exact ? { root: path, exact: true } : { root: path },
+        // FL-2152: starting fresh copies nothing, so the review measures nothing.
+        kind === 'rebuild' ? {} : kind === 'database' ? { databaseRoot: path } : kind === 'thumbs' ? { root: path, ...(exact && { exact: true }), ...(fresh && { fresh: true }) } : { root: path },
       );
       if (request === opened) review = answer;
     } catch (e) {
@@ -249,6 +262,18 @@
         reviewError = readable(e instanceof Error ? e.message : 'request_failed', (e as { detail?: string }).detail);
     }
   }
+  /** FL-2152: copy the thumbnails, or start fresh: the same folder is reviewed again the chosen way. */
+  function chooseFresh(fresh: boolean) {
+    if (moving?.kind === 'thumbs' && !starting && moving.fresh !== fresh) void open('thumbs', moving.path, moving.from, moving.exact, fresh);
+  }
+  $effect(() => {
+    const retry = freshRetry;
+    if (retry)
+      untrack(() => {
+        retried();
+        void open('thumbs', retry.root, retry.from, retry.exact, true);
+      });
+  });
   /** A start retried after a lost response sends the same key, so Manager returns the operation it started. */
   const keys = new Map<string, string>();
   function close() {
@@ -278,6 +303,7 @@
   }
   /** What the review measured, in the prototype's words. */
   const size = (kind: MoveKind, value: any) => {
+    if (kind === 'thumbs' && value.fresh) return value.assets == null ? 'Nothing to copy' : `Nothing to copy · ${value.assets.toLocaleString()} thumbnails to make again`;
     if (kind === 'thumbs') return value.same ? `${value.files.toLocaleString()} files already here · nothing to copy` : `${value.files.toLocaleString()} files · ${amount(value.bytes)} to copy`;
     if (kind === 'database') return `${amount(value.databaseBytes)} to copy`;
     if (kind === 'rebuild') return value.assets == null ? '' : `${value.assets.toLocaleString()} thumbnails to make again`;
@@ -285,6 +311,10 @@
   };
   const waitsForPause = (kind: MoveKind) => (kind === 'media' || kind === 'thumbs') && review && review.available === false;
 </script>
+
+{#snippet choice(checked: boolean, change: () => void, icon: string, title: string, body: string)}
+  <label class="st-choice" class:checked><input type="radio" name="sp-thumbs-move" {checked} disabled={starting} onchange={change}/><span class="st-choice-head"><span class="st-choice-icon"><Icon name={icon}/></span><strong>{title}</strong><span class="st-choice-mark" aria-hidden="true"><Icon name="mdi-check"/></span></span><span class="st-choice-body">{body}</span></label>
+{/snippet}
 
 {#snippet hint(path: string | null | undefined)}
   <DriveLine {path} {drives} low={low(path)} unmeasurable={unmeasurable(path)} />
@@ -404,13 +434,19 @@
       {@const drive = driveHint(moving.path, drives)}
       <dl class="sp-facts">{#if moving.from}<div><dt>Now</dt><dd>{moving.from}</dd></div>{/if}<div><dt>{moving.kind === 'thumbs' ? 'New folder' : 'Chosen folder'}</dt><dd>{moving.path}</dd></div>{#if drive}<div><dt>Drive</dt><dd>{drive.text}</dd></div>{/if}</dl>
     {/if}
+    {#if moving.kind === 'thumbs' && !review?.same}
+      <div class="st-choices sp-move-choices" role="radiogroup" aria-label="How to move thumbnails">
+        {@render choice(!moving.fresh, () => chooseFresh(false), 'mdi-copy', 'Copy thumbnails', 'Every thumbnail is ready as soon as Frameleaf starts.')}
+        {@render choice(!!moving.fresh, () => chooseFresh(true), 'refresh', 'Start fresh', 'Nothing is copied. Frameleaf makes new thumbnails from your photos.')}
+      </div>
+    {/if}
     {#if review}
       {@const measured = size(moving.kind, review)}
       {#if measured}<strong class="sp-move-size">{measured}</strong>{/if}
     {:else if !reviewError}
       <strong class="sp-move-size checking">Checking the folder…</strong>
     {/if}
-    <div class="sp-move-notes">{#each moving.kind === 'thumbs' && review?.same ? SAME_FOLDER_NOTES : move.notes as note (note)}<p>{note}</p>{/each}</div>
+    <div class="sp-move-notes">{#each moving.kind === 'thumbs' && moving.fresh ? FRESH_NOTES : moving.kind === 'thumbs' && review?.same ? SAME_FOLDER_NOTES : move.notes as note (note)}<p>{note}</p>{/each}</div>
     {#if moving.path && (moving.kind === 'media' || moving.kind === 'database')}
       <p class="sp-move-problem" role="note"><Icon name="info-outline" /><span>{OWN_FOLDER_NOTE}</span></p>
     {/if}
@@ -429,12 +465,14 @@
     {/if}
     <footer>
       <button type="button" class="button quiet" disabled={starting} onclick={close}>Cancel</button>
-      <button type="button" class="button primary" disabled={disabled || starting || !review || (!!move.accept && !accepted) || waitsForPause(moving.kind)} onclick={confirm}>{move.confirm}</button>
+      <button type="button" class="button primary" disabled={disabled || starting || !review || (!!move.accept && !accepted) || waitsForPause(moving.kind)} onclick={confirm}>{moving.kind === 'thumbs' && moving.fresh ? 'Start fresh' : move.confirm}</button>
     </footer>
   </dialog>
 {/if}
 
 <style>
+  /* FL-2152: copy or start fresh, in the thumbnails move review (frameleaf-prototype .mgs-move-choices). */
+  .sp-move-choices { margin: 4px 0 14px; }
   .sp-drives, .sp-also { display: grid; max-width: 820px; margin: 0 0 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); font-size: 14px; line-height: 1.5; }
   .sp-also { margin: 16px 0 0; }
   .sp-drives h2, .sp-also h2 { padding: 18px 20px 6px; font-size: 16px; }

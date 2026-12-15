@@ -56,6 +56,11 @@ type Review = {
   same?: boolean;
   /** FL-1784: with `same`, thumbnails the current path shows that `root` does not (they are on another drive). */
   missingFiles?: number;
+  /**
+   * FL-2152: start fresh. Nothing is copied: Frameleaf starts on a new, empty folder and every thumbnail is made again
+   * from the photos (the caller queues that once Frameleaf is up). Thumbnails only; the old folder is kept as it is.
+   */
+  fresh?: boolean;
 };
 /**
  * FL-1784: whether `chosen` and `current` are one folder reached two ways (an Unraid share and the pool behind it, a
@@ -334,9 +339,14 @@ export class LibraryMove {
       throw new Refusal('invalid_media_copy_receipt');
     return values;
   }
-  async review(root: string, kind: MoveKind = 'media', exact = false): Promise<Review> {
+  async review(root: string, kind: MoveKind = 'media', exact = false, fresh = false): Promise<Review> {
     const current = this.current();
     exact &&= kind === 'thumbs';
+    // FL-2152: originals can't be made again, so only thumbnails start fresh.
+    fresh &&= kind === 'thumbs';
+    // A picked folder that isn't empty (often the copy a failed move kept) is left as it is: starting fresh makes a
+    // folder of Manager's own inside it, as for a saved root, so new thumbnails are never mixed with other files.
+    if (fresh && exact && (await readdir(root).catch(() => [])).length) exact = false;
     this.paths(current, root, { kind, exact });
     await assertMountSources(current.mounts);
     // Thumbnails are copied from wherever they are now; a library that has none yet has nothing to move.
@@ -348,7 +358,7 @@ export class LibraryMove {
     if (exact && root === source) throw new Refusal('thumbnails_already_in_folder', 409, root);
     await this.physicalPaths(current, root, source, { kind, exact });
     await this.fencing.warnMediaWriters([...current.mounts, destinationMount(root)], current);
-    const same = exact && (await LibraryMove.same(root, source));
+    const same = exact && !fresh && (await LibraryMove.same(root, source));
     // A folder with other files in it is never mixed with thumbnails: the copy is checked against an empty one.
     if (exact && !same && (await readdir(root)).length) throw new Refusal('thumbnail_folder_not_empty', 409, root);
     const review: Review = {
@@ -364,8 +374,11 @@ export class LibraryMove {
       files: 0,
       bytes: 0,
       ...(exact && { exact }),
+      ...(fresh && { fresh }),
     };
-    if (same) {
+    if (fresh) {
+      // Nothing to measure or copy: only room for the folder itself is checked, as the validate above did.
+    } else if (same) {
       // Nothing to copy. What the current path shows and this one doesn't is on another drive, and is made again.
       const [here, now] = [await folderSize(root), await folderSize(source)];
       Object.assign(review, { same, files: here?.files ?? 0, missingFiles: Math.max(0, (now?.files ?? 0) - (here?.files ?? 0)) });
@@ -531,6 +544,8 @@ export class LibraryMove {
       ? review.root
       : join(review.root, `frameleaf-${current.id}-${kind === 'thumbs' ? 'thumbnails' : 'media'}-${operation.id}`);
     const same = !!review.same;
+    // Neither the same folder nor a fresh start copies anything: only the mapping changes.
+    const copies = !same && !review.fresh;
     await step('move-stop-writers', async () => {
       if (digest(this.current()) !== digest(current)) throw new Refusal('installation_changed');
       await this.storage.validate(review.root, review.bytes, undefined, !!review.exact);
@@ -563,8 +578,8 @@ export class LibraryMove {
       await this.fencing.warnMediaWriters([...current.mounts, destinationMount(review.root)], current);
     }
     // The folder already holds these thumbnails: nothing is frozen, copied or compared, only the mapping changes.
-    const frozen = same ? { bytes: 0 } : await step('move-freeze', () => this.helper('freeze', review, review.root));
-    if (!same) await step('move-copy', async () => {
+    const frozen = !copies ? { bytes: 0 } : await step('move-freeze', () => this.helper('freeze', review, review.root));
+    if (copies) await step('move-copy', async () => {
       await this.storage.validate(review.root, frozen.bytes, undefined, !!review.exact);
       if (await this.cancelled(operation)) throw new Refusal('media_move_cancelled');
       const owned = operation.receipts['move-destination'] as { path: string; identity: string } | undefined;
@@ -587,7 +602,7 @@ export class LibraryMove {
       this.store.save(operation);
       return this.helper('copy', review, destination);
     });
-    if (!same) await step('move-verify', () => this.helper('verify', review, destination));
+    if (copies) await step('move-verify', () => this.helper('verify', review, destination));
     // A library move changes only the library mount; a thumbnail mount (and its drive) is kept as it is. A
     // thumbnail move changes only the thumbnail mount, so the photos folder is never touched.
     const next = {
@@ -599,7 +614,20 @@ export class LibraryMove {
     };
     await step('move-switch', async () => {
       if (await this.cancelled(operation)) throw new Refusal('media_move_cancelled');
-      if (!same) await this.helper('verify', review, destination);
+      if (copies) await this.helper('verify', review, destination);
+      if (review.fresh) {
+        // The new, empty folder. A picked folder was empty at review and only this move may have put anything in it;
+        // Manager's own folder is named for this operation, so one already there is this step's, made before a restart.
+        if (review.exact) {
+          if (!operation.receipts['move-destination'] && (await readdir(destination)).length) throw new Refusal('thumbnail_folder_not_empty', 409, destination);
+        } else
+          await mkdir(destination, { mode: 0o755 }).catch((error: NodeJS.ErrnoException) => {
+            if (error.code !== 'EEXIST') throw error;
+          });
+        if ((await realpath(destination)) !== destination) throw new Refusal('media_mount_changed');
+        operation.receipts['move-destination'] = { path: destination, identity: await this.identity(destination) };
+        this.store.save(operation);
+      }
       if (
         (await this.identity(source)) !== review.sourceIdentity ||
         (await this.identity(review.root)) !== review.rootIdentity
@@ -683,7 +711,7 @@ export class LibraryMove {
     )
       throw new Refusal('media_mapping_changed');
     if (server.State.Health?.Status !== 'healthy') throw new Refusal('media_move_health_unverified');
-    if (review.same) {
+    if (review.same || review.fresh) {
       // Nothing was copied, so there is no manifest to read back: the mapping and the library's own check stand.
       const library = (await status()) as { verificationPassed?: boolean; phase?: string };
       if (!library.verificationPassed || library.phase === 'needs-attention') throw new Refusal('media_move_library_needs_attention');

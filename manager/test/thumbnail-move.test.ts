@@ -653,3 +653,88 @@ test('FL-1784: a folder that already holds the thumbnails is switched to with no
     LibraryMove.same = real;
   });
 });
+
+test('FL-2152: starting fresh points Frameleaf at an empty folder, copies nothing and keeps the old folder', async () => {
+  await fixture(async ({ move, store, photos, thumbs, root, server, step, checkpoint, compose }) => {
+    const picked = join(root, 'new thumbnails');
+    await mkdir(picked);
+    const review = await move.review(picked, 'thumbs', true, true);
+    // Nothing is measured: the copy helper never ran, and the folder picked is used as it is.
+    assert.deepEqual({ fresh: review.fresh, exact: review.exact, same: review.same, files: review.files, bytes: review.bytes }, { fresh: true, exact: true, same: undefined, files: 0, bytes: 0 });
+    const { operation } = move.start(review.id, 'request', 'thumbs');
+    await move.run(operation, step(operation), checkpoint(operation.id), status);
+
+    assert.deepEqual(store.get<Installation>('installation')!.mounts, [
+      { type: 'bind', source: photos, target: '/data', readOnly: false },
+      { type: 'bind', source: picked, target: THUMBNAIL_TARGET, readOnly: false },
+    ]);
+    assert.deepEqual((await compose()).services['frameleaf-server'].volumes.slice(0, 2).map((v: any) => [v.source, v.target]), [[photos, '/data'], [picked, THUMBNAIL_TARGET]]);
+    // The new folder holds only the server's marker: thumbnails and landmark icons are made there again.
+    assert.deepEqual(await readdir(picked), ['.frameleaf']);
+    assert.ok(!operation.completed.some((name) => ['move-freeze', 'move-copy', 'move-verify'].includes(name)));
+    assert.deepEqual(operation.completed.filter((name) => ['move-stop-writers', 'move-switch', 'move-start'].includes(name)), ['move-stop-writers', 'move-switch', 'move-start']);
+    // The old folder is kept exactly as it was, and recorded as kept so it can be deleted later.
+    assert.equal(await readFile(join(thumbs, 'user', 'ab', 'one-thumbnail.webp'), 'utf8'), 'thumbnail one');
+    assert.equal(await readlink(join(thumbs, '.landmark-icons', 'current')), 'v1');
+    assert.deepEqual(store.get(`retained-thumbnails:${operation.id}`), { source: thumbs, destination: picked, installation: review.current });
+    assert.equal(await readFile(join(photos, 'photo.jpg'), 'utf8'), 'original photo');
+    assert.deepEqual(server.calls, ['pause', 'resume']);
+  });
+});
+
+test('FL-2152: after a failed copy, starting fresh in that folder leaves the copy alone and uses a folder of its own', async () => {
+  await fixture(async ({ move, store, photos, thumbs, root, step, checkpoint }) => {
+    const picked = join(root, 'picked');
+    await mkdir(join(picked, 'user'), { recursive: true });
+    await writeFile(join(picked, 'user', 'partial.webp'), 'what the failed copy left');
+    // Without starting fresh, a folder that isn't empty is still refused.
+    await assert.rejects(move.review(picked, 'thumbs', true), /thumbnail_folder_not_empty/);
+    const review = await move.review(picked, 'thumbs', true, true);
+    assert.equal(review.fresh, true);
+    assert.equal(review.exact, undefined);
+    const { operation } = move.start(review.id, 'request', 'thumbs');
+    await move.run(operation, step(operation), checkpoint(operation.id), status);
+    const destination = destinationOf(picked, operation.id);
+    assert.deepEqual(store.get<Installation>('installation')!.mounts.map((m) => m.source), [photos, destination]);
+    assert.deepEqual(await readdir(destination), ['.frameleaf']);
+    assert.equal(await readFile(join(picked, 'user', 'partial.webp'), 'utf8'), 'what the failed copy left');
+    assert.deepEqual(store.get(`retained-thumbnails:${operation.id}`), { source: thumbs, destination, installation: review.current });
+  });
+});
+
+test('FL-2152: the photos are never started fresh', async () => {
+  await fixture(async ({ move, root }) => {
+    const review = await move.review(root, 'media', false, true);
+    assert.equal(review.fresh, undefined);
+    assert.ok(review.files > 0, 'a library move still measures what it copies');
+  });
+});
+
+test('FL-2152: a fresh thumbnail move queues every thumbnail once Frameleaf is up on the new folder', async () => {
+  await homeFixture(async ({ operations, store, calls }) => {
+    const ran: string[] = [];
+    let started = true;
+    (operations as any).mediaMove = {
+      review: async (root: string, kind: string, exact: boolean, fresh: boolean) => ({ id: 'r', root, kind, exact, fresh, same: false, files: 0, bytes: 0, source: '/old' }),
+      run: async (operation: any) => {
+        ran.push(operation.id);
+        if (started) operation.receipts['move-writes-intent'] = true;
+      },
+    };
+    const answer = await operations.reviewThumbnailMove('/fast/new', true, true);
+    assert.equal((answer as any).assets, 412880, 'the review says how many get new thumbnails');
+
+    for (const [fresh, writes, queued] of [[true, true, true], [false, true, false], [true, false, false]] as const) {
+      calls.length = 0;
+      started = writes;
+      const reviewId = crypto.randomUUID();
+      store.set(`media-move:${reviewId}`, { fresh });
+      const { operation } = store.start('move-thumbnails', crypto.randomUUID(), { reviewId });
+      await (operations as any).applyMove(operation);
+      assert.deepEqual(calls, queued ? ['POST library-move/manager/thumbnails'] : [], `fresh ${fresh}, started ${writes}`);
+      assert.equal(operation.completed.includes('thumbs-queue'), queued);
+      operation.state = 'complete';
+      store.save(operation);
+    }
+  });
+});

@@ -238,6 +238,8 @@ function unraidStorage(state, path, body) {
     return listing(`${body.path}/${body.name}`);
   }
   if (path === 'review-thumbnail-move') {
+    // FL-2152: starting fresh copies nothing; the review counts the photos that get new thumbnails.
+    if (body.fresh) return { id: 'f'.repeat(8) + '-0000-4000-8000-' + 'f'.repeat(12), kind: 'thumbs', available: true, fresh: true, files: 0, bytes: 0, assets: 412880, networkShare: false };
     const same = /^\/mnt\/(cache|user)\/photo\/thumbs$/.test(body.root);
     const onCache = body.root.startsWith('/mnt/cache/');
     return { id: 'd'.repeat(8) + '-0000-4000-8000-' + 'd'.repeat(12), kind: 'thumbs', available: true, same, files: state === 'spread' && same && onCache ? 411676 : 412880, bytes: same ? 0 : 186 * GB, missingFiles: state === 'spread' && same && onCache ? 1204 : 0, networkShare: body.root.startsWith('/mnt/remotes/') };

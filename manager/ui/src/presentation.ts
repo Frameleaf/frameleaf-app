@@ -13,7 +13,20 @@ export type JournalOperation = {
   commonImport?: { requiresBootstrap: boolean };
   /** Set by Manager on imports from another photo app. */
   photoApp?: { kind: string; name: string };
+  /** FL-2152: where a thumbnail move went, and whether it started fresh (nothing copied, every thumbnail made again). */
+  thumbnailMove?: { root: string; exact: boolean; fresh: boolean; from?: string };
+  canCancel?: boolean;
 };
+/**
+ * FL-2152: a thumbnail copy that failed or was stopped before Frameleaf started on the new folder can start fresh
+ * there instead: Cancel safely first (when not yet done), then the same folder is reviewed again, copying nothing.
+ */
+export const freshRetryable = (operation: JournalOperation) =>
+  operation.kind === 'move-thumbnails' &&
+  !!operation.thumbnailMove &&
+  !operation.thumbnailMove.fresh &&
+  ((['failed', 'interrupted'].includes(operation.state) && !!operation.canCancel) ||
+    (operation.state === 'complete' && operation.error === 'media_move_cancelled_original_retained'));
 export const operationNames: Record<string, string> = {
   'move-library': 'Moving your library',
   'move-database': 'Moving your database',
@@ -133,6 +146,8 @@ const plans: Record<string, string[]> = {
   // FL-1323: the steps the Storage page's review lists (frameleaf-prototype MOVES.thumbs and MOVES.rebuild).
   'move-thumbnails': ['move-stop-writers', 'move-copy', 'move-verify', 'move-switch', 'move-start'],
   'thumbnails-home': ['thumbs-home-switch', 'start', 'thumbs-queue'],
+  // FL-2152: starting fresh copies and checks nothing, and queues every thumbnail once Frameleaf is up.
+  'move-thumbnails-fresh': ['move-stop-writers', 'move-switch', 'move-start', 'thumbs-queue'],
   restore: [
     'download-images',
     'stop-previous-installation',
@@ -161,6 +176,7 @@ const kindSteps: Record<string, { labels: Record<string, string>; within?: Recor
       'move-verify': 'Check every file',
       'move-switch': 'Switch to the new folder',
       'move-start': 'Start Frameleaf',
+      'thumbs-queue': 'Queue new thumbnails',
     },
     within: { 'move-checkpoint': 'move-stop-writers', 'move-fence-stack': 'move-stop-writers', 'move-freeze': 'move-copy' },
   },
@@ -411,7 +427,8 @@ export function operationProgress(operation: JournalOperation, backupSkipped = f
   const own = kindSteps[operation.kind];
   if (own?.within) operation = grouped(operation, own.within);
   const capture = operation.step === 'capture-common-source' || operation.completed.includes('capture-common-source');
-  const planned = operation.commonImport ? plans['common-import'] : capture ? [] : plans[operation.kind] ?? [];
+  const kind = operation.kind === 'move-thumbnails' && operation.thumbnailMove?.fresh ? 'move-thumbnails-fresh' : operation.kind;
+  const planned = operation.commonImport ? plans['common-import'] : capture ? [] : plans[kind] ?? [];
   const ids = [
     ...new Set([...(capture ? ['capture-common-source'] : []), ...planned, ...operation.completed, ...(operation.step ? [operation.step] : [])]),
   ].filter(

@@ -120,6 +120,20 @@ library move: until Frameleaf starts on the new folder, an interrupted move goes
 back to the original folder. The original thumbnails are kept, and
 `retained-thumbnails:<op>` records them.
 
+**Starting fresh** (FL-2152) is the other way to move thumbnails, offered
+beside the copy in the review and again when a copy fails or is cancelled
+(**Start fresh instead…** cancels safely, then reviews the same folder). The
+review takes `{ root, exact, fresh: true }`: nothing is measured, frozen,
+copied or verified. The move pauses the server, switches only the thumbnail
+mount to the new, empty folder, seeds the marker, starts Frameleaf, and then
+asks the server to make every thumbnail again, person thumbnails included
+(`thumbs-queue`, the same `POST /api/server/library-move/manager/thumbnails`
+that `thumbnails-home` uses). The server downloads the landmark icons
+(`.landmark-icons`) into the new folder on its next start. A picked folder that
+isn't empty (often the copy a failed move kept) is left as it is: Manager makes
+a folder of its own inside it. The old folder is kept as it was and recorded in
+`retained-thumbnails:<op>`. The photos folder is never started fresh.
+
 **A missing thumbnail drive** is reported by `GET /manager-api/storage-usage`
 (`thumbnails.missing`). Plug the drive back in and check again, or put the
 thumbnails back with the photos: `POST /manager-api/review-thumbnails-home`,
