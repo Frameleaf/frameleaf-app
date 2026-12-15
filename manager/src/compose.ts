@@ -225,6 +225,20 @@ export async function renderedAcceleration(directory: string): Promise<Accelerat
   return 'cpu';
 }
 
+/**
+ * #1954: whether Start should render the stack again for the host's graphics. A failed `docker info` is not taken
+ * as "no NVIDIA runtime": that would swap a working CUDA stack for another image.
+ */
+export async function accelerationChanged(
+  directory: string,
+  sys = '/sys',
+  runtimes = () => command('docker', ['info', '--format', '{{json .Runtimes}}'], { timeout: 10_000 }),
+): Promise<boolean> {
+  let failed = false;
+  const detected = await detectAcceleration(sys, () => runtimes().catch((error) => { failed = true; throw error; }));
+  return !failed && (await renderedAcceleration(directory)) !== detected;
+}
+
 /** FL-984: an Intel NPU (Core Ultra) the kernel exposes as an accel device, for the OpenVINO image. */
 export async function detectNpu(sys = '/sys'): Promise<boolean> {
   const nodes = await readdir(join(sys, 'class/accel')).catch(() => []);

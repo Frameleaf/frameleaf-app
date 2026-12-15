@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { configureUnraidCompose, detectAcceleration, detectNpu, detectTranscoding, mlVariant, releaseImages, renderCompose, renderedAcceleration } from '../src/compose.js';
+import { accelerationChanged, configureUnraidCompose, detectAcceleration, detectNpu, detectTranscoding, mlVariant, releaseImages, renderCompose, renderedAcceleration } from '../src/compose.js';
 import { checkHost, detectPlatform } from '../src/server-check.js';
 import type { Installation } from '../src/contracts.js';
 import type { VerifiedRelease } from '../src/releases.js';
@@ -314,6 +314,26 @@ test('a stack saved before the acceleration label is read from its passthrough (
     assert.equal(await renderedAcceleration(stack), 'cpu');
   } finally {
     await rm(stack, { recursive: true, force: true });
+  }
+});
+
+test('Start renders the stack again only for a real change of graphics (#1954)', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'manager-accel-changed-'));
+  const nv = join(folder, 'sys'), stack = join(folder, 'stack');
+  await mkdir(join(nv, 'bus/pci/drivers/nvidia/0000:01:00.0'), { recursive: true });
+  await mkdir(stack);
+  await writeFile(join(stack, 'compose.json'), JSON.stringify({ services: { 'frameleaf-machine-learning': { labels: { 'app.frameleaf.ml-acceleration': 'cuda' } } } }));
+  const nvidia = async () => JSON.stringify({ nvidia: {} });
+  try {
+    assert.equal(await accelerationChanged(stack, nv, nvidia), false);
+    // A failed docker info is not "no NVIDIA runtime".
+    assert.equal(await accelerationChanged(stack, nv, async () => Promise.reject(new Error('timeout'))), false);
+    assert.equal(await accelerationChanged(stack, nv, async () => '{}'), true);
+    process.env.MANAGER_ML_ACCELERATION = 'openvino';
+    assert.equal(await accelerationChanged(stack, nv, nvidia), true);
+  } finally {
+    delete process.env.MANAGER_ML_ACCELERATION;
+    await rm(folder, { recursive: true, force: true });
   }
 });
 
