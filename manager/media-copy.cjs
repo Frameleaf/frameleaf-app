@@ -2,7 +2,7 @@
 const fs = require('node:fs/promises');
 const { constants } = require('node:fs');
 const { join, dirname } = require('node:path');
-const { createHash } = require('node:crypto');
+const { createHash, randomBytes } = require('node:crypto');
 const { spawn, execFileSync } = require('node:child_process');
 
 function extendedMetadata(path) {
@@ -126,15 +126,23 @@ const withoutMode = (line) => {
 };
 /** The marker, beside the manifest, that the destination's filesystem sets its own permission modes. */
 const modesNotKept = (manifest) => join(dirname(manifest), 'modes-not-kept');
-const PROBE = '.frameleaf-mode-probe';
+const PROBE = /^\.frameleaf-mode-probe-[0-9a-f]{16}$/;
 /**
  * FL-2151: UGOS (Btrfs with ugacl) and similar ACL filesystems set their own permission modes whatever chmod asks for,
  * so cp's preserved modes read back differently while bytes, owners, times and ACLs match. Whether this destination
  * keeps a mode is tested on a scratch file, never on the copy.
  */
-async function keepsModes(destination) {
-  const probe = join(destination, PROBE);
-  await fs.rm(probe, { force: true });
+async function keepsModes(destination, manifest) {
+  // A probe left by an interrupted run is removed; a copied entry of the same shape is in the manifest and kept.
+  const listed = new Set();
+  for await (const line of manifestLines(manifest)) {
+    const { path } = JSON.parse(line);
+    if (PROBE.test(path)) listed.add(path);
+  }
+  for (const name of await fs.readdir(destination))
+    if (PROBE.test(name) && !listed.has(name)) await fs.unlink(join(destination, name));
+  // A new random name, created exclusively, so the probe never lands on a copied entry.
+  const probe = join(destination, `.frameleaf-mode-probe-${randomBytes(8).toString('hex')}`);
   await fs.writeFile(probe, '', { flag: 'wx', mode: 0o600 });
   try {
     for (const mode of [0o640, 0o000, 0o755]) {
@@ -201,7 +209,7 @@ async function copy(source, destination, manifest, cancel) {
   await compare(source, manifest, 'media_source_changed');
   // Refuse links/special files before cp sees a partially copied destination.
   await inventory(destination);
-  if (await keepsModes(destination)) await fs.rm(modesNotKept(manifest), { force: true });
+  if (await keepsModes(destination, manifest)) await fs.rm(modesNotKept(manifest), { force: true });
   else await fs.writeFile(modesNotKept(manifest), '');
   const args = process.platform === 'linux' ? ['-a', '--preserve=all', '--'] : ['-a', '--'];
   const child = spawn('cp', [...args, source + '/.', destination], { stdio: 'ignore', shell: false });

@@ -110,6 +110,20 @@ test('a destination that ignores chmod (UGOS ugacl) is found by the probe, which
     await assert.rejects(stat(join(manifest, '..', 'modes-not-kept')), { code: 'ENOENT' });
   });
 });
+test("the probe never touches a copied entry of its name, and a retry clears a probe left behind (FL-2151)", async () => {
+  await fixture(async (source, destination, manifest, cancel) => {
+    await mkdir(join(source, '.frameleaf-mode-probe'));
+    await writeFile(join(source, '.frameleaf-mode-probe', 'photo.jpg'), 'original');
+    await writeFile(join(source, '.frameleaf-mode-probe-00112233aabbccdd'), 'copied');
+    await freeze(source, manifest);
+    await copy(source, destination, manifest, cancel);
+    // An interrupted probe's file is left behind; the retry removes it and keeps the copied entries.
+    await writeFile(join(destination, '.frameleaf-mode-probe-ffeeddccbbaa9988'), '');
+    await copy(source, destination, manifest, cancel);
+    await verify(source, destination, manifest);
+    assert.deepEqual((await readdir(destination)).sort(), ['.frameleaf-mode-probe', '.frameleaf-mode-probe-00112233aabbccdd']);
+  });
+});
 test('without the mode, every other field is still compared exactly (FL-2151)', async () => {
   // On UGOS the modes differ while getfacl matches; on Linux getfacl shows the mode, so the manifest stands in.
   await fixture(async (source, _destination, manifest) => {
