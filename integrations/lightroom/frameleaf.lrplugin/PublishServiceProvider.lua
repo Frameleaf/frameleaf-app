@@ -151,15 +151,24 @@ function provider.getCollectionBehaviorInfo()
   }
 end
 
+-- Album IDs are UUIDs, so this value can't clash with one.
+local FOLDERS = 'folders'
+
 function provider.viewForCollectionSettings(f, publishSettings, info)
   local settings = info.collectionSettings
   if settings.albumId == nil then settings.albumId = '' end
-  settings.albumItems = { { title = LOC '$$$/Frameleaf/Album/CreateNew=Create a new album', value = '' } }
+  local function baseItems()
+    return {
+      { title = LOC '$$$/Frameleaf/Album/CreateNew=Create a new album', value = '' },
+      { title = LOC '$$$/Frameleaf/Album/Folders=Albums named after folders', value = FOLDERS },
+    }
+  end
+  settings.albumItems = baseItems()
   LrTasks.startAsyncTask(function()
     local library = Util.normalizeLibraryUrl(publishSettings.libraryUrl)
     local ok, albums = LrTasks.pcall(function() return Connect.writableAlbums(Connect.session(library)) end)
     if not ok then return end
-    local items = { { title = LOC '$$$/Frameleaf/Album/CreateNew=Create a new album', value = '' } }
+    local items = baseItems()
     for _, album in ipairs(albums) do items[#items + 1] = { title = album.name, value = album.id } end
     settings.albumItems = items
   end)
@@ -170,13 +179,12 @@ function provider.viewForCollectionSettings(f, publishSettings, info)
   }
 end
 
-local function albumFor(conn, exportContext)
-  local collection = exportContext.publishedCollection
-  local info = exportContext.publishedCollectionInfo
-  local chosen = (collection:getCollectionInfoSummary().collectionSettings or {}).albumId
-  if chosen and chosen ~= '' then return chosen end
-  if info.remoteId then return info.remoteId end
-  local ok, album = LrTasks.pcall(Connect.createAlbum, conn, info.name, collection.localIdentifier)
+local function chosenAlbum(exportContext)
+  return (exportContext.publishedCollection:getCollectionInfoSummary().collectionSettings or {}).albumId
+end
+
+local function createAlbum(conn, name, collection, folder)
+  local ok, album = LrTasks.pcall(Connect.createAlbum, conn, name, collection.localIdentifier, folder)
   if not ok then
     if Connect.kindOf(album) == 'forbidden' then
       Connect.fail(LOC '$$$/Frameleaf/Error/NoAlbum=This connection can’t create albums. Choose an album in the collection’s settings, or disconnect and connect again allowing new albums.')
@@ -184,6 +192,28 @@ local function albumFor(conn, exportContext)
     error(album, 0)
   end
   return album.id
+end
+
+local function albumFor(conn, exportContext)
+  local info = exportContext.publishedCollectionInfo
+  local chosen = chosenAlbum(exportContext)
+  if chosen and chosen ~= '' then return chosen end
+  if info.remoteId then return info.remoteId end
+  return createAlbum(conn, info.name, exportContext.publishedCollection)
+end
+
+-- Folder albums: an allowed album with the folder's exact name, else one created for it.
+local function folderAlbums(conn, exportContext)
+  local byName = {}
+  for _, album in ipairs(Connect.writableAlbums(conn)) do
+    if byName[album.name] == nil then byName[album.name] = album.id end
+  end
+  return function(photo)
+    local folder = photo:getFormattedMetadata('folderName')
+    if folder == nil or folder == '' then folder = exportContext.publishedCollectionInfo.name end
+    if not byName[folder] then byName[folder] = createAlbum(conn, folder, exportContext.publishedCollection, folder) end
+    return byName[folder]
+  end
 end
 
 ---------------------------------------------------------------------------
@@ -200,9 +230,15 @@ function provider.processRenderedPhotos(functionContext, exportContext)
   local ok, err = LrTasks.pcall(function()
     local conn = Connect.session(library)
     local caps = Connect.capabilities(conn)
-    local albumId = albumFor(conn, exportContext)
-    session:recordRemoteCollectionId(albumId)
-    session:recordRemoteCollectionUrl(library .. '/albums/' .. albumId)
+    local albumOf
+    if chosenAlbum(exportContext) == FOLDERS then
+      albumOf = folderAlbums(conn, exportContext)
+    else
+      local albumId = albumFor(conn, exportContext)
+      session:recordRemoteCollectionId(albumId)
+      session:recordRemoteCollectionUrl(library .. '/albums/' .. albumId)
+      albumOf = function() return albumId end
+    end
 
     local tagFailures = 0
     for i, rendition in session:renditions { stopIfCanceled = true } do
@@ -215,7 +251,7 @@ function provider.processRenderedPhotos(functionContext, exportContext)
         local captured = photo:getRawMetadata('dateTimeOriginal')
         local uploaded, result = LrTasks.pcall(Connect.upload, conn, {
           path = path,
-          albumId = albumId,
+          albumId = albumOf(photo),
           limits = caps and caps.limits,
           localIdentifier = photo.localIdentifier,
           capturedAt = captured and Util.isoFromCocoa(captured) or nil,

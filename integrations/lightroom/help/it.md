@@ -3,7 +3,7 @@
 1. Scarica lo ZIP del plugin Frameleaf, decomprimilo e, in Lightroom Classic, scegli **File → Gestione plug-in → Aggiungi**. Seleziona `frameleaf.lrplugin`.
 2. Nel pannello **Servizi di pubblicazione**, fai clic su **Imposta** accanto a Frameleaf. Inserisci l’indirizzo della tua libreria, per esempio `https://photos.example.com` o `http://192.168.1.20:2283`. Lascia vuoto **ID app**, a meno che il tuo amministratore non abbia registrato Lightroom per te.
 3. Fai clic su **Connetti…**. Il browser apre Frameleaf. Accedi, scegli gli album a cui Lightroom può aggiungere foto e consenti la creazione di nuovi album se vuoi che ogni raccolta abbia il suo album. Quando il browser torna a Lightroom, la finestra mostra **Connesso**.
-4. Crea una raccolta pubblicata. Nelle sue impostazioni, scegli un album Frameleaf esistente oppure lascia **Crea un nuovo album**. Trascina le foto e fai clic su **Pubblica**.
+4. Crea una raccolta pubblicata. Nelle sue impostazioni, scegli un album Frameleaf esistente oppure lascia **Crea un nuovo album**. Trascina le foto e fai clic su **Pubblica**. Scegli **Album con il nome delle cartelle** per mettere ogni foto in un album con il nome della sua cartella di Lightroom: si usa un album consentito con quel nome, altrimenti ne viene creato uno. Le raccolte avanzate funzionano allo stesso modo. Una foto che non corrisponde più a una raccolta avanzata resta in Frameleaf.
 
 Lightroom invia JPEG sRGB con titolo, didascalia, parole chiave e diritto d’autore. La posizione viene rimossa a meno che tu non selezioni **Includi la posizione**, e i tag delle persone non vengono mai inviati. Seleziona **Aggiungi le parole chiave di Lightroom come tag di Frameleaf** prima di connetterti per taggare le foto anche in Frameleaf.
 

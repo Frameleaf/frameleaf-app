@@ -1,4 +1,5 @@
 "$$$/Frameleaf/Album/CreateNew=Opret et nyt album"
+"$$$/Frameleaf/Album/Folders=Album opkaldt efter mapper"
 "$$$/Frameleaf/Album/Label=Frameleaf-album:"
 "$$$/Frameleaf/ClientId/Hint=Kun nødvendigt, hvis din administrator har registreret Lightroom til dig."
 "$$$/Frameleaf/ClientId/Label=App-ID (valgfrit):"
