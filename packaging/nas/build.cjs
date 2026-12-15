@@ -36,7 +36,7 @@ async function build(directory, expectedTag, output, verification = {}) {
     assert(!/@[A-Z_]+@/.test(body), 'Unresolved package placeholder');
     return body;
   };
-  for (const name of ['frameleaf-server', 'frameleaf-ml']) {
+  for (const name of ['frameleaf-server', 'frameleaf-ml', 'frameleaf-postgres']) {
     write(`unraid/templates/${name}.xml`, render(source(`unraid/${name}.xml.in`)));
   }
   write('unraid/ca_profile.xml', source('unraid/ca_profile.xml'));

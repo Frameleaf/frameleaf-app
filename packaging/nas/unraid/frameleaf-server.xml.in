@@ -12,10 +12,10 @@
 
 This is the application server for a manual Docker installation. It provides the Frameleaf web app and the APIs used by Frameleaf clients. New to self-hosting? Install Frameleaf Manager instead for guided storage setup, release management and database recovery.
 
-Before starting, create a fresh Frameleaf PostgreSQL 19 database on the frameleaf network, configure matching database credentials, and map persistent library storage. A container image change does not convert an existing database. Back up both the database and original media before updating. The self-hosted library needs no Cloud account; optional Cloud services are separate.</Overview>
+Before starting, create the frameleaf network and install frameleaf-postgres from Community Applications with the same database password, and map persistent library storage. A container image change does not convert an existing database. Back up both the database and original media before updating. The self-hosted library needs no Cloud account; optional Cloud services are separate.</Overview>
   <Category>MediaApp:Photos</Category>
   <ExtraSearchTerms>photos videos photo-library gallery timeline albums sharing editing self-hosted photo-backup people places</ExtraSearchTerms>
-  <Requires>A fresh Frameleaf PostgreSQL 19 database using the matching release image and credentials; the frameleaf Docker network; persistent media storage. Optional local search and recognition require the separate frameleaf-ml container. See the Unraid installation guide.</Requires>
+  <Requires>A fresh frameleaf-postgres container from Community Applications, with the same database password; the frameleaf Docker network (create it once with docker network create frameleaf); persistent media storage. Optional local search and recognition require the separate frameleaf-ml container. See the Unraid installation guide.</Requires>
   <Icon>https://raw.githubusercontent.com/Frameleaf/frameleaf-app/main/design/frameleaf/mark.png</Icon>
   <WebUI>http://[IP]:[PORT:2283]</WebUI>
   <ExtraParams>--stop-timeout=10 --shm-size=2g</ExtraParams>
@@ -24,17 +24,20 @@ Before starting, create a fresh Frameleaf PostgreSQL 19 database on the framelea
   <Twitter>https://x.com/frameleafapp</Twitter>
   <DonateLink>https://frameleaf.app/pricing/#supporter</DonateLink>
   <DonateText>Support Frameleaf with a supporter licence</DonateText>
-  <Photo>https://frameleaf.app/web/library-grid.webp?v=2026-10-30</Photo>
-  <Screenshot>https://frameleaf.app/web/library-grid.webp?v=2026-10-30</Screenshot>
-  <Screenshot>https://frameleaf.app/web/explore.webp?v=2026-10-30</Screenshot>
-  <Screenshot>https://frameleaf.app/web/shared-links.webp?v=2026-10-30</Screenshot>
+  <Photo>https://raw.githubusercontent.com/Frameleaf/unraid-apps/main/images/frameleaf-library.jpg</Photo>
+  <Screenshot>https://raw.githubusercontent.com/Frameleaf/unraid-apps/main/images/frameleaf-library.jpg</Screenshot>
+  <Screenshot>https://raw.githubusercontent.com/Frameleaf/unraid-apps/main/images/frameleaf-search.jpg</Screenshot>
+  <Screenshot>https://raw.githubusercontent.com/Frameleaf/unraid-apps/main/images/frameleaf-people.jpg</Screenshot>
+  <Screenshot>https://raw.githubusercontent.com/Frameleaf/unraid-apps/main/images/frameleaf-memories.jpg</Screenshot>
+  <Screenshot>https://raw.githubusercontent.com/Frameleaf/unraid-apps/main/images/frameleaf-editor.jpg</Screenshot>
+  <Screenshot>https://raw.githubusercontent.com/Frameleaf/unraid-apps/main/images/frameleaf-studio.jpg</Screenshot>
   <Video>https://www.youtube.com/watch?v=rNgyZZoZoEg</Video>
   <Video>https://www.youtube.com/watch?v=A-QotzqIXlA</Video>
   <TemplateURL>https://raw.githubusercontent.com/Frameleaf/unraid-apps/main/templates/frameleaf-server.xml</TemplateURL>
   <License>https://github.com/Frameleaf/frameleaf-app/blob/main/LICENSE</License>
   <ReadMe>https://frameleaf.app/docs/nas/unraid/</ReadMe>
   <Config Name="Web port" Target="2283" Default="2283" Mode="tcp" Description="Frameleaf web interface" Type="Port" Display="always" Required="true" Mask="false">2283</Config>
-  <Config Name="Library" Target="/data" Default="/mnt/user/appdata/frameleaf/library" Mode="rw" Description="Persistent original media and generated files; back up with the database" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/frameleaf/library</Config>
+  <Config Name="Library" Target="/data" Default="/mnt/user/frameleaf-photos" Mode="rw" Description="Your original photos and videos and the files Frameleaf makes from them; back it up with the database. A share on the array, not appdata, which usually sits on a small cache drive" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/frameleaf-photos</Config>
   <Config Name="Studio worker enrolment" Target="/run/frameleaf/studio-worker" Default="/mnt/user/appdata/frameleaf/studio-worker" Mode="rw" Description="Private folder the server writes the bundled Studio render worker's enrolment to; frameleaf-ml mounts the same folder read-only" Type="Path" Display="advanced" Required="true" Mask="false">/mnt/user/appdata/frameleaf/studio-worker</Config>
   <Config Name="Database host" Target="DB_HOSTNAME" Default="frameleaf-postgres" Description="PostgreSQL 19 container name on the frameleaf network" Type="Variable" Display="always" Required="true" Mask="false">frameleaf-postgres</Config>
   <Config Name="Database name" Target="DB_DATABASE_NAME" Default="frameleaf" Description="Database name" Type="Variable" Display="advanced" Required="true" Mask="false">frameleaf</Config>

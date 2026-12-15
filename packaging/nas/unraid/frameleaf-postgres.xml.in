@@ -1,0 +1,36 @@
+<Container version="2">
+  <Name>frameleaf-postgres</Name>
+  <Repository>@PG_REPOSITORY@:@PG_TAG@</Repository>
+  <Registry>https://github.com/orgs/Frameleaf/packages/container/package/frameleaf-postgres</Registry>
+  <Shell>sh</Shell>
+  <DefaultTagDescription>The PostgreSQL 19 image of Frameleaf @RELEASE_TAG@</DefaultTagDescription>
+  <Network>frameleaf</Network>
+  <Privileged>false</Privileged>
+  <Project>https://frameleaf.app</Project>
+  <Support>https://frameleaf.app/help/</Support>
+  <Overview>The database for a manual Frameleaf installation: PostgreSQL 19 with the vector search extension Frameleaf needs. Install it before frameleaf-server, on the same frameleaf Docker network, and give both the same database password.
+
+This template is fixed to the exact database image of the Frameleaf release it was published with; a generic PostgreSQL image does not work. Start it with an empty database folder: an older PostgreSQL folder is not converted. Keep the database on a fast drive, such as a cache pool, and back it up together with your photos before every update.
+
+New to self-hosting? Install Frameleaf Manager instead: it sets up the database, the server and machine learning for you and backs the database up.</Overview>
+  <Category>MediaApp:Photos Tools:</Category>
+  <ExtraSearchTerms>frameleaf database postgres postgresql pgvector</ExtraSearchTerms>
+  <Requires>The frameleaf Docker network (create it once with docker network create frameleaf). Install before frameleaf-server and use the same database password in both. This template has no WebUI.</Requires>
+  <Icon>https://raw.githubusercontent.com/Frameleaf/frameleaf-app/main/design/frameleaf/mark.png</Icon>
+  <Discord>https://discord.gg/NrQuxCMhh5</Discord>
+  <Reddit>https://www.reddit.com/r/Frameleaf/</Reddit>
+  <Twitter>https://x.com/frameleafapp</Twitter>
+  <DonateLink>https://frameleaf.app/pricing/#supporter</DonateLink>
+  <DonateText>Support Frameleaf with a supporter licence</DonateText>
+  <TemplateURL>https://raw.githubusercontent.com/Frameleaf/unraid-apps/main/templates/frameleaf-postgres.xml</TemplateURL>
+  <License>https://github.com/Frameleaf/frameleaf-app/blob/main/LICENSE</License>
+  <ReadMe>https://frameleaf.app/docs/nas/unraid/</ReadMe>
+  <ExtraParams>--shm-size=256m --stop-timeout=60</ExtraParams>
+  <PostArgs>postgres -c max_connections=200</PostArgs>
+  <Config Name="Database folder" Target="/var/lib/postgresql" Default="/mnt/user/appdata/frameleaf/postgres" Mode="rw" Description="A new, empty folder for the database. Back it up with your photos" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/frameleaf/postgres</Config>
+  <Config Name="Database password" Target="POSTGRES_PASSWORD" Default="" Description="Choose a long random password and enter the same one as frameleaf-server's Database password" Type="Variable" Display="always" Required="true" Mask="true"></Config>
+  <Config Name="Database user" Target="POSTGRES_USER" Default="frameleaf" Description="Must match frameleaf-server's Database user" Type="Variable" Display="advanced" Required="true" Mask="false">frameleaf</Config>
+  <Config Name="Database name" Target="POSTGRES_DB" Default="frameleaf" Description="Must match frameleaf-server's Database name" Type="Variable" Display="advanced" Required="true" Mask="false">frameleaf</Config>
+  <Config Name="Data checksums" Target="POSTGRES_INITDB_ARGS" Default="--data-checksums" Description="Used once, when the database is first created; keep this value" Type="Variable" Display="advanced" Required="true" Mask="false">--data-checksums</Config>
+  <Config Name="Data directory" Target="PGDATA" Default="/var/lib/postgresql/19/docker" Description="Where PostgreSQL 19 keeps its files inside the database folder; keep this value" Type="Variable" Display="advanced" Required="true" Mask="false">/var/lib/postgresql/19/docker</Config>
+</Container>

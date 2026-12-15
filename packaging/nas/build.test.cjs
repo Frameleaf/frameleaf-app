@@ -291,7 +291,14 @@ test('authenticated TrueNAS and Unraid packaging refuses untrusted releases and 
     }
     assert.equal(read('unraid/LICENSE'), fs.readFileSync(path.join(__dirname, '../../LICENSE'), 'utf8'));
     assert(read('unraid/README.md').includes('PostgreSQL'));
-    for (const name of ['frameleaf-server', 'frameleaf-ml']) {
+    // The manual database template is fixed to the release's own PostgreSQL image, on the same network.
+    const unraidPostgres = read('unraid/templates/frameleaf-postgres.xml');
+    assert(unraidPostgres.includes(`<Repository>ghcr.io/frameleaf/frameleaf-postgres:19.0-pgvector0.8.7@${digest(8)}</Repository>`));
+    assert(unraidPostgres.includes('<Network>frameleaf</Network>'));
+    assert.match(unraidPostgres, /Target="POSTGRES_PASSWORD" Default=""[^>]*Required="true" Mask="true"/);
+    assert(unraidServer.includes('Default="/mnt/user/frameleaf-photos"'), 'the library belongs on the array, not appdata');
+    for (const name of ['frameleaf-server', 'frameleaf-ml', 'frameleaf-postgres']) {
+      assert(!read(`unraid/templates/${name}.xml`).includes('.webp'), `${name} uses the listing screenshots`);
       assert(read(`unraid/templates/${name}.xml`).includes(
         `https://raw.githubusercontent.com/Frameleaf/unraid-apps/main/templates/${name}.xml`,
       ));
