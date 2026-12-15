@@ -1843,7 +1843,8 @@
                   {@const listAlbums = albumLimit !== 0 && albumRoots.length > 0}
                   {#if listAlbums}<h3 class="fl-subhead">{$t('frameleaf_rail_your_albums')}</h3>{/if}
                   {#if showAllAlbums}
-                    {@render destinationLink(destination)}
+                    <!-- FL-2142: right-clicking All albums opens the Albums menu: what can be made, and Sort albums. -->
+                    <div data-rail-create="albums">{@render destinationLink(destination)}</div>
                   {/if}
                   {#if listAlbums}
                     <div class="fl-tree fl-album-rows" role="group" aria-label={$t('frameleaf_rail_your_albums')}>
@@ -1895,6 +1896,7 @@
   {fullAlbums}
   onRename={(id) => (renaming = id)}
   onRefresh={() => refreshAlbums()}
+  libraryScope={workspaceScope}
 />
 
 {#if extensionOpen}{#await import('$lib/components/frameleaf/BoardsExtensionDialog.svelte') then { default: BoardsExtensionDialog }}

@@ -1,11 +1,14 @@
 import { PeopleSort, PersonMergeVerdict, PersonSplitVerdict, QueueName, type DurableQueueRun } from '@frameleaf/sdk';
+import { toastManager } from '@frameleaf/ui';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import type { ComponentProps } from 'svelte';
+import { get } from 'svelte/store';
 import { vi } from 'vitest';
 import { getIntersectionObserverMock } from '$lib/__mocks__/intersection-observer.mock';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
+import { peopleGridSort } from '$lib/stores/preferences.store';
 import { peopleListItemFactory } from '@test-data/factories/person-factory';
 import { userAdminFactory } from '@test-data/factories/user-factory';
 import PeoplePage from './+page.svelte';
@@ -29,6 +32,9 @@ const data = (people: ReturnType<typeof peopleListItemFactory.build>[], hasNextP
 });
 const page = (size: number, prefix: string) =>
   Array.from({ length: size }, (_, index) => peopleListItemFactory.build({ id: `${prefix}${index}`, isHidden: false }));
+
+// The sort is remembered between visits; every test starts from the default.
+beforeEach(() => peopleGridSort.set('name'));
 
 // FL-37 / large-library pagination: the People grid loads page 1 up front, fetches subsequent pages
 // incrementally as the user scrolls, bounds re-reads to loaded pages (1 page while scanning), and
@@ -703,5 +709,179 @@ describe('People library with nobody found', () => {
 
     expect(container.querySelectorAll('.pl-card')).toHaveLength(1);
     expect(screen.queryByTestId('frameleaf-empty-state')).not.toBeInTheDocument();
+  });
+});
+
+// FL-2141: tick several people (Shift-click for a run, or every unnamed one) and hide them in one request.
+describe('People library bulk hide', () => {
+  const crowd = () => [
+    peopleListItemFactory.build({ id: 'ada', name: 'Ada', isHidden: false }),
+    peopleListItemFactory.build({ id: 'ben', name: 'Ben', isHidden: false }),
+    peopleListItemFactory.build({ id: 'cy', name: 'Cy', isHidden: false }),
+    peopleListItemFactory.build({ id: 'x1', name: '', isHidden: false }),
+    peopleListItemFactory.build({ id: 'x2', name: '', isHidden: false }),
+  ];
+  const card = (container: HTMLElement, index: number) =>
+    container.querySelectorAll<HTMLButtonElement>('.pl-select')[index];
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    flags.facialRecognition = true;
+    vi.stubGlobal('IntersectionObserver', getIntersectionObserverMock());
+    sdkMock.getSplitSuggestions.mockResolvedValue({ suggestions: [] });
+    sdkMock.getMergeSuggestions.mockResolvedValue({ suggestions: [] });
+    sdkMock.getAssetStatistics.mockResolvedValue({ images: 0, videos: 0, total: 0 });
+  });
+
+  it('turns cards into tick targets, with no menus or renaming, and offers nothing to hide yet', async () => {
+    const { container } = render(PeoplePage, { data: data(crowd(), false) });
+
+    await fireEvent.click(screen.getByRole('button', { name: 'select' }));
+
+    expect(container.querySelectorAll('.pl-select')).toHaveLength(5);
+    expect(container.querySelector('.pl-menu')).toBeNull();
+    expect(container.querySelector('.pl-add-name')).toBeNull();
+    expect(screen.getByRole('button', { name: 'frameleaf_people_hide_selected' })).toBeDisabled();
+
+    await fireEvent.click(screen.getByRole('button', { name: 'cancel' }));
+    expect(container.querySelector('.pl-select')).toBeNull();
+    expect(container.querySelectorAll('.pl-menu')).toHaveLength(5);
+  });
+
+  it('hides a Shift-clicked run and the unnamed people in one request, and Undo shows them again', async () => {
+    sdkMock.updatePeople.mockImplementation(({ peopleUpdateDto }) =>
+      Promise.resolve(peopleUpdateDto.people.map(({ id }) => ({ id, success: true }))),
+    );
+    const show = vi.spyOn(toastManager, 'show');
+    const { container } = render(PeoplePage, { data: data(crowd(), false) });
+    await fireEvent.click(screen.getByRole('button', { name: 'select' }));
+
+    // Ada, then Shift-click Ben: everyone between the two clicks. Cy is left alone.
+    await fireEvent.click(card(container, 0));
+    await fireEvent.click(card(container, 1), { shiftKey: true });
+    await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_people_select_unnamed' }));
+    expect(container.querySelectorAll('.pl-card.is-selected')).toHaveLength(4);
+
+    await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_people_hide_selected' }));
+
+    await waitFor(() => expect(container.querySelectorAll('.pl-card')).toHaveLength(1));
+    expect(sdkMock.updatePeople).toHaveBeenCalledTimes(1);
+    expect(sdkMock.updatePeople.mock.calls[0][0].peopleUpdateDto.people).toEqual(
+      ['ada', 'ben', 'x1', 'x2'].map((id) => ({ id, isHidden: true })),
+    );
+    // select mode is over: the one person left has their menu back
+    expect(container.querySelector('.pl-select')).toBeNull();
+
+    // the toast: how many were hidden, with Undo
+    const [toast] = show.mock.calls.at(-1) as unknown as [{ description: string; button: { onclick: () => unknown } }];
+    expect(toast.description).toBe('frameleaf_people_bulk_hidden_status');
+    await toast.button.onclick();
+    await waitFor(() => expect(container.querySelectorAll('.pl-card')).toHaveLength(5));
+    expect(sdkMock.updatePeople.mock.calls[1][0].peopleUpdateDto.people).toEqual(
+      ['ada', 'ben', 'x1', 'x2'].map((id) => ({ id, isHidden: false })),
+    );
+  });
+
+  it('offers nothing to hide when everyone selected is hidden already', async () => {
+    const hidden = peopleListItemFactory.build({ id: 'gone', name: 'Gone', isHidden: true });
+    const { container } = render(PeoplePage, { data: data([...crowd(), hidden], false) });
+    await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_people_show_hidden' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'select' }));
+
+    await fireEvent.click(container.querySelector('.is-hidden')!.querySelector<HTMLButtonElement>('.pl-select')!);
+
+    expect(container.querySelectorAll('.pl-card.is-selected')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'frameleaf_people_hide_selected' })).toBeDisabled();
+  });
+
+  it('says how many people Undo could not show again', async () => {
+    sdkMock.updatePeople
+      .mockResolvedValueOnce([
+        { id: 'ada', success: true },
+        { id: 'ben', success: true },
+      ])
+      .mockResolvedValueOnce([
+        { id: 'ada', success: true },
+        { id: 'ben', success: false },
+      ]);
+    const show = vi.spyOn(toastManager, 'show');
+    const warning = vi.spyOn(toastManager, 'warning');
+    const { container } = render(PeoplePage, { data: data(crowd(), false) });
+    await fireEvent.click(screen.getByRole('button', { name: 'select' }));
+    await fireEvent.click(card(container, 0));
+    await fireEvent.click(card(container, 1));
+    await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_people_hide_selected' }));
+    await waitFor(() => expect(container.querySelectorAll('.pl-card')).toHaveLength(3));
+
+    const [toast] = show.mock.calls.at(-1) as unknown as [{ button: { onclick: () => unknown } }];
+    await toast.button.onclick();
+
+    await waitFor(() => expect(container.querySelectorAll('.pl-card')).toHaveLength(4));
+    expect(warning).toHaveBeenCalledWith('frameleaf_people_bulk_show_failed');
+  });
+
+  it('holds the selection still while a hide is on its way', async () => {
+    let finish!: (value: { id: string; success: boolean }[]) => void;
+    sdkMock.updatePeople.mockReturnValue(new Promise((resolve) => (finish = resolve)) as never);
+    const { container } = render(PeoplePage, { data: data(crowd(), false) });
+    await fireEvent.click(screen.getByRole('button', { name: 'select' }));
+    await fireEvent.click(card(container, 0));
+
+    await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_people_hide_selected' }));
+
+    expect(screen.getByRole('button', { name: 'frameleaf_people_select_unnamed' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'cancel' })).toBeDisabled();
+    await fireEvent.click(card(container, 1));
+    expect(container.querySelectorAll('.pl-card.is-selected')).toHaveLength(1);
+
+    finish([{ id: 'ada', success: true }]);
+    await waitFor(() => expect(container.querySelectorAll('.pl-card')).toHaveLength(4));
+  });
+
+  it('keeps the people the server could not hide, and says how many', async () => {
+    sdkMock.updatePeople.mockResolvedValue([
+      { id: 'ada', success: true },
+      { id: 'ben', success: false },
+    ]);
+    const warning = vi.spyOn(toastManager, 'warning');
+    const { container } = render(PeoplePage, { data: data(crowd(), false) });
+    await fireEvent.click(screen.getByRole('button', { name: 'select' }));
+    await fireEvent.click(card(container, 0));
+    await fireEvent.click(card(container, 1));
+
+    await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_people_hide_selected' }));
+
+    await waitFor(() => expect(container.querySelectorAll('.pl-card')).toHaveLength(4));
+    expect(warning).toHaveBeenCalledWith('frameleaf_people_bulk_hide_failed');
+  });
+});
+
+// The sort stays as chosen until it is changed, across visits.
+describe('People library remembered sort', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    localStorage.clear();
+    peopleGridSort.set('name');
+    vi.stubGlobal('IntersectionObserver', getIntersectionObserverMock());
+    sdkMock.getSplitSuggestions.mockResolvedValue({ suggestions: [] });
+    sdkMock.getMergeSuggestions.mockResolvedValue({ suggestions: [] });
+    sdkMock.getAssetStatistics.mockResolvedValue({ images: 0, videos: 0, total: 0 });
+  });
+
+  it('opens in the order chosen on the last visit', async () => {
+    const few = peopleListItemFactory.build({ id: 'few', name: 'Ada', assetCount: 1, isHidden: false });
+    const many = peopleListItemFactory.build({ id: 'many', name: 'Zed', assetCount: 9, isHidden: false });
+    const first = render(PeoplePage, { data: data([few, many], false) });
+    expect(screen.getByRole('combobox', { name: 'frameleaf_people_sort' })).toHaveValue('name');
+
+    await fireEvent.change(screen.getByRole('combobox', { name: 'frameleaf_people_sort' }), {
+      target: { value: 'count' },
+    });
+    await waitFor(() => expect(get(peopleGridSort)).toBe('count'));
+    first.unmount();
+
+    const { container } = render(PeoplePage, { data: data([few, many], false) });
+    expect(screen.getByRole('combobox', { name: 'frameleaf_people_sort' })).toHaveValue('count');
+    expect(container.querySelector('.pl-card')).toHaveTextContent('Zed');
   });
 });

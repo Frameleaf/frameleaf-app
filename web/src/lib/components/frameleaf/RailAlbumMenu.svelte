@@ -9,7 +9,13 @@
   import { Route } from '$lib/route';
   import { handleError } from '$lib/utils/handle-error';
   import { openFileUploadDialog } from '$lib/utils/file-uploader';
-  import { AlbumKind, getAlbumInfo, type AlbumRailItemDto, type AlbumResponseDto } from '@frameleaf/sdk';
+  import {
+    AlbumKind,
+    getAlbumInfo,
+    type AlbumRailItemDto,
+    type AlbumResponseDto,
+    type LibraryViewScope,
+  } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import {
     mdiAccountGroupOutline,
@@ -32,6 +38,7 @@
     mdiPinOff,
     mdiPlus,
     mdiRenameOutline,
+    mdiSortVariant,
     mdiUpload,
   } from '@mdi/js';
   import { untrack } from 'svelte';
@@ -41,7 +48,8 @@
    * The sidebar's right-click menu (approved design, 2026-11-04, RailAlbumMenu.jsx): on an album,
    * collection or shared space, the useful commands for it, opened in place through the same
    * dialogs as the Albums page (AlbumActions); on the Albums or Shared spaces heading, what can be
-   * created there. Rename happens in the sidebar row itself (`onRename`).
+   * created there. Rename happens in the sidebar row itself (`onRename`). The Albums heading and the
+   * All albums row also offer "Sort albums…" (FL-2142).
    */
   interface Props {
     /** Every album, collection and space the sidebar shows, from the slim rail list (FL-1796). */
@@ -53,9 +61,12 @@
     fullAlbums: () => Promise<AlbumResponseDto[]>;
     onRename: (id: string) => void;
     onRefresh: () => Promise<void> | void;
+    /** The library the sidebar is showing, which a saved order belongs to. */
+    libraryScope?: LibraryViewScope;
   }
 
-  let { albums, fullAlbums, onRename, onRefresh }: Props = $props();
+  let { albums, fullAlbums, onRename, onRefresh, libraryScope }: Props = $props();
+  let sortOpen = $state(false);
 
   type Target = { album: AlbumRailItemDto } | { section: 'albums' | 'shared' };
   /** The full albums once read, for the dialogs and for what only they tell (a partner copy cannot merge). */
@@ -287,12 +298,21 @@
         'frameleaf_albums_create_collection',
       )}
     </MenuItem>
+    <div class="menu-separator" role="separator"></div>
+    <MenuItem onSelect={() => (sortOpen = true)}>
+      <Icon icon={mdiSortVariant} size="18" aria-hidden={true} />{$t('frameleaf_rail_sort_albums')}
+    </MenuItem>
   {:else if target?.section === 'shared'}
     <MenuItem onSelect={() => run((loaded) => loaded.create(AlbumKind.Space))}>
       <Icon icon={mdiFolderPlusOutline} size="18" aria-hidden={true} />{$t('frameleaf_albums_create_space')}
     </MenuItem>
   {/if}
 </Menu>
+
+<!-- Loaded when asked for, so the sidebar of every page does not carry it. -->
+{#if sortOpen}{#await import('$lib/components/frameleaf/RailSortDialog.svelte') then { default: RailSortDialog }}
+    <RailSortDialog bind:open={sortOpen} {albums} {fullAlbums} {libraryScope} {onRefresh} />
+  {/await}{/if}
 
 {#if used}{#await import('$lib/components/frameleaf/AlbumActions.svelte') then { default: LoadedAlbumActions }}
     <LoadedAlbumActions bind:this={actions} {tree} {onRefresh} />

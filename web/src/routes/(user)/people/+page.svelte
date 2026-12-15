@@ -16,7 +16,15 @@
   import { QueryParameter } from '$lib/constants';
   import { faceRecognitionWork, tonightLabel } from '$lib/frameleaf/background-work';
   import { categoryColour, personCategories, refreshPersonCategories } from '$lib/frameleaf/person-categories.svelte';
-  import { filterPeopleByName, isUnnamedPerson, sortPeopleForGrid, type PeopleGridSort } from '$lib/frameleaf/people';
+  import {
+    asPeopleGridSort,
+    filterPeopleByName,
+    isUnnamedPerson,
+    sortPeopleForGrid,
+    type PeopleGridSort,
+  } from '$lib/frameleaf/people';
+  import { peopleGridSort } from '$lib/stores/preferences.store';
+  import { get } from 'svelte/store';
   import { runningJobsSession } from '$lib/frameleaf/running-jobs-session.svelte';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { authManager } from '$lib/managers/auth-manager.svelte';
@@ -41,6 +49,7 @@
     PersonSplitVerdict,
     setMergeVerdict,
     setSplitVerdict,
+    updatePeople,
     updatePerson,
     type PeopleListItemDto,
     type PersonMergeSuggestionDto,
@@ -54,6 +63,7 @@
     mdiAccountOffOutline,
     mdiAccountOutline,
     mdiAccountSearchOutline,
+    mdiCheckboxMultipleMarkedOutline,
     mdiEyeOffOutline,
     mdiEyeOutline,
     mdiFamilyTree,
@@ -148,8 +158,9 @@
   let serverFiltered = $state(
     untrack(() => Boolean(appPage.url.searchParams.get(QueryParameter.SEARCHED_PEOPLE)?.trim())),
   );
-  let sort: PeopleGridSort = $state('name');
-  let appliedSort: PeopleGridSort = $state('name');
+  // The sort is remembered until it is changed; the loader read the first page in the same order.
+  let sort: PeopleGridSort = $state(asPeopleGridSort(get(peopleGridSort)));
+  let appliedSort: PeopleGridSort = $state(untrack(() => sort));
   let showHidden = $state(false);
   let editingId: string | undefined = $state();
   let dialog: { type: 'merge' | 'birthday'; person: PeopleListItemDto } | undefined = $state();
@@ -420,6 +431,7 @@
     }
     untrack(() => {
       appliedSort = nextSort;
+      peopleGridSort.set(nextSort);
       if (nextPage !== null || serverFiltered) {
         void reloadPeople({ pages: 1 });
       }
@@ -754,6 +766,96 @@
   };
   const handleToggleHidden = (person: PeopleListItemDto) => setHidden(person, !person.isHidden);
 
+  /*
+   * FL-2141: select several people and hide them at once (a parade leaves dozens of strangers here).
+   * Select turns the cards into tick targets; Shift-click takes everyone between two clicks. Only the
+   * people on screen count, so nobody a search or category has filtered out is hidden unseen.
+   */
+  let selecting = $state(false);
+  let pickedIds: string[] = $state([]);
+  let anchorId: string | undefined;
+  let hidingPicked = $state(false);
+  const ticked = $derived(cards.filter(({ id }) => pickedIds.includes(id)));
+  const shownUnnamed = $derived(cards.filter((person) => isUnnamedPerson(person) && !person.isHidden));
+  const stopSelecting = () => {
+    selecting = false;
+    pickedIds = [];
+    anchorId = undefined;
+  };
+  /** The selected people a hide would change: the ones not hidden already (Show hidden lists those too). */
+  const hideable = $derived(ticked.filter((person) => !person.isHidden));
+  const togglePicked = (person: PeopleListItemDto, range: boolean) => {
+    // The selection holds still while its hide is on its way, so the answer never clears a newer one.
+    if (hidingPicked) {
+      return;
+    }
+    const ids = cards.map(({ id }) => id);
+    const from = anchorId === undefined ? -1 : ids.indexOf(anchorId);
+    const to = ids.indexOf(person.id);
+    if (range && from !== -1) {
+      pickedIds = [...new Set([...pickedIds, ...ids.slice(Math.min(from, to), Math.max(from, to) + 1)])];
+    } else {
+      pickedIds = pickedIds.includes(person.id)
+        ? pickedIds.filter((id) => id !== person.id)
+        : [...pickedIds, person.id];
+    }
+    anchorId = person.id;
+  };
+  /** One request for them all; the people the server could not change are counted, not lost. */
+  const setHiddenForMany = async (ids: string[], isHidden: boolean) => {
+    const results = await updatePeople({ peopleUpdateDto: { people: ids.map((id) => ({ id, isHidden })) } });
+    const done = new Set(results.filter(({ success }) => success).map(({ id }) => id));
+    if (isCurrentView()) {
+      people = people.map((person) => (done.has(person.id) ? { ...person, isHidden } : person));
+      for (const person of people) {
+        if (done.has(person.id)) {
+          changedDuringReload?.set(person.id, person);
+        }
+      }
+    }
+    return { done: [...done], failed: ids.length - done.size };
+  };
+  const hidePicked = async () => {
+    const ids = hideable.map(({ id }) => id);
+    if (!isCurrentSession() || hidingPicked || ids.length === 0) {
+      return;
+    }
+    hidingPicked = true;
+    try {
+      const { done, failed } = await setHiddenForMany(ids, true);
+      if (!isCurrentSession()) {
+        return;
+      }
+      stopSelecting();
+      if (failed > 0) {
+        toastManager.warning($t('frameleaf_people_bulk_hide_failed', { values: { count: failed } }));
+      }
+      if (done.length > 0) {
+        announce($t('frameleaf_people_bulk_hidden_status', { values: { count: done.length } }), async () => {
+          try {
+            const shown = await setHiddenForMany(done, false);
+            if (shown.failed > 0 && isCurrentSession()) {
+              toastManager.warning($t('frameleaf_people_bulk_show_failed', { values: { count: shown.failed } }));
+            }
+            if (shown.done.length > 0) {
+              announce($t('frameleaf_people_bulk_shown_status', { values: { count: shown.done.length } }));
+            }
+          } catch (error) {
+            if (isCurrentSession()) {
+              handleError(error, $t('errors.unable_to_change_visibility', { values: { count: done.length } }));
+            }
+          }
+        });
+      }
+    } catch (error) {
+      if (isCurrentSession()) {
+        handleError(error, $t('errors.unable_to_change_visibility', { values: { count: ids.length } }));
+      }
+    } finally {
+      hidingPicked = false;
+    }
+  };
+
   const setFavorite = async (person: PeopleListItemDto, isFavorite: boolean, undoable = true) => {
     if (!isCurrentSession()) {
       return;
@@ -846,6 +948,22 @@
             <Icon icon={showHidden ? mdiEyeOutline : mdiEyeOffOutline} size={ICON_SIZE.lg} aria-hidden="true" />
             {showHidden ? $t('frameleaf_people_hide_hidden') : $t('frameleaf_people_show_hidden')}
           </FrameleafButton>
+          <!-- FL-2141: tick several people, then hide them together from the bar at the foot of the page. -->
+          <FrameleafButton
+            pressed={selecting}
+            disabled={hidingPicked}
+            onclick={() => {
+              if (selecting) {
+                stopSelecting();
+              } else {
+                selecting = true;
+                editingId = undefined;
+              }
+            }}
+          >
+            <Icon icon={mdiCheckboxMultipleMarkedOutline} size={ICON_SIZE.lg} aria-hidden="true" />
+            {$t('select')}
+          </FrameleafButton>
           <!-- FL-981: the prototype's People header (6g), between Show hidden and Choose who appears. -->
           <FrameleafButton onclick={() => goto(Route.familyTree())}>
             <Icon icon={mdiFamilyTree} size={ICON_SIZE.lg} aria-hidden="true" />
@@ -928,6 +1046,9 @@
             onToggleHide={() => handleToggleHidden(person)}
             onMerge={() => openDialog('merge', person)}
             onSetBirthday={() => openDialog('birthday', person)}
+            {selecting}
+            selected={selecting && pickedIds.includes(person.id)}
+            onToggleSelect={(event) => togglePicked(person, event.shiftKey)}
           />
         {/snippet}
       </PeopleInfiniteScroll>
@@ -965,6 +1086,35 @@
         title={$t('frameleaf_people_empty_title')}
         message={$t('frameleaf_people_empty_description')}
       />
+    {/if}
+    {#if selecting}
+      <footer class="pl-select-bar" aria-label={$t('frameleaf_people_selection_label')}>
+        <span class="pl-select-status" role="status" aria-live="polite">
+          {ticked.length > 0
+            ? $t('frameleaf_people_selected_count', { values: { count: ticked.length } })
+            : $t('frameleaf_people_select_hint')}
+        </span>
+        <div class="pl-select-actions">
+          {#if shownUnnamed.length > 0}
+            <FrameleafButton
+              disabled={hidingPicked}
+              onclick={() => (pickedIds = [...new Set([...pickedIds, ...shownUnnamed.map(({ id }) => id)])])}
+            >
+              <Icon icon={mdiAccountOffOutline} size={ICON_SIZE.lg} aria-hidden="true" />
+              {$t('frameleaf_people_select_unnamed', { values: { count: shownUnnamed.length } })}
+            </FrameleafButton>
+          {/if}
+          <FrameleafButton disabled={hidingPicked} onclick={stopSelecting}>{$t('cancel')}</FrameleafButton>
+          <FrameleafButton
+            variant="primary"
+            disabled={hideable.length === 0 || hidingPicked}
+            onclick={() => void hidePicked()}
+          >
+            <Icon icon={mdiEyeOffOutline} size={ICON_SIZE.lg} aria-hidden="true" />
+            {$t('frameleaf_people_hide_selected', { values: { count: hideable.length } })}
+          </FrameleafButton>
+        </div>
+      </footer>
     {/if}
   </section>
 </UserPageLayout>
@@ -1091,6 +1241,34 @@
     gap: var(--fl-space-3);
     /* The one page gutter: the page area's 8px + --fl-page-inline = 24px desktop, 16px phone. */
     padding: 0 var(--fl-page-inline) 2.5rem;
+  }
+  /* FL-2141 (people.css `.pm-footer`): the selection bar stays at the foot of the window while the grid scrolls. */
+  .pl-select-bar {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--fl-space-3);
+    margin: 0 calc(-1 * var(--fl-page-inline));
+    padding: var(--fl-space-3) var(--fl-page-inline);
+    background: color-mix(in srgb, var(--fl-canvas), transparent 8%);
+    backdrop-filter: blur(12px);
+    border-top: 1px solid var(--fl-border);
+  }
+  /* the bar sits on the window's edge: no page padding under it for cards to show through */
+  .pl-page:has(.pl-select-bar) {
+    padding-bottom: 0;
+  }
+  .pl-select-status {
+    color: var(--fl-muted);
+  }
+  .pl-select-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--fl-space-2);
   }
   @media (max-width: 700px) {
     /* people.css:1011-1016: the controls take the row under the title, the search field its own line. */
