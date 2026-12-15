@@ -36,6 +36,7 @@ test('Manager picks the ML variant from host GPUs and Docker runtimes', async ()
     const nv = join(folder, 'nvidia');
     await mkdir(join(nv, 'bus/pci/drivers/nvidia/0000:01:00.0'), { recursive: true });
     assert.deepEqual(await detectTranscoding(nv, none), {});
+    assert.deepEqual(await detectTranscoding(nv, async () => Promise.reject(new Error('timeout'))), { nvidiaUnknown: true });
     assert.deepEqual(await detectTranscoding(nv, nvidia), {
       deploy: { resources: { reservations: { devices: [{ driver: 'nvidia', count: 1, capabilities: ['gpu', 'compute', 'video'] }] } } },
     });
@@ -225,6 +226,8 @@ test('an Unraid start drops a saved NVIDIA reservation from machine learning whe
   try {
     assert.deepEqual(await devices({}), []);
     assert.deepEqual(await devices(present), [gpu]);
+    // #1954: a failed docker info is not a missing card; the reservation stays.
+    assert.deepEqual(await devices({ nvidiaUnknown: true }), [gpu]);
     // The administrator's explicit choice stands.
     process.env.MANAGER_ML_ACCELERATION = 'cuda';
     assert.deepEqual(await devices({}), [gpu]);

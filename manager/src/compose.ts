@@ -26,14 +26,18 @@ export async function detectTranscoding(
   runtimes = () => command('docker', ['info', '--format', '{{json .Runtimes}}'], { timeout: 10_000 }),
 ): Promise<Record<string, unknown>> {
   const nvidia = await hasNvidiaCard(sys);
-  const docker = nvidia ? await runtimes().then((value) => JSON.parse(value || '{}') ?? {}, () => ({})) : {};
+  let unknown = false; // #1954: a card is there but `docker info` failed, so whether Docker can use it is not known
+  const docker = nvidia ? await runtimes().then((value) => JSON.parse(value || '{}') ?? {}, () => ((unknown = true), {})) : {};
   if (nvidia && Object.hasOwn(docker, 'nvidia')) return {
     deploy: { resources: { reservations: { devices: [{ driver: 'nvidia', count: 1, capabilities: ['gpu', 'compute', 'video'] }] } } },
   };
   const nodes = (await readdir(join(sys, 'class/drm')).catch(() => [])).filter((node) => /^renderD\d+$/.test(node));
   const vendors = await Promise.all(nodes.map((node) => readFile(join(sys, 'class/drm', node, 'device/vendor'), 'utf8')
     .then((value) => value.trim(), () => '')));
-  return vendors.some((vendor) => vendor === '0x8086' || vendor === '0x1002') ? { devices: ['/dev/dri:/dev/dri'] } : {};
+  return {
+    ...(unknown ? { nvidiaUnknown: true } : {}),
+    ...(vendors.some((vendor) => vendor === '0x8086' || vendor === '0x1002') ? { devices: ['/dev/dri:/dev/dri'] } : {}),
+  };
 }
 
 /** Refresh saved installations too; starting an older stack must not retain missing or stale GPU mappings. */
@@ -53,8 +57,9 @@ export async function configureUnraidCompose(directory: string, hardware?: Recor
   if (lan) lan.healthcheck = LAN_DISCOVERY_HEALTHCHECK;
   const detected: any = hardware ?? await detectTranscoding();
   // Without the reservation the saved CUDA image starts and runs on the processor, until the next update or settings change.
+  // A failed `docker info` (nvidiaUnknown) keeps it: the stack's label still says CUDA, so nothing would put it back.
   const mlReservations = compose.services['frameleaf-machine-learning']?.deploy?.resources?.reservations;
-  if (mlReservations?.devices && !detected.deploy && process.env.MANAGER_ML_ACCELERATION !== 'cuda')
+  if (mlReservations?.devices && !detected.deploy && !detected.nvidiaUnknown && process.env.MANAGER_ML_ACCELERATION !== 'cuda')
     mlReservations.devices = mlReservations.devices.filter((device: any) => device.driver !== 'nvidia');
   const server = compose.services['frameleaf-server'];
   if (server) {
