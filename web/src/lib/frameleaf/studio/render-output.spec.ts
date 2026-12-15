@@ -256,7 +256,7 @@ describe('Studio render output (FL-42)', () => {
     });
     expect(
       evaluateStudioRender([mixed], MediaOperationDestination.Lan, { ...settings, color: StudioExportColor.Hdr10 }),
-    ).toEqual({ supported: false, refusal: 'codec-unavailable' });
+    ).toEqual({ supported: false, refusal: 'insufficient-memory' });
     expect(
       evaluateStudioRender([mixed], MediaOperationDestination.Lan, {
         ...settings,

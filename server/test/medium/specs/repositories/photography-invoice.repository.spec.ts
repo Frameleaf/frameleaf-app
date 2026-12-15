@@ -70,7 +70,9 @@ it('moves to part-paid then paid, refuses an overpayment, and stops reminders on
   const id = await repository.create(user.id, values());
   expect(await repository.recordManual(user.id, id, 100)).toBe(false); // a draft takes no payment
   await repository.send(user.id, id, sha256('first'));
+  const { sentAt } = await repository.get(user.id, id);
   await repository.send(user.id, id, sha256('second'));
+  expect((await repository.get(user.id, id)).sentAt).toEqual(sentAt); // the issue date on its PDF (FL-2115)
   expect((await repository.byToken(sha256('first')))?.id).toBe(id);
   expect((await repository.byToken(sha256('second')))?.id).toBe(id);
 

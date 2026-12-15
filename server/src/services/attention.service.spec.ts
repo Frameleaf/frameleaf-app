@@ -534,7 +534,7 @@ describe(AttentionService.name, () => {
       }),
       expect.objectContaining({
         id: 'work:paused',
-        work: { count: 10, queues: [{ name: QueueName.FaceDetection, count: 10 }] },
+        work: { count: 10, queues: [{ name: QueueName.FaceDetection, count: 10 }], allPaused: false },
       }),
     ]);
   });
@@ -564,7 +564,7 @@ describe(AttentionService.name, () => {
     expect((await sut.getAttention(admin)).items).toEqual([
       expect.objectContaining({
         id: 'work:paused',
-        work: { count: 3, queues: [{ name: QueueName.VideoConversion, count: 3 }] },
+        work: { count: 3, queues: [{ name: QueueName.VideoConversion, count: 3 }], allPaused: false },
       }),
     ]);
     expect(mocks.job.getAttentionCounts).toHaveBeenCalledWith([QueueName.VideoConversion]);

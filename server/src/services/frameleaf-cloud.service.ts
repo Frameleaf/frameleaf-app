@@ -52,6 +52,7 @@ import {
   QueueName,
   SystemMetadataKey,
 } from 'src/enum.js';
+import { jobFailed } from 'src/queue/context.js';
 import { EmailTemplate } from 'src/repositories/email.repository.js';
 import { FrameleafCloudPublicCall } from 'src/repositories/frameleaf-cloud.repository.js';
 import { BaseService } from 'src/services/base.service.js';
@@ -1505,6 +1506,8 @@ export class FrameleafCloudService extends BaseService {
     const link = cloudUrl ? await this.readLink(cloudUrl) : null;
     if (link?.status === 'linked' || link?.status === 'pending') {
       await this.jobRepository.queue({ name: JobName.FrameleafHeartbeat, data: {} });
+    } else {
+      await this.jobRepository.clearRepeatedFailures(JobName.FrameleafHeartbeat);
     }
   }
 
@@ -1941,7 +1944,7 @@ export class FrameleafCloudService extends BaseService {
           link,
           recoveryOpen ? KEY_EXPIRED_REASON : 'Frameleaf Cloud no longer recognises this server.',
         );
-        return JobStatus.Failed;
+        return jobFailed(error as Error);
       }
       await this.recordHeartbeatFailure(link, error);
       return JobStatus.Failed;

@@ -20,7 +20,6 @@ import {
   presentedAreaForSection,
   resolveSettingsArea,
   resolveSettingsSection,
-  searchSettingsSections,
   sectionScope,
   sectionsForArea,
   SETTINGS_AREAS,
@@ -268,19 +267,6 @@ describe('Frameleaf settings areas', () => {
       expect(resolveSettingsSection('notifications', { isOpen: 'notifications' })).toBe('email-preferences');
       expect(resolveSettingsSection('backup', { isOpen: 'preservation' })).toBe('preservation');
       expect(resolveSettingsSection('storage', {})).toBeUndefined();
-    });
-  });
-
-  describe(searchSettingsSections.name, () => {
-    it('matches title or help case-insensitively and returns nothing for a blank query', () => {
-      expect(searchSettingsSections(sections, 'TRASH').map((s) => s.key)).toEqual(['trash']);
-      expect(searchSettingsSections(sections, 'manage').map((s) => s.key)).toEqual([
-        'storage-template',
-        'trash',
-        'queues',
-        'authentication',
-      ]);
-      expect(searchSettingsSections(sections, ' '.repeat(3))).toEqual([]);
     });
   });
 

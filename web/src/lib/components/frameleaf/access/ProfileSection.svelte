@@ -8,15 +8,22 @@
    * for the photo, `updateMyUser` for colour, name and email. The colour shows whenever there is
    * no photo; choosing one does not remove a photo. A photo the server refuses leaves the current
    * avatar in place and says why.
+   *
+   * FL-2122: an email another account has is said beside the box, and leaving with a name or email
+   * that is not saved asks first.
    */
+  import { beforeNavigate, goto } from '$app/navigation';
   import Button from '$lib/components/frameleaf/Button.svelte';
+  import { ownPreferencesPending } from '$lib/components/frameleaf/settings/own-preferences-pending.svelte';
   import Advanced from '$lib/components/frameleaf/settings/kit/Advanced.svelte';
   import Field from '$lib/components/frameleaf/settings/kit/Field.svelte';
   import KitPage from '$lib/components/frameleaf/settings/kit/KitPage.svelte';
   import Row from '$lib/components/frameleaf/settings/kit/Row.svelte';
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
   import UserAvatar from '$lib/components/shared-components/UserAvatar.svelte';
+  import { confirmFrameleaf } from '$lib/frameleaf/confirm';
   import { isProfileImageFile, PROFILE_IMAGE_EXTENSIONS } from '$lib/frameleaf/personal-access';
+  import { settingsPageOf } from '$lib/frameleaf/settings-areas';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { getServerErrorMessage, handleError } from '$lib/utils/handle-error';
   import { createProfileImage, deleteProfileImage, getMyUser, updateMyUser, UserAvatarColor } from '@frameleaf/sdk';
@@ -36,18 +43,61 @@
       seededFor = user.id;
       name = user.name;
       email = user.email;
+      emailTaken = false;
       photoError = '';
     }
   });
   let saving = $state(false);
+  /** The email belongs to another account: said on the field until it is changed. */
+  let emailTaken = $state(false);
   let photoWorking = $state(false);
   let photoError = $state('');
   let fileInput: HTMLInputElement | undefined = $state();
 
-  const dirty = $derived(name.trim() !== user.name || email.trim() !== user.email);
+  // trimmed on both sides: a name stored with a space at its end is not a change, and undoing clears every change
+  const dirty = $derived(name.trim() !== user.name.trim() || email.trim() !== user.email.trim());
   const hasUsername = $derived(!!user.username);
   const valid = $derived(name.trim().length > 0 && (email.trim().length > 0 || (hasUsername && !user.email)));
   const hasPhoto = $derived(!!user.profileImagePath);
+
+  const undo = () => {
+    name = user.name;
+    email = user.email;
+    emailTaken = false;
+  };
+
+  beforeNavigate(({ cancel, from, to, type }) => {
+    if (type === 'leave' || !to || !dirty || (from && settingsPageOf(from.url) === settingsPageOf(to.url))) {
+      return;
+    }
+    cancel();
+    void askToLeave(to.url);
+  });
+  const askToLeave = async (destination: URL) => {
+    const discard = await confirmFrameleaf({
+      title: $t('frameleaf_account_prefs_own_leave_notice'),
+      confirmText: $t('frameleaf_account_prefs_discard_continue'),
+      cancelText: $t('frameleaf_account_prefs_keep_editing'),
+      danger: true,
+    });
+    if (discard) {
+      // with nothing left to save the guard above lets this through
+      undo();
+      await goto(destination);
+    }
+  };
+  $effect(() => {
+    if (!dirty) {
+      return;
+    }
+    const release = ownPreferencesPending.hold();
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    addEventListener('beforeunload', warn);
+    return () => {
+      release();
+      removeEventListener('beforeunload', warn);
+    };
+  });
 
   const reloadUser = async () => {
     const isCurrent = authManager.captureSession();
@@ -155,9 +205,14 @@
       authManager.setUser(updated);
       name = updated.name;
       email = updated.email;
+      emailTaken = false;
       toastManager.primary($t('saved_profile'));
     } catch (error) {
       if (!isCurrent()) {
+        return;
+      }
+      if (getServerErrorMessage(error) === 'Email is not available') {
+        emailTaken = true;
         return;
       }
       handleError(error, $t('errors.unable_to_save_profile'));
@@ -242,26 +297,29 @@
         </Row>
       {/if}
       <Row label={$t('frameleaf_prefs_profile_email')} help={$t('frameleaf_prefs_profile_email_help')}>
-        <Field
-          label={$t('frameleaf_prefs_profile_email')}
-          type="email"
-          value={email}
-          disabled={saving}
-          invalid={!hasUsername && email.trim().length === 0}
-          autocomplete="email"
-          onChange={(value) => (email = value)}
-        />
+        <div class="field">
+          <Field
+            label={$t('frameleaf_prefs_profile_email')}
+            type="email"
+            value={email}
+            disabled={saving}
+            invalid={emailTaken || (!hasUsername && email.trim().length === 0)}
+            describedBy={emailTaken ? 'profile-email-taken' : undefined}
+            autocomplete="email"
+            onChange={(value) => {
+              email = value;
+              emailTaken = false;
+            }}
+          />
+          {#if emailTaken}
+            <p id="profile-email-taken" class="field-error" role="alert">{$t('frameleaf_userpage_email_taken')}</p>
+          {/if}
+        </div>
       </Row>
       <!-- ACCOUNT-P9: Save and Undo sit at the foot of the card, under the fields they act on (prototype `bk2-actions`). -->
       <div class="actions">
         <Button type="submit" variant="primary" disabled={saving || !dirty || !valid}>{$t('save')}</Button>
-        <Button
-          disabled={saving || !dirty}
-          onclick={() => {
-            name = user.name;
-            email = user.email;
-          }}
-        >
+        <Button disabled={saving || !dirty} onclick={undo}>
           {$t('frameleaf_prefs_profile_undo')}
         </Button>
       </div>
@@ -299,6 +357,16 @@
     color: var(--fl-danger);
     font-size: var(--fl-font-small);
     line-height: 1.5;
+  }
+  .field {
+    display: grid;
+    justify-items: end;
+    gap: var(--fl-space-1);
+  }
+  .field-error {
+    margin: 0;
+    color: var(--fl-danger);
+    font-size: var(--fl-font-callout);
   }
   .swatches {
     display: flex;

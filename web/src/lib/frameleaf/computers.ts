@@ -17,6 +17,7 @@ import {
   type WorkerInventoryResponseDto,
 } from '@frameleaf/sdk';
 import { JOB_QUEUES, type JobQueueDefinition } from '$lib/frameleaf/job-queues';
+import { queueLeft } from '$lib/frameleaf/work-status';
 
 /** Where a computer is: this server itself, another computer at home, or Frameleaf Cloud. */
 export type ComputerPlace = 'server' | 'home' | 'cloud';
@@ -204,8 +205,7 @@ export const workRows = (queues: readonly QueueResponseDto[]): WorkRow[] => {
  * Items a kind of work still has to do: running, waiting, held by a pause, or due again in a few
  * minutes (a retry, a short wait). Activity counts the same items, so the two pages agree.
  */
-export const workLeft = ({ queue }: WorkRow) =>
-  queue.statistics.active + queue.statistics.waiting + queue.statistics.paused + queue.statistics.delayed;
+export const workLeft = ({ queue }: WorkRow) => queueLeft(queue);
 
 /** How one kind of work is doing, as "Now" says it. */
 export type WorkState = 'running' | 'waiting' | 'paused' | 'failed' | 'up-to-date';

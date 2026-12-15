@@ -177,4 +177,14 @@ describe('StudioSite (FL-702)', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Send inquiry' }));
     expect(await screen.findByText(en.frameleaf_studio_site_preview_not_sent)).toBeInTheDocument();
   });
+
+  it('hides Selected work and its link from visitors until there are photographs (FL-2116)', async () => {
+    const { rerender } = render(StudioSite, { site: site({ collections: [], cover: null }) });
+    expect(screen.queryByRole('heading', { name: en.frameleaf_studio_site_selected_work })).toBeNull();
+    expect(screen.queryByRole('link', { name: en.frameleaf_studio_site_work })).toBeNull();
+    // The editor's preview still says what will go there.
+    await rerender({ site: site({ collections: [], cover: null }), emptyWork: 'Choose some work.' });
+    expect(screen.getByRole('heading', { name: en.frameleaf_studio_site_selected_work })).toBeInTheDocument();
+    expect(screen.getByText('Choose some work.')).toBeInTheDocument();
+  });
 });

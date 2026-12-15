@@ -612,12 +612,6 @@ async function fileUploader(
       onResult?.(assetFile, { id: responseData.id, duplicate: responseData.status === AssetMediaStatus.Duplicate });
     }
 
-    if (responseData.status !== AssetMediaStatus.Duplicate) {
-      setTimeout(() => {
-        uploadAssetsStore.removeItem(deviceAssetId);
-      }, 1000);
-    }
-
     return responseData.id;
   } catch (error) {
     // If the user store no longer holds a user, it means they have logged out

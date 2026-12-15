@@ -159,6 +159,8 @@ export class VersionService extends BaseService {
 
       const { newVersionCheck } = await this.getConfig({ withCache: true });
       if (!newVersionCheck.enabled) {
+        // FL-2109: turned off, so an earlier failure needs no attention
+        await this.jobRepository.clearRepeatedFailures(JobName.VersionCheck);
         return JobStatus.Skipped;
       }
 

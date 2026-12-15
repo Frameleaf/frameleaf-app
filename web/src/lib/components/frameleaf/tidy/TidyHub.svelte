@@ -6,6 +6,7 @@
    */
   import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
   import TidyFailed from '$lib/components/frameleaf/tidy/TidyFailed.svelte';
+  import { reviewGroupCount } from '$lib/frameleaf/duplicate-group-count';
   import {
     isTidyLane,
     localDate,
@@ -124,7 +125,9 @@
       }
       summary = main.value;
       duplicates =
-        review.status === 'fulfilled' ? { count: review.value.bestCopies, bytes: review.value.bestBytes } : undefined;
+        review.status === 'fulfilled'
+          ? { count: reviewGroupCount(review.value), bytes: review.value.bestBytes }
+          : undefined;
       art = day.status === 'fulfilled' ? pickArt(day.value.items) : [];
     } catch {
       failed = true;
@@ -151,7 +154,7 @@
 {#snippet head(withFreed: boolean)}
   <header class="head">
     <div>
-      <h1>{$t('tidy_title')}</h1>
+      <h1 class="fl-type-display">{$t('tidy_title')}</h1>
       {#if featureFlagsManager.value.trash}
         <p>{$t('tidy_lead', { values: { days: serverConfigManager.value.trashDays } })}</p>
       {/if}
@@ -284,7 +287,10 @@
               <span class="queue-foot">
                 {#if card.available}
                   <span>
-                    {count(card.count)} · {$t('tidy_could_free')} <b>{size(card.bytes)}</b>
+                    {card.id === 'duplicates'
+                      ? $t('frameleaf_dupes_alike_groups', { values: { count: card.count } })
+                      : count(card.count)}
+                    {#if card.bytes > 0}· {$t('tidy_could_free')} <b>{size(card.bytes)}</b>{/if}
                   </span>
                   <Icon icon={mdiChevronRight} size="18" aria-hidden />
                 {:else}
@@ -346,7 +352,6 @@
   }
   .head h1 {
     margin-bottom: var(--fl-space-2);
-    font-size: var(--fl-font-display);
   }
   .head p {
     max-width: 62ch;
@@ -496,6 +501,9 @@
     background: var(--fl-panel);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
+  }
+  .no-rewind > :global(svg) {
+    flex: none;
   }
   .section-head {
     margin-bottom: var(--fl-space-4);

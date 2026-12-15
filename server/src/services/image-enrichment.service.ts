@@ -42,6 +42,7 @@ import {
   afterJobCommit,
   attemptOutputPath,
   deferJobAdoption,
+  jobFailed,
   publishJobDiagnostic,
   publishJobResult,
   queueExecution,
@@ -296,6 +297,10 @@ const normalizeTag = (tag: string) =>
     .replaceAll(/^-|-$/g, '');
 /** Assets unlocked per transaction by a bulk unlock (FL-34); see `unlockAssets`. */
 const UNLOCK_CHUNK_SIZE = 200;
+/** A stage's status for the queue; a failed one leaves its reason on the job (FL-2109). */
+const stageStatus = ({ status, message, reasonKey }: EnrichmentStageResult) =>
+  status === JobStatus.Failed ? jobFailed(message ?? reasonKey ?? 'The photo could not be read') : status;
+
 @Injectable()
 export class ImageEnrichmentService extends BaseService {
   @InjectKysely()
@@ -819,7 +824,7 @@ export class ImageEnrichmentService extends BaseService {
   }
   @OnJob({ name: JobName.NsfwDetection, queue: QueueName.NsfwDetection })
   async handleNsfwDetection({ id }: JobOf<JobName.NsfwDetection>): Promise<JobStatus> {
-    return (await this.detectLockedContent(id)).status;
+    return stageStatus(await this.detectLockedContent(id));
   }
   /**
    * The Locked-content check of one photo. The queue job runs it with the routed destination and the
@@ -977,7 +982,7 @@ export class ImageEnrichmentService extends BaseService {
     if (onlyAffected && !(await this.isDescriptionAffected(id))) {
       return JobStatus.Skipped;
     }
-    return (await this.describeAsset(id)).status;
+    return stageStatus(await this.describeAsset(id));
   }
   /**
    * Whether a description has to be redone (FL-69): there is no successful one, or the one there is

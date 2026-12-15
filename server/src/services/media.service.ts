@@ -63,10 +63,12 @@ import {
   VideoContainer,
 } from 'src/enum.js';
 import {
+  PHOTO_NOT_READY,
   advanceJobProgress,
   afterJobCommit,
   attemptOutputPath,
   deferJobAdoption,
+  jobFailed,
   jobSignal,
   noteJobHandedToCare,
   publishJobDiagnostic,
@@ -437,7 +439,7 @@ export class MediaService extends BaseService {
     const { image } = await this.getConfig({ withCache: true });
     const asset = await this.assetJobRepository.getForMigrationJob(id);
     if (!asset) {
-      return JobStatus.Failed;
+      return (await this.assetJobRepository.isGone(id)) ? JobStatus.Skipped : jobFailed(PHOTO_NOT_READY);
     }
 
     // universal storage: a generated file shared with other assets lives where its primary asset put
@@ -1776,7 +1778,7 @@ export class MediaService extends BaseService {
   async handleStudioHdrProxy({ id }: JobOf<JobName.StudioHdrProxyGenerate>): Promise<JobStatus> {
     const asset = await this.assetJobRepository.getForVideoConversion(id);
     if (!asset) {
-      return (await this.assetJobRepository.isGone(id)) ? JobStatus.Skipped : JobStatus.Failed;
+      return (await this.assetJobRepository.isGone(id)) ? JobStatus.Skipped : jobFailed(PHOTO_NOT_READY);
     }
     // Everyone but the owner's quick editor plays the edited master, so the unedited original's
     // intermediate would show them what the owner cut away.
@@ -1786,7 +1788,7 @@ export class MediaService extends BaseService {
     // Taken before the transcode: an original replaced or rewritten meanwhile is not recorded.
     const sourceFingerprint = await this.assetRepository.getStudioHdrSourceFingerprint(asset.id);
     if (!sourceFingerprint) {
-      return JobStatus.Failed;
+      return jobFailed('The original video could not be read');
     }
     const current = (await this.assetRepository.getCurrentStudioHdrIntermediates([asset.id])).get(asset.id);
     if (current && (await this.storageRepository.checkFileExists(current))) {
@@ -1883,7 +1885,7 @@ export class MediaService extends BaseService {
   async handleVideoConversion({ id }: JobOf<JobName.AssetEncodeVideo>): Promise<JobStatus> {
     const asset = await this.assetJobRepository.getForVideoConversion(id);
     if (!asset) {
-      return (await this.assetJobRepository.isGone(id)) ? JobStatus.Skipped : JobStatus.Failed;
+      return (await this.assetJobRepository.isGone(id)) ? JobStatus.Skipped : jobFailed(PHOTO_NOT_READY);
     }
 
     // FL-1487: a partner copy plays its live source's converted video; the source's own job hands it over when
@@ -2396,7 +2398,7 @@ export class MediaService extends BaseService {
     await this.jobRepository.guardAssetSource(id, { derivatives: !version });
     const asset = await this.assetJobRepository.getForVideoConversion(id);
     if (!asset) {
-      return JobStatus.Failed;
+      return jobFailed(PHOTO_NOT_READY);
     }
 
     const { videoStream } = asset;
@@ -2548,7 +2550,7 @@ export class MediaService extends BaseService {
     });
     if (!rendered) {
       run?.noteError('The edited video could not be encoded');
-      return JobStatus.Failed;
+      return jobFailed('The edited video could not be encoded');
     }
 
     // FL-43: the edited master is adopted only under the job's claim; a stale run leaves the last one.

@@ -221,9 +221,17 @@ describe('attention: background work that stopped', () => {
       expect.objectContaining({
         id: 'work:paused',
         reason: 'work-paused',
-        work: { count: 42, queues: [{ name: QueueName.FaceDetection, count: 42 }] },
+        work: { count: 42, queues: [{ name: QueueName.FaceDetection, count: 42 }], allPaused: false },
       }),
     ]);
+  });
+
+  it('says all work is paused only when every queue that can be paused is (FL-2108)', () => {
+    const all = Object.values(QueueName).map((name) =>
+      queue(name, { paused: name !== QueueName.BackgroundTask }, { paused: 1 }),
+    );
+    expect(workSignal(all).items[0].work?.allPaused).toBe(true);
+    expect(workSignal(all.slice(1)).items[0].work?.allPaused).toBe(false);
   });
 
   it('leaves out a pause a library move holds, which lifts by itself', () => {

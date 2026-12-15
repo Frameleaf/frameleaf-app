@@ -77,7 +77,9 @@ export type StudioFrameToHostMessage =
   /** The editor's Export: the host opens its own export dialog (render workers, rights, Activity). */
   | { type: 'request-export'; kind: 'video' }
   /** The editor's Restore tab (FL-1822): the host opens its own Restore panel. */
-  | { type: 'request-restore' };
+  | { type: 'request-restore' }
+  /** A workspace tab was chosen while that panel was open (FL-2118). */
+  | { type: 'close-restore' };
 
 /* Host → command frame (FL-92): apply canonical commands to a graph with the real engine. */
 export interface StudioCommandApplyRequest {

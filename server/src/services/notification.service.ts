@@ -316,7 +316,7 @@ export class NotificationService extends BaseService {
   }
 
   @OnEvent({ name: 'AlbumUpdate' })
-  async onAlbumUpdate({ id, userIds, recipientIds }: ArgOf<'AlbumUpdate'>) {
+  async onAlbumUpdate({ id, userIds, recipientIds, senderName }: ArgOf<'AlbumUpdate'>) {
     for (const userId of userIds) {
       this.websocketRepository.clientSend('on_album_update', userId, id);
     }
@@ -325,7 +325,7 @@ export class NotificationService extends BaseService {
       await this.jobRepository.removeJob(JobName.NotifyAlbumUpdate, `${id}/${recipientId}`);
       await this.jobRepository.queue({
         name: JobName.NotifyAlbumUpdate,
-        data: { id, recipientId, delay: NotificationService.albumUpdateEmailDelayMs },
+        data: { id, recipientId, senderName, delay: NotificationService.albumUpdateEmailDelayMs },
       });
     }
   }
@@ -758,13 +758,13 @@ export class NotificationService extends BaseService {
   }
 
   @OnJob({ name: JobName.NotifyAlbumUpdate, queue: QueueName.Notification })
-  async handleAlbumUpdate({ id, recipientId }: JobOf<JobName.NotifyAlbumUpdate>) {
+  async handleAlbumUpdate({ id, recipientId, senderName }: JobOf<JobName.NotifyAlbumUpdate>) {
     const context = { albumId: id, recipientId, kind: 'update' as const };
     const current = await this.getCurrentAlbumNotification(context);
     if (!current) {
       return JobStatus.Skipped;
     }
-    await this.sendAlbumLocalNotification(current.album, recipientId, NotificationType.AlbumUpdate);
+    await this.sendAlbumLocalNotification(current.album, recipientId, NotificationType.AlbumUpdate, senderName);
     const mail = await this.prepareAlbumNotificationEmail(context);
     if (!mail || !(await this.isAlbumEmailCurrent(mail))) {
       return JobStatus.Skipped;
@@ -1017,14 +1017,18 @@ export class NotificationService extends BaseService {
           ? senderName === undefined
             ? { version: 1, key: 'album-invite-anonymous', args: { albumName: album.albumName } }
             : { version: 1, key: 'album-invite', args: { senderName, albumName: album.albumName } }
-          : { version: 1, key: 'album-update', args: { albumName: album.albumName } },
+          : senderName === undefined
+            ? { version: 1, key: 'album-update', args: { albumName: album.albumName } }
+            : { version: 1, key: 'album-update-by', args: { senderName, albumName: album.albumName } },
         {
-          title: isInvite ? 'Shared Album Invitation' : 'Shared Album Update',
+          title: isInvite ? 'Shared album invitation' : `New in ${album.albumName}`,
           body: isInvite
             ? senderName === undefined
               ? `An album (${album.albumName}) was shared with you`
               : `${senderName} shared an album (${album.albumName}) with you`
-            : `New media has been added to the album (${album.albumName})`,
+            : senderName === undefined
+              ? 'New photos or videos were added'
+              : `${senderName} added new photos or videos`,
         },
       )),
       data: JSON.stringify({ albumId: album.id }),

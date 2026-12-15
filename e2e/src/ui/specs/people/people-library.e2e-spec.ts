@@ -44,9 +44,6 @@ const setup = async (context: BrowserContext) => {
       ? route.fulfill({ json: { ...request.postDataJSON(), createdAt: new Date().toISOString() } })
       : route.fulfill({ status: 204 });
   });
-  await context.route('**/api/assets/statistics*', (route) =>
-    route.fulfill({ json: { images: 10, videos: 2, total: 12 } }),
-  );
   await context.route('**/api/albums*', (route) => route.fulfill({ json: [] }));
   await context.route('**/api/albums/tree', (route) =>
     route.fulfill({ json: { collections: [], albums: [], spaces: [] } }),
@@ -69,7 +66,7 @@ test('sorts the People grid by name, photo count and recently seen', async ({ co
   await setup(context);
   await page.goto('/people');
 
-  await expect(page.getByText('3 people · 12 photos and videos')).toBeVisible();
+  await expect(page.getByText('3 people', { exact: true })).toBeVisible();
   await expect(page.locator('.pl-card')).toHaveCount(3);
   expect(await names(page)).toEqual(['Alex', 'Blair', 'Add a name']);
   await expect(page.locator('.pl-card').first().getByText('2 items')).toBeVisible();

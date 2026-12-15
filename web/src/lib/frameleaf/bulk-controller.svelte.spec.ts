@@ -12,10 +12,11 @@ import {
 } from '$lib/frameleaf/library-session';
 import { ensureLockedPin, mayAddToAlbums, withUnlockedSession } from '$lib/frameleaf/locked-access';
 
+const translate = vi.hoisted(() => vi.fn((key: string) => key));
 // The rest of the module stays real: the date helper's stores load through it (FL-1805).
 vi.mock('$lib/utils/i18n', async (original) => ({
   ...(await original<typeof import('$lib/utils/i18n')>()),
-  getFormatter: async () => (key: string) => key,
+  getFormatter: () => Promise.resolve(translate),
 }));
 vi.mock('$lib/utils/asset-utils', () => ({ downloadArchive: vi.fn() }));
 vi.mock('$lib/frameleaf/locked-access', () => ({
@@ -165,6 +166,13 @@ describe('the bulk controller', () => {
     expect(api.unlockAssets).toHaveBeenCalledWith({ bulkIdsDto: { ids: ['a'] } });
   });
 
+  it('counts as trashed only what did not stay in Boards (FL-2126)', async () => {
+    vi.mocked(api.deleteAssets).mockResolvedValueOnce({ keptInBoards: ['b'] } as never);
+    await controller.run('delete', ['a', 'b']);
+    expect(translate).toHaveBeenCalledWith('frameleaf_bulk_trash_done', { values: { count: 1 } });
+    expect(translate).toHaveBeenCalledWith('frameleaf_boards_kept_count', { values: { count: 1 } });
+  });
+
   it('offers restore as the undo for a trashed selection and runs it against the same ids', async () => {
     await controller.run('delete', ['a', 'b']);
     expect(api.deleteAssets).toHaveBeenCalledWith({
@@ -173,6 +181,11 @@ describe('the bulk controller', () => {
     // The trashed assets left the page, so the session drops its references to them.
     expect(dispatch).toHaveBeenCalledWith({ type: 'mutated', removedIds: ['a', 'b'] });
 
+    // FL-2126: it says where they went, with Undo beside it
+    expect(toastManager.primary).toHaveBeenCalledWith(
+      { description: 'frameleaf_bulk_trash_done', button: expect.any(Function) },
+      expect.anything(),
+    );
     expect(controller.undo?.label).toBe('frameleaf_bulk_restore');
     await controller.undo!.run();
     expect(api.restoreAssets).toHaveBeenCalledWith({ bulkIdsDto: { ids: ['a', 'b'] } });

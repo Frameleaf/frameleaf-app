@@ -64,6 +64,40 @@ describe(PetRepository.name, () => {
     expect(await sut.getObservations(user.id, target.id, { withLocked: true })).toHaveLength(2);
   });
 
+  it('moves a cover off a photo in the Trash to another photo of the pet (FL-2127)', async () => {
+    const { ctx, sut } = setup();
+    const { user } = await ctx.newUser();
+    const { asset: cover } = await ctx.newAsset({ ownerId: user.id, deletedAt: new Date() });
+    const { asset: kept } = await ctx.newAsset({ ownerId: user.id });
+    const { asset: other } = await ctx.newAsset({ ownerId: user.id });
+    const trashed = await sut.create({ ownerId: user.id, name: 'Rex', featuredAssetId: cover.id });
+    const alone = await sut.create({ ownerId: user.id, name: 'Milo', featuredAssetId: cover.id });
+    const untouched = await sut.create({ ownerId: user.id, name: 'Luna', featuredAssetId: kept.id });
+    for (const [petId, assetId, state] of [
+      [trashed.id, cover.id, PetObservationState.Confirmed],
+      [trashed.id, kept.id, PetObservationState.Confirmed],
+      [trashed.id, other.id, PetObservationState.Rejected],
+      [alone.id, cover.id, PetObservationState.Confirmed],
+    ] as const) {
+      await sut.upsertObservation({ petId, assetId, state });
+    }
+
+    // kept.id was restored before this ran: a cover that is not in the Trash stays
+    await sut.releaseTrashedCovers([cover.id, kept.id]);
+
+    expect(await sut.getById(user.id, trashed.id)).toMatchObject({ featuredAssetId: kept.id });
+    expect(await sut.getById(user.id, alone.id)).toMatchObject({ featuredAssetId: null });
+    expect(await sut.getById(user.id, untouched.id)).toMatchObject({ featuredAssetId: kept.id });
+
+    // restored, the only photo of a pet is its cover again; without ids every trashed cover moves
+    await ctx.database.updateTable('asset').set({ deletedAt: null }).where('id', '=', cover.id).execute();
+    await sut.fillCovers([cover.id]);
+    expect(await sut.getById(user.id, alone.id)).toMatchObject({ featuredAssetId: cover.id });
+    await ctx.database.updateTable('asset').set({ deletedAt: new Date() }).where('id', '=', cover.id).execute();
+    await sut.releaseTrashedCovers();
+    expect(await sut.getById(user.id, alone.id)).toMatchObject({ featuredAssetId: null });
+  });
+
   it('replans a merge after waiting for a changed source decision instead of applying an old promotion', async () => {
     const { ctx, sut } = setup();
     const { user } = await ctx.newUser();

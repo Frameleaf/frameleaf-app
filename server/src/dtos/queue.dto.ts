@@ -80,7 +80,7 @@ const QueueJobWorkerSchema = z
 export const QueueProblemCauseSchema = z
   .enum(QUEUE_PROBLEM_CAUSES)
   .describe(
-    "What went wrong: drive (an external library can't be reached), missing (the file is gone), damaged, unsupported (a format that can't be read), writeDenied (a folder could not be written to), mlUnavailable (the machine-learning helper did not answer), tooLong (the job ran past its deadline), or other",
+    "What went wrong: drive (an external library can't be reached), missing (the file is gone), damaged, unsupported (a format that can't be read), writeDenied (a folder could not be written to), mlUnavailable (the machine-learning helper did not answer), tooLong (the job ran past its deadline), interrupted (the server restarted or lost the job before it finished), connection (another service could not be reached), or other",
   )
   .meta({ id: 'QueueProblemCause' });
 

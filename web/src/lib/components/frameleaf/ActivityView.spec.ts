@@ -674,7 +674,8 @@ describe('Frameleaf Activity page', () => {
       expect(within(rows[1]).getByText('Technical details')).toBeInTheDocument();
       expect(within(rows[1]).getByText(/The server’s tasks: Face detection, /)).toBeInTheDocument();
       // One sentence at the top, with Pause all and the settings.
-      expect(screen.getByRole('heading', { name: 'Working through 82 items' })).toBeInTheDocument();
+      // FL-2108: the 52 a pause holds are not being worked through
+      expect(screen.getByRole('heading', { name: 'Working through 30 items' })).toBeInTheDocument();
       expect(screen.getByRole('link', { name: 'Background work settings' })).toHaveAttribute(
         'href',
         expect.stringContaining('area=processing'),
@@ -710,11 +711,54 @@ describe('Frameleaf Activity page', () => {
     }
   });
 
-  it('says background work is paused, and resumes it, when every busy feature is paused (FL-1388)', async () => {
+  it('names what is paused when other work is not (FL-2108)', async () => {
     sdkMock.getRunningJobs.mockResolvedValue({
       operations: [],
       memoryExports: [],
       canManageQueues: true,
+      allPaused: false,
+      queues: [
+        queue(QueueName.SmartSearch, { isPaused: true, waiting: 122, total: 122 }),
+        queue(QueueName.DuplicateDetection, { isPaused: true, waiting: 4, total: 4 }),
+      ],
+    });
+    try {
+      await mount([]);
+
+      expect(
+        await screen.findByRole('heading', { name: 'Visual search and Finding duplicate photos are paused' }),
+      ).toBeInTheDocument();
+      expect(screen.getByText(/^126 items are waiting/)).toBeInTheDocument();
+      expect(screen.queryByText('Background work is paused')).toBeNull();
+    } finally {
+      runningJobsSession.summary = idle;
+    }
+  });
+
+  it('says all of it is paused even when nothing waits, as Background work does (FL-2108)', async () => {
+    sdkMock.getRunningJobs.mockResolvedValue({
+      operations: [],
+      memoryExports: [],
+      canManageQueues: true,
+      allPaused: true,
+      queues: [],
+    });
+    try {
+      await mount([]);
+
+      expect(await screen.findByRole('heading', { name: 'Background work is paused' })).toBeInTheDocument();
+      expect(screen.queryByText('Everything is up to date')).toBeNull();
+    } finally {
+      runningJobsSession.summary = idle;
+    }
+  });
+
+  it('says background work is paused, and resumes it, when all of it is (FL-1388)', async () => {
+    sdkMock.getRunningJobs.mockResolvedValue({
+      operations: [],
+      memoryExports: [],
+      canManageQueues: true,
+      allPaused: true,
       queues: [queue(QueueName.FaceDetection, { isPaused: true, waiting: 52, total: 52 })],
     });
     try {

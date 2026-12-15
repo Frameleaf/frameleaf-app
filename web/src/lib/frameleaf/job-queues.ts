@@ -456,6 +456,8 @@ export const PROBLEM_KEYS: Record<QueueProblemCause, string> = {
   [QueueProblemCause.WriteDenied]: 'write',
   [QueueProblemCause.MlUnavailable]: 'ml',
   [QueueProblemCause.TooLong]: 'slow',
+  [QueueProblemCause.Interrupted]: 'interrupted',
+  [QueueProblemCause.Connection]: 'connection',
   [QueueProblemCause.Other]: 'other',
 };
 /** The causes where the file itself is the problem: their line is a caution, not a reassurance. */

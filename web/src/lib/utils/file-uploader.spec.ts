@@ -111,6 +111,21 @@ describe('fileUploader error handling', () => {
     });
   }
 
+  // FL-2127: the panel closed itself about a second after the last file, before it could be read
+  it('keeps a finished upload listed until it is dismissed', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.spyOn(utils, 'uploadRequest').mockResolvedValue({ status: 201, data: mockUploadResponse });
+      const uploaded = fileUploadHandler({ files: [mockFile] });
+      await vi.advanceTimersByTimeAsync(60_000);
+      await uploaded;
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(get(uploadAssetsStore)).toMatchObject([{ state: UploadState.DONE, assetId: 'mock-id' }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('should suppress errors on logout', async () => {
     authManager.setUser(mockUserObject);
     authManager.setPreferences(preferencesFactory.build());

@@ -62,7 +62,7 @@
     mdiTagRemove,
   } from '@mdi/js';
   import { onDestroy, untrack, type Snippet } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t, type Translations } from 'svelte-i18n';
 
   interface Props {
     asset: AssetResponseDto;
@@ -205,6 +205,19 @@
     }
   };
 
+  /** FL-2126: what each action did, in words. The two checks are queued, so they say what is under way. */
+  const DONE_MESSAGES: Record<AssetImageEnrichmentAction | 'accept-description' | 'clear-description', Translations> = {
+    [AssetImageEnrichmentAction.RerunImageDescription]: 'frameleaf_enrichment_done_describe',
+    [AssetImageEnrichmentAction.RerunNsfwDetection]: 'frameleaf_enrichment_done_check',
+    [AssetImageEnrichmentAction.AcceptNsfwResult]: 'frameleaf_enrichment_done_accepted',
+    [AssetImageEnrichmentAction.MarkNsfw]: 'frameleaf_enrichment_done_sensitive',
+    [AssetImageEnrichmentAction.MarkSafe]: 'frameleaf_enrichment_done_safe',
+    [AssetImageEnrichmentAction.ClearGeneratedDescription]: 'frameleaf_enrichment_done_description_cleared',
+    [AssetImageEnrichmentAction.ClearGeneratedTags]: 'frameleaf_enrichment_done_tags_cleared',
+    'accept-description': 'frameleaf_enrichment_done_description_saved',
+    'clear-description': 'frameleaf_enrichment_done_description_cleared',
+  };
+
   /**
    * Run one enrichment or accept action, remembering it so a retryable failure can replay
    * exactly the same work. `handleError` still reports the server's own message; the inline
@@ -225,7 +238,7 @@
         // said even when the viewer has moved on, since the photo is gone from the library
         toastUndo($t('frameleaf_lock_done', { values: { count: 1 } }), () => undoLocked(assetId));
       } else if (asset.id === assetId) {
-        toastManager.primary($t('image_enrichment_updated'));
+        toastManager.primary($t(DONE_MESSAGES[key]));
       }
     } catch (error) {
       if (asset.id !== assetId) {

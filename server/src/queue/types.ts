@@ -93,6 +93,8 @@ export type QueueExecution = {
   followupCollection?: { active: number; buffering: boolean };
   progressUnits: number;
   outcome?: 'completed' | 'failed';
+  /** The handler had nothing to do: it did not succeed at what an earlier attempt failed at (FL-2109). */
+  skipped?: boolean;
   dependencyReason?: JobDependencyReason;
   /** FL-1337: this attempt handed its photo to Library care. It ends with the attempt; no other attempt sees it. */
   handedToCare?: true;

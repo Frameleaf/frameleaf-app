@@ -99,8 +99,9 @@ export const SECTION_CONFIG_KEYS: Readonly<Record<string, readonly (keyof AdminC
   queues: ['job'],
   notifications: ['notifications', 'templates'],
   // FL-488: Ask Frameleaf in the help panel is set on the server page.
-  // FL-922: the server default expiry for new shared links is saved with the server page.
-  server: ['server', 'help', 'icloud', 'sharedLinks'],
+  server: ['server', 'help', 'icloud'],
+  // FL-922: the server default expiry for new shared links is on People & sharing.
+  sharing: ['sharedLinks'],
   'smart-albums': ['smartAlbums'],
   'storage-template': ['storageTemplate'],
   theme: ['theme'],
@@ -129,6 +130,7 @@ const SECTION_CONFIG_PATHS: Readonly<Record<string, string>> = Object.freeze({
   'libraryCare.duplicateReview': 'duplicates',
   'machineLearning.duplicateDetection': 'duplicates',
   'machineLearning.facialRecognition': 'faces',
+  'machineLearning.videoUnderstanding': 'faces',
   'machineLearning.ocr': 'documents',
   'machineLearning.nsfwDetection': 'sensitive-detection',
   'machineLearning.imageDescription': 'descriptions',
@@ -136,13 +138,14 @@ const SECTION_CONFIG_PATHS: Readonly<Record<string, string>> = Object.freeze({
   'libraryCare.incrementalEnrichment': 'enrichment-care',
   'libraryCare.manualMetadata': 'enrichment-care',
   libraryCare: 'integrity-checks',
-  // FL-168: the Public server URL sits on Frameleaf Cloud › Remote access, not Server identity.
-  'server.externalDomain': 'cloud-remote',
   // FL-516: "Space for new people" on Users writes all three; without these it read as Deleted items
   // (`user`), Who can sign in (`oauth`) and Cloud processing.
   'user.newUserStorageQuota': 'accounts',
   'oauth.defaultStorageQuota': 'accounts',
   'frameleafCloud.signIn.invitedStorageQuota': 'accounts',
+  // What runs in Frameleaf Cloud is chosen on Computers, with what runs anywhere else.
+  'frameleafCloud.cloudMl.routing': 'computers',
+  'frameleafCloud.cloudMl.startWith': 'computers',
   // Frameleaf Cloud's other groups sit on their own pages, not all on Cloud processing.
   'frameleafCloud.signIn': 'frameleaf-signin',
   'frameleafCloud.remoteAccess': 'cloud-remote',

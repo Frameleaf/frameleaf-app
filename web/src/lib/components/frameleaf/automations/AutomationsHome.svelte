@@ -542,7 +542,7 @@
   <div class="automations">
     <header class="head">
       <div>
-        <h1>{$t('automation_title')}</h1>
+        <h1 class="fl-type-display">{$t('automation_title')}</h1>
         <p>{$t('automation_intro')}</p>
       </div>
       <div class="head-actions">
@@ -676,7 +676,6 @@
   }
   h1 {
     margin: 0 0 var(--fl-space-2);
-    font-size: var(--fl-font-display);
   }
   .head p {
     max-width: 60ch;

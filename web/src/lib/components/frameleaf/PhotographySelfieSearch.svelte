@@ -11,12 +11,14 @@
     open = $bindable(false),
     galleryId,
     session,
+    theme,
     onResults,
     onAccessEnded,
   }: {
     open?: boolean;
     galleryId: string;
     session: string;
+    theme?: 'light' | 'dark';
     onResults: (ids: string[]) => void;
     onAccessEnded: () => void;
   } = $props();
@@ -193,7 +195,7 @@
   }
 </script>
 
-<Dialog bind:open title={$t('frameleaf_clients_selfie_title')} closeLabel={$t('close')}>
+<Dialog bind:open title={$t('frameleaf_clients_selfie_title')} closeLabel={$t('close')} {theme}>
   <div class="selfie">
     {#if phase === 'choose'}
       <p>{$t('frameleaf_clients_selfie_intro')}</p>

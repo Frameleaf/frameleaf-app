@@ -809,19 +809,9 @@ export const evaluateRenderOutput = (
   if (candidates.length === 0) {
     return { supported: false, refusal: RenderOutputRefusal.NoQualifiedWorker };
   }
-  const neededMemory = renderMemoryOf(request);
-  if (neededMemory === undefined) return { supported: false, refusal: RenderOutputRefusal.InsufficientMemory };
-  const withMemory = candidates.filter(
-    (candidate) =>
-      candidate.gpuMemoryBytes !== null &&
-      Number.isSafeInteger(candidate.gpuMemoryBytes) &&
-      candidate.gpuMemoryBytes >= neededMemory,
-  );
-  if (withMemory.length === 0) {
-    return { supported: false, refusal: RenderOutputRefusal.InsufficientMemory };
-  }
+  // FL-2117: a format no worker writes says so, rather than blaming memory no size could satisfy.
   const output = requiredOutput(request);
-  const withCodec = withMemory.filter(
+  const withCodec = candidates.filter(
     (candidate) =>
       !!output &&
       (!output.profiles || !!candidate.engineDigest) &&
@@ -830,7 +820,18 @@ export const evaluateRenderOutput = (
   if (withCodec.length === 0) {
     return { supported: false, refusal: RenderOutputRefusal.CodecUnavailable };
   }
-  const withColor = withCodec.filter((candidate) => colorSupported(request, candidate));
+  const neededMemory = renderMemoryOf(request);
+  const withMemory = withCodec.filter(
+    (candidate) =>
+      neededMemory !== undefined &&
+      candidate.gpuMemoryBytes !== null &&
+      Number.isSafeInteger(candidate.gpuMemoryBytes) &&
+      candidate.gpuMemoryBytes >= neededMemory,
+  );
+  if (withMemory.length === 0) {
+    return { supported: false, refusal: RenderOutputRefusal.InsufficientMemory };
+  }
+  const withColor = withMemory.filter((candidate) => colorSupported(request, candidate));
   if (withColor.length === 0) {
     return { supported: false, refusal: RenderOutputRefusal.IncompatibleColor };
   }

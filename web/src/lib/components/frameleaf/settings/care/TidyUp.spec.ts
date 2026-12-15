@@ -47,6 +47,8 @@ describe('Tidy up (FL-1470)', () => {
       expect(screen.getByRole('switch', { name: `Look for ${name}` })).toHaveAttribute('aria-checked', 'false');
     }
     expect(screen.getByText('Photos you gave stars')).toBeInTheDocument();
+    // FL-2130: the switch says Off, so the row's status does not say it again
+    expect(screen.getAllByText('Off')).toHaveLength(KINDS.length);
   });
 
   it('turning a kind on asks the server to look, and says nothing moves yet', async () => {

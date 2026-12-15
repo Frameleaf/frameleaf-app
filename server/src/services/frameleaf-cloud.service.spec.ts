@@ -1106,6 +1106,7 @@ describe(FrameleafCloudService.name, () => {
       await sut.onBootstrap();
       const { onTick } = mocks.cron.create.mock.calls.find(([{ name }]) => name === 'frameleafHeartbeat')![0];
       mocks.job.queue.mockClear();
+      mocks.job.clearRepeatedFailures.mockResolvedValue(0);
       await (onTick as () => Promise<void>)();
       await new Promise((resolve) => setImmediate(resolve));
     };
@@ -1113,6 +1114,7 @@ describe(FrameleafCloudService.name, () => {
     it('queues no check-in on a server that never linked', async () => {
       await tick();
       expect(mocks.job.queue).not.toHaveBeenCalledWith(expect.objectContaining({ name: JobName.FrameleafHeartbeat }));
+      expect(mocks.job.clearRepeatedFailures).toHaveBeenCalledWith(JobName.FrameleafHeartbeat);
     });
 
     it('queues a check-in while linked', async () => {

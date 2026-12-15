@@ -366,30 +366,36 @@ with
       (smart_search.embedding <=> $10)
     limit
       $11
+  ),
+  "ranked" as materialized (
+    select
+      "candidate".*,
+      (
+        candidate."visualDistance" - $12 * coalesce(
+          greatest(
+            0,
+            $13 - (
+              select
+                embedding <=> $14
+              from
+                smart_search_description
+              where
+                "assetId" = candidate.id
+            )
+          ),
+          0
+        )
+      ) as "searchDistance"
+    from
+      "candidate"
   )
 select
-  "candidate".*,
-  (
-    candidate."visualDistance" - $12 * coalesce(
-      greatest(
-        0,
-        $13 - (
-          select
-            embedding <=> $14
-          from
-            smart_search_description
-          where
-            "assetId" = candidate.id
-        )
-      ),
-      0
-    )
-  ) as "searchDistance"
+  "ranked".*
 from
-  "candidate"
+  "ranked"
 order by
-  "searchDistance",
-  "candidate"."id" asc
+  "ranked"."searchDistance",
+  "ranked"."id" asc
 limit
   $15
 offset
@@ -6276,30 +6282,36 @@ with
       (smart_search.embedding <=> $8)
     limit
       $9
+  ),
+  "ranked" as materialized (
+    select
+      "candidate".*,
+      (
+        candidate."visualDistance" - $10 * coalesce(
+          greatest(
+            0,
+            $11 - (
+              select
+                embedding <=> $12
+              from
+                smart_search_description
+              where
+                "assetId" = candidate.id
+            )
+          ),
+          0
+        )
+      ) as "searchDistance"
+    from
+      "candidate"
   )
 select
-  "candidate".*,
-  (
-    candidate."visualDistance" - $10 * coalesce(
-      greatest(
-        0,
-        $11 - (
-          select
-            embedding <=> $12
-          from
-            smart_search_description
-          where
-            "assetId" = candidate.id
-        )
-      ),
-      0
-    )
-  ) as "searchDistance"
+  "ranked".*
 from
-  "candidate"
+  "ranked"
 order by
-  "searchDistance",
-  "candidate"."id" asc
+  "ranked"."searchDistance",
+  "ranked"."id" asc
 limit
   $13
 offset
@@ -6415,30 +6427,36 @@ with
       (smart_search.embedding <=> $12)
     limit
       $13
+  ),
+  "ranked" as materialized (
+    select
+      "candidate".*,
+      (
+        candidate."visualDistance" - $14 * coalesce(
+          greatest(
+            0,
+            $15 - (
+              select
+                embedding <=> $16
+              from
+                smart_search_description
+              where
+                "assetId" = candidate.id
+            )
+          ),
+          0
+        )
+      ) as "searchDistance"
+    from
+      "candidate"
   )
 select
-  "candidate".*,
-  (
-    candidate."visualDistance" - $14 * coalesce(
-      greatest(
-        0,
-        $15 - (
-          select
-            embedding <=> $16
-          from
-            smart_search_description
-          where
-            "assetId" = candidate.id
-        )
-      ),
-      0
-    )
-  ) as "searchDistance"
+  "ranked".*
 from
-  "candidate"
+  "ranked"
 order by
-  "searchDistance",
-  "candidate"."id" asc
+  "ranked"."searchDistance",
+  "ranked"."id" asc
 limit
   $17
 offset
@@ -6541,30 +6559,36 @@ with
       (smart_search.embedding <=> $8)
     limit
       $9
+  ),
+  "ranked" as materialized (
+    select
+      "candidate".*,
+      (
+        candidate."visualDistance" - $10 * coalesce(
+          greatest(
+            0,
+            $11 - (
+              select
+                embedding <=> $12
+              from
+                smart_search_description
+              where
+                "assetId" = candidate.id
+            )
+          ),
+          0
+        )
+      ) as "searchDistance"
+    from
+      "candidate"
   )
 select
-  "candidate".*,
-  (
-    candidate."visualDistance" - $10 * coalesce(
-      greatest(
-        0,
-        $11 - (
-          select
-            embedding <=> $12
-          from
-            smart_search_description
-          where
-            "assetId" = candidate.id
-        )
-      ),
-      0
-    )
-  ) as "searchDistance"
+  "ranked".*
 from
-  "candidate"
+  "ranked"
 order by
-  "searchDistance",
-  "candidate"."id" asc
+  "ranked"."searchDistance",
+  "ranked"."id" asc
 limit
   $13
 offset
@@ -7534,110 +7558,290 @@ order by
   1
 
 -- SearchRepository.searchSmartCount
+begin
+set
+  local hnsw.ef_search = 100
+set
+  local hnsw.iterative_scan = relaxed_order
+with
+  "candidate" as materialized (
+    select
+      "asset"."id",
+      (smart_search.embedding <=> $1) as "visualDistance"
+    from
+      "asset"
+      inner join "smart_search" on "asset"."id" = "smart_search"."assetId"
+    where
+      "asset"."libraryScope" in ($2, $3)
+      and (
+        not exists (
+          select
+            1
+          from
+            asset_lock
+          where
+            asset_lock."assetId" = "asset"."id"
+        )
+        or "asset"."ownerId" = $4::uuid
+      )
+      and not (
+        "asset"."visibility" = 'hidden'
+        and exists (
+          select
+            1
+          from
+            asset_print_back
+          where
+            asset_print_back."backAssetId" = "asset"."id"
+        )
+      )
+      and (
+        "asset"."fileCreatedAt" >= $5
+        or (
+          asset."dateAccuracy" is not null
+          and "asset"."fileCreatedAt" > $6
+          and "asset"."fileCreatedAt" + case asset."dateAccuracy"
+            when 'decade' then interval '10 years'
+            else interval '1 year'
+          end > $7
+        )
+      )
+      and "asset"."ownerId" = any ($8::uuid[])
+      and "asset"."deletedAt" is null
+    order by
+      (smart_search.embedding <=> $9)
+    limit
+      $10
+  ),
+  "ranked" as materialized (
+    select
+      "candidate".*,
+      (
+        candidate."visualDistance" - $11 * coalesce(
+          greatest(
+            0,
+            $12 - (
+              select
+                embedding <=> $13
+              from
+                smart_search_description
+              where
+                "assetId" = candidate.id
+            )
+          ),
+          0
+        )
+      ) - $14 * coalesce(
+        1 - least(
+          f_unaccent (
+            (
+              select
+                text
+              from
+                ocr_search
+              where
+                "assetId" = candidate.id
+            )
+          ) <->>> f_unaccent ($15),
+          f_unaccent (
+            (
+              select
+                "searchText"
+              from
+                asset_print_back
+              where
+                "frontAssetId" = candidate.id
+            )
+          ) <->>> f_unaccent ($16)
+        ),
+        0
+      ) - $17 * coalesce(
+        1 - (
+          f_unaccent (
+            (
+              select
+                description
+              from
+                asset_exif
+              where
+                "assetId" = candidate.id
+            )
+          ) <->>> f_unaccent ($18)
+        ),
+        0
+      ) as "searchDistance"
+    from
+      "candidate"
+  )
 select
-  count(*) as total
+  count(*) as "total"
 from
+  "ranked"
+where
   (
     (
-      select
-        "asset"."id"
-      from
-        "asset"
-        inner join "smart_search" on "asset"."id" = "smart_search"."assetId"
-      where
-        "asset"."libraryScope" in ($1, $2)
-        and (
-          not exists (
-            select
-              1
-            from
-              asset_lock
-            where
-              asset_lock."assetId" = "asset"."id"
-          )
-          or "asset"."ownerId" = $3::uuid
-        )
-        and not (
-          "asset"."visibility" = 'hidden'
-          and exists (
-            select
-              1
-            from
-              asset_print_back
-            where
-              asset_print_back."backAssetId" = "asset"."id"
-          )
-        )
-        and (
-          "asset"."fileCreatedAt" >= $4
-          or (
-            asset."dateAccuracy" is not null
-            and "asset"."fileCreatedAt" > $5
-            and "asset"."fileCreatedAt" + case asset."dateAccuracy"
-              when 'decade' then interval '10 years'
-              else interval '1 year'
-            end > $6
-          )
-        )
-        and "asset"."ownerId" = any ($7::uuid[])
-        and "asset"."deletedAt" is null
-      limit
-        $8
+      (
+        select
+          min("visualDistance")
+        from
+          candidate
+      ) < $19::float8
+      and ranked."searchDistance" <= greatest(
+        $20::float8,
+        (
+          select
+            min("visualDistance")
+          from
+            candidate
+        ) * (1 - 0.3) + $21::float8 * 0.3
+      )
     )
-  ) capped
+    or ranked."visualDistance" - ranked."searchDistance" >= 0.08
+  )
+commit
 
 -- SearchRepository.searchSmartCountV3
+begin
+set
+  local hnsw.ef_search = 100
+set
+  local hnsw.iterative_scan = relaxed_order
+with
+  "candidate" as materialized (
+    select
+      "asset"."id",
+      (smart_search.embedding <=> $1) as "visualDistance"
+    from
+      "asset"
+      left join "asset_exif" on "asset"."id" = "asset_exif"."assetId"
+      inner join "smart_search" on "asset"."id" = "smart_search"."assetId"
+    where
+      "asset"."libraryScope" in ($2, $3)
+      and (
+        "asset"."ownerId" = any ($4::uuid[])
+        and (
+          "asset"."ownerId" = $5::uuid
+          or (
+            "asset"."deletedAt" is null
+            and "asset"."visibility" in ('timeline', 'hidden')
+          )
+        )
+      )
+      and (
+        not exists (
+          select
+            1
+          from
+            asset_lock
+          where
+            asset_lock."assetId" = "asset"."id"
+        )
+        or "asset"."ownerId" = $6::uuid
+      )
+      and (
+        "asset"."ownerId" = $7::uuid
+        or "asset"."deletedAt" is null
+      )
+      and not (
+        "asset"."visibility" = 'hidden'
+        and exists (
+          select
+            1
+          from
+            asset_print_back
+          where
+            asset_print_back."backAssetId" = "asset"."id"
+        )
+      )
+      and true
+    order by
+      (smart_search.embedding <=> $8)
+    limit
+      $9
+  ),
+  "ranked" as materialized (
+    select
+      "candidate".*,
+      (
+        candidate."visualDistance" - $10 * coalesce(
+          greatest(
+            0,
+            $11 - (
+              select
+                embedding <=> $12
+              from
+                smart_search_description
+              where
+                "assetId" = candidate.id
+            )
+          ),
+          0
+        )
+      ) - $13 * coalesce(
+        1 - least(
+          f_unaccent (
+            (
+              select
+                text
+              from
+                ocr_search
+              where
+                "assetId" = candidate.id
+            )
+          ) <->>> f_unaccent ($14),
+          f_unaccent (
+            (
+              select
+                "searchText"
+              from
+                asset_print_back
+              where
+                "frontAssetId" = candidate.id
+            )
+          ) <->>> f_unaccent ($15)
+        ),
+        0
+      ) - $16 * coalesce(
+        1 - (
+          f_unaccent (
+            (
+              select
+                description
+              from
+                asset_exif
+              where
+                "assetId" = candidate.id
+            )
+          ) <->>> f_unaccent ($17)
+        ),
+        0
+      ) as "searchDistance"
+    from
+      "candidate"
+  )
 select
-  count(*) as total
+  count(*) as "total"
 from
+  "ranked"
+where
   (
     (
-      select
-        "asset"."id"
-      from
-        "asset"
-        left join "asset_exif" on "asset"."id" = "asset_exif"."assetId"
-        inner join "smart_search" on "asset"."id" = "smart_search"."assetId"
-      where
-        "asset"."libraryScope" in ($1, $2)
-        and (
-          "asset"."ownerId" = any ($3::uuid[])
-          and (
-            "asset"."ownerId" = $4::uuid
-            or (
-              "asset"."deletedAt" is null
-              and "asset"."visibility" in ('timeline', 'hidden')
-            )
-          )
-        )
-        and (
-          not exists (
-            select
-              1
-            from
-              asset_lock
-            where
-              asset_lock."assetId" = "asset"."id"
-          )
-          or "asset"."ownerId" = $5::uuid
-        )
-        and (
-          "asset"."ownerId" = $6::uuid
-          or "asset"."deletedAt" is null
-        )
-        and not (
-          "asset"."visibility" = 'hidden'
-          and exists (
-            select
-              1
-            from
-              asset_print_back
-            where
-              asset_print_back."backAssetId" = "asset"."id"
-          )
-        )
-        and true
-      limit
-        $7
+      (
+        select
+          min("visualDistance")
+        from
+          candidate
+      ) < $18::float8
+      and ranked."searchDistance" <= greatest(
+        $19::float8,
+        (
+          select
+            min("visualDistance")
+          from
+            candidate
+        ) * (1 - 0.3) + $20::float8 * 0.3
+      )
     )
-  ) capped
+    or ranked."visualDistance" - ranked."searchDistance" >= 0.08
+  )
+commit

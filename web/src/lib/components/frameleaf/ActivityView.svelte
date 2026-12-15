@@ -33,6 +33,7 @@
     type ActivityFilter,
     type ActivityFinishedRow,
     type ActivityItem,
+    activityInProgressCount,
   } from '$lib/frameleaf/activity';
   import { activitySession } from '$lib/frameleaf/activity-session.svelte';
   import { buildArrivals } from '$lib/frameleaf/arrivals';
@@ -46,6 +47,7 @@
     tonightLabel,
     workEtaSeconds,
   } from '$lib/frameleaf/background-work';
+  import { cardFacts, pausedTitle, workStatus } from '$lib/frameleaf/work-status';
   import { cloudWorkSession } from '$lib/frameleaf/cloud-work-session.svelte';
   import { cloudCostFacts } from '$lib/frameleaf/cloud-jobs';
   import { JOB_QUEUES, jobQueue } from '$lib/frameleaf/job-queues';
@@ -241,33 +243,56 @@
   const stuckShown = $derived(
     filter === 'failed' || (filter === 'all' && showServerWork && workView === 'arrival') ? stuckRows : [],
   );
-  /** A chip counts what its filter shows: background work under All and In progress, and finished lines, not runs. */
+  /**
+   * A chip counts what its filter shows: background work under All, and finished lines, not runs. In progress leaves
+   * out the paused work its list still shows, as the top bar does (FL-2108).
+   */
   const chipCount = (name: ActivityFilter) =>
     name === 'done'
       ? finishedCount
       : name === 'failed'
         ? counts.failed + leftOverCount + stuckRows.length
-        : (name === 'all' ? counts.all - counts.done + finishedCount + leftOverCount : counts.running) + busyServer;
+        : name === 'all'
+          ? counts.all - counts.done + finishedCount + leftOverCount + busyServer
+          : activityInProgressCount(items, [...serverWork, ...cloudWork]);
   const hasFinished = $derived(items.some((item) => item.canDismiss));
 
   /** The one sentence the page opens on (prototype `summaryFor`): how the work is going, most urgent first. */
   /** A run that is no feature's task (FL-1177: a held import): it has a row of its own, and counts as work. */
   const otherWork = $derived(otherWorkCards(serverWork));
   /** Work in progress that is not a feature's: the viewer's own jobs, cloud backups or restores, and those runs. */
-  const otherMoving = $derived(counts.running + cloudWork.length + otherWork.length);
+  const otherMoving = $derived(activityInProgressCount(items, [...cloudWork, ...otherWork]));
+  /** The same, paused: not in progress, and not finished either (FL-2108). */
+  const otherPaused = $derived(
+    items.filter((item) => item.paused).length +
+      [...cloudWork, ...otherWork].filter(({ stage }) => stage === 'paused').length,
+  );
   /** The first answers are not in yet: the page does not know how the work is going, so it does not say. */
   const settling = $derived(activitySession.loading || runningJobsSession.loading);
   /** A read failed, so "up to date" would be a guess about numbers that may be old. */
   const stale = $derived(
     activitySession.unreachable || runningJobsSession.unreachable || (isAdmin && cloudWorkSession.unreachable),
   );
+  /** The features' tasks, not the runs that are no feature's (`otherWork`). */
+  const work = $derived(
+    workStatus(
+      cardFacts(serverWork.filter((card) => !otherWork.includes(card))),
+      runningJobsSession.summary.allPaused === true,
+    ),
+  );
   const status = $derived.by(() => {
+    if (work.state === 'all-paused') {
+      return 'paused';
+    }
     const known = activityWorkStatus({
       rows: features,
       needsLook: counts.failed + leftOverCount,
       jobs: otherMoving,
     });
-    return known === 'idle' && stale ? 'unread' : known;
+    if (known === 'idle') {
+      return stale ? 'unread' : otherPaused > 0 ? 'paused' : 'idle';
+    }
+    return known;
   });
   /**
    * FL-1412 (M13): nothing is running, nothing finished and nothing needs a look, so the page is its
@@ -288,11 +313,21 @@
     const left = features.reduce((sum, row) => sum + row.left, 0);
     switch (status) {
       case 'paused': {
+        const allPaused = work.state === 'all-paused';
+        const title = pausedTitle(
+          { paused: work.paused, allPaused },
+          {
+            words: ({ key, values }) => $t(key, { values }),
+            list: (names) => new Intl.ListFormat($locale ?? undefined, { type: 'conjunction' }).format(names),
+          },
+        );
         return {
           warn: true,
           icon: mdiPauseCircleOutline,
-          title: $t('frameleaf_bgwork_all_paused'),
-          body: $t('frameleaf_bgwork_all_paused_body'),
+          title: $t(title.key, { values: title.values }),
+          body: allPaused
+            ? $t('frameleaf_bgwork_all_paused_body')
+            : $t('frameleaf_bgwork_paused_body', { values: { count: work.pausedLeft || otherPaused } }),
         };
       }
       case 'attention': {
@@ -771,7 +806,7 @@
       </div>
       {#if canManage}
         <div class="fw3-status-actions">
-          {#if status === 'paused'}
+          {#if status === 'paused' && (work.state === 'all-paused' || work.paused.length > 0)}
             <Button variant="primary" disabled={pausing} onclick={() => pauseAll(false)}>
               <Icon icon={mdiPlay} size="1.125rem" aria-hidden={true} />{$t('resume')}
             </Button>

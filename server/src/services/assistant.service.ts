@@ -27,6 +27,7 @@ import { describeSearch } from 'src/utils/ask-search.js';
 import { readAssistantRequest } from 'src/utils/assistant-request.js';
 import { isSmartSearchEnabled } from 'src/utils/misc.js';
 import { clipTextDestinationId, selectMlDestination } from 'src/utils/ml-destination.js';
+import { hasSearchWords } from 'src/utils/search-relevance.js';
 
 /** FL-885: how long a planner may take before the rules answer instead. */
 export const ASSISTANT_PLANNER_TIMEOUT_MS = 8000;
@@ -314,12 +315,15 @@ export class AssistantService {
     if (!people || !pets || !albums || !tags) {
       return;
     }
+    const { visual, ...rest } = filters;
     const city = filters.city
       ? (catalog.places.find((place) => fold(place) === fold(filters.city!)) ?? filters.city)
       : undefined;
     return {
       filters: {
-        ...filters,
+        ...rest,
+        // punctuation alone looks like nothing, so only the rest of the plan is searched
+        ...(visual && hasSearchWords(visual) && { visual }),
         ...(filters.people && { people: people.map(({ name }) => name) }),
         ...(filters.pets && { pets: pets.map(({ name }) => name) }),
         ...(filters.albums && { albums: albums.map(({ name }) => name) }),
@@ -448,13 +452,17 @@ export class AssistantService {
     }
     let response: SearchResponseDto;
     if (plan.filters.visual) {
-      response = await this.search.searchSmart(auth, {
-        query: plan.filters.visual,
-        filter,
-        size,
-        withExif: true,
-        language,
-      });
+      response = await this.search.searchSmart(
+        auth,
+        {
+          query: plan.filters.visual,
+          filter,
+          size,
+          withExif: true,
+          language,
+        },
+        { endless: this.hasStructuredFilter(plan) },
+      );
       // FL-2113: a search by looks alone ranks the whole library; past its close matches nothing matched
       const { closeMatches } = response.assets;
       if (closeMatches !== undefined && !this.hasStructuredFilter(plan)) {

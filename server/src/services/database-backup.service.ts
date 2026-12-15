@@ -26,7 +26,7 @@ import {
   SystemMetadataKey,
 } from 'src/enum.js';
 import { MaintenanceHealthRepository } from 'src/maintenance/maintenance-health.repository.js';
-import { advanceJobProgress, jobSignal } from 'src/queue/context.js';
+import { advanceJobProgress, jobFailed, jobSignal } from 'src/queue/context.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { DatabaseRepository } from 'src/repositories/database.repository.js';
 import { JobRepository } from 'src/repositories/job.repository.js';
@@ -123,7 +123,7 @@ export class DatabaseBackupService {
       await this.createDatabaseBackup('', { label: randomUUID() });
     } catch (error) {
       if (error instanceof UnsupportedPostgresError) {
-        return JobStatus.Failed;
+        return jobFailed(error);
       }
 
       throw error;

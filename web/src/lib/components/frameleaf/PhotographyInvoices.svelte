@@ -1,16 +1,20 @@
 <script lang="ts">
   import { withBase } from '$lib/utils/base-path';
   import Button from '$lib/components/frameleaf/Button.svelte';
+  import PhotographyMailNeeded from '$lib/components/frameleaf/PhotographyMailNeeded.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
   import ListSkeleton from '$lib/components/frameleaf/ListSkeleton.svelte';
+  import { confirmFrameleaf } from '$lib/frameleaf/confirm';
   import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
   import { formatMoney } from '$lib/frameleaf/number-format';
   import { locale } from '$lib/stores/preferences.store';
   import {
+    isHttpError,
     PhotographyInvoiceCurrency,
     photographyCreateInvoice,
+    photographyDeleteInvoice,
     photographyInvoices,
     photographyMarkInvoicePaid,
     photographySendInvoice,
@@ -19,7 +23,8 @@
     type PhotographyInvoiceDto,
     type PhotographyInvoiceListDto,
   } from '@frameleaf/sdk';
-  import { mdiFileDocumentOutline } from '@mdi/js';
+  import { Icon } from '@frameleaf/ui';
+  import { mdiClose, mdiFileDocumentOutline } from '@mdi/js';
   import { onDestroy, onMount } from 'svelte';
   import { t } from 'svelte-i18n';
 
@@ -175,6 +180,66 @@
       await reload();
     });
   }
+  const named = (invoice: PhotographyInvoiceDto) => ({
+    number: invoice.label,
+    amount: money(invoice.total, invoice.currency),
+  });
+  /** FL-2115: voiding can't be taken back, so it asks first. `title` says why a draft that was sent meanwhile can't go. */
+  async function voidInvoice(
+    invoice: PhotographyInvoiceDto,
+    title = $t('frameleaf_clients_invoice_void_title', { values: named(invoice) }),
+  ) {
+    const current = generation;
+    const prompt = [
+      $t('frameleaf_clients_invoice_void_body', { values: { name: invoice.clientName } }),
+      invoice.paid > 0 &&
+        $t('frameleaf_clients_invoice_void_paid', {
+          values: { amount: money(invoice.paid, invoice.currency) },
+        }),
+    ]
+      .filter(Boolean)
+      .join(' ');
+    const confirmed = await confirmFrameleaf({
+      title,
+      prompt,
+      confirmText: $t('frameleaf_clients_invoice_void_confirm'),
+      danger: true,
+    });
+    if (confirmed && current === generation) {
+      act(() => photographyVoidInvoice({ id: invoice.id }));
+    }
+  }
+  async function deleteDraft(invoice: PhotographyInvoiceDto) {
+    const current = generation;
+    const confirmed = await confirmFrameleaf({
+      title: $t('frameleaf_clients_invoice_delete_title', { values: named(invoice) }),
+      prompt: $t('frameleaf_clients_invoice_delete_body', { values: { name: invoice.clientName } }),
+      confirmText: $t('frameleaf_clients_invoice_delete_confirm'),
+      danger: true,
+    });
+    if (!confirmed || current !== generation) {
+      return;
+    }
+    let issued: PhotographyInvoiceDto | undefined;
+    await run(async () => {
+      try {
+        await photographyDeleteInvoice({ id: invoice.id });
+      } catch (error) {
+        // 404: already deleted from another tab or device.
+        if (!isHttpError(error) || ![404, 409].includes(error.status)) {
+          throw error;
+        }
+        // Sent from another tab or device since this list was read.
+        await reload();
+        issued = data?.items.find(({ id, status }) => id === invoice.id && ['sent', 'part'].includes(status));
+        return;
+      }
+      await reload();
+    });
+    if (issued && current === generation) {
+      await voidInvoice(issued, $t('frameleaf_clients_invoice_delete_sent_title', { values: named(issued) }));
+    }
+  }
   const editable = (invoice: PhotographyInvoiceDto) => ['draft', 'sent'].includes(invoice.status) && invoice.paid === 0;
 </script>
 
@@ -186,7 +251,7 @@
   {:else if !data}
     <ListSkeleton rows={3} avatar={false} />
   {/if}
-  {#if data && !data.mailReady}<p role="status" class="muted">{$t('frameleaf_clients_invoice_mail_needed')}</p>{/if}
+  {#if data && !data.mailReady}<PhotographyMailNeeded message={$t('frameleaf_clients_invoice_mail_needed')} />{/if}
   {#if data && data.items.length === 0}
     <EmptyState
       icon={mdiFileDocumentOutline}
@@ -232,11 +297,10 @@
           <a href={withBase(`/api/photography/invoices/${invoice.id}/pdf`)} download
             >{$t('frameleaf_clients_invoice_pdf')}</a
           >
-          {#if ['draft', 'sent', 'part'].includes(invoice.status)}
-            <Button
-              variant="danger"
-              disabled={busy}
-              onclick={() => act(() => photographyVoidInvoice({ id: invoice.id }))}
+          {#if invoice.status === 'draft'}
+            <Button variant="danger" disabled={busy} onclick={() => deleteDraft(invoice)}>{$t('delete')}</Button>
+          {:else if ['sent', 'part'].includes(invoice.status)}
+            <Button variant="danger" disabled={busy} onclick={() => voidInvoice(invoice)}
               >{$t('frameleaf_clients_invoice_void')}</Button
             >
           {/if}
@@ -328,7 +392,8 @@
           <Button
             label={$t('frameleaf_clients_invoice_remove_line', { values: { line: index + 1 } })}
             disabled={draft.lines.length < 2}
-            onclick={() => draft!.lines.splice(index, 1)}>×</Button
+            onclick={() => draft!.lines.splice(index, 1)}
+            ><Icon icon={mdiClose} size="1.25rem" aria-hidden={true} /></Button
           >
         </div>
       {/each}
@@ -540,7 +605,10 @@
   }
   input:not([type='checkbox']),
   select {
-    padding: 0.75rem;
+    /* A browser draws a select shorter than a text field; one height keeps their labels in line (FL-2116). */
+    box-sizing: border-box;
+    height: 3rem;
+    padding: 0 0.75rem;
     border: 1px solid var(--fl-border);
     border-radius: 0.5rem;
     background: var(--fl-panel);

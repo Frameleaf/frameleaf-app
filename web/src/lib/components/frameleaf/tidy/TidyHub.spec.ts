@@ -40,13 +40,21 @@ const summary = (overrides: Partial<TidySummaryDto> = {}): TidySummaryDto => ({
   ...overrides,
 });
 
+const review = (same: number, alike: number, bestBytes: number) => ({
+  same: { groups: same, editable: same },
+  alike: { groups: alike, editable: alike },
+  bestGroups: same,
+  bestCopies: same * 3,
+  bestBytes,
+});
+
 describe('Tidy hub (FL-975)', () => {
   beforeAll(() => addMessages('dev', en));
   beforeEach(() => {
     vi.clearAllMocks();
     sdkMock.getTidySummary.mockResolvedValue(summary());
     sdkMock.getTidyRewind.mockResolvedValue({ totals: summary().rewind, items: [] });
-    sdkMock.getDuplicateReviewSummary.mockResolvedValue({ bestCopies: 212, bestBytes: 3_400_000_000 } as never);
+    sdkMock.getDuplicateReviewSummary.mockResolvedValue(review(40, 12, 3_400_000_000));
     sdkMock.getTidyLane.mockResolvedValue({
       lane: 'videos',
       total: 0,
@@ -80,6 +88,14 @@ describe('Tidy hub (FL-975)', () => {
     expect(sdkMock.getTidySummary).toHaveBeenCalledWith({ date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
   });
 
+  it('counts the groups Duplicates lists, not the copies it would remove (FL-2130)', async () => {
+    sdkMock.getDuplicateReviewSummary.mockResolvedValue(review(1, 1, 1_000_000));
+    render(TidyHub);
+
+    const card = await screen.findByRole('link', { name: /Duplicates/ });
+    expect(card).toHaveTextContent(/2 groups to review\s*· could free 1 MB/);
+  });
+
   it("says when today's Rewind is done", async () => {
     sdkMock.getTidySummary.mockResolvedValue(
       summary({
@@ -100,7 +116,7 @@ describe('Tidy hub (FL-975)', () => {
         queues: [queue('videos', 0, 0)],
       }),
     );
-    sdkMock.getDuplicateReviewSummary.mockResolvedValue({ bestCopies: 0, bestBytes: 0 } as never);
+    sdkMock.getDuplicateReviewSummary.mockResolvedValue(review(0, 0, 0));
     render(TidyHub);
 
     expect(await screen.findByText('Nothing to tidy today')).toBeInTheDocument();

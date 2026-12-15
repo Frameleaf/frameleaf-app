@@ -8,7 +8,7 @@
    * Each phone carries its backup receipt in one line and opens it on Tools › Phones (FL-792).
    *
    * The code carries only this server's address (the public address when one is set, else the one
-   * this page was opened at): never a password or a key.
+   * this page was opened at, unless only this computer can use it): never a password or a key.
    */
   import Button from '$lib/components/frameleaf/Button.svelte';
   import QrCode from '$lib/components/frameleaf/QrCode.svelte';
@@ -16,12 +16,15 @@
   import Item from '$lib/components/frameleaf/settings/kit/Item.svelte';
   import ItemList from '$lib/components/frameleaf/settings/kit/ItemList.svelte';
   import KitPage from '$lib/components/frameleaf/settings/kit/KitPage.svelte';
+  import Notice from '$lib/components/frameleaf/settings/kit/Notice.svelte';
   import Said from '$lib/components/frameleaf/settings/kit/Said.svelte';
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
   import { receiptLine } from '$lib/components/frameleaf/settings/utilities/receipt-words';
   import { allDevices, receiptScope, receiptState } from '$lib/frameleaf/backup-receipt';
+  import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { utilitiesUrl } from '$lib/frameleaf/utilities';
   import { goto } from '$app/navigation';
+  import { authManager } from '$lib/managers/auth-manager.svelte';
   import { serverConfigManager } from '$lib/managers/server-config-manager.svelte';
   import { locale } from '$lib/stores/preferences.store';
   import { copyToClipboard } from '$lib/utils';
@@ -41,6 +44,7 @@
   let phones = $state<BackupDeviceDto[] | null>(null);
   let said = $state('');
   let scoped = $state(false);
+  const isAdmin = $derived(authManager.authenticated && authManager.user.isAdmin);
 
   onMount(() => {
     void getAppReleases()
@@ -57,7 +61,12 @@
     })();
   });
 
-  const address = $derived(serverConfigManager.value.externalDomain || appOrigin());
+  /** FL-2125: an address only this computer answers (`http://localhost:2283`) is no use to a phone. */
+  const reachable = (address: string) => {
+    const host = URL.canParse(address) ? new URL(address).hostname : address;
+    return !!host && !/^(localhost|.+\.localhost|127(\.\d+){3}|0\.0\.0\.0|\[::1?\])$/i.test(host);
+  };
+  const address = $derived([serverConfigManager.value.externalDomain, appOrigin()].find((each) => reachable(each)));
   const stores = $derived([
     {
       id: 'ios',
@@ -84,7 +93,7 @@
       .sort((a, b) => (b.lastSuccessfulBackupAt ?? '').localeCompare(a.lastSuccessfulBackupAt ?? ''))[0],
   );
   const copy = async () => {
-    if (await copyToClipboard(address)) {
+    if (address && (await copyToClipboard(address))) {
       said = $t('frameleaf_mobile_address_copied');
     }
   };
@@ -104,7 +113,7 @@
               values: { name: newest.displayName, ago: ago(newest.lastSuccessfulBackupAt) },
             })
           : $t('frameleaf_mobile_backing_up_body_unknown')
-        : $t('frameleaf_mobile_none_body')}
+        : $t(address ? 'frameleaf_mobile_none_body' : 'frameleaf_mobile_none_body_no_code')}
     />
   {/if}
 
@@ -123,24 +132,42 @@
     {/each}
   </div>
 
-  <Section title={$t('frameleaf_mobile_scan_title')} description={$t('frameleaf_mobile_scan_description')}>
-    <div class="scan">
-      <QrCode
-        value={address}
-        size={148}
-        label={$t('frameleaf_mobile_scan_label')}
-        copyLabel={$t('frameleaf_mobile_copy_address')}
-        downloadLabel={$t('frameleaf_remote_qr_download')}
-        errorLabel={$t('frameleaf_remote_qr_error')}
-        showActions={false}
-      />
-      <div>
-        <strong>{$t('frameleaf_mobile_cant_scan')}</strong>
-        <p>{$t('frameleaf_mobile_type_address')}</p>
-        <p class="mono">{address}</p>
-        <Button onclick={copy}>{$t('frameleaf_mobile_copy_address')}</Button>
+  <Section
+    title={$t(address ? 'frameleaf_mobile_scan_title' : 'frameleaf_drive_address_server')}
+    description={address ? $t('frameleaf_mobile_scan_description') : undefined}
+  >
+    {#if address}
+      <div class="scan">
+        <QrCode
+          value={address}
+          size={148}
+          label={$t('frameleaf_mobile_scan_label')}
+          copyLabel={$t('frameleaf_mobile_copy_address')}
+          downloadLabel={$t('frameleaf_remote_qr_download')}
+          errorLabel={$t('frameleaf_remote_qr_error')}
+          showActions={false}
+        />
+        <div>
+          <strong>{$t('frameleaf_mobile_cant_scan')}</strong>
+          <p>{$t('frameleaf_mobile_type_address')}</p>
+          <p class="mono">{address}</p>
+          <Button onclick={copy}>{$t('frameleaf_mobile_copy_address')}</Button>
+        </div>
       </div>
-    </div>
+    {:else}
+      <div class="no-address">
+        <Notice tone="warn" title={$t('frameleaf_mobile_address_local')}>
+          {$t(isAdmin ? 'frameleaf_mobile_address_local_admin' : 'frameleaf_mobile_address_local_member')}
+          {#snippet action()}
+            {#if isAdmin}
+              <Button onclick={() => goto(commandCenterUrl('server', 'server'))}
+                >{$t('frameleaf_mobile_address_set')}</Button
+              >
+            {/if}
+          {/snippet}
+        </Notice>
+      </div>
+    {/if}
   </Section>
 
   <Section title={$t('frameleaf_mobile_phones')} description={$t('frameleaf_mobile_phones_description')}>
@@ -184,6 +211,9 @@
 </KitPage>
 
 <style>
+  .no-address {
+    padding: var(--fl-space-4);
+  }
   .stores {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));

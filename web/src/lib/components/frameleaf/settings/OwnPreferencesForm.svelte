@@ -20,7 +20,7 @@
   import Button from '$lib/components/frameleaf/Button.svelte';
   import { ownPreferencesPending } from '$lib/components/frameleaf/settings/own-preferences-pending.svelte';
   import SaveBarFrame from '$lib/components/frameleaf/settings/SaveBarFrame.svelte';
-  import { resolveSettingsArea, resolveSettingsSection } from '$lib/frameleaf/settings-areas';
+  import { settingsPageOf } from '$lib/frameleaf/settings-areas';
   import type { AccountPreferencesDraftStore } from '$lib/frameleaf/account-preferences-draft.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { toastManager } from '@frameleaf/ui';
@@ -66,19 +66,11 @@
 
   let pendingNavigation = $state<URL | null>(null);
 
-  /** The settings page an address shows; a change of anything else keeps this form on screen. */
-  const pageOf = (url: URL) => {
-    const isOpen = url.searchParams.get('isOpen');
-    const area = resolveSettingsArea({ area: url.searchParams.get('area'), isOpen });
-    const section = resolveSettingsSection(area, { section: url.searchParams.get('section'), isOpen });
-    return [url.pathname, area, section].join('|');
-  };
-
   beforeNavigate(({ cancel, from, to, type }) => {
     if (type === 'leave' || !to || !untrack(() => store.dirty)) {
       return;
     }
-    if (from && pageOf(from.url) === pageOf(to.url)) {
+    if (from && settingsPageOf(from.url) === settingsPageOf(to.url)) {
       return;
     }
     cancel();

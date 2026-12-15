@@ -355,7 +355,6 @@
     />
     <AddFolderPage
       {owners}
-      ownerId={selected?.ownerId}
       onAdded={(library, scanning) => {
         notice = scanning ? $t('frameleaf_addfolder_added_checking') : $t('frameleaf_libraries_notice_created');
         onSelect(libraryKey(library.id));

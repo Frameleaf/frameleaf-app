@@ -6,12 +6,12 @@ import {
   buildPageCommands,
   buildSettingsCommands,
   emptyCommandCatalogue,
-  SETTINGS_SECTION_KEYWORDS,
   USER_SETTINGS_AREAS,
   type CommandIndexContext,
 } from '$lib/frameleaf/command-index';
 import { buildCommandIndex } from '$lib/frameleaf/command-palette';
 import { defaultRailCapabilities } from '$lib/frameleaf/navigation';
+import { SETTINGS_SEARCH_WORDS } from '$lib/frameleaf/settings-search-words';
 import { Route } from '$lib/route';
 
 const $t = ((key: string) => key) as unknown as MessageFormatter;
@@ -141,11 +141,25 @@ describe('settings areas', () => {
   });
 
   it('finds Deleted items by the Trash retention it holds', () => {
-    expect(SETTINGS_SECTION_KEYWORDS.trash).toEqual(expect.arrayContaining(['trash', 'frameleaf_deleted_keep_photos']));
+    const page = buildSettingsCommands($t, context({ isAdmin: true }), SETTINGS_SEARCH_WORDS).find(
+      ({ id }) => id === 'admin:trash',
+    );
+    expect(page?.keywords).toEqual(
+      expect.arrayContaining(['frameleaf_cc_words_trash', 'frameleaf_deleted_keep_photos']),
+    );
+  });
+
+  it('finds a personal page by its other words, and tells a member of no server setting (FL-2110)', () => {
+    const keywords = (key: string, isAdmin: boolean) =>
+      buildSettingsCommands($t, context({ isAdmin }), SETTINGS_SEARCH_WORDS).find(({ id }) => id === `user:${key}`)
+        ?.keywords;
+    expect(keywords('two-step', false)).toContain('frameleaf_cc_words_two_step');
+    expect(keywords('sharing', true)).toContain('frameleaf_link_expiry_everyone_label');
+    expect(keywords('sharing', false)).not.toContain('frameleaf_link_expiry_everyone_label');
   });
 
   it('lands the Public server URL on Server & updates, which every server has (OPS-14)', () => {
-    const commands = buildSettingsCommands($t, context({ isAdmin: true }));
+    const commands = buildSettingsCommands($t, context({ isAdmin: true }), SETTINGS_SEARCH_WORDS);
     const publicUrl = commands.find((command) => command.id === 'admin:public-server-url');
     expect(publicUrl?.title).toBe('frameleaf_remote_public_url_title');
     expect(publicUrl?.href).toBe(commands.find((command) => command.id === 'admin:server')?.href);

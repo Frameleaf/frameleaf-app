@@ -1,13 +1,16 @@
 <script lang="ts">
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
+  import { confirmFrameleaf } from '$lib/frameleaf/confirm';
   import { formatMoney } from '$lib/frameleaf/number-format';
   import { locale } from '$lib/stores/preferences.store';
   import { handleError } from '$lib/utils/handle-error';
   import {
+    isHttpError,
     PhotographyPaymentLinkCurrency,
     photographyBookingTypes,
     photographyCreateBookingType,
+    photographyDeleteBookingType,
     photographyUpdateBookingType,
     type PhotographyBookingTypeDto,
   } from '@frameleaf/sdk';
@@ -117,6 +120,68 @@
     }
   }
 
+  /** FL-2115: an archived type is off the studio website; its bookings and its details stay. */
+  async function setActive(type: PhotographyBookingTypeDto, active: boolean) {
+    const { id, createdAt: _, ...dto } = type;
+    busy = true;
+    try {
+      const saved = await photographyUpdateBookingType({ id, photographyBookingTypeSaveDto: { ...dto, active } });
+      types = types?.map((t) => (t.id === saved.id ? saved : t));
+    } catch (error) {
+      handleError(error, $t('frameleaf_clients_booking_save_failed'));
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function remove(type: PhotographyBookingTypeDto) {
+    const confirmed = await confirmFrameleaf({
+      title: $t('frameleaf_clients_booking_delete_title', { values: { name: type.name } }),
+      prompt: $t('frameleaf_clients_booking_delete_body'),
+      confirmText: $t('frameleaf_clients_booking_delete_confirm'),
+      danger: true,
+    });
+    if (!confirmed) {
+      return;
+    }
+    let booked = false;
+    busy = true;
+    try {
+      await photographyDeleteBookingType({ id: type.id });
+      types = types?.filter((t) => t.id !== type.id);
+    } catch (error) {
+      // The server refuses while someone has asked for this session or has it booked.
+      booked = isHttpError(error) && error.status === 409;
+      if (isHttpError(error) && error.status === 404) {
+        // Already deleted from another tab or device.
+        types = types?.filter((t) => t.id !== type.id);
+      } else if (!booked) {
+        handleError(error, $t('frameleaf_clients_booking_delete_failed'));
+      }
+    } finally {
+      busy = false;
+    }
+    if (!booked) {
+      return;
+    }
+    const title = $t('frameleaf_clients_booking_delete_used_title', { values: { name: type.name } });
+    if (!type.active) {
+      await confirmFrameleaf({
+        title,
+        prompt: $t('frameleaf_clients_booking_delete_used_archived'),
+        confirmText: $t('done'),
+      });
+    } else if (
+      await confirmFrameleaf({
+        title,
+        prompt: $t('frameleaf_clients_booking_delete_used_body'),
+        confirmText: $t('frameleaf_clients_booking_archive_confirm'),
+      })
+    ) {
+      await setActive(type, false);
+    }
+  }
+
   onMount(load);
 </script>
 
@@ -158,8 +223,15 @@
               })}</small
             >
           </div>
+          {#if !type.active}<span class="pill">{$t('frameleaf_clients_booking_archived')}</span>{/if}
           <span>{money(type.price, type.currency)}</span>
-          <Button onclick={() => edit(type)}>{$t('frameleaf_clients_booking_edit')}</Button>
+          {#if !type.active}
+            <Button disabled={busy} onclick={() => setActive(type, true)}
+              >{$t('frameleaf_clients_booking_restore')}</Button
+            >
+          {/if}
+          <Button disabled={busy} onclick={() => edit(type)}>{$t('frameleaf_clients_booking_edit')}</Button>
+          <Button variant="danger" disabled={busy} onclick={() => remove(type)}>{$t('delete')}</Button>
         </li>
       {/each}
     </ul>
@@ -309,6 +381,12 @@
   }
   .list small {
     display: block;
+    color: var(--fl-muted);
+  }
+  .pill {
+    border-radius: 999px;
+    padding: 0.2rem 0.6rem;
+    background: var(--fl-raised);
     color: var(--fl-muted);
   }
   .form,

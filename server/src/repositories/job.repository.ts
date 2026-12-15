@@ -628,6 +628,7 @@ export class JobRepository {
     const context = queueExecution.getStore();
     if (context) {
       context.outcome = response === JobStatus.Failed ? 'failed' : 'completed';
+      context.skipped = response === JobStatus.Skipped;
     }
     return response;
   }
@@ -948,6 +949,11 @@ export class JobRepository {
   /** FL-1486: what went wrong across every task, most photos first (Background work › Advanced). */
   listQueueProblems(privacy: RunFailurePrivacy) {
     return listQueueProblems(this.store.db, privacy);
+  }
+
+  /** FL-2109: this repeating work no longer runs here, so what it failed at earlier needs nobody's attention. */
+  clearRepeatedFailures(name: JobName) {
+    return this.store.clearRepeatedFailures(this.getQueueName(name), name);
   }
 
   /** FL-1486: why each queue is not running: paused, closed by quiet hours, or waiting for another queue. */

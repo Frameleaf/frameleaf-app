@@ -8,6 +8,7 @@ const state = vi.hoisted(() => ({
   indicator: { count: 0, progress: null as number | null, running: undefined as number | undefined },
   isAdmin: false,
   cards: 0,
+  cardStage: 'queued',
   cloudRows: [] as { operationId: string; stage: string; progress: number | null }[],
   items: [] as unknown[],
   watchRunningJobs: vi.fn(() => () => {}),
@@ -19,7 +20,9 @@ vi.mock('$lib/frameleaf/activity', async (importOriginal) => ({
     count: state.indicator.running ?? state.indicator.count,
     progress: state.indicator.progress,
   }),
-  activityInProgressCount: (items: unknown[], background: number) => state.indicator.count + items.length + background,
+  activityInProgressCount: (items: unknown[], background: { stage: string }[]) =>
+    state.indicator.count + items.length + background.filter((card) => card.stage !== 'paused').length,
+  ACTIVITY_STAGE_KEYS: (await importOriginal<typeof import('$lib/frameleaf/activity')>()).ACTIVITY_STAGE_KEYS,
   isShownAsCloudWork: (await importOriginal<typeof import('$lib/frameleaf/activity')>()).isShownAsCloudWork,
 }));
 vi.mock('$lib/frameleaf/cloud-work-session.svelte', () => ({
@@ -34,7 +37,14 @@ vi.mock('$lib/frameleaf/activity-session.svelte', () => ({
   activitySession: { operations: [], watch: () => () => {} },
 }));
 vi.mock('$lib/frameleaf/background-work', () => ({
-  buildBackgroundWorkCards: () => Array.from({ length: state.cards }),
+  buildBackgroundWorkCards: () =>
+    Array.from({ length: state.cards }, (_, index) => ({
+      id: `queue:${index}`,
+      queueName: ['smartSearch', 'ocr'][index],
+      stage: state.cardStage,
+      progress: null,
+      statusKey: 'frameleaf_activity_stage_queued',
+    })),
 }));
 vi.mock('$lib/frameleaf/running-jobs-session.svelte', () => ({
   runningJobsSession: { summary: {}, watch: state.watchRunningJobs },
@@ -64,6 +74,7 @@ describe('ActivityIndicator', () => {
     state.indicator = { count: 0, progress: null, running: undefined };
     state.isAdmin = false;
     state.cards = 0;
+    state.cardStage = 'queued';
     state.cloudRows = [];
     state.items = [];
     state.watchRunningJobs.mockClear();
@@ -103,6 +114,12 @@ describe('ActivityIndicator', () => {
     // One job runs; the two background cards make three in progress.
     expect(screen.getByRole('button', { name: 'frameleaf_activity_indicator_in_progress' })).toHaveTextContent('3');
     expect(container.querySelector('.fl-activity-arc')).toHaveClass('is-indeterminate');
+
+    // FL-2108: the panel lists that work, and never says everything is up to date beside a count
+    await fireEvent.click(screen.getByTestId('frameleaf-activity-indicator'));
+    expect(screen.getByText('frameleaf_work_smart_search')).toBeInTheDocument();
+    expect(screen.getByText('frameleaf_work_ocr')).toBeInTheDocument();
+    expect(screen.queryByText('frameleaf_status_no_tasks')).toBeNull();
   });
 
   it('counts the cloud backup Activity shows, even one another administrator owns', async () => {
@@ -137,7 +154,7 @@ describe('ActivityIndicator', () => {
     expect(screen.getByRole('button', { name: 'frameleaf_activity_indicator' })).toHaveTextContent('1');
   });
 
-  it('says "in progress" and holds the arc still when nothing counted is running (paused work)', async () => {
+  it('says "in progress" and holds the arc still when nothing counted is running (waiting work)', async () => {
     const { container } = render(ActivityIndicator);
     await report({ count: 1, progress: null, running: 0 });
 
@@ -167,6 +184,30 @@ describe('ActivityIndicator', () => {
     vi.advanceTimersByTime(1500);
     await tick();
     expect(screen.queryByTestId('frameleaf-activity-indicator')).toBeNull();
+  });
+
+  it('goes away without saying the work finished when it was paused (FL-2108)', async () => {
+    state.isAdmin = true;
+    state.cards = 1;
+    render(ActivityIndicator);
+    await vi.waitFor(() => expect(screen.getByTestId('frameleaf-activity-indicator')).toBeInTheDocument());
+
+    state.cardStage = 'paused';
+    await report({ count: 0, progress: null });
+    expect(screen.queryByTestId('frameleaf-activity-indicator')).toBeNull();
+  });
+
+  it('still ticks for work that finished while something else stays paused (FL-2108)', async () => {
+    state.isAdmin = true;
+    state.cards = 1;
+    state.cardStage = 'paused';
+    render(ActivityIndicator);
+    await vi.waitFor(() => expect(state.watchCloudWork).toHaveBeenCalled());
+    await report({ count: 1, progress: null });
+    await vi.waitFor(() => expect(screen.getByTestId('frameleaf-activity-indicator')).toBeInTheDocument());
+
+    await report({ count: 0, progress: null });
+    expect(screen.getByTestId('frameleaf-activity-indicator')).toBeInTheDocument();
   });
 
   it('goes straight back to the ring when work starts again during the tick', async () => {

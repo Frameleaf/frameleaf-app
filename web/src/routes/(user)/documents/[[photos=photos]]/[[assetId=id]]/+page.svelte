@@ -395,9 +395,9 @@
     border: 0;
     outline: none;
   }
-  /* The grid starts under the band, at the photo gutter. */
+  /* The grid starts clear of the band's line (FL-2129). */
   .doc-grid {
-    padding-top: var(--fl-space-half);
+    padding-top: var(--fl-space-4);
   }
   .doc-empty {
     display: grid;

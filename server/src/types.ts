@@ -612,6 +612,8 @@ export interface INotifyAlbumInviteJob extends IEntityJob {
 
 export interface INotifyAlbumUpdateJob extends IEntityJob, IDelayedJob {
   recipientId: string;
+  /** Who added the items last; absent for an upload through a shared link. */
+  senderName?: string;
 }
 
 /** FL-228: a push notice; tokens and keys are read at delivery, never carried in the job. */

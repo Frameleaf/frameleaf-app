@@ -101,8 +101,45 @@ describe('ModelSlider (FL-159 §3.3)', () => {
     const blue = group.querySelectorAll('.ms-stop.is-cloud');
     expect(blue).toHaveLength(1);
     expect(blue[0].querySelector('input')?.value).toBe('buffalo_l@cloud');
-    expect(within(group).getByRole('radio', { name: /^InsightFace buffalo_l: Frameleaf Cloud · / })).toBeEnabled();
+    expect(within(group).getByRole('radio', { name: /^InsightFace buffalo_l: Frameleaf Cloud$/ })).toBeEnabled();
     expect(within(group).getByText(/Frameleaf Cloud only/)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['search', 'per 1,000 photos', null],
+    ['faces', 'per 1,000 photos', null],
+    ['descriptions', 'per 100 photos', rtx4090],
+  ] as const)('quotes every stop of the %s slider in one unit (FL-2125)', (workload, unit, gpu) => {
+    render(ModelSlider, { workload, value: null, gpu, route: 'both', label: 'Quality' });
+
+    const quotes = within(screen.getByRole('group', { name: 'Quality' }))
+      .getAllByRole('radio')
+      .map((radio) => radio.closest('label')!.title)
+      .filter((title) => title.includes(' per '));
+    expect(quotes.length).toBeGreaterThan(1);
+    expect(quotes.filter((title) => !title.endsWith(unit))).toEqual([]);
+  });
+
+  it('gives the price by the minute of a Cloud stop in its detail line, not among the stops (FL-2125)', () => {
+    render(ModelSlider, {
+      workload: 'faces',
+      value: 'buffalo_l@cloud',
+      gpu: rtx4090,
+      route: 'both',
+      label: 'Faces quality',
+      twins: [
+        {
+          localModel: 'buffalo_l',
+          modelName: 'InsightFace buffalo_l',
+          label: 'Faces · Standard',
+          priceUsd: 0.001,
+          pricingUnit: 'second',
+        },
+      ],
+    });
+    const group = screen.getByRole('group', { name: 'Faces quality' });
+    expect([...group.querySelectorAll('label')].filter((stop) => /per minute/.test(stop.title))).toEqual([]);
+    expect(group.querySelector(':scope .ms-readout small')).toHaveTextContent(/per minute of GPU time\./);
   });
 
   it('with tiers, shows the word above each stop, and starts the readout with it', () => {

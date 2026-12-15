@@ -22,6 +22,7 @@ describe('UserUsageStatistic: Your library in numbers (ACCOUNT-P7)', () => {
     vi.clearAllMocks();
     account.user = { quotaUsageInBytes: 2e9, quotaSizeInBytes: 10e9 };
     sdkMock.getAssetStatistics.mockResolvedValue(stats(12));
+    sdkMock.getTrashSummary.mockResolvedValue({ count: 5 } as never);
     sdkMock.getAlbumStatistics.mockResolvedValue({ owned: 2, shared: 1, notShared: 1 } as never);
     sdkMock.getMyCalendarHeatmap.mockImplementation(({ $type }) =>
       Promise.resolve(heatmap($type === 'Upload' ? 232 : 46)),
@@ -35,6 +36,13 @@ describe('UserUsageStatistic: Your library in numbers (ACCOUNT-P7)', () => {
     expect(
       screen.getByText('46 taken this year. Older photos you added this year count on the day they were taken.'),
     ).toBeVisible();
+  });
+
+  it('counts the Trash as the Trash page does, saved links from Boards included (FL-2125)', async () => {
+    sdkMock.getTrashSummary.mockResolvedValue({ count: 5, bookmarks: { count: 3, nextGoesAt: null } } as never);
+    render(UserUsageStatistic);
+
+    expect((await screen.findByText('In the Trash')).parentElement).toHaveTextContent('8');
   });
 
   it('shows "Room on this server" as its own group only when a limit is set', async () => {

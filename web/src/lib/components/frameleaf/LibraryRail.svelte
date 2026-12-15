@@ -556,6 +556,7 @@
     void savedSearchesStore.load();
 
     return eventManager.on({
+      BookmarksChange: refreshBoardsCountsSoon,
       AlbumAddAssets: refreshBoardsCountsSoon,
       AlbumRemoveAssets: refreshBoardsCountsSoon,
       AlbumCreate: () => void refreshAlbums(),
@@ -2508,7 +2509,8 @@
   .fl-free {
     padding: var(--fl-space-half) var(--fl-space-2);
     border-radius: var(--fl-radius-pill);
-    color: var(--fl-accent);
+    /* The plain accent is under 4.5:1 on its own soft fill in the light theme (FL-2123). */
+    color: color-mix(in srgb, var(--fl-accent), var(--fl-text) 24%);
     background: var(--fl-accent-soft);
     /* UI review 2026-10-30 P5: at least 12px. */
     font-size: 12px;

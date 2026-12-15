@@ -921,7 +921,7 @@
         }
       },
       "fallback": {
-        "title": "Shared Album Invitation",
+        "title": "Shared album invitation",
         "body": "An album (Lake <b>trip</b> $& {senderName}) was shared with you"
       },
       "expected": {

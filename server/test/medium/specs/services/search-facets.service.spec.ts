@@ -6,6 +6,7 @@ import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { DatabaseRepository } from 'src/repositories/database.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
+import { MachineLearningRepository } from 'src/repositories/machine-learning.repository.js';
 import { PartnerRepository } from 'src/repositories/partner.repository.js';
 import { PersonRepository } from 'src/repositories/person.repository.js';
 import { SearchRepository } from 'src/repositories/search.repository.js';
@@ -34,7 +35,7 @@ const setup = (db?: Kysely<DB>) => {
       PersonRepository,
       TagRepository,
     ],
-    mock: [LoggingRepository],
+    mock: [LoggingRepository, MachineLearningRepository],
   });
 };
 
@@ -321,6 +322,10 @@ describe('SearchService facets, histogram and smart counts (FL-49)', () => {
     const { sut, ctx } = setup();
     const { user } = await ctx.newUser();
     const searchRepository = ctx.get(SearchRepository);
+    // the words are read by machine learning, which is not here
+    vi.spyOn(sut as unknown as { encodeQuery: () => Promise<string> }, 'encodeQuery').mockResolvedValue(
+      newEmbedding(768),
+    );
     for (const visibility of [undefined, undefined, AssetVisibility.Locked]) {
       const asset = await newItem(ctx, user.id, {}, { visibility });
       await searchRepository.upsert(asset.id, newEmbedding(768));

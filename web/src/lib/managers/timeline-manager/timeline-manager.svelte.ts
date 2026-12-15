@@ -525,6 +525,14 @@ export class TimelineManager extends VirtualScrollManager {
     return clamp((this.visibleWindow.top - month.top) / month.height, 0, 1);
   }
 
+  /**
+   * The reader is at the start: above the photos, or at their very top. What arrives there belongs below
+   * them, so nothing moves the page to keep a photo in place (FL-2127).
+   */
+  get isAtStart() {
+    return this.scrollTop <= this.topSectionHeight;
+  }
+
   get isHeightBatched() {
     return this.#heightBatchDepth > 0;
   }
@@ -562,6 +570,7 @@ export class TimelineManager extends VirtualScrollManager {
         anchorMonth &&
         anchorIndex >= 0 &&
         !this.flowHoldsScroll &&
+        !this.isAtStart &&
         this.months[anchorIndex] === anchorMonth
       ) {
         const deltaAbove = anchorMonth.top - oldAnchorTop;
@@ -744,7 +753,7 @@ export class TimelineManager extends VirtualScrollManager {
     const top = refreshing ? this.scrollTop : undefined;
     // A refresh rebuilds every month at its estimated height, so the same pixel offset lands on another
     // date (a live update mid-scroll threw the view years away): hold the month on screen instead.
-    const anchor = refreshing ? this.viewportTopMonthIntersection : undefined;
+    const anchor = refreshing && !this.isAtStart ? this.viewportTopMonthIntersection : undefined;
     const anchorKey = anchor?.month?.yearMonth;
     const restoreScroll = () => {
       const month = anchorKey && this.months.find((candidate) => isEqual(candidate.yearMonth, anchorKey));
@@ -1170,11 +1179,13 @@ export class TimelineManager extends VirtualScrollManager {
   }
 
   /**
-   * New items only (an upload in progress): one reload once they stop arriving, not one per photo.
+   * New items only (an upload in progress): one reload at once, so the first photos show without a wait
+   * (FL-2127), then one once they stop arriving, not one per photo.
    * ponytail: a time window, not the upload queue, so imports from other devices settle the same way;
    * maxWait keeps a long import showing progress.
    */
   #refreshWhenQuiet = debounce(() => void this.refresh(), LIVE_ADDITIONS_QUIET_MS, {
+    leading: true,
     maxWait: LIVE_ADDITIONS_MAX_WAIT_MS,
   });
 

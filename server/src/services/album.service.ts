@@ -2094,7 +2094,8 @@ export class AlbumService extends BaseService {
       return { id: album.id, userIds: [auth.user.id], recipientIds: [] };
     }
     const userIds = album.albumUsers.map(({ user }) => user.id);
-    return { id: album.id, userIds, recipientIds: userIds.filter((userId) => userId !== auth.user.id) };
+    const recipientIds = userIds.filter((userId) => userId !== auth.user.id);
+    return { id: album.id, userIds, recipientIds, senderName: auth.user.name };
   }
 
   async recordSpaceAssets(

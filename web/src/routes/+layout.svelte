@@ -334,7 +334,11 @@
 <VersionAnnouncement />
 
 <svelte:head>
-  <title>{page.data.meta?.title ? `${page.data.meta.title} - Frameleaf` : 'Frameleaf'}</title>
+  <title
+    >{page.data.meta?.title && page.data.meta.title !== 'Frameleaf'
+      ? `${page.data.meta.title} - Frameleaf`
+      : 'Frameleaf'}</title
+  >
   <link rel="manifest" href={withBase('/manifest.json')} crossorigin="use-credentials" />
 
   {#if page.data.meta}

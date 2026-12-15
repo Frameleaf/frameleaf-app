@@ -161,11 +161,13 @@ test.describe('Identical files, Duplicates and Unused files (FL-416)', () => {
 
     await block.getByRole('button', { name: 'Check again' }).click();
     await expect(page.getByText(/A check started\. It reads every file again/)).toBeVisible();
-    await expect(block.getByRole('button', { name: 'Checking…' })).toBeDisabled();
-    await expect(block.getByText('Checking now')).toBeVisible();
+    // FL-2130: "stored once" is not said again until this check has finished
+    const checking = section(page, 'Identical files');
+    await expect(checking.getByRole('button', { name: 'Checking…' })).toBeDisabled();
+    await expect(checking.getByText('Checking now').first()).toBeVisible();
     expect(server.checks).toBe(1);
 
-    await block.getByRole('button', { name: 'Unused files' }).click();
+    await checking.getByRole('button', { name: 'Unused files' }).click();
     await expect(page).toHaveURL(/section=unused-files/);
   });
 

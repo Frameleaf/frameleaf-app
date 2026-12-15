@@ -76,6 +76,11 @@ describe('Validation', () => {
       expect(toUsername.parse('  Grandma ')).toBe('Grandma');
     });
 
+    it('counts characters, not the units they are stored in', () => {
+      expect(toUsername.safeParse('🌿'.repeat(64)).success).toBe(true);
+      expect(toUsername.safeParse('🌿'.repeat(65)).success).toBe(false);
+    });
+
     it.each(['', ' '.repeat(3), 'a@b', 'x'.repeat(65)])('refuses %j', (value) => {
       expect(toUsername.safeParse(value).success).toBe(false);
     });

@@ -45,7 +45,7 @@
     daysAgo,
     type ActivityEvent,
   } from '$lib/frameleaf/account-activity';
-  import { gibWords, spaceWords } from '$lib/components/frameleaf/settings/people/space';
+  import { spaceWords } from '$lib/components/frameleaf/settings/people/space';
   import OnEvents from '$lib/components/OnEvents.svelte';
   import UserAvatar from '$lib/components/shared-components/UserAvatar.svelte';
   import { UUID_REGEX } from '$lib/constants';
@@ -293,7 +293,6 @@
       ? $t('frameleaf_users_joined_active', { values: { date, when } })
       : $t('frameleaf_users_joined', { values: { date } });
   };
-  const quotaWords = (total: number) => gibWords(total) ?? bytes(total);
 
   // ---- The answer at the top ----
   type Answer = {
@@ -318,7 +317,7 @@
         tone: 'warn',
         title: $t('frameleaf_users_hero_full_title', { values: { name: person.name } }),
         body: $t('frameleaf_users_hero_full_body', {
-          values: { used: bytes(quota?.used ?? 0), total: quotaWords(quota?.total ?? 0) },
+          values: { used: bytes(quota?.used ?? 0), total: bytes(quota?.total ?? 0) },
         }),
         person,
       };
@@ -432,7 +431,7 @@
         <Meter
           label={$t('frameleaf_users_quota_usage', { values: { name: user.name } })}
           value={bytes(used)}
-          max={$t('frameleaf_users_space_of', { values: { total: quotaWords(quota.total) } })}
+          max={$t('frameleaf_users_space_of', { values: { total: bytes(quota.total) } })}
           fraction={quota.fraction}
         />
       {:else}

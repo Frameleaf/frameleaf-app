@@ -35,8 +35,12 @@
         "body": "{senderName} a partagé un album ({albumName}) avec vous"
       },
       "album-update": {
-        "title": "Mise à jour d’un album partagé",
-        "body": "De nouveaux médias ont été ajoutés à l’album ({albumName})"
+        "title": "Nouveautés dans {albumName}",
+        "body": "De nouvelles photos ou vidéos ont été ajoutées"
+      },
+      "album-update-by": {
+        "title": "Nouveautés dans {albumName}",
+        "body": "{senderName} a ajouté de nouvelles photos ou vidéos"
       },
       "push-album-invite": {
         "title": "Partagé avec vous",
@@ -520,8 +524,12 @@
         "body": "{senderName} ha compartido contigo un álbum ({albumName})"
       },
       "album-update": {
-        "title": "Actualización de un álbum compartido",
-        "body": "Se han añadido archivos nuevos al álbum ({albumName})"
+        "title": "Novedades en {albumName}",
+        "body": "Se han añadido fotos o vídeos nuevos"
+      },
+      "album-update-by": {
+        "title": "Novedades en {albumName}",
+        "body": "{senderName} ha añadido fotos o vídeos nuevos"
       },
       "push-album-invite": {
         "title": "Compartido contigo",
@@ -1005,8 +1013,12 @@
         "body": "{senderName} hat ein Album ({albumName}) mit dir geteilt"
       },
       "album-update": {
-        "title": "Update zu einem geteilten Album",
-        "body": "Neue Medien wurden zum Album ({albumName}) hinzugefügt"
+        "title": "Neu in {albumName}",
+        "body": "Neue Fotos oder Videos wurden hinzugefügt"
+      },
+      "album-update-by": {
+        "title": "Neu in {albumName}",
+        "body": "{senderName} hat neue Fotos oder Videos hinzugefügt"
       },
       "push-album-invite": {
         "title": "Mit dir geteilt",
@@ -1490,8 +1502,12 @@
         "body": "{senderName} ha condiviso con te un album ({albumName})"
       },
       "album-update": {
-        "title": "Aggiornamento di un album condiviso",
-        "body": "Sono stati aggiunti nuovi contenuti all’album ({albumName})"
+        "title": "Novità in {albumName}",
+        "body": "Sono stati aggiunti nuovi video o foto"
+      },
+      "album-update-by": {
+        "title": "Novità in {albumName}",
+        "body": "{senderName} ha aggiunto nuovi video o foto"
       },
       "push-album-invite": {
         "title": "Condiviso con te",
@@ -1975,8 +1991,12 @@
         "body": "{senderName} partilhou consigo um álbum ({albumName})"
       },
       "album-update": {
-        "title": "Atualização de álbum partilhado",
-        "body": "Foram adicionados novos ficheiros multimédia ao álbum ({albumName})"
+        "title": "Novidades em {albumName}",
+        "body": "Foram adicionados novos vídeos ou fotos"
+      },
+      "album-update-by": {
+        "title": "Novidades em {albumName}",
+        "body": "{senderName} adicionou novos vídeos ou fotos"
       },
       "push-album-invite": {
         "title": "Partilhado consigo",
@@ -2460,8 +2480,12 @@
         "body": "{senderName} heeft een album ({albumName}) met je gedeeld"
       },
       "album-update": {
-        "title": "Update van gedeeld album",
-        "body": "Er zijn nieuwe media toegevoegd aan het album ({albumName})"
+        "title": "Nieuw in {albumName}",
+        "body": "Er zijn nieuwe foto’s of video’s toegevoegd"
+      },
+      "album-update-by": {
+        "title": "Nieuw in {albumName}",
+        "body": "{senderName} heeft nieuwe foto’s of video’s toegevoegd"
       },
       "push-album-invite": {
         "title": "Met je gedeeld",
@@ -2945,8 +2969,12 @@
         "body": "{senderName} udostępnia Ci album ({albumName})"
       },
       "album-update": {
-        "title": "Aktualizacja udostępnionego albumu",
-        "body": "Do albumu ({albumName}) dodano nowe media"
+        "title": "Nowości w {albumName}",
+        "body": "Dodano nowe zdjęcia lub filmy"
+      },
+      "album-update-by": {
+        "title": "Nowości w {albumName}",
+        "body": "{senderName} – dodano nowe zdjęcia lub filmy"
       },
       "push-album-invite": {
         "title": "Udostępnione Tobie",
@@ -3430,8 +3458,12 @@
         "body": "{senderName} delade ett album ({albumName}) med dig"
       },
       "album-update": {
-        "title": "Uppdatering av delat album",
-        "body": "Nya objekt har lagts till i albumet ({albumName})"
+        "title": "Nytt i {albumName}",
+        "body": "Nya foton eller videor har lagts till"
+      },
+      "album-update-by": {
+        "title": "Nytt i {albumName}",
+        "body": "{senderName} har lagt till nya foton eller videor"
       },
       "push-album-invite": {
         "title": "Delat med dig",
@@ -3915,8 +3947,12 @@
         "body": "{senderName} delte et album ({albumName}) med dig"
       },
       "album-update": {
-        "title": "Opdatering af delt album",
-        "body": "Nye medier er føjet til albummet ({albumName})"
+        "title": "Nyt i {albumName}",
+        "body": "Der er tilføjet nye billeder eller videoer"
+      },
+      "album-update-by": {
+        "title": "Nyt i {albumName}",
+        "body": "{senderName} har tilføjet nye billeder eller videoer"
       },
       "push-album-invite": {
         "title": "Delt med dig",
@@ -4400,8 +4436,12 @@
         "body": "{senderName} delte et album ({albumName}) med deg"
       },
       "album-update": {
-        "title": "Oppdatering i delt album",
-        "body": "Nye medier er lagt til i albumet ({albumName})"
+        "title": "Nytt i {albumName}",
+        "body": "Nye bilder eller videoer er lagt til"
+      },
+      "album-update-by": {
+        "title": "Nytt i {albumName}",
+        "body": "{senderName} har lagt til nye bilder eller videoer"
       },
       "push-album-invite": {
         "title": "Delt med deg",

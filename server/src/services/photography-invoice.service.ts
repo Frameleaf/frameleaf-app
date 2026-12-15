@@ -301,7 +301,7 @@ export class PhotographyInvoiceService extends BaseService implements OnModuleIn
       if (!(await this.invoices.claimReminder(row.id, day))) continue;
       // Only link hashes are stored, so a reminder carries a new link; the ones sent before still work.
       const token = randomBytes(32).toString('hex');
-      if (!(await this.invoices.send(row.ownerId, row.id, sha256(token), { reminder: true }))) continue;
+      if (!(await this.invoices.send(row.ownerId, row.id, sha256(token)))) continue;
       const studio = await this.studio(row.ownerId);
       const values = {
         amount: this.money(next.amount, row.currency, studio.locale),
@@ -354,6 +354,12 @@ export class PhotographyInvoiceService extends BaseService implements OnModuleIn
       locale: studio.locale,
       money: (amount) => this.money(amount, row.currency, studio.locale),
       date: (value) => this.date(value, studio.locale),
+      // A moment rather than a calendar date, so it takes the server's time zone (TZ), not UTC.
+      // A draft hasn't been issued; one settled without being emailed counts from when it was made.
+      issued:
+        row.status === 'draft'
+          ? undefined
+          : new Intl.DateTimeFormat(studio.locale, { dateStyle: 'long' }).format(new Date(row.sentAt ?? row.createdAt)),
     });
   }
   private async studio(ownerId: string) {

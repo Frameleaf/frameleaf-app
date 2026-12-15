@@ -67,7 +67,7 @@
   const trimmedUsername = $derived(username.trim());
   const hasEmail = $derived(trimmedEmail.includes('@'));
   const usernameInvalid = $derived(
-    trimmedUsername.length > 0 && (trimmedUsername.includes('@') || trimmedUsername.length > MAX_USERNAME_LENGTH),
+    trimmedUsername.length > 0 && (trimmedUsername.includes('@') || [...trimmedUsername].length > MAX_USERNAME_LENGTH),
   );
   const canEmail = $derived(emailOn && hasEmail);
   let chosenFirst = $state<First>();
@@ -102,6 +102,17 @@
   /** After adding: who, and the temporary password to pass on (shown once). */
   let added = $state<{ user: UserAdminResponseDto; password?: string; link?: boolean }>();
   let copied = $state(false);
+  /** What they type to sign in, as the server saved it, with its own label (FL-2122). */
+  const signInName = $derived(
+    added?.user.username
+      ? { label: $t('frameleaf_userpage_username'), value: added.user.username }
+      : { label: $t('frameleaf_userpage_email'), value: added?.user.email ?? '' },
+  );
+  const copyDetails = async () => {
+    copied = await copyToClipboard(
+      `${signInName.label}: ${signInName.value}\n${$t('frameleaf_userpage_added_temporary_password')}: ${added?.password}`,
+    );
+  };
 
   /** Nothing was added, and not because the email or username is taken: said at the top until they try again. */
   /** Set when saving failed: the server's reason, or '' when it gave none. */
@@ -210,16 +221,15 @@
         <Notice tone="warn" title={$t('frameleaf_userpage_added_password')}>
           {$t('frameleaf_userpage_added_password_body', { values: { name: added.user.name } })}
           {#snippet action()}
-            <Button
-              onclick={async () => {
-                copied = await copyToClipboard(added?.password);
-              }}
-            >
+            <Button onclick={copyDetails}>
               {copied ? $t('frameleaf_userpage_copied') : $t('frameleaf_userpage_copy')}
             </Button>
           {/snippet}
         </Notice>
-        <p class="password"><code>{added.password}</code></p>
+        <p class="credential"><span>{signInName.label}</span> <code>{signInName.value}</code></p>
+        <p class="credential password">
+          <span>{$t('frameleaf_userpage_added_temporary_password')}</span> <code>{added.password}</code>
+        </p>
       {:else if added.link}
         <p class="hint">{$t('frameleaf_userpage_added_link', { values: { email: added.user.email } })}</p>
       {:else}
@@ -331,9 +341,10 @@
               invalid={usernameTaken || usernameInvalid}
               describedBy={usernameTaken || usernameInvalid ? 'add-person-username-error' : undefined}
               onChange={(value) => {
-                username = value.replaceAll(/\s/g, '');
+                username = value;
                 usernameTaken = false;
               }}
+              onBlur={() => (username = trimmedUsername)}
             />
             {#if usernameTaken}
               <p id="add-person-username-error" class="error" role="alert">
@@ -462,8 +473,19 @@
     /* FL-1870: the card has no bottom padding of its own, so the buttons bring the usual air. */
     padding-bottom: var(--fl-space-5);
   }
-  .password code {
-    display: inline-block;
+  .credential {
+    display: grid;
+    justify-items: start;
+    gap: var(--fl-space-1);
+    margin: var(--fl-space-3) 0 0;
+    color: var(--fl-muted);
+    font-size: var(--fl-font-callout);
+  }
+  .credential code {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    color: var(--fl-text);
     padding: var(--fl-space-2) var(--fl-space-3);
     font-size: var(--fl-font-callout);
     letter-spacing: 0.04em;

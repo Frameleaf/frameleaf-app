@@ -12,8 +12,7 @@ import {
   checkStudioEnvelope,
   diffStudioGraphs,
   formatStudioTime,
-  hasNoMainTimelineItems,
-  isEmptyStudioTimeline,
+  isEmptyStudioExport,
   isStudioLeaseHeld,
   mergeCommandSummaries,
   normalizeCommandSummary,
@@ -96,24 +95,16 @@ describe('checkStudioEnvelope', () => {
   });
 });
 
-describe('isEmptyStudioTimeline (FL-677)', () => {
-  it('calls a Freecut graph empty only when nothing is placed', () => {
-    expect(isEmptyStudioTimeline({ timeline: { tracks: [{ id: 't' }], items: [] } })).toBe(true);
-    expect(isEmptyStudioTimeline({ timeline: { items: [], compositions: [{ id: 'c', items: [] }] } })).toBe(true);
-    expect(isEmptyStudioTimeline({ timeline: { items: [{ id: 'clip' }] } })).toBe(false);
-    expect(isEmptyStudioTimeline({ timeline: { items: [], compositions: [{ id: 'c', items: [{}] }] } })).toBe(false);
-    // Other shapes are the renderer's to judge.
-    expect(isEmptyStudioTimeline({ tracks: [] })).toBe(false);
-    expect(isEmptyStudioTimeline(null)).toBe(false);
-  });
-});
-
-describe('hasNoMainTimelineItems (FL-677)', () => {
+describe('isEmptyStudioExport (FL-677, FL-2117)', () => {
   it('looks at the main timeline only', () => {
-    expect(hasNoMainTimelineItems({ timeline: { items: [], compositions: [{ id: 'c', items: [{}] }] } })).toBe(true);
-    expect(hasNoMainTimelineItems({ timeline: { items: [{ id: 'clip' }] } })).toBe(false);
-    expect(hasNoMainTimelineItems({ tracks: [] })).toBe(false);
-    expect(hasNoMainTimelineItems(null)).toBe(false);
+    expect(isEmptyStudioExport({ timeline: { tracks: [{ id: 't' }], items: [] } })).toBe(true);
+    expect(isEmptyStudioExport({ timeline: { items: [], compositions: [{ id: 'c', items: [{}] }] } })).toBe(true);
+    expect(isEmptyStudioExport({ timeline: { items: [{ id: 'clip' }] } })).toBe(false);
+  });
+
+  it('calls a new project nobody has touched empty, though it has no timeline yet', () => {
+    expect(isEmptyStudioExport({ id: 'p', name: 'Untitled project', metadata: { width: 1920 } })).toBe(true);
+    expect(isEmptyStudioExport(null)).toBe(true);
   });
 });
 

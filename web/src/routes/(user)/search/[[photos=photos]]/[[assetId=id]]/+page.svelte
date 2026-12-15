@@ -575,8 +575,8 @@
     discoveryQuery ? discoveryContextChips(discoveryQuery).filter((chip) => !(titleText && chip.key === 'text')) : [],
   );
   /**
-   * FL-1457 (N4): a search by meaning that fell back to text says so with a chip ("All text: lake"), which explains
-   * the Filter badge's count of the words and removes them as Clear search does.
+   * FL-1457 (N4): a search by meaning that fell back to text says so with a chip ("All text: lake"), which removes
+   * the words as Clear search does.
    */
   const textFallbackChip = $derived(
     (searchSession.textFallback || allTextWords) && titleText
@@ -612,13 +612,12 @@
     void goto(Route.search(rest));
   };
 
-  /** How many things narrow the results, for the Filter badge (the Library counts the search text too). */
+  /** How many filters narrow the results, for the Filter badge. The words are the search, not a filter (FL-2114). */
   const chipCount = $derived(
     filterChips.length +
-      (allTextWords ? 1 : 0) +
       (discoveryQuery
-        ? discoveryContextChips(discoveryQuery).length
-        : getObjectKeys(terms).filter((key) => key !== 'filter').length),
+        ? discoveryContextChips(discoveryQuery).filter((chip) => chip.key !== 'text').length
+        : getObjectKeys(terms).filter((key) => key !== 'filter' && key !== 'query').length),
   );
 
   /** The search is ranked (smart search), so no date order applies to it. */
@@ -732,8 +731,8 @@
   const emptyHasFilters = $derived(contextChips.length + filterChips.length + legacyKeys.length > 0);
   /**
    * FL-1870 (EXP-01): what was searched, in words, when the page knows: every text field (an "All text"
-   * search, or a search by meaning answered by text, FL-1403) or file names alone. A search by meaning
-   * that ran has no such sentence.
+   * search, or a search by meaning answered by text, FL-1403), file names alone, or what photos show
+   * (FL-2114: a search by meaning that found nothing close enough).
    */
   const emptySearched = $derived.by(() => {
     if (!titleText) {
@@ -741,6 +740,9 @@
     }
     if (searchSession.textFallback || allTextWords) {
       return $t('frameleaf_search_empty_all_text', { values: { query: titleText } });
+    }
+    if (ranked) {
+      return $t('frameleaf_search_empty_meaning', { values: { query: titleText } });
     }
     return discoveryQuery?.mode === 'text' && !discoveryQuery.textField
       ? $t('frameleaf_search_empty_file_name', { values: { query: titleText } })

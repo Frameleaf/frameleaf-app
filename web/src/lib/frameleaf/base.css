@@ -159,6 +159,13 @@
     letter-spacing: var(--fl-tracking-display);
   }
 
+  /* Page titles are 22px on phones, as on Library, Albums and Shared links (FL-2129). */
+  @media (max-width: 767px) {
+    :where(.frameleaf .fl-type-display, .fl-scope .fl-type-display) {
+      font-size: var(--fl-font-title);
+    }
+  }
+
   :where(.frameleaf .fl-type-title, .fl-scope .fl-type-title) {
     font: var(--fl-type-title);
     letter-spacing: var(--fl-tracking-title);

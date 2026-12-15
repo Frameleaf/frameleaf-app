@@ -76,7 +76,8 @@ import { buildAlbumTree, type FrameleafAlbumNode } from '$lib/frameleaf/album-tr
 import type { CommandIndexInput, CommandInput } from '$lib/frameleaf/command-palette';
 import { buildPrimaryDestinations, buildRailSections, type RailCapabilities } from '$lib/frameleaf/navigation';
 import { sharedSearchSuggestions } from '$lib/frameleaf/search-options';
-import { areaForSection, commandCenterUrl } from '$lib/frameleaf/settings-areas';
+import { areaForPersonalSection, areaForSection, commandCenterUrl } from '$lib/frameleaf/settings-areas';
+import type { SettingsSearchWords } from '$lib/frameleaf/settings-search-words';
 import { Route } from '$lib/route';
 
 /**
@@ -410,27 +411,6 @@ export const USER_SETTINGS_AREAS: readonly {
   },
 ] as const;
 
-/**
- * FL-168: settings a section holds that the Command Center search and the palette also find it by.
- * The Public server URL sits on Server & updates for every server (OPS-14), so searching for it lands
- * there; Frameleaf Cloud › Remote access keeps a copy and is found by it too.
- */
-export const SETTINGS_SECTION_KEYWORDS: Readonly<Record<string, readonly Translations[]>> = Object.freeze({
-  // FL-196: the linked-server tour is reopened from Account & link.
-  'cloud-account': ['frameleaf_cloud_tour_search_keywords'],
-  'cloud-remote': ['frameleaf_remote_public_url_title', 'frameleaf_remote_domain_title', 'frameleaf_remote_hostname'],
-  // FL-426: the server's time zone is chosen on Server name & welcome.
-  server: ['frameleaf_server_identity_zone', 'frameleaf_remote_public_url_title'],
-  // FL-421: the prototype finds "What needs your attention" by its alerts.
-  signals: ['frameleaf_attention_search_keywords'],
-  // FL-940: Nothing lost is found by what people fear ("deleted", "missing", "who deleted").
-  'nothing-lost': ['frameleaf_ledger_search_keywords'],
-  // FL-893: the log viewer is found by the words people use for it.
-  logs: ['frameleaf_logs_search_keywords'],
-  // Deleted items holds the Trash's retention, so searching "trash" finds it beside the Trash pages.
-  trash: ['trash', 'frameleaf_deleted_keep_photos', 'frameleaf_deleted_keep_account'],
-});
-
 /** Server settings section keys declared by `user-settings/SystemSettings.svelte`. */
 export const ADMIN_SETTINGS_AREAS: readonly {
   key: string;
@@ -665,13 +645,27 @@ const settingsHref = (base: string, key: string) => `${base}?isOpen=${encodeURIC
 /** A server settings section opens in its Command Center area (FL-71). */
 const serverSettingsHref = (key: string) => commandCenterUrl(areaForSection(key), key);
 
-export const buildSettingsCommands = ($t: MessageFormatter, context: CommandIndexContext): CommandInput[] => {
+/** `words` is large and every page has the search entry, so it is loaded when search opens (the page names work before). */
+export const buildSettingsCommands = (
+  $t: MessageFormatter,
+  context: CommandIndexContext,
+  words: SettingsSearchWords = {},
+): CommandInput[] => {
+  const otherWords = (area: string | undefined, key: string) =>
+    (words[`${area}/${key}`] ?? words[key] ?? [])
+      .filter(({ server }) => context.isAdmin || !server)
+      .flatMap(({ name, words }) => [name, words])
+      .flatMap((message) => (message ? [$t(message)] : []));
   const areas: CommandInput[] = USER_SETTINGS_AREAS.map((area) => ({
     id: `user:${area.key}`,
     title: $t(area.titleKey as Translations),
     subtitle: $t('frameleaf_search_subtitle_settings'),
     icon: area.icon,
-    keywords: [$t(area.descriptionKey as Translations), $t('settings')],
+    keywords: [
+      $t(area.descriptionKey as Translations),
+      $t('settings'),
+      ...otherWords(areaForPersonalSection(area.key), area.key),
+    ],
     href: settingsHref(Route.userSettings(), area.key),
   }));
 
@@ -689,7 +683,7 @@ export const buildSettingsCommands = ($t: MessageFormatter, context: CommandInde
       keywords: [
         $t(area.descriptionKey as Translations),
         $t('admin.system_settings'),
-        ...(SETTINGS_SECTION_KEYWORDS[area.key] ?? []).map((key) => $t(key)),
+        ...otherWords(areaForSection(area.key), area.key),
       ],
       href: serverSettingsHref(area.key),
     })),

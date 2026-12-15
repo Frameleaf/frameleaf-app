@@ -29,20 +29,16 @@
   import { websocketEvents } from '$lib/stores/websocket';
   import { handlePromiseError } from '$lib/utils';
   import { handleError } from '$lib/utils/handle-error';
-  import { normalizeSearchString } from '$lib/utils/string-utils';
   import {
-    AssetVisibility,
     deleteMergeVerdict,
     deleteSplitVerdict,
     getAllPeople,
-    getAssetStatistics,
     getMergeSuggestions,
     getSplitSuggestions,
     mergePeople,
     PeopleSort,
     PersonMergeVerdict,
     PersonSplitVerdict,
-    searchPerson,
     setMergeVerdict,
     setSplitVerdict,
     updatePerson,
@@ -156,7 +152,6 @@
   let appliedSort: PeopleGridSort = $state('name');
   let showHidden = $state(false);
   let editingId: string | undefined = $state();
-  let librarySize: number | undefined = $state();
   let dialog: { type: 'merge' | 'birthday'; person: PeopleListItemDto } | undefined = $state();
   let dialogOpen = $state(false);
 
@@ -232,7 +227,6 @@
   const summary = $derived(
     [
       $t('frameleaf_people_count', { values: { count: visible.length } }),
-      librarySize === undefined ? '' : $t('frameleaf_people_library_size', { values: { count: librarySize } }),
       hiddenCount > 0 && !showHidden ? $t('frameleaf_people_hidden_count', { values: { count: hiddenCount } }) : '',
     ]
       .filter(Boolean)
@@ -466,23 +460,11 @@
     loadRequest?.abort();
   });
 
-  const loadLibrarySize = async () => {
-    try {
-      const { images, videos } = await getAssetStatistics({ visibility: AssetVisibility.Timeline });
-      if (isCurrentView()) {
-        librarySize = images + videos;
-      }
-    } catch {
-      // The summary reads fine without the library size.
-    }
-  };
-
   onMount(() => {
     if (!facesOff) {
       handlePromiseError(loadMergeSuggestions());
       handlePromiseError(loadSplitSuggestions());
     }
-    handlePromiseError(loadLibrarySize());
     // FL-874: the chips wait for the categories; a page without them still works
     refreshPersonCategories().catch(() => {});
 
@@ -797,16 +779,8 @@
     dialogOpen = true;
   };
 
-  const findPeopleWithSameName = async (name: string, personId: string) => {
-    const searchResult = await searchPerson({ name, withHidden: true });
-    const normalizedName = normalizeSearchString(name);
-    return searchResult.find(
-      (person) => normalizeSearchString(person.name) === normalizedName && person.id !== personId && person.name,
-    );
-  };
-
-  // FL-57: a rename commits immediately. If the new name matches another person, that pair
-  // goes to the front of the merge-suggestion banner instead of a separate merge prompt.
+  // FL-57: a rename commits immediately. If the new name matches another person, the server suggests that
+  // pair from then on, with the photos to compare (FL-2127), and it goes to the front of the banner.
   const onNameChangeSubmit = async (name: string, person: PeopleListItemDto, undoable = true) => {
     if (!isCurrentSession() || name === person.name) {
       return;
@@ -821,23 +795,16 @@
           : $t('frameleaf_people_name_removed_status'),
         undoable ? () => void onNameChangeSubmit(person.name, { ...person, name }, false) : undefined,
       );
-      if (!isCurrentView() || !name) {
+      if (!isCurrentView() || facesOff) {
         return;
       }
-      const sameName = await findPeopleWithSameName(name, person.id);
-      if (isCurrentView() && sameName) {
-        const renamed = { ...person, name };
-        // a name match, not a face match: there is no reference face to show
-        const entry = {
-          person: renamed,
-          suggestion: sameName,
-          distance: 0,
-          personEvidence: null,
-          suggestionEvidence: null,
-        };
-        const key = suggestionKey(entry);
-        mergeSuggestions = [entry, ...mergeSuggestions.filter((other) => suggestionKey(other) !== key)];
-      }
+      await loadMergeSuggestions();
+      const isRenamed = (entry: PersonMergeSuggestionDto) =>
+        entry.distance === 0 && [entry.person.id, entry.suggestion.id].includes(person.id);
+      mergeSuggestions = [
+        ...mergeSuggestions.filter((entry) => isRenamed(entry)),
+        ...mergeSuggestions.filter((entry) => !isRenamed(entry)),
+      ];
     } catch (error) {
       if (isCurrentSession()) {
         handleError(error, $t('errors.unable_to_save_name'));

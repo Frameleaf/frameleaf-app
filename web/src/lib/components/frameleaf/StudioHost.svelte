@@ -361,6 +361,7 @@
   let online = $state(true);
   let historyOpen = $state(false);
   let restoreOpen = $state(false);
+  const restoreShown = $derived(restoreOpen && onUseRestoration !== undefined && !accessLost);
   const closeDrawers = () => {
     historyOpen = false;
     restoreOpen = false;
@@ -634,6 +635,8 @@
     serverPreviewOpen,
     online,
     mode,
+    // The tab says what is on screen, so it follows the drawer, not the request that opened it (FL-2118).
+    restoreOpen: restoreShown,
     workspace,
     handoffPlayhead,
     seekRequest,
@@ -718,6 +721,7 @@
     try {
       const instance = await resolution.module.mount(stage, context(), {
         ...services,
+        closeRestore: closeDrawers,
         reportFatal: (error) => {
           // A superseded mount must not fail the mount that replaced it.
           if (token !== mountToken) {
@@ -1273,7 +1277,7 @@
       </div>
     {/if}
 
-    {#if restoreOpen && onUseRestoration && !accessLost}
+    {#if restoreShown && onUseRestoration}
       <div class="fl-studio-drawer" use:studioDrawer={closeDrawers} in:drawerIn out:drawerOut>
         <StudioRestorePanel
           {assets}
