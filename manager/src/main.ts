@@ -633,12 +633,13 @@ class Api {
   /** FL-1323: move thumbnails to a folder of their own, usually on a faster drive. The photos stay where they are. */
   @Post('review-thumbnail-move') async reviewThumbnailMove(@Body() input: unknown) {
     // FL-1784: `exact` puts thumbnails in `root` itself, the folder picked in the browser, not in a folder inside it.
-    const { root, exact } = z
-      .object({ root: z.string().min(1).max(4096), exact: z.boolean().optional() })
+    // FL-2152: `fresh` copies nothing: Frameleaf starts on a new, empty folder and makes every thumbnail again.
+    const { root, exact, fresh } = z
+      .object({ root: z.string().min(1).max(4096), exact: z.boolean().optional(), fresh: z.boolean().optional() })
       .strict()
       .parse(input);
     await ensureMoveFolder(root);
-    return operations.reviewThumbnailMove(root, exact);
+    return operations.reviewThumbnailMove(root, exact, fresh);
   }
   @Post('move-thumbnails') moveThumbnails(@Body() input: unknown) {
     const { id, key } = z.object({ id: z.string().uuid(), key: RequestKey }).strict().parse(input);

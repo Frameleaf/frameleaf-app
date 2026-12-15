@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { operationProgress, readable } from '../ui/src/presentation.js';
+import { freshRetryable, operationProgress, readable } from '../ui/src/presentation.js';
 import { storageSuggestions } from '../src/storage-suggestions.js';
 import type { Drive } from '../src/drives.js';
 
@@ -90,4 +90,30 @@ test('a thumbnail move shows the Storage page review’s five steps, each done o
   // A library move keeps its own wording.
   assert.equal(operationProgress({ kind: 'move-library', state: 'running', step: 'move-copy', completed: [], error: null }).steps[4].label, 'Copy and check every file');
   assert.equal(readable('thumbnails_home_resume_required'), 'Thumbnails are going back with your photos. Choose Resume to finish; the old drive isn’t used again.');
+});
+
+test('FL-2152: a fresh thumbnail move lists its own steps, and a failed or cancelled copy can start fresh', () => {
+  const fresh = { root: '/fast/thumbs', exact: true, fresh: true };
+  const done = operationProgress({
+    kind: 'move-thumbnails',
+    state: 'complete',
+    step: null,
+    completed: ['move-stop-writers', 'move-checkpoint', 'move-fence-stack', 'move-switch', 'move-start', 'thumbs-queue'],
+    error: null,
+    thumbnailMove: fresh,
+  });
+  assert.deepEqual(done.steps.map((step) => [step.label, step.state]), [
+    ['Pause uploads and background work', 'complete'],
+    ['Switch to the new folder', 'complete'],
+    ['Start Frameleaf', 'complete'],
+    ['Queue new thumbnails', 'complete'],
+  ]);
+  const copy = { root: '/fast/thumbs', exact: true, fresh: false };
+  const failed = { kind: 'move-thumbnails', state: 'failed', step: 'move-verify', completed: [], error: 'media_copy_mismatch', canCancel: true, thumbnailMove: copy };
+  assert.equal(freshRetryable(failed), true);
+  // Once Frameleaf has started on the new folder the move can't be cancelled, so it can't start fresh either.
+  assert.equal(freshRetryable({ ...failed, canCancel: false }), false);
+  assert.equal(freshRetryable({ ...failed, state: 'complete', error: 'media_move_cancelled_original_retained' }), true);
+  assert.equal(freshRetryable({ ...failed, thumbnailMove: fresh }), false, 'a fresh start is not offered again');
+  assert.equal(freshRetryable({ ...failed, kind: 'move-library' }), false, 'the photos are never started fresh');
 });
