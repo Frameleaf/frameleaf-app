@@ -411,6 +411,6 @@ describe('bulkActionTitleKey', () => {
   });
 
   it('names Edit title and credits as the menu does', () => {
-    expect(en[bulkActionTitleKey('change-credits') as keyof typeof en]).toBe(en.frameleaf_metadata_bulk);
+    expect(bulkActionTitleKey('change-credits')).toBe('frameleaf_metadata_bulk');
   });
 });

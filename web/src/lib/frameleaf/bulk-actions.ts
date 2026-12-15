@@ -712,4 +712,7 @@ export const contextBulkActions = (actions: BulkAction[], trash: boolean, locked
 
 /** The name of a bulk action as the page shows it (`add-to-album` → `frameleaf_bulk_add_to_album`). */
 export const bulkActionTitleKey = (action: string): Translations =>
-  `frameleaf_bulk_${action.replaceAll('-', '_')}` as Translations;
+  // FL-2144: "Edit title and credits" keeps its menu label, which has no `frameleaf_bulk_` key.
+  action === 'change-credits'
+    ? 'frameleaf_metadata_bulk'
+    : (`frameleaf_bulk_${action.replaceAll('-', '_')}` as Translations);
