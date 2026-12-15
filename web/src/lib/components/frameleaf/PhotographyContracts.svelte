@@ -2,6 +2,7 @@
   import { withBase } from '$lib/utils/base-path';
   import { formatDateTime } from '$lib/frameleaf/date-format';
   import Button from '$lib/components/frameleaf/Button.svelte';
+  import PhotographyMailNeeded from '$lib/components/frameleaf/PhotographyMailNeeded.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
   import { confirmFrameleaf } from '$lib/frameleaf/confirm';
@@ -212,9 +213,9 @@
 
 <section class="contracts" aria-busy={busy}>
   {#if error}<p role="alert" class="error">{$t('frameleaf_clients_contract_error')}</p>{/if}
-  {#if contracts && !contracts.mailReady}<p role="status" class="muted">
-      {$t('frameleaf_clients_contract_mail_needed')}
-    </p>{/if}
+  {#if contracts && !contracts.mailReady}<PhotographyMailNeeded
+      message={$t('frameleaf_clients_contract_mail_needed')}
+    />{/if}
   {#if templates && templates.items.length === 0}
     <EmptyState
       icon={mdiFileDocumentOutline}
@@ -351,9 +352,9 @@
         void run(send, () => (sendError = true));
       }}
     >
-      {#if contracts && !contracts.mailReady}<p role="status" class="muted">
-          {$t('frameleaf_clients_contract_mail_needed')}
-        </p>{/if}
+      {#if contracts && !contracts.mailReady}<PhotographyMailNeeded
+          message={$t('frameleaf_clients_contract_mail_needed')}
+        />{/if}
       <label
         >{$t('frameleaf_clients_contract_client')}<input
           required

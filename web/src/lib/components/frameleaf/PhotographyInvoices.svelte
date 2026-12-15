@@ -1,6 +1,7 @@
 <script lang="ts">
   import { withBase } from '$lib/utils/base-path';
   import Button from '$lib/components/frameleaf/Button.svelte';
+  import PhotographyMailNeeded from '$lib/components/frameleaf/PhotographyMailNeeded.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
@@ -249,7 +250,7 @@
   {:else if !data}
     <ListSkeleton rows={3} avatar={false} />
   {/if}
-  {#if data && !data.mailReady}<p role="status" class="muted">{$t('frameleaf_clients_invoice_mail_needed')}</p>{/if}
+  {#if data && !data.mailReady}<PhotographyMailNeeded message={$t('frameleaf_clients_invoice_mail_needed')} />{/if}
   {#if data && data.items.length === 0}
     <EmptyState
       icon={mdiFileDocumentOutline}

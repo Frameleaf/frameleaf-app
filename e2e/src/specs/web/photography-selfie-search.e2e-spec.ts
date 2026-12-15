@@ -129,7 +129,7 @@ test('a guest uploads after camera denial and keeps the matching gallery through
   await expect(page.getByRole('button', { name: 'View photo 2', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'View photo 1', exact: true }).click();
   await page
-    .getByRole('dialog', { name: 'Photo 1', exact: true })
+    .getByRole('dialog', { name: 'No. 001', exact: true })
     .getByRole('button', { name: 'Close', exact: true })
     .click();
   await expect(page.getByText('1 photo of you', { exact: true })).toBeVisible();

@@ -1940,6 +1940,9 @@
                   >{$t('frameleaf_photography_cancel_quote')}</Button
                 >{/if}
             </div>
+            {#if !paymentReference.trim() && (canSettle(order) || ['settled', 'quoted'].includes(order.status))}<small
+                >{$t('frameleaf_photography_payment_reference_needed')}</small
+              >{/if}
           </article>{:else}<EmptyState
             compact
             message={$t('frameleaf_photography_no_orders')}

@@ -590,10 +590,10 @@ it('keeps the selfie filter across the viewer while preserving favourites and no
   await screen.findByText('1 photo of you');
   expect(screen.queryByRole('button', { name: 'View photo 8' })).toBeNull();
   await fireEvent.click(screen.getByRole('button', { name: 'View photo 7' }));
-  const viewer = screen.getByRole('dialog', { name: 'Photo 7' });
+  const viewer = screen.getByRole('dialog', { name: 'No. 007' });
   expect(within(viewer).getByRole('textbox')).toHaveValue('Keep this note');
   await fireEvent.click(within(viewer).getByRole('button', { name: 'Close' }));
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Photo 7' })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'No. 007' })).toBeNull());
   expect(screen.getByText('1 photo of you')).toBeInTheDocument();
   await fireEvent.click(screen.getByRole('button', { name: 'Add photo 7 to favourites' }));
   expect(screen.getByRole('button', { name: 'Remove photo 7 from favourites' })).toBeInTheDocument();
@@ -646,7 +646,7 @@ describe('Buy prints (FL-1070)', () => {
     await waitFor(() => expect(galleryPrintsApi.products).toHaveBeenCalledWith('shoot', 'scoped'));
     expect(screen.queryByRole('button', { name: en.frameleaf_clients_print_buy_prints })).toBeNull();
     await fireEvent.click(screen.getByRole('button', { name: 'View photo 7' }));
-    const viewer = screen.getByRole('dialog', { name: 'Photo 7' });
+    const viewer = screen.getByRole('dialog', { name: 'No. 007' });
     expect(within(viewer).queryByRole('button', { name: en.frameleaf_clients_print_buy_a_print })).toBeNull();
   });
 
@@ -662,12 +662,49 @@ describe('Buy prints (FL-1070)', () => {
     render(PhotographyClient, { galleryId: 'shoot' });
     expect(await screen.findByRole('button', { name: en.frameleaf_clients_print_buy_prints })).toBeInTheDocument();
     await fireEvent.click(screen.getByRole('button', { name: 'View photo 7' }));
-    const viewer = screen.getByRole('dialog', { name: 'Photo 7' });
+    const viewer = screen.getByRole('dialog', { name: 'No. 007' });
     await fireEvent.click(within(viewer).getByRole('button', { name: en.frameleaf_clients_print_buy_a_print }));
     const dialog = await screen.findByRole('dialog', { name: en.frameleaf_clients_print_buy_a_print });
     expect(within(dialog).getAllByText('CA$3.99').length).toBeGreaterThan(0);
     expect(within(dialog).getByRole('radio', { name: /13 × 18 cm/ })).toBeInTheDocument();
     // the studio's side of the price never reaches the client
     expect(dialog.textContent).not.toMatch(/lab cost|markup|frameleaf fee|you keep|margin|_cost|_fee|_keep/i);
+  });
+});
+
+describe('the photograph viewer (FL-2116)', () => {
+  const open = async (patch: Partial<GuestGallery['presentation']> = {}) => {
+    const second = { ...view.photos[0], id: 'second', number: 8 };
+    vi.mocked(galleryRequest).mockResolvedValue({
+      ...structuredClone(view),
+      photos: [view.photos[0], second],
+      presentation: { ...defaultPresentation, ...patch },
+    });
+    render(PhotographyClient, { galleryId: 'shoot' });
+    await fireEvent.click(await screen.findByRole('button', { name: 'View photo 7' }));
+    return screen.findByRole('dialog');
+  };
+
+  it('names a photograph as the grid does and wears the gallery’s look', async () => {
+    const dialog = await open({ palette: 'charcoal' });
+    expect(within(dialog).getByRole('heading', { name: 'No. 007' })).toBeInTheDocument();
+    expect(dialog).toHaveAttribute('data-theme', 'dark');
+  });
+
+  it('says Photo 7 on a light dialog when the gallery hides numbers', async () => {
+    const dialog = await open({ palette: 'ivory', showNumbers: false });
+    expect(within(dialog).getByRole('heading', { name: 'Photo 7' })).toBeInTheDocument();
+    expect(dialog).toHaveAttribute('data-theme', 'light');
+  });
+
+  it('moves between photographs with the arrow keys as soon as it opens', async () => {
+    const dialog = await open();
+    // Not the note field, where an arrow key moves the cursor.
+    expect(dialog).toContainElement(document.activeElement as HTMLElement);
+    expect(document.activeElement).not.toBe(within(dialog).getByRole('textbox'));
+    await fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
+    expect(await screen.findByRole('dialog', { name: 'No. 008' })).toBeInTheDocument();
+    await fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' });
+    expect(await screen.findByRole('dialog', { name: 'No. 007' })).toBeInTheDocument();
   });
 });
