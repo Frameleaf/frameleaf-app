@@ -27,6 +27,7 @@
     searchShortcutHintKey,
     type FilterPanelRequest,
   } from '$lib/frameleaf/search-shortcuts';
+  import type { SettingsSearchWords } from '$lib/frameleaf/settings-search-words';
   import '$lib/frameleaf/tokens.css';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
@@ -81,6 +82,8 @@
   /** Which entries the open palette offers: everything, or just the settings group (admin/settings routes). */
   let paletteScope = $state<'all' | 'settings'>('all');
   let catalogue = $state<CommandCatalogue>(emptyCommandCatalogue());
+
+  let settingsWords = $state.raw<SettingsSearchWords>();
 
   let catalogueController: AbortController | undefined;
 
@@ -185,7 +188,7 @@
     buildCommandIndex({
       actions,
       pages: buildPageCommands($t, context),
-      settings: buildSettingsCommands($t, context),
+      settings: buildSettingsCommands($t, context, settingsWords),
       ...buildCatalogueCommands($t, catalogue),
     }),
   );
@@ -216,6 +219,16 @@
       });
   };
 
+  const loadSettingsWords = () => {
+    if (!settingsWords) {
+      void import('$lib/frameleaf/settings-search-words')
+        .then(({ SETTINGS_SEARCH_WORDS }) => (settingsWords = SETTINGS_SEARCH_WORDS))
+        .catch(() => {
+          // Pages are still found by their own names; the next opening asks again.
+        });
+    }
+  };
+
   const openSearch = () => {
     if (showSearch) {
       return;
@@ -224,6 +237,7 @@
     paletteQuery = null;
     onOpen?.();
     refreshCatalogue('');
+    loadSettingsWords();
   };
 
   const openPalette = (text = '', scope: 'all' | 'settings' = 'all') => {
@@ -231,6 +245,7 @@
     paletteScope = scope;
     paletteQuery = text;
     refreshCatalogue('');
+    loadSettingsWords();
   };
 
   /**

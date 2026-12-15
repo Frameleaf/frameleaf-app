@@ -4,7 +4,10 @@ import { tick } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { SEARCH_SHORTCUT_EVENT } from '$lib/frameleaf/search-shortcuts';
+import { authManager } from '$lib/managers/auth-manager.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
+import { preferencesFactory } from '@test-data/factories/preferences-factory';
+import { userAdminFactory } from '@test-data/factories/user-factory';
 import SearchEntry from './SearchEntry.svelte';
 
 const app = vi.hoisted(() => ({
@@ -107,6 +110,24 @@ describe('SearchEntry', () => {
     dispatchEvent(new CustomEvent(SEARCH_SHORTCUT_EVENT));
     await tick();
     expect(document.activeElement).toBe(field);
+  });
+
+  it('finds a server settings page by the words loaded once the palette opens (FL-2110)', async () => {
+    HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+      this.open = true;
+    };
+    Element.prototype.scrollIntoView ??= () => {};
+    localStorage.clear();
+    authManager.setUser(userAdminFactory.build({ isAdmin: true }));
+    authManager.setPreferences(preferencesFactory.build());
+    try {
+      render(SearchEntry);
+      await fireEvent.keyDown(document, { key: 'p', ctrlKey: true, shiftKey: true });
+      await fireEvent.input(await screen.findByRole('combobox'), { target: { value: 'frameleaf_cc_words_trash' } });
+      expect(await screen.findByRole('option', { name: /frameleaf_cc_section_retention/ })).toBeInTheDocument();
+    } finally {
+      authManager.reset();
+    }
   });
 
   it('drops people, albums and places from the command palette when access changes', async () => {
