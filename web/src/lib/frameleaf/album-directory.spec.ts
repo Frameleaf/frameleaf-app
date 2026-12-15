@@ -503,10 +503,17 @@ describe('albums shared with someone (FL-2121)', () => {
     const result = albumsSharedWith(
       {
         collections: [
-          { collection: family, albums: [album('inside-family', AlbumUserRole.Viewer, { parentId: 'family' })] },
+          {
+            collection: family,
+            albums: [album('inside-family', AlbumUserRole.Viewer, { parentId: 'family' })],
+            albumCount: 1,
+            assetCount: 0,
+          },
           {
             collection: album('mine', AlbumUserRole.Owner, { kind: AlbumKind.Collection }),
             albums: [album('filed-by-me', AlbumUserRole.Viewer, { parentId: 'mine' })],
+            albumCount: 1,
+            assetCount: 0,
           },
         ],
         albums: [
