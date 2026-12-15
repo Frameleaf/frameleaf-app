@@ -183,7 +183,7 @@ export class TimelineManager extends VirtualScrollManager {
    * year group. Timeline month and day groups stay per month and per day.
    */
   get continuousGroups(): boolean {
-    if (this.cells) {
+    if (this.cells || this.continuousRows) {
       // FL-1398 "Group by": sections by month or year are one grid per group; by day, one per day.
       return !(this.dayRows && this.#grouping === 'days');
     }

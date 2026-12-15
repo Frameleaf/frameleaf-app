@@ -1,3 +1,4 @@
+import { isFeatured } from '$lib/frameleaf/collage-rows';
 import { justifiedFlowLayout, type JustifiedFlowLayout } from '$lib/frameleaf/justified-rows';
 import { cellGrid, type CellGridOptions } from '$lib/frameleaf/library-grid';
 import type { CommonPosition } from '$lib/utils/layout-utils';
@@ -64,7 +65,7 @@ function canRunOn(manager: TimelineManager, index: number) {
   if (!manager.continuousGroups || !month || !previous || !month.isLoaded || !previous.isLoaded) {
     return false;
   }
-  if (manager.cells && !manager.dayRows) {
+  if ((manager.cells || manager.continuousRows) && !manager.dayRows) {
     return true;
   }
   // FL-1410: the dates to check are a group of their own, whatever the grouping; its pages run on (FL-1452)
@@ -131,7 +132,11 @@ function layoutOf(manager: TimelineManager, items: FlowItem[], closeTail: boolea
     : justifiedFlowLayout(
         items.map((item) => item.viewerAsset.asset.ratio),
         manager.justifiedLayoutOptions,
-        { closeTail },
+        // Comfortable Browse and Work are a collage: now and then a featured photo spans two rows.
+        {
+          closeTail,
+          featured: manager.continuousRows ? items.map((item) => isFeatured(item.viewerAsset.asset)) : undefined,
+        },
       );
 }
 
@@ -166,10 +171,11 @@ const holdsRipple = (manager: TimelineManager, month: TimelineMonth, now: number
 /**
  * Whether the previous month's unfinished row, laid out by the previous month itself, may move into
  * the next month now. In a cell grid those cells land in the same place, so it always may; justified
- * rows are laid out again, so settled rows on screen stay put.
+ * rows are laid out again, so settled rows on screen stay put. Comfortable rows always may too: the
+ * row they hold back is a short last row that only fills out, and kept on screen it shows as a gap.
  */
 function mayMoveTail(manager: TimelineManager, previous: TimelineMonth, tops: FlowItem[], now: number) {
-  if (manager.cells || isSettling(previous, now)) {
+  if (manager.cells || manager.continuousRows || isSettling(previous, now)) {
     return true;
   }
   const top = Math.min(...tops.map((item) => absoluteTop(item) ?? Infinity));

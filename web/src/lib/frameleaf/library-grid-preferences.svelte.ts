@@ -20,6 +20,8 @@ import type { LibraryWorkspace } from '$lib/frameleaf/library-session';
 export const THUMBNAIL_SIZE_STORAGE_KEY = 'frameleaf-thumbnail-size';
 /** The template's key, kept so a preference set in the prototype review carries over. */
 export const WORK_FILE_NAMES_STORAGE_KEY = 'frameleaf-work-filenames';
+/** Browse and Work as rows of whole photos, each at its own shape, instead of a grid of cells. */
+export const COMFORTABLE_STORAGE_KEY = 'frameleaf-comfortable-layout';
 
 const storage = (): Storage | null => {
   try {
@@ -51,26 +53,30 @@ const phone = new MediaQuery('max-width: 700px');
 export class LibraryGridPreferences {
   #thumbnailSize = $state(THUMBNAIL_SIZE_DEFAULT);
   #showFileNames = $state(false);
+  #comfortable = $state(false);
 
   #sizeKey: string;
   #namesKey: string;
+  #comfortableKey: string;
   #defaultNames: boolean;
 
   constructor(workspace: LibraryWorkspace = 'personal') {
     const suffix = workspace === 'design' ? ':design' : '';
     this.#sizeKey = THUMBNAIL_SIZE_STORAGE_KEY + suffix;
     this.#namesKey = WORK_FILE_NAMES_STORAGE_KEY + suffix;
+    this.#comfortableKey = COMFORTABLE_STORAGE_KEY + suffix;
     // Boards' grid starts without names, as the prototype's View menu does ("Show file names" off).
     this.#defaultNames = false;
     this.reload();
   }
 
-  /** Read both preferences from this device again. */
+  /** Read the preferences from this device again. */
   reload() {
     const size = read(this.#sizeKey);
     this.#thumbnailSize = size === null ? THUMBNAIL_SIZE_DEFAULT : clampThumbnailSize(size);
     const names = read(this.#namesKey);
     this.#showFileNames = names === null ? this.#defaultNames : names === 'true';
+    this.#comfortable = read(this.#comfortableKey) === 'true';
   }
 
   get thumbnailSize() {
@@ -111,6 +117,16 @@ export class LibraryGridPreferences {
 
   toggleFileNames() {
     this.showFileNames = !this.#showFileNames;
+  }
+
+  /** Browse and Work lay photos out in justified rows at their own aspect ratio (the Timeline's rows). */
+  get comfortable() {
+    return this.#comfortable;
+  }
+
+  set comfortable(value: boolean) {
+    this.#comfortable = value;
+    write(this.#comfortableKey, String(value));
   }
 
   /** A phone-sized viewport, where the grids use fixed column counts. */

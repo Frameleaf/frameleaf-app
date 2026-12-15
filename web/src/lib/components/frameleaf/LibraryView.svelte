@@ -525,6 +525,10 @@
   /** The List view (S-15): Browse's and Work's rows; the Timeline always keeps its dated rows. */
   const listView = $derived(!publicView && gridLayout !== 'timeline' && session.state.view === 'list');
   const tileLayout = $derived<TileLayout>(listView ? 'list' : gridLayout);
+  /** Browse and Work as justified rows of whole photos (View menu "Comfortable", per device). */
+  const comfortable = $derived(
+    !publicView && !listView && gridLayout !== 'timeline' && libraryGridPreferences.comfortable,
+  );
 
   /**
    * Sort, as the prototype applies it (`App.jsx` `visible.sort(...)`, `TimelineLibrary order`): the
@@ -2115,12 +2119,15 @@
           {ratingFor}
           sensitiveFor={lockedView ? isLockedRuleMatch : undefined}
           {tileLayout}
+          {comfortable}
           thumbnailSize={libraryGridPreferences.thumbnailSize}
           showFileNames={captions.names}
           showTimes={captions.time}
           hideScrubber={gridLayout === 'timeline' && !view.scrubber}
           keepThinScrubber={publicView}
-          sections={sectionGrouping(view, { layout: tileLayout, ordered: !!sortedOptions?.orderedBy })}
+          sections={comfortable
+            ? null
+            : sectionGrouping(view, { layout: tileLayout, ordered: !!sortedOptions?.orderedBy })}
           onThumbnailSizeChange={publicView ? undefined : (size) => (libraryGridPreferences.thumbnailSize = size)}
           showDayHeaders={gridLayout === 'timeline'}
           grouping={gridLayout === 'timeline' ? session.state.grouping : 'days'}
@@ -2135,7 +2142,7 @@
           {tileOverlay}
           {onOpen}
           quickActions={quickActionsFor}
-          timelineCaptions={gridLayout === 'timeline' && (captions.time || captions.names)}
+          timelineCaptions={(gridLayout === 'timeline' || comfortable) && (captions.time || captions.names)}
           empty={emptyState}
           {footer}
           onFixDates={canFixDates ? () => void fixDates() : undefined}

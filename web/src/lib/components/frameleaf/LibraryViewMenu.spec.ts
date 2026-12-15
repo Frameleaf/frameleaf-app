@@ -77,6 +77,16 @@ describe(LibraryViewMenu.name, () => {
     expect(screen.queryByRole('button', { name: /frameleaf_library_view_group_by/ })).not.toBeInTheDocument();
   });
 
+  it('lays Browse and Work out comfortably on this device, which leaves nothing to crop or group', async () => {
+    const { preferences } = setup();
+    expect(row('frameleaf_library_view_comfortable')).not.toBeChecked();
+    await fireEvent.click(row('frameleaf_library_view_comfortable'));
+    expect(preferences.comfortable).toBe(true);
+    expect(new LibraryGridPreferences().comfortable).toBe(true);
+    expect(screen.queryByRole('switch', { name: 'frameleaf_library_view_crop' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /frameleaf_library_view_group_by/ })).not.toBeInTheDocument();
+  });
+
   it('sets the Thumbnail size from the presets', async () => {
     const { preferences } = setup();
     const sizes = within(screen.getByRole('group', { name: 'size' }));

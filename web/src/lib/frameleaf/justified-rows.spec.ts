@@ -207,3 +207,29 @@ describe('justifiedFlowLayout', () => {
     expect(open.height).toBe(lastOpen.top + lastOpen.height);
   });
 });
+
+describe('balanced rows (Comfortable Browse and Work)', () => {
+  const ratios = [1.5, 1.5, 0.67, 1.78, 1, 0.75, 1.5, 2.4, 0.67, 1.33, 1.5, 0.8, 1.78, 1.5, 0.67, 1, 1.5, 1.33];
+  const options = { containerWidth: 1164, targetRowHeight: 235, gap: 2, maxRowHeight: 352 };
+  const spread = (rows: { height: number }[]) =>
+    Math.max(...rows.map((row) => row.height)) - Math.min(...rows.map((row) => row.height));
+
+  it('keeps full rows nearer one height than the greedy fill, every row still the full width', () => {
+    const greedy = justifiedFlow(ratios, options, { closeTail: false }).rows;
+    const balanced = justifiedFlow(ratios, { ...options, balanced: true }, { closeTail: false }).rows;
+    expect(spread(balanced)).toBeLessThanOrEqual(spread(greedy));
+    for (const row of balanced) {
+      expect(row.width).toBe(options.containerWidth);
+    }
+  });
+
+  it('leaves open only a last row that cannot fill the width yet, and lays every photo once', () => {
+    const { rows, tailStart } = justifiedFlow(ratios, { ...options, balanced: true }, { closeTail: false });
+    const laid = rows.flatMap((row) => row.tiles.map((tile) => tile.index));
+    expect(laid).toEqual(Array.from({ length: tailStart }, (_, index) => index));
+    const open = ratios.slice(tailStart).reduce((sum, ratio) => sum + ratio, 0);
+    expect(tailStart === ratios.length || (1164 - 2 * (ratios.length - tailStart - 1)) / open > 235).toBe(true);
+    const closed = justifiedFlow(ratios, { ...options, balanced: true }).rows.flatMap((row) => row.tiles);
+    expect(closed.map((tile) => tile.index)).toEqual(ratios.map((_, index) => index));
+  });
+});
