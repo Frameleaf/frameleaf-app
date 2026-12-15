@@ -301,8 +301,8 @@ export const isMixedPaletteSearch = (body: DiscoverySearchDto) =>
   body.filter?.libraryScope === LibraryViewScope.Design || !!body.filter?.text;
 
 /**
- * How many items a body matches. Smart search ranks every eligible item, so its count comes from the
- * smart statistics endpoint and stops at the cap (`capped`), shown as "1,000+".
+ * How many items a body matches. A smart search's count comes from the smart
+ * statistics endpoint and stops at the cap (`capped`), shown as "1,000+".
  */
 export const loadPaletteCount = async (
   body: DiscoverySearchDto,

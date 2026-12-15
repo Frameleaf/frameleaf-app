@@ -21433,6 +21433,7 @@
   "frameleaf_search_empty_fewer_words": "Prøv med færre ord.",
   "frameleaf_search_empty_fewer_words_or_filters": "Prøv med færre ord, eller fjern filtrene.",
   "frameleaf_search_empty_file_name": "Ingen filnavn inneholder «{query}».",
+  "frameleaf_search_empty_meaning": "Ingenting i biblioteket ditt ligner på «{query}».",
   "frameleaf_search_enrichment": "Beskrivelser og gjennomgang",
   "frameleaf_search_entire_library": "Hele biblioteket",
   "frameleaf_search_exact_phrase": "eksakt frase",

@@ -67610,7 +67610,7 @@
     },
     "/search/smart/statistics": {
       "post": {
-        "description": "How many assets a smart search body would rank, counted up to 1000 and flagged when capped. No text is encoded to answer it.",
+        "description": "How many results a smart search body has, counted up to 1000 and flagged when capped.",
         "operationId": "searchSmartStatistics",
         "parameters": [],
         "requestBody": {

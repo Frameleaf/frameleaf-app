@@ -21336,6 +21336,7 @@
   "frameleaf_search_empty_fewer_words": "Try fewer words.",
   "frameleaf_search_empty_fewer_words_or_filters": "Try fewer words, or clear the filters.",
   "frameleaf_search_empty_file_name": "No file name contains “{query}”.",
+  "frameleaf_search_empty_meaning": "Nothing in your library looks like “{query}”.",
   "frameleaf_search_enrichment": "Descriptions & review",
   "frameleaf_search_entire_library": "Entire library",
   "frameleaf_search_exact_phrase": "exact phrase",

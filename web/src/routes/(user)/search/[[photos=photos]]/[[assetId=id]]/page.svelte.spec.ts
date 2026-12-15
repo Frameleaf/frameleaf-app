@@ -257,10 +257,10 @@ it('draws the palette-style chips on the results page and removes one condition 
   const remove = [...chips.querySelectorAll(':scope .search-chip button:not(.open)')];
   expect(remove).toHaveLength(2);
   // The chips sit in the Library's row with Clear all, above the Library's own toolbar (Filter with
-  // its badge counting the text and both conditions, Save search).
+  // its badge counting both conditions and not the text, FL-2114, Save search).
   expect(within(chips as HTMLElement).getByRole('button', { name: 'clear_all' })).toBeInTheDocument();
   expect(screen.getByTestId('frameleaf-results-toolbar')).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: /^filter/ })).toHaveTextContent('3');
+  expect(screen.getByRole('button', { name: /^filter/ })).toHaveTextContent('2');
   expect(screen.getByRole('button', { name: 'frameleaf_search_save_search' })).toBeInTheDocument();
   // The filter chips in field order (city, isFavorite)
   await fireEvent.click(remove[0]);
@@ -384,7 +384,7 @@ describe('a search by meaning the server cannot answer (FL-1403)', () => {
     });
   });
 
-  // FL-1457 (N4): the text fallback's words are a chip, so the Filter badge's 1 is explained; removing it clears them.
+  // FL-1457 (N4): the text fallback's words are a chip; removing it clears them.
   it('shows the fallback as an All text chip that clears the words', async () => {
     flags.smartSearch = false;
     meaningSearch('lake');
@@ -392,9 +392,25 @@ describe('a search by meaning the server cannot answer (FL-1403)', () => {
     render(SearchPage);
 
     const chip = await screen.findByText('All text: lake');
+    // FL-2114: words alone are no filter
+    expect(screen.queryByText('1 filter active')).toBeNull();
     expect(chip.closest('#search-chips')).not.toBeNull();
     await fireEvent.click(screen.getByRole('button', { name: 'Remove All text: lake' }));
     expect(navigation.goto).toHaveBeenLastCalledWith(Route.photos());
+  });
+
+  it('says nothing looks like the words when a search by meaning finds nothing (FL-2114)', async () => {
+    addMessages('dev', en);
+    flags.smartSearch = true;
+    meaningSearch('zzzzqqq');
+    vi.mocked(searchSmart).mockResolvedValue(result([]));
+    render(SearchPage);
+
+    const empty = await screen.findByTestId('frameleaf-empty-state');
+    expect(empty).toHaveTextContent('Nothing in your library looks like “zzzzqqq”.');
+    expect(empty).not.toHaveTextContent(en.frameleaf_search_empty_fewer_words);
+    expect(screen.queryByText(en.frameleaf_search_results_best)).toBeNull();
+    expect(searchAssets).not.toHaveBeenCalled();
   });
 
   it('shows no All text chip while search by meaning answers', async () => {

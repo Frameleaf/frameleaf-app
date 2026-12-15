@@ -155,6 +155,7 @@ describe(AssistantService.name, () => {
           personIds: { all: [mara.id] },
         }),
       }),
+      { endless: true },
     );
     expect(response.reasons[0].items.map(({ kind }) => kind)).toEqual(['person', 'visual']);
     expect(response.reasons[0].items[1].text).toContain('closest match 1');
@@ -253,6 +254,15 @@ describe(AssistantService.name, () => {
     const response = await sut.ask(auth, { query: 'beach photos of Mara Quill' });
     expect(response.answeredBy).toBe('rules');
     expect(response.results.assets.items).toHaveLength(1);
+  });
+
+  it('searches the rest of a plan whose look is only punctuation (FL-2114)', async () => {
+    const { sut, search, machineLearning } = setup({ planner: true });
+    machineLearning.planAssistantSearch.mockResolvedValue(plannerAnswer({ visual: '!!!', favorite: true }));
+    const response = await sut.ask(auth, { query: 'my favorites!!!' });
+    expect(response.plan).toEqual({ favorite: true });
+    expect(search.searchMetadata).toHaveBeenCalled();
+    expect(search.searchSmart).not.toHaveBeenCalled();
   });
 
   it('falls back to the rules when the planner plans only a visual search and visual search is off', async () => {
@@ -413,9 +423,11 @@ describe(AssistantService.name, () => {
     search.searchSmart.mockResolvedValue({ ...answer, assets: { ...answer.assets, closeMatches: 1 } });
     search.planAskSearch.mockResolvedValue(rulesPlan());
     await expect(sut.ask(auth, { query: 'beach' })).resolves.toMatchObject({ results: { assets: { count: 1 } } });
+    expect(search.searchSmart).toHaveBeenLastCalledWith(auth, expect.anything(), { endless: false });
     // with a filter, every result matched something that was asked
     search.planAskSearch.mockResolvedValue(rulesPlan({ personIds: [mara.id] }));
     await expect(sut.ask(auth, { query: 'Mara' })).resolves.toMatchObject({ results: { assets: { count: 2 } } });
+    expect(search.searchSmart).toHaveBeenLastCalledWith(auth, expect.anything(), { endless: true });
   });
 
   it('never logs the question above debug', async () => {

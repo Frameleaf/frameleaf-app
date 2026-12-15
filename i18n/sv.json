@@ -21429,6 +21429,7 @@
   "frameleaf_search_empty_fewer_words": "Försök med färre ord.",
   "frameleaf_search_empty_fewer_words_or_filters": "Försök med färre ord, eller rensa filtren.",
   "frameleaf_search_empty_file_name": "Inget filnamn innehåller ”{query}”.",
+  "frameleaf_search_empty_meaning": "Inget i ditt bibliotek liknar ”{query}”.",
   "frameleaf_search_enrichment": "Beskrivningar och granskning",
   "frameleaf_search_entire_library": "Hela biblioteket",
   "frameleaf_search_exact_phrase": "exakt fras",

@@ -21431,6 +21431,7 @@
   "frameleaf_search_empty_fewer_words": "Essayez avec moins de mots.",
   "frameleaf_search_empty_fewer_words_or_filters": "Essayez avec moins de mots, ou effacez les filtres.",
   "frameleaf_search_empty_file_name": "Aucun nom de fichier ne contient « {query} ».",
+  "frameleaf_search_empty_meaning": "Rien dans votre photothèque ne ressemble à « {query} ».",
   "frameleaf_search_enrichment": "Descriptions et révision",
   "frameleaf_search_entire_library": "Toute la bibliothèque",
   "frameleaf_search_exact_phrase": "expression exacte",
