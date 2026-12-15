@@ -26,7 +26,7 @@
   {:else if icon}
     <span class="icon" aria-hidden="true"><Icon {icon} size="32" /></span>
   {/if}
-  <strong>{title}</strong>
+  <h3>{title}</h3>
   {#if body}<p>{body}</p>{/if}
   {#if actions}<div class="actions">{@render actions()}</div>{/if}
 </div>
@@ -43,7 +43,8 @@
     display: inline-flex;
     color: var(--fl-muted);
   }
-  strong {
+  h3 {
+    margin: 0;
     font-size: var(--fl-font-headline);
     font-weight: 600;
   }
