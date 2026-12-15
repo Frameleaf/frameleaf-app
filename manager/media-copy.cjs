@@ -1,7 +1,7 @@
 // Runs only inside the isolated Manager-image helper; source is mounted read only.
 const fs = require('node:fs/promises');
 const { constants } = require('node:fs');
-const { join } = require('node:path');
+const { join, dirname } = require('node:path');
 const { createHash } = require('node:crypto');
 const { spawn, execFileSync } = require('node:child_process');
 
@@ -120,13 +120,40 @@ async function* manifestLines(manifest) {
     await file.close();
   }
 }
-/** The folder must be exactly the manifest's entries, in order. */
-async function compare(root, manifest, difference) {
+const withoutMode = (line) => {
+  const { mode, ...rest } = JSON.parse(line);
+  return JSON.stringify(rest);
+};
+/** The marker, beside the manifest, that the destination's filesystem sets its own permission modes. */
+const modesNotKept = (manifest) => join(dirname(manifest), 'modes-not-kept');
+const PROBE = '.frameleaf-mode-probe';
+/**
+ * FL-2151: UGOS (Btrfs with ugacl) and similar ACL filesystems set their own permission modes whatever chmod asks for,
+ * so cp's preserved modes read back differently while bytes, owners, times and ACLs match. Whether this destination
+ * keeps a mode is tested on a scratch file, never on the copy.
+ */
+async function keepsModes(destination) {
+  const probe = join(destination, PROBE);
+  await fs.rm(probe, { force: true });
+  await fs.writeFile(probe, '', { flag: 'wx', mode: 0o600 });
+  try {
+    for (const mode of [0o640, 0o000, 0o755]) {
+      await fs.chmod(probe, mode);
+      if (Number((await fs.lstat(probe)).mode & 0o7777) !== mode) return false;
+    }
+    return true;
+  } finally {
+    await fs.rm(probe, { force: true });
+  }
+}
+/** The folder must be exactly the manifest's entries, in order; `ignoreMode` leaves out only each entry's mode. */
+async function compare(root, manifest, difference, ignoreMode = false) {
   const expected = manifestLines(manifest);
+  const same = ignoreMode ? (a, b) => withoutMode(a) === withoutMode(b) : (a, b) => a === b;
   try {
     const total = await inventory(root, async (line) => {
       const next = await expected.next();
-      if (next.done || next.value !== line) throw new Error(difference);
+      if (next.done || !same(next.value, line)) throw new Error(difference);
     });
     if (!(await expected.next()).done) throw new Error(difference);
     return total;
@@ -160,7 +187,7 @@ async function freeze(source, manifest) {
   }
   return compare(source, manifest, 'media_source_changed');
 }
-async function cancelled(path) {
+async function exists(path) {
   try {
     await fs.stat(path);
     return true;
@@ -170,16 +197,18 @@ async function cancelled(path) {
   }
 }
 async function copy(source, destination, manifest, cancel) {
-  if (await cancelled(cancel)) throw new Error('media_move_cancelled');
+  if (await exists(cancel)) throw new Error('media_move_cancelled');
   await compare(source, manifest, 'media_source_changed');
   // Refuse links/special files before cp sees a partially copied destination.
   await inventory(destination);
+  if (await keepsModes(destination)) await fs.rm(modesNotKept(manifest), { force: true });
+  else await fs.writeFile(modesNotKept(manifest), '');
   const args = process.platform === 'linux' ? ['-a', '--preserve=all', '--'] : ['-a', '--'];
   const child = spawn('cp', [...args, source + '/.', destination], { stdio: 'ignore', shell: false });
   let stopped = false;
   const timer = setInterval(async () => {
     try {
-      if (await cancelled(cancel)) {
+      if (await exists(cancel)) {
         stopped = true;
         child.kill('SIGTERM');
       }
@@ -199,7 +228,7 @@ async function copy(source, destination, manifest, cancel) {
             : reject(new Error('media_copy_failed')),
       );
     });
-    if (await cancelled(cancel)) throw new Error('media_move_cancelled');
+    if (await exists(cancel)) throw new Error('media_move_cancelled');
     const total = await verify(source, destination, manifest);
     for await (const line of manifestLines(manifest)) {
       const entry = JSON.parse(line);
@@ -218,7 +247,8 @@ async function copy(source, destination, manifest, cancel) {
 }
 async function verify(source, destination, manifest) {
   const total = await compare(source, manifest, 'media_source_changed');
-  await compare(destination, manifest, 'media_copy_mismatch');
+  // Only where the copy step found the filesystem can't keep modes; every other field is still compared exactly.
+  await compare(destination, manifest, 'media_copy_mismatch', await exists(modesNotKept(manifest)));
   return total;
 }
 module.exports = { freeze, copy, verify, manifestLines, measure: (source) => inventory(source) };

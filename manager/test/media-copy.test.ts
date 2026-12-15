@@ -1,11 +1,12 @@
-import { test } from 'node:test';
+import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readFile, readlink, rm, symlink, chmod, stat, utimes } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, readdir, readlink, rm, symlink, chmod, stat, utimes } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
-const { freeze, copy, verify, manifestLines } = createRequire(import.meta.url)('../media-copy.cjs');
+const require = createRequire(import.meta.url);
+const { freeze, copy, verify, manifestLines } = require('../media-copy.cjs');
 
 async function fixture(run: (source: string, destination: string, manifest: string, cancel: string) => Promise<void>) {
   const root = await mkdtemp(join(tmpdir(), 'manager-media-move-'));
@@ -78,6 +79,38 @@ test('any other link, or the landmark-icon link aimed outside its folder, is sti
       await assert.rejects(freeze(source, manifest), /unsupported_media_entry/, `${path} -> ${target}`);
     });
   }
+});
+test('a changed permission mode refuses verification where the filesystem keeps modes', async () => {
+  await fixture(async (source, destination, manifest, cancel) => {
+    await writeFile(join(source, 'photo.jpg'), 'original');
+    await chmod(join(source, 'photo.jpg'), 0o640);
+    await freeze(source, manifest);
+    await copy(source, destination, manifest, cancel);
+    await chmod(join(destination, 'photo.jpg'), 0o604);
+    await assert.rejects(verify(source, destination, manifest), /media_copy_mismatch/);
+  });
+});
+test('where the destination sets its own modes (UGOS ugacl), only the mode is left out of verification (FL-2151)', async () => {
+  await fixture(async (source, destination, manifest, cancel) => {
+    await writeFile(join(source, 'photo.jpg'), 'original');
+    await chmod(join(source, 'photo.jpg'), 0o640);
+    await freeze(source, manifest);
+    // The probe's chmod is ignored, as on UGOS; cp itself runs in its own process.
+    const fs = require('node:fs/promises');
+    const ignored = mock.method(fs, 'chmod', async () => {});
+    try {
+      await copy(source, destination, manifest, cancel);
+    } finally {
+      ignored.mock.restore();
+    }
+    assert.deepEqual(await readdir(destination), ['photo.jpg'], 'the probe file is removed');
+    // UGOS reports 0070 and 0000; any mode the test user can still read stands in for them.
+    await chmod(join(destination, 'photo.jpg'), 0o604);
+    await chmod(destination, 0o750);
+    await verify(source, destination, manifest);
+    await writeFile(join(destination, 'photo.jpg'), 'changed!');
+    await assert.rejects(verify(source, destination, manifest), /media_copy_mismatch/);
+  });
 });
 test('changed source or destination bytes and unexpected files refuse verification', async () => {
   await fixture(async (source, destination, manifest, cancel) => {
