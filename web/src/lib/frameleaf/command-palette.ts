@@ -212,7 +212,7 @@ const subsequenceScore = (haystack: string, needle: string): number => {
   return Math.max(1, 100 - Math.min(99, gaps));
 };
 
-const termScore = (item: CommandItem, term: string): number => {
+const termScore = (item: CommandItem, term: string, fuzzyTitles: boolean): number => {
   if (!term) {
     return 0;
   }
@@ -226,7 +226,7 @@ const termScore = (item: CommandItem, term: string): number => {
   if (words(title).some((word) => word.startsWith(term))) {
     return tiers.wordStart + Math.max(0, 60 - title.length);
   }
-  const fuzzy = subsequenceScore(title, term);
+  const fuzzy = fuzzyTitles ? subsequenceScore(title, term) : 0;
   if (fuzzy) {
     return tiers.fuzzy - 100 + fuzzy;
   }
@@ -243,14 +243,14 @@ const termScore = (item: CommandItem, term: string): number => {
 };
 
 /** Zero unless every term in the query matches; the result is the mean term score. */
-export const scoreCommand = (item: CommandItem, query: string): number => {
+export const scoreCommand = (item: CommandItem, query: string, fuzzyTitles = true): number => {
   const terms = words(query);
   if (terms.length === 0 || !record(item)) {
     return 0;
   }
   let total = 0;
   for (const term of terms) {
-    const score = termScore(item, term);
+    const score = termScore(item, term, fuzzyTitles);
     if (!score) {
       return 0;
     }
@@ -264,8 +264,17 @@ const compareCommands = (a: RankedCommand, b: RankedCommand) =>
   (groupOrder.get(a.group) ?? 99) - (groupOrder.get(b.group) ?? 99) ||
   a.title.localeCompare(b.title, undefined, { numeric: true });
 
-/** Ranked matches for a query. An empty query returns nothing; callers show recents instead. */
-export const searchCommands = (index: CommandItem[], query: string, limit = 12): RankedCommand[] => {
+/**
+ * Ranked matches for a query. An empty query returns nothing; callers show recents instead. Titles also
+ * match on letters in order ("pts" finds Photos) unless `fuzzyTitles` is off: words typed to search a
+ * library are not command shorthand, and "lake" would offer "Always Locked" (FL-2114).
+ */
+export const searchCommands = (
+  index: CommandItem[],
+  query: string,
+  limit = 12,
+  fuzzyTitles = true,
+): RankedCommand[] => {
   const items = Array.isArray(index) ? index : [];
   const text = stripCommandPrefix(query);
   if (words(text).length === 0) {
@@ -273,7 +282,7 @@ export const searchCommands = (index: CommandItem[], query: string, limit = 12):
   }
   const max = Number.isSafeInteger(limit) && limit > 0 ? limit : 12;
   return items
-    .map((item) => ({ ...item, score: scoreCommand(item, text) }))
+    .map((item) => ({ ...item, score: scoreCommand(item, text, fuzzyTitles) }))
     .filter((item) => item.score > 0)
     .sort(compareCommands)
     .slice(0, max);
