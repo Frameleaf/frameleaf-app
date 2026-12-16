@@ -128,6 +128,11 @@ const NO_ANSWER_CODES = new Set(['icloud_transport_failed', 'icloud_transport_ti
 /** Downloads left unanswered in a row, with no answer in between, before the bridge or Apple is taken to be down. */
 export const ICLOUD_FAILED_DOWNLOADS_IN_A_ROW = 8;
 
+/** Minimum concurrency floor for adaptive rate-limit step-down before escalating to full connection backoff. */
+const ICLOUD_ADAPTIVE_CONCURRENCY_FLOOR = 4;
+/** How often an in-flight transfer renews its 30-minute resource lease. */
+const ICLOUD_RESOURCE_RENEW_MS = 5 * 60_000;
+
 /** The run's transfers in flight, keyed by resource. A transfer never rejects here; its error waits in `error`. */
 type TransferPool = {
   running: Map<string, Promise<void>>;
@@ -136,6 +141,12 @@ type TransferPool = {
   failedInARow: number;
   /** A download worked since the connection's count of transport failures was last cleared. */
   downloaded: boolean;
+  /** Adaptive concurrency cap after Apple rate-limits a high-concurrency pool; undefined when unthrottled. */
+  throttledConcurrency?: number;
+  /** Brief admission pause timestamp after stepping down concurrency on a throttle response. */
+  admitAfter: number;
+  /** Successful downloads since the last adaptive step-down, used to ramp concurrency back up. */
+  succeededSinceThrottle: number;
   /** The counts as last read, and how long reading them took: a large library's are not read at every record. */
   counts?: { at: number; took: number; value: Record<string, number> };
   reconciledAt: number;
@@ -907,6 +918,8 @@ export class ICloudSyncService {
       recordedAt: 0,
       failedInARow: 0,
       downloaded: false,
+      admitAfter: 0,
+      succeededSinceThrottle: 0,
       stage: 'starting',
       stageAt: Date.now(),
     };
@@ -1071,30 +1084,21 @@ export class ICloudSyncService {
     const listed = await this.repository.checkpoint(id, 'inventory-complete').then((result) => !!result?.complete);
     const inventoryComplete = listed || (await this.enumerate(connection, pool));
     let claimed = 0;
-    // At most one pool's worth of claims per step: transfers that settle faster than a claim must not keep the
-    // step admitting forever, past pause, cancel and error checks. Claims are slow at 100 (each takes a shared
-    // lock), so admission stops after one record interval of claiming; the next step fills the free slots.
-    // That interval starts here, not at the last record: a listing page that took a minute must not leave
-    // the step room for one claim only, a download a page while the library is listed.
-    const admitUntil = Date.now() + ICLOUD_RECORD_INTERVAL_MS;
-    while (
-      !pool.error &&
-      claimed < connection.config.concurrency &&
-      pool.running.size < connection.config.concurrency &&
-      (claimed === 0 || Date.now() < admitUntil)
-    ) {
-      at(pool, 'claiming a download');
-      const resource = await this.repository.claim(id, connection.config.stagingBytes);
-      if (!resource) {
-        break;
-      }
+    const targetConcurrency =
+      pool.throttledConcurrency === undefined
+        ? connection.config.concurrency
+        : Math.min(connection.config.concurrency, pool.throttledConcurrency);
+    const launch = (resource: ICloudResource) => {
       claimed++;
       // Owner 2026-12-05: an item that is still being worked on is never taken away. Its claim was renewed only
       // while bytes arrived, so a large video lost it during the checks and the copy that follow, was refused at
       // the commit, and started again on the next run.
       // ponytail: renewed for as long as the transfer runs, with no ceiling; a transfer that never
       // ends keeps its item and one download slot until the server restarts. Cap it if one is ever seen.
-      const renewing = setInterval(() => void this.repository.renew(resource).catch(() => {}), 60_000);
+      const renewing = setInterval(
+        () => void this.repository.renew(resource).catch(() => {}),
+        ICLOUD_RESOURCE_RENEW_MS,
+      );
       const running: Promise<void> = this.transfer(connection, resource, claim, pool)
         .catch((error: unknown) => {
           const code = error instanceof ICloudTransportError ? error.code : undefined;
@@ -1105,6 +1109,26 @@ export class ICloudSyncService {
           if (code && ITEM_ANSWER_CODES.has(code)) {
             pool.failedInARow = 0;
             return;
+          }
+          if (code === 'rate_limited') {
+            if (Date.now() < pool.admitAfter) {
+              // Already stepped down concurrency for this in-flight burst; let the wave settle.
+              return;
+            }
+            const currentCap =
+              pool.throttledConcurrency === undefined
+                ? connection.config.concurrency
+                : Math.min(connection.config.concurrency, pool.throttledConcurrency);
+            if (currentCap > ICLOUD_ADAPTIVE_CONCURRENCY_FLOOR) {
+              const nextCap = Math.max(ICLOUD_ADAPTIVE_CONCURRENCY_FLOOR, Math.floor(currentCap / 2));
+              pool.throttledConcurrency = nextCap;
+              pool.succeededSinceThrottle = 0;
+              pool.admitAfter = Date.now() + ICLOUD_RECORD_INTERVAL_MS;
+              this.logger.warn(
+                `iCloud connection ${id}: throttled at ${currentCap} concurrent downloads; stepping down to ${nextCap}`,
+              );
+              return;
+            }
           }
           if (code && NO_ANSWER_CODES.has(code) && ++pool.failedInARow < ICLOUD_FAILED_DOWNLOADS_IN_A_ROW) {
             return;
@@ -1119,20 +1143,48 @@ export class ICloudSyncService {
           }
         });
       pool.running.set(resource.id, running);
+    };
+
+    const admissionPaused = Date.now() < pool.admitAfter;
+    const needed = !pool.error && !admissionPaused ? Math.max(0, targetConcurrency - pool.running.size) : 0;
+    if (needed > 0 && typeof this.repository.claimBatch === 'function') {
+      at(pool, 'claiming downloads');
+      const batch = await this.repository.claimBatch(id, connection.config.stagingBytes, needed);
+      for (const resource of batch) {
+        launch(resource);
+      }
+    } else if (needed > 0) {
+      // Fallback for unit-test mocks that only stub single-item `claim()`.
+      const admitUntil = Date.now() + ICLOUD_RECORD_INTERVAL_MS;
+      while (
+        !pool.error &&
+        claimed < targetConcurrency &&
+        pool.running.size < targetConcurrency &&
+        (claimed === 0 || Date.now() < admitUntil)
+      ) {
+        at(pool, 'claiming a download');
+        const resource = await this.repository.claim(id, connection.config.stagingBytes);
+        if (!resource) {
+          break;
+        }
+        launch(resource);
+      }
     }
     // FL-1870: a step that found every slot busy claims nothing, and by the time its wait ends the slots may all
     // be free again (always, at one download at a time). That is work done, not an idle step: answering "idle"
     // here parked the run for the idle wait after every single item.
-    const awaited = inventoryComplete && pool.running.size > 0;
+    const awaited = inventoryComplete && (pool.running.size > 0 || Date.now() < pool.admitAfter);
     if (awaited) {
       // ...or the record interval passes: a long download holding every slot must not freeze progress, nor
       // keep a cancel or a pause from being noticed
       const untilRecord = Math.max(0, pool.recordedAt + ICLOUD_RECORD_INTERVAL_MS - Date.now());
+      const untilAdmit = Math.max(0, pool.admitAfter - Date.now());
+      const waitMs = pool.running.size > 0 ? untilRecord : Math.min(untilRecord, untilAdmit);
       let timer: ReturnType<typeof setTimeout> | undefined;
       at(pool, 'waiting for a download');
       await Promise.race([
         ...pool.running.values(),
-        new Promise<void>((resolve) => (timer = setTimeout(resolve, untilRecord))),
+        new Promise<void>((resolve) => (timer = setTimeout(resolve, waitMs))),
       ]);
       clearTimeout(timer);
     }
@@ -1566,6 +1618,24 @@ export class ICloudSyncService {
             response.complete,
             db,
           );
+          if (
+            kind === 'assets' &&
+            typeof response.changeCursor === 'string' &&
+            response.changeCursor.length > 0 &&
+            !(await getCheckpoint(`changes:${libraryKey}`))
+          ) {
+            // Seed the zone's change cursor from the start of the full assets listing so `changes:<library>`
+            // only fetches deltas that occurred during the listing instead of replaying the entire zone.
+            await this.repository.savePage(
+              current.id,
+              `changes:${libraryKey}`,
+              libraryKey,
+              [],
+              response.changeCursor,
+              false,
+              db,
+            );
+          }
           // FL-1956: only a listing that asked for Shared Albums can say one is gone
           if (kind === 'libraries' && response.complete && response.capabilities?.sharedCollections === true) {
             await this.repository.sweepCollections(current.id, db);
@@ -1734,6 +1804,14 @@ export class ICloudSyncService {
             const path = await this.staging.download(connection, resource);
             pool.failedInARow = 0;
             pool.downloaded = true;
+            if (pool.throttledConcurrency !== undefined) {
+              pool.succeededSinceThrottle += 1;
+              if (pool.succeededSinceThrottle >= pool.throttledConcurrency * 2) {
+                pool.succeededSinceThrottle = 0;
+                const nextCap = pool.throttledConcurrency + 2;
+                pool.throttledConcurrency = nextCap >= connection.config.concurrency ? undefined : nextCap;
+              }
+            }
             const type = resource.source.type;
             if (type !== AssetType.Image && type !== AssetType.Video) {
               await this.finishResource(resource, 'unsupported', 'media_type_unsupported');

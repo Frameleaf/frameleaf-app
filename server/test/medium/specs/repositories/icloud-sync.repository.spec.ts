@@ -879,6 +879,17 @@ describe(ICloudSyncRepository.name, () => {
       libraryItemsHere: 0,
       libraryListing: 1,
     });
+    // once every expected library finishes its asset listing, libraryListing drops to 0 even before inventory-complete
+    await repository.savePage(connection.id, 'assets:library', 'library', [], null, true);
+    await repository.savePage(connection.id, 'assets:other', 'other', [], null, true);
+    expect(await repository.counts(connection.id)).toMatchObject({
+      libraryPhotos: 105,
+      libraryVideos: 21,
+      libraryHidden: 3,
+      libraryItemsFound: 1,
+      libraryItemsHere: 0,
+      libraryListing: 0,
+    });
     // a library iCloud could not count: no totals at all
     await repository.savePage(connection.id, 'counts:other', 'other', [], null, true);
     expect(await repository.counts(connection.id)).not.toHaveProperty('libraryPhotos');
@@ -1220,4 +1231,75 @@ describe(ICloudSyncRepository.name, () => {
       expect(rows[0].counts).toEqual({});
     },
   );
+
+  it('claims a batch under one lock and skips head-of-line items that exceed remaining staging budget', async () => {
+    await repository.update(connection.id, connection.ownerId, {
+      config: ICloudConfigSchema.parse({ concurrency: 4 }),
+    });
+    const makePair = (id: string, size: number) => [
+      {
+        recordName: `master-${id}`,
+        recordType: 'CPLMaster',
+        fields: {
+          filenameEnc: { value: `${id}.JPG`, type: 'STRING' },
+          itemType: field('public.jpeg'),
+          resOriginalRes: field({
+            size,
+            fileChecksum: `checksum-${id}`,
+            downloadURL: 'https://secret.invalid/?token=secret',
+          }),
+        },
+      },
+      {
+        recordName: `asset-${id}`,
+        recordType: 'CPLAsset',
+        fields: { masterRef: field({ recordName: `master-${id}` }) },
+      },
+    ];
+    // 100 bytes + 900 bytes + 100 bytes + 100 bytes under a 1000-byte staging cap:
+    // the 900-byte item does not fit after the first 100-byte item, so claimBatch skips it
+    // and claims the smaller items behind it in the same call.
+    await repository.savePage(
+      connection.id,
+      'assets:library',
+      'library',
+      [...makePair('1', 100), ...makePair('2', 900), ...makePair('3', 100), ...makePair('4', 100)],
+      null,
+      true,
+    );
+    await repository.materialize(connection, 'library', library);
+    const batch = await repository.claimBatch(connection.id, 1000, 4);
+    expect(batch.map((item) => item.sourceAssetId)).toEqual(['asset-1', 'asset-3', 'asset-4']);
+    // After the small items finish, the 900-byte item fits and can be claimed.
+    for (const item of batch) {
+      await repository.finish(item, 'finalized');
+    }
+    const next = await repository.claimBatch(connection.id, 1000, 4);
+    expect(next.map((item) => item.sourceAssetId)).toEqual(['asset-2']);
+  });
+
+  it('ignores non-photo CloudKit record types on the change feed and updates existing tombstones without inserting new rows', async () => {
+    await repository.savePage(connection.id, 'assets:library', 'library', [asset, master], null, true);
+    await repository.materialize(connection, 'library', library);
+    await repository.savePage(
+      connection.id,
+      'changes:library',
+      'library',
+      [
+        { recordName: 'face-1', recordType: 'CPLFaceCrop', fields: {} },
+        { recordName: 'memory-1', recordType: 'CPLMemory', fields: {} },
+        { recordName: 'unknown-deleted', deleted: true },
+        { recordName: 'asset', deleted: true, recordChangeTag: 'rev-del' },
+      ],
+      'token-1',
+      true,
+    );
+    const { rows } = await sql<{ recordId: string; recordType: string; deleted: boolean; revision: string | null }>`
+      SELECT "recordId", "recordType", deleted, revision FROM public.icloud_record
+      WHERE "connectionId" = ${connection.id}::uuid ORDER BY "recordId"`.execute(db);
+    expect(rows).toEqual([
+      { recordId: 'asset', recordType: 'CPLAsset', deleted: true, revision: 'rev-del' },
+      { recordId: 'master', recordType: 'CPLMaster', deleted: false, revision: null },
+    ]);
+  });
 });

@@ -19,7 +19,7 @@ import {
   MediaIntegrityResult,
   MediaIntegrityService,
 } from 'src/services/media-integrity.service.js';
-import { executionDelay } from 'src/utils/execution-signal.js';
+import { executionDelay, executionSignal } from 'src/utils/execution-signal.js';
 
 export type MediaRecoveryInput = RecoveryAuthority & {
   stagedPath: string;
@@ -56,8 +56,19 @@ export class MediaRecoveryService {
       if (!(result.status === 'transient' && result.reason === 'validation_busy')) {
         return result;
       }
-      // stops with the job: executionDelay rejects once the run is cancelled or the server shuts down
-      await executionDelay(100);
+      // stops with the job: wakes as soon as any validation slot frees, or after 100 ms fallback
+      if (typeof this.integrity.waitForSlot === 'function') {
+        const signal = executionSignal();
+        const wake = new AbortController();
+        const combined = signal ? AbortSignal.any([signal, wake.signal]) : wake.signal;
+        try {
+          await Promise.race([this.integrity.waitForSlot(combined), executionDelay(100)]);
+        } finally {
+          wake.abort();
+        }
+      } else {
+        await executionDelay(100);
+      }
     }
   }
 
@@ -245,6 +256,7 @@ export class MediaRecoveryService {
         return review('reserved_import_content_match');
       }
       let outcome: RecoveryTarget['outcome'] = 'imported';
+      let reusedVerified: Extract<MediaIntegrityResult, { status: 'healthy' }> | undefined;
       if (candidate) {
         const current = input.scheduledValidate
           ? await input.scheduledValidate(candidate.originalPath)
@@ -262,12 +274,12 @@ export class MediaRecoveryService {
         if (['timeout', 'transient', 'unsupported', 'unreadable'].includes(current.status)) {
           return { outcome: current.status === 'unsupported' ? 'needs-review' : 'retry', reason: current.reason };
         }
-        outcome =
-          current.status === 'healthy' && !candidate.isOffline
-            ? 'reused'
-            : current.status === 'corrupt'
-              ? 'repaired-corrupt'
-              : 'repaired-missing';
+        if (current.status === 'healthy' && !candidate.isOffline) {
+          outcome = 'reused';
+          reusedVerified = current;
+        } else {
+          outcome = current.status === 'corrupt' ? 'repaired-corrupt' : 'repaired-missing';
+        }
       }
       const extension = extname(input.originalFileName).toLowerCase();
       if (input.audit && outcome !== 'imported' && outcome !== 'reused') {
@@ -295,6 +307,7 @@ export class MediaRecoveryService {
       if (!reservation) {
         return { outcome: 'retry', reason: 'reservation_changed' };
       }
+      let hardlinked = false;
       if (reservation.target.outcome !== 'reused') {
         await step(() => mkdir(dirname(reservation.promotedPath), { recursive: true, mode: 0o700 }));
         if (input.audit?.purpose === 'scheduled-weekly') {
@@ -310,34 +323,111 @@ export class MediaRecoveryService {
             reservation.promotedPath,
           );
         } else {
-          const temporary = `${reservation.promotedPath}.${randomUUID()}.partial`;
-          try {
-            await step(() => copyFile(input.stagedPath, temporary, constants.COPYFILE_EXCL));
-            const file = await open(temporary, 'r');
+          // On the same filesystem (the default bundled staging directory inside the media location),
+          // hard-linking stagedPath directly publishes the already-fsynced, already-validated inode with
+          // zero byte copy while retaining stagedPath until finalize() unlinks it. Fall back to copyFile
+          // across filesystems (EXDEV) or on filesystems without hardlink support, and keep copyFile for audits.
+          let needsCopy = Boolean(input.audit);
+          if (!needsCopy) {
             try {
-              await step(() => file.sync());
-            } finally {
-              await file.close();
-            }
-            // link() publishes complete bytes exclusively; a retry verifies an existing final rather than replacing it.
-            try {
-              await step(() => link(temporary, reservation.promotedPath));
+              await step(() => link(input.stagedPath, reservation.promotedPath));
+              hardlinked = true;
             } catch (error) {
-              if (!(error && typeof error === 'object' && 'code' in error && error.code === 'EEXIST')) {
+              const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
+              if (code === 'EEXIST') {
+                // Retry of an existing promoted file: verify it below instead of copying over it.
+              } else if (
+                typeof code === 'string' &&
+                ['EXDEV', 'EPERM', 'EACCES', 'ENOTSUP', 'EMLINK', 'ENOSYS'].includes(code)
+              ) {
+                needsCopy = true;
+              } else {
                 throw error;
               }
             }
-            const directory = await open(dirname(reservation.promotedPath), 'r');
+          }
+          if (needsCopy) {
+            const temporary = `${reservation.promotedPath}.${randomUUID()}.partial`;
             try {
-              await step(() => directory.sync());
+              await step(() => copyFile(input.stagedPath, temporary, constants.COPYFILE_EXCL));
+              const file = await open(temporary, 'r');
+              try {
+                await step(() => file.sync());
+              } finally {
+                await file.close();
+              }
+              // link() publishes complete bytes exclusively; a retry verifies an existing final rather than replacing it.
+              try {
+                await step(() => link(temporary, reservation.promotedPath));
+              } catch (error) {
+                if (!(error && typeof error === 'object' && 'code' in error && error.code === 'EEXIST')) {
+                  throw error;
+                }
+              }
             } finally {
-              await directory.close();
+              await unlink(temporary).catch(() => {});
             }
+          }
+          const directory = await open(dirname(reservation.promotedPath), 'r');
+          try {
+            await step(() => directory.sync());
           } finally {
-            await unlink(temporary).catch(() => {});
+            await directory.close();
           }
         }
       }
+      const verifyFinal = async (): Promise<MediaIntegrityResult> => {
+        if (input.scheduledValidate) {
+          return input.scheduledValidate(reservation.promotedPath);
+        }
+        // When reusing an existing library original we already deep-validated `candidate.originalPath` above;
+        // confirm the inode is unchanged instead of decoding/hashing the same file a second time.
+        if (reservation.target.outcome === 'reused' && reusedVerified) {
+          const now = await stat(reservation.promotedPath).catch(() => {});
+          if (
+            now?.isFile() &&
+            now.dev === reusedVerified.identity.dev &&
+            now.ino === reusedVerified.identity.ino &&
+            now.size === reusedVerified.identity.size &&
+            now.mtimeMs === reusedVerified.identity.mtimeMs &&
+            now.ctimeMs === reusedVerified.identity.ctimeMs
+          ) {
+            return reusedVerified;
+          }
+        }
+        // When hard-linked on the same filesystem, promotedPath points to the exact staged inode that already
+        // passed deep validation and dual hashing above (hard-linking only updates ctimeMs).
+        if (hardlinked) {
+          const now = await stat(reservation.promotedPath).catch(() => {});
+          if (
+            now?.isFile() &&
+            now.dev === staged.identity.dev &&
+            now.ino === staged.identity.ino &&
+            now.size === staged.identity.size &&
+            now.mtimeMs === staged.identity.mtimeMs
+          ) {
+            return {
+              ...staged,
+              identity: {
+                dev: now.dev,
+                ino: now.ino,
+                size: now.size,
+                mtimeMs: now.mtimeMs,
+                ctimeMs: now.ctimeMs,
+              },
+            };
+          }
+        }
+        // Cross-filesystem copy or existing file retry: bytes were already deep-decoded on stagedPath, so
+        // verifying SHA-1 + SHA-256 + size proves byte-for-byte identity without decoding/scanning packets twice.
+        return this.validate({
+          path: reservation.promotedPath,
+          originalFileName: input.originalFileName,
+          type: input.type,
+          expected: staged,
+          deep: false,
+        });
+      };
       const committed = await this.repository.commit({
         ...input,
         originalFileName: basename(input.originalFileName),
@@ -345,16 +435,7 @@ export class MediaRecoveryService {
         verified: staged,
         // a weekly check settles its own reading; its files are held under its own authority
         unchanged: input.scheduledValidate ? undefined : this.unchanged(reservation.promotedPath),
-        verifyFinal: () =>
-          input.scheduledValidate
-            ? input.scheduledValidate(reservation.promotedPath)
-            : this.validate({
-                path: reservation.promotedPath,
-                originalFileName: input.originalFileName,
-                type: input.type,
-                expected: staged,
-                deep: true,
-              }),
+        verifyFinal,
       });
       if (
         committed.assetId &&

@@ -211,13 +211,28 @@ export const icloudRunControls = (connection: Connection): ICloudRunControls => 
   };
 };
 
+export type ICloudLibraryTotals = {
+  photos: number;
+  videos: number;
+  hidden: number;
+  total: number;
+  done: number;
+  found: boolean;
+};
+
 /** Progress of the current run, or null when nothing has been counted yet (no bar beats a stuck bar). */
-export const icloudRunProgress = (run: ICloudSyncRunDto | null | undefined): number | null => {
+export const icloudRunProgress = (
+  run: ICloudSyncRunDto | null | undefined,
+  totals?: ICloudLibraryTotals | null,
+): number | null => {
   if (!run) {
     return null;
   }
   if (run.status === MediaOperationStatus.Completed) {
     return 100;
+  }
+  if (totals && totals.total > 0) {
+    return Math.min(100, Math.max(0, Math.round((totals.done / totals.total) * 100)));
   }
   if (!run.totalUnits) {
     return null;
@@ -233,7 +248,7 @@ export const icloudRunProgress = (run: ICloudSyncRunDto | null | undefined): num
 export const icloudLibraryTotals = (
   counts: Record<string, number>,
   run: ICloudSyncRunDto | null | undefined,
-): { photos: number; videos: number; hidden: number; total: number; done: number; found: boolean } | null => {
+): ICloudLibraryTotals | null => {
   const read = (key: string) => (Number.isSafeInteger(counts[key]) && counts[key] >= 0 ? counts[key] : null);
   const [photos, videos, hidden] = [read('libraryPhotos'), read('libraryVideos'), read('libraryHidden')];
   if (photos === null || videos === null || hidden === null) {

@@ -345,4 +345,18 @@ describe(MediaRecoveryService.name, () => {
     repository.findCandidates.mockResolvedValue([{ ...candidate, id: randomUUID() }, candidate]);
     expect(await sut.reconcile(input)).toEqual({ outcome: 'repaired-missing', assetId: candidate.id });
   });
+
+  it('hard-links on the same filesystem without running a second deep validation', async () => {
+    const validate = vi.spyOn(MediaIntegrityService.prototype, 'validate');
+    try {
+      expect(await sut.reconcile(input)).toEqual({ outcome: 'repaired-missing', assetId: candidate.id });
+      // Staged file is validated once (deep: true); promoted file shares the same inode and is not re-decoded.
+      const callsForPromoted = validate.mock.calls.filter(([arg]) => arg.path === reservation.promotedPath);
+      expect(callsForPromoted).toHaveLength(0);
+      expect(await readFile(reservation.promotedPath)).toEqual(bytes);
+      expect(await readFile(input.stagedPath)).toEqual(bytes);
+    } finally {
+      validate.mockRestore();
+    }
+  });
 });

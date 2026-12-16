@@ -31,6 +31,8 @@ export class ICloudStagingService {
 
   /** The staging disk's free space when it was last read, and what downloads admitted since then take from it. */
   private space?: { at: number; available: Promise<bigint>; taken: bigint };
+  /** Short-lived cache of the validated staging root so high-concurrency downloads/cleanups don't re-query libraries per file. */
+  private verifiedRoot?: { key: string; root: string; at: number };
 
   /**
    * Whether `bytes` more fit on the staging disk above the watermark. Reading the disk starts a process, so it
@@ -74,6 +76,13 @@ export class ICloudStagingService {
 
   async root(): Promise<string> {
     const configured = readAliasedEnv('FRAMELEAF_ICLOUD_STAGING_PATH');
+    const mediaLocation = StorageCore.getMediaLocation();
+    const key = `${configured ?? ''}\0${mediaLocation}`;
+    const cached = this.verifiedRoot;
+    if (cached && cached.key === key && Date.now() - cached.at < 30_000) {
+      await ensureWritableStagingFolder(cached.root);
+      return cached.root;
+    }
     const root = configured ? resolve(configured) : join(bundledICloudDirectory(), 'staging');
     await mkdir(root, { recursive: true, mode: 0o700 });
     if ((await realpath(root)) !== root || !(await lstat(root).then((result) => result.isDirectory()))) {
@@ -82,7 +91,7 @@ export class ICloudStagingService {
     await ensureWritableStagingFolder(root);
     const roots = [
       // The default root is a private, server-owned folder inside the media location by design.
-      ...(configured ? [StorageCore.getMediaLocation()] : []),
+      ...(configured ? [mediaLocation] : []),
       ...(await this.libraries.getAll().then((result) => result.flatMap(({ importPaths }) => importPaths))),
     ];
     for (const path of roots) {
@@ -91,6 +100,7 @@ export class ICloudStagingService {
         throw new Error('staging_overlaps_library');
       }
     }
+    this.verifiedRoot = { key, root, at: Date.now() };
     return root;
   }
 
@@ -185,7 +195,7 @@ export class ICloudStagingService {
         .finally(() => {
           checking = undefined;
         });
-    }, 15_000);
+    }, 60_000);
     let received = 0;
     let staged = false;
     try {

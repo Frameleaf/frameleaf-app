@@ -730,7 +730,13 @@ export class ICloudSyncRepository {
         es.hidden,
         ra.found,
         ba.here_count AS here,
-        NOT EXISTS (SELECT 1 FROM public.icloud_checkpoint WHERE "connectionId" = ${connectionId}::uuid AND scope = 'inventory-complete' AND complete) AS listing
+        EXISTS (
+          SELECT 1 FROM expected e
+          WHERE NOT EXISTS (
+            SELECT 1 FROM public.icloud_checkpoint k
+            WHERE k."connectionId" = ${connectionId}::uuid AND k.scope = 'assets:' || e.key AND k.complete
+          )
+        ) AS listing
       FROM expected_summary es, record_agg ra, by_asset ba, res_summary rs`.execute(this.db);
     const row = rows[0];
     const grouped: Array<{ status: string; outcome: string | null; count: number }> =
@@ -827,7 +833,9 @@ export class ICloudSyncRepository {
       // and a page of 200 records took hundreds of round trips. On a busy server that was over a minute a page
       // with the lock held, long enough to time out everything else that needs the connection.
       const rows = new Map<string, Record<string, unknown>>();
+      const tombstones = new Map<string, { recordId: string; revision: string | null }>();
       const gone = new Set<string>();
+      const isChangeFeed = scope.startsWith('changes:');
       for (const record of records) {
         if (!record.recordName || (!record.recordType && !record.deleted)) {
           throw new Error('icloud_record_invalid');
@@ -848,6 +856,24 @@ export class ICloudSyncRepository {
         if (deleted) {
           gone.add(record.recordName);
         }
+        if (isChangeFeed) {
+          const priorType = rows.get(record.recordName)?.recordType;
+          const effectiveType = record.recordType ?? priorType;
+          // The change feed carries every record type in the zone (CPLFaceCrop, CPLPerson, CPLMemory,
+          // CPLContainerRelation, CPLAlbum, etc.). Albums and relations are handled by saveAlbumChanges;
+          // icloud_record only needs CPLAsset and CPLMaster so it does not bloat with hundreds of thousands
+          // of unrelated CloudKit records.
+          if (effectiveType && effectiveType !== 'CPLAsset' && effectiveType !== 'CPLMaster') {
+            continue;
+          }
+          if (deleted && !effectiveType) {
+            tombstones.set(record.recordName, {
+              recordId: record.recordName,
+              revision: record.recordChangeTag ?? null,
+            });
+            continue;
+          }
+        }
         // a record listed twice on one page: the later copy wins, as it did when each was written in turn,
         // and a deletion keeps the type the earlier copy gave it
         rows.set(record.recordName, {
@@ -861,6 +887,7 @@ export class ICloudSyncRepository {
           }),
           deleted,
         });
+        tombstones.delete(record.recordName);
       }
       if (rows.size > 0) {
         await sql`INSERT INTO public.icloud_record ("connectionId", "libraryKey", "recordId", "recordType", revision, "masterId", fields, deleted)
@@ -871,6 +898,14 @@ export class ICloudSyncRepository {
             "recordType" = CASE WHEN excluded.deleted THEN public.icloud_record."recordType" ELSE excluded."recordType" END, fields = excluded.fields, deleted = excluded.deleted, "updatedAt" = now()`.execute(
           db,
         );
+      }
+      if (tombstones.size > 0) {
+        await sql`UPDATE public.icloud_record r
+          SET deleted = true, revision = coalesce(x.revision, r.revision), "updatedAt" = now()
+          FROM jsonb_to_recordset(${JSON.stringify(tombstones.values().toArray())}::text::jsonb)
+            AS x("recordId" text, revision text)
+          WHERE r."connectionId" = ${connectionId}::uuid AND r."libraryKey" = ${libraryKey}
+            AND r."recordId" = x."recordId" AND NOT r.deleted`.execute(db);
       }
       if (gone.size > 0) {
         await sql`UPDATE public.icloud_resource SET source=source || '{"current":false,"sourceDisappeared":true}'::jsonb
@@ -949,6 +984,17 @@ export class ICloudSyncRepository {
     }, transaction);
   }
   async claim(connectionId: string, maximumBytes: number): Promise<ICloudResource | undefined> {
+    return (await this.claimBatch(connectionId, maximumBytes, 1))[0];
+  }
+  /**
+   * Claim up to `limit` resources in one transaction under a single advisory lock and usage scan.
+   * Skips head-of-line items that exceed the remaining staging budget (when smaller items still fit)
+   * so one large video never stalls all other download slots.
+   */
+  async claimBatch(connectionId: string, maximumBytes: number, limit: number): Promise<ICloudResource[]> {
+    if (!Number.isSafeInteger(limit) || limit <= 0) {
+      return [];
+    }
     return this.active(async (db) => {
       // Admission and disk reservation share one lock across accounts and workers.
       await sql`SELECT pg_advisory_xact_lock(hashtextextended('icloud-staging-reservations',0))`.execute(db);
@@ -963,7 +1009,7 @@ export class ICloudSyncRepository {
           .execute(db)
           .then(({ rows }) => rows[0]);
       if (!connection || connection.state !== 'connected') {
-        return;
+        return [];
       }
       const claimable = sql`"connectionId"=${connectionId}::uuid AND "auditRequestId" IS NULL
           AND NOT coalesce(verification ? 'auditValidationInputs',false)
@@ -974,64 +1020,31 @@ export class ICloudSyncRepository {
             WHERE e."connectionId"=${connectionId}::uuid AND e."libraryKey"=public.icloud_resource."libraryKey"
               AND e."sourceId"=${COLLECTION_ALBUM} AND e.source->>'sharedCollection'='ended'))
           AND ("leaseExpiresAt" IS NULL OR "leaseExpiresAt"<now())`;
-      let candidate: ICloudResource | undefined;
-      for (let count = 0; count < 100; count++) {
-        // Ordered exactly as icloud_resource_claim_order_idx, so the next item is read off the index. Sorting
-        // every waiting item for each claim took seconds a photo on a first import of a large library.
-        candidate =
-          await sql<ICloudResource>`SELECT *,"expectedSize"::float8 AS "expectedSize" FROM public.icloud_resource
-          WHERE ${claimable} AND status IN ('pending','retry','staging','validated','promoted','committed')
-          AND ("nextAttemptAt" IS NULL OR "nextAttemptAt"<=now())
-          ORDER BY "connectionId",CASE WHEN status='committed' THEN 0 ELSE 1 END,"createdAt",id FOR UPDATE SKIP LOCKED LIMIT 1`
-            .execute(db)
-            .then(({ rows }) => rows[0]);
-        if (candidate && candidate.status !== 'committed') {
-          // A photo Library care asked for goes before the rest of the line. It is found by the time
-          // `requestRepair` gives it (icloud_resource_pending_idx), not by reading every waiting item's source.
-          const asked =
-            await sql<ICloudResource>`SELECT *,"expectedSize"::float8 AS "expectedSize" FROM public.icloud_resource
-            WHERE ${claimable} AND status IN ('pending','retry') AND "nextAttemptAt"=${ICLOUD_ASKED_AT}
-            AND coalesce((source->>'repairRequested')::boolean,false)
-            ORDER BY "nextAttemptAt",id FOR UPDATE SKIP LOCKED LIMIT 1`
-              .execute(db)
-              .then(({ rows }) => rows[0]);
-          candidate = asked ?? candidate;
-        }
-        if (!candidate || candidate.status === 'committed' || !candidate.role.startsWith('edited-')) {
-          break;
-        }
-        const retained = await sql<{
-          count: number;
-          known: boolean;
-        }>`SELECT count(DISTINCT r.fingerprint)::int AS count,
-          coalesce(bool_or(r.fingerprint=${candidate.fingerprint}),false) AS known
-          FROM public.icloud_resource r WHERE r."connectionId"=${connectionId}::uuid AND r."ownerId"=${connection.ownerId}::uuid AND r."auditRequestId" IS NULL
-            AND r."libraryKey"=${candidate.libraryKey} AND r."sourceAssetId"=${candidate.sourceAssetId} AND r.role IN ('edited-image','edited-video')
-            AND (EXISTS(SELECT 1 FROM asset a WHERE a.id=r."assetId" AND a."ownerId"=r."ownerId")
-              OR (r.status NOT IN ('finalized','reused','removed')
-                AND (r."assetId" IS NULL OR r.status IN ('staging','validated','promoted','committed') OR r."reservedBytes">0)
-                AND (r."reservedBytes">0 OR r."stagingPath" IS NOT NULL OR r."promotedPath" IS NOT NULL OR r.sha256 IS NOT NULL
-                  OR r.status IN ('staging','validated','promoted','committed'))))`
-          .execute(db)
-          .then(({ rows }) => rows[0]);
-        if (retained.known || retained.count < 20) {
-          break;
-        }
-        await sql`UPDATE public.icloud_resource SET status='needs-review',"lastError"='retained_edit_limit',"leaseToken"=NULL,"leaseExpiresAt"=NULL,"nextAttemptAt"=NULL,"updatedAt"=now()
-          WHERE id=${candidate.id}::uuid`.execute(db);
-        candidate = undefined;
-      }
-      if (!candidate) {
-        return;
-      }
-      // Committed outbox/finalization only releases storage; reduced budgets must
+
+      const claimed: ICloudResource[] = [];
+      // Committed outbox/finalization only releases storage; reduced or malformed budgets must
       // never prevent its lease from being recovered after a crash.
-      if (candidate.status === 'committed') {
-        return sql<ICloudResource>`UPDATE public.icloud_resource SET "leaseToken"=${randomUUID()}::uuid,"leaseExpiresAt"=now()+interval '30 minutes',"updatedAt"=now()
-          WHERE id=${candidate.id}::uuid RETURNING *,"expectedSize"::float8 AS "expectedSize"`
+      const committedCandidates =
+        await sql<ICloudResource>`SELECT *,"expectedSize"::float8 AS "expectedSize" FROM public.icloud_resource
+        WHERE ${claimable} AND status = 'committed' AND ("nextAttemptAt" IS NULL OR "nextAttemptAt"<=now())
+        ORDER BY "connectionId", CASE WHEN status='committed' THEN 0 ELSE 1 END, "createdAt", id FOR UPDATE SKIP LOCKED LIMIT ${limit}`
           .execute(db)
-          .then(({ rows }) => rows[0]);
+          .then(({ rows }) => rows);
+      if (committedCandidates.length > 0) {
+        const leases = committedCandidates.map((item) => ({ id: item.id, leaseToken: randomUUID() }));
+        const leasedCommitted = await sql<ICloudResource>`UPDATE public.icloud_resource r
+          SET "leaseToken"=x."leaseToken"::uuid,"leaseExpiresAt"=now()+interval '30 minutes',"updatedAt"=now()
+          FROM jsonb_to_recordset(${JSON.stringify(leases)}::text::jsonb) AS x(id uuid, "leaseToken" text)
+          WHERE r.id = x.id RETURNING r.*, r."expectedSize"::float8 AS "expectedSize"`
+          .execute(db)
+          .then(({ rows }) => rows);
+        claimed.push(...leasedCommitted);
       }
+      const remaining = limit - claimed.length;
+      if (remaining <= 0) {
+        return claimed;
+      }
+
       const maxConcurrency = Number(readAliasedEnv('FRAMELEAF_ICLOUD_MAX_CONCURRENCY') ?? ICLOUD_MAX_CONCURRENCY);
       const maxStagingBytes = Number(readAliasedEnv('FRAMELEAF_ICLOUD_MAX_STAGING_BYTES') ?? 100 * 1024 ** 3);
       // Match service configuration validation: malformed administrator limits deny
@@ -1042,7 +1055,7 @@ export class ICloudSyncRepository {
         !Number.isSafeInteger(maxStagingBytes) ||
         maxStagingBytes <= 0
       ) {
-        return;
+        return claimed;
       }
       // Zero-byte rows without a lease contribute to none of these aggregates.
       // Keep every charged row (including expired/noncurrent recovery) and every lease in a single scan.
@@ -1066,35 +1079,127 @@ export class ICloudSyncRepository {
         .then(({ rows }) => rows[0]);
       const used = { bytes: usage.bytes, active: usage.active, retained: usage.retained };
       const global = { bytes: usage.globalBytes, active: usage.globalActive, retained: usage.globalRetained };
-      if (used.active >= connection.config.concurrency || global.active >= maxConcurrency) {
-        return;
+      const slots = Math.min(remaining, connection.config.concurrency - used.active, maxConcurrency - global.active);
+      if (slots <= 0) {
+        return claimed;
       }
-      if (!Number.isSafeInteger(candidate.expectedSize) || candidate.expectedSize <= 0) {
-        await sql`UPDATE public.icloud_resource SET status='failed',"lastError"='staging_resource_too_large' WHERE id=${candidate.id}::uuid`.execute(
-          db,
-        );
-        return;
-      }
-      const additional = Math.max(0, candidate.expectedSize - Number(candidate.reservedBytes));
-      const localBlocked = additional > 0 && used.bytes + additional > maximumBytes;
-      const globalBlocked = additional > 0 && global.bytes + additional > maxStagingBytes;
-      if (localBlocked || globalBlocked) {
-        if ((localBlocked && used.retained > 0) || (globalBlocked && global.retained > 0)) {
-          await sql`UPDATE public.icloud_connection SET state='error',"lastError"='staging_retained_capacity',"nextRunAt"=NULL WHERE id=${connectionId}::uuid`.execute(
-            db,
-          );
-        } else if (additional > maximumBytes) {
-          await sql`UPDATE public.icloud_resource SET status='failed',"lastError"='staging_resource_too_large' WHERE id=${candidate.id}::uuid`.execute(
-            db,
-          );
+
+      // Fetch Library care repair requests first, then regular queue items in index order.
+      // Scan a bounded window beyond `slots` so an oversized video at the head of the queue or rejected
+      // edit-limit rows do not prevent smaller photos behind them from filling the available slots.
+      const windowSize = Math.min(200, Math.max(slots * 2, 50));
+      const asked =
+        await sql<ICloudResource>`SELECT *,"expectedSize"::float8 AS "expectedSize" FROM public.icloud_resource
+        WHERE ${claimable} AND status IN ('pending','retry') AND "nextAttemptAt"=${ICLOUD_ASKED_AT}
+        AND coalesce((source->>'repairRequested')::boolean,false)
+        ORDER BY "nextAttemptAt",id FOR UPDATE SKIP LOCKED LIMIT ${windowSize}`
+          .execute(db)
+          .then(({ rows }) => rows);
+      const regular =
+        await sql<ICloudResource>`SELECT *,"expectedSize"::float8 AS "expectedSize" FROM public.icloud_resource
+        WHERE ${claimable} AND status IN ('pending','retry','staging','validated','promoted')
+        AND ("nextAttemptAt" IS NULL OR "nextAttemptAt"<=now())
+        ORDER BY "connectionId",CASE WHEN status='committed' THEN 0 ELSE 1 END,"createdAt",id FOR UPDATE SKIP LOCKED LIMIT ${windowSize}`
+          .execute(db)
+          .then(({ rows }) => rows);
+
+      const seen = new Set<string>();
+      const candidates: ICloudResource[] = [];
+      for (const row of [...asked, ...regular]) {
+        if (!seen.has(row.id)) {
+          seen.add(row.id);
+          candidates.push(row);
         }
-        return;
       }
-      return sql<ICloudResource>`UPDATE public.icloud_resource SET "leaseToken"=${randomUUID()}::uuid,
-        "leaseExpiresAt"=now()+interval '30 minutes',"reservedBytes"=greatest("reservedBytes","expectedSize"),"updatedAt"=now()
-        WHERE id=${candidate.id}::uuid RETURNING *,"expectedSize"::float8 AS "expectedSize"`
-        .execute(db)
-        .then(({ rows }) => rows[0]);
+
+      const toLease: Array<{ id: string; leaseToken: string }> = [];
+      const editLimitIds: string[] = [];
+      const tooLargeIds: string[] = [];
+      const retainedEditsCache = new Map<string, Set<string>>();
+
+      for (const candidate of candidates) {
+        if (toLease.length >= slots) {
+          break;
+        }
+        let knownFingerprints: Set<string> | undefined;
+        if (candidate.role.startsWith('edited-')) {
+          const familyKey = `${candidate.libraryKey}\n${candidate.sourceAssetId}`;
+          knownFingerprints = retainedEditsCache.get(familyKey);
+          if (!knownFingerprints) {
+            const { rows } = await sql<{ fingerprint: string }>`SELECT DISTINCT r.fingerprint
+              FROM public.icloud_resource r WHERE r."connectionId"=${connectionId}::uuid AND r."ownerId"=${connection.ownerId}::uuid AND r."auditRequestId" IS NULL
+                AND r."libraryKey"=${candidate.libraryKey} AND r."sourceAssetId"=${candidate.sourceAssetId} AND r.role IN ('edited-image','edited-video')
+                AND (EXISTS(SELECT 1 FROM asset a WHERE a.id=r."assetId" AND a."ownerId"=r."ownerId")
+                  OR (r.status NOT IN ('finalized','reused','removed')
+                    AND (r."assetId" IS NULL OR r.status IN ('staging','validated','promoted','committed') OR r."reservedBytes">0)
+                    AND (r."reservedBytes">0 OR r."stagingPath" IS NOT NULL OR r."promotedPath" IS NOT NULL OR r.sha256 IS NOT NULL
+                      OR r.status IN ('staging','validated','promoted','committed'))))`.execute(db);
+            knownFingerprints = new Set(rows.map((row) => row.fingerprint));
+            retainedEditsCache.set(familyKey, knownFingerprints);
+          }
+          if (!knownFingerprints.has(candidate.fingerprint) && knownFingerprints.size >= 20) {
+            editLimitIds.push(candidate.id);
+            continue;
+          }
+        }
+        if (!Number.isSafeInteger(candidate.expectedSize) || candidate.expectedSize <= 0) {
+          tooLargeIds.push(candidate.id);
+          continue;
+        }
+        const additional = Math.max(0, candidate.expectedSize - Number(candidate.reservedBytes));
+        const localBlocked = additional > 0 && used.bytes + additional > maximumBytes;
+        const globalBlocked = additional > 0 && global.bytes + additional > maxStagingBytes;
+        if (localBlocked || globalBlocked) {
+          if ((localBlocked && used.retained > 0) || (globalBlocked && global.retained > 0)) {
+            if (toLease.length === 0 && claimed.length === 0) {
+              await sql`UPDATE public.icloud_connection SET state='error',"lastError"='staging_retained_capacity',"nextRunAt"=NULL WHERE id=${connectionId}::uuid`.execute(
+                db,
+              );
+            }
+            break;
+          }
+          if (additional > maximumBytes) {
+            tooLargeIds.push(candidate.id);
+            continue;
+          }
+          // Skip head-of-line oversized items that don't fit right now so smaller items can use free slots.
+          continue;
+        }
+        knownFingerprints?.add(candidate.fingerprint);
+        toLease.push({ id: candidate.id, leaseToken: randomUUID() });
+        used.bytes += additional;
+        global.bytes += additional;
+        used.active += 1;
+        global.active += 1;
+      }
+
+      if (editLimitIds.length > 0) {
+        await sql`UPDATE public.icloud_resource SET status='needs-review',"lastError"='retained_edit_limit',"leaseToken"=NULL,"leaseExpiresAt"=NULL,"nextAttemptAt"=NULL,"updatedAt"=now()
+          WHERE id = ANY(${editLimitIds}::uuid[])`.execute(db);
+      }
+      if (tooLargeIds.length > 0) {
+        await sql`UPDATE public.icloud_resource SET status='failed',"lastError"='staging_resource_too_large'
+          WHERE id = ANY(${tooLargeIds}::uuid[])`.execute(db);
+      }
+      if (toLease.length > 0) {
+        const leased = await sql<ICloudResource>`UPDATE public.icloud_resource r
+          SET "leaseToken"=x."leaseToken"::uuid,
+            "leaseExpiresAt"=now()+interval '30 minutes',
+            "reservedBytes"=greatest(r."reservedBytes",r."expectedSize"),
+            "updatedAt"=now()
+          FROM jsonb_to_recordset(${JSON.stringify(toLease)}::text::jsonb) AS x(id uuid, "leaseToken" text)
+          WHERE r.id = x.id RETURNING r.*, r."expectedSize"::float8 AS "expectedSize"`
+          .execute(db)
+          .then(({ rows }) => rows);
+        const byId = new Map(leased.map((row) => [row.id, row]));
+        for (const { id } of toLease) {
+          const row = byId.get(id);
+          if (row) {
+            claimed.push(row);
+          }
+        }
+      }
+      return claimed;
     });
   }
   /** Keeps an item's claim while work on it goes on after its download: checking, copying, committing. */
@@ -1821,13 +1926,6 @@ export class ICloudSyncRepository {
         ${early ? sql`WHERE m."recordId" IS NOT NULL` : sql``}
         ORDER BY a."recordId"`.execute(db);
     // A few statements for the batch, not several a photo: this runs under the connection's row lock (see savePage).
-    if (rows.length > 0) {
-      await sql`UPDATE public.icloud_resource SET source=source || '{"current":false}'::jsonb
-          WHERE "connectionId"=${connection.id}::uuid AND "libraryKey"=${libraryKey}
-            AND "sourceAssetId" = ANY(${rows.map((row) => row.recordName)}::text[]) AND "auditRequestId" IS NULL`.execute(
-        db,
-      );
-    }
     let allowedAssets: Set<string> | undefined;
     if (connection.config.albums.length > 0 && rows.length > 0) {
       const { rows: members } = await sql<{ sourceAssetId: string }>`
@@ -1876,6 +1974,37 @@ export class ICloudSyncRepository {
         db,
       );
     }
+    if (rows.length > 0) {
+      const assetIds = rows.map((row) => row.recordName);
+      if (resources.size === 0) {
+        await sql`UPDATE public.icloud_resource SET source=source || '{"current":false}'::jsonb
+            WHERE "connectionId"=${connection.id}::uuid AND "libraryKey"=${libraryKey}
+              AND "sourceAssetId" = ANY(${assetIds}::text[]) AND "auditRequestId" IS NULL
+              AND coalesce((source->>'current')::boolean, true)`.execute(db);
+      } else {
+        // Only retire renditions that actually disappeared from this asset instead of flipping every current row
+        // false and back to true on every batch, which locked rows against concurrent downloads.
+        const keep = resources
+          .values()
+          .map((item) => ({
+            sourceAssetId: item.sourceAssetId,
+            resourceKey: item.resourceKey,
+            fingerprint: item.fingerprint,
+          }))
+          .toArray();
+        await sql`UPDATE public.icloud_resource r SET source = r.source || '{"current":false}'::jsonb
+            WHERE r."connectionId"=${connection.id}::uuid AND r."libraryKey"=${libraryKey}
+              AND r."sourceAssetId" = ANY(${assetIds}::text[]) AND r."auditRequestId" IS NULL
+              AND coalesce((r.source->>'current')::boolean, true)
+              AND NOT EXISTS (
+                SELECT 1 FROM jsonb_to_recordset(${JSON.stringify(keep)}::text::jsonb)
+                  AS k("sourceAssetId" text, "resourceKey" text, fingerprint text)
+                WHERE k."sourceAssetId" = r."sourceAssetId"
+                  AND k."resourceKey" = r."resourceKey"
+                  AND k.fingerprint = r.fingerprint
+              )`.execute(db);
+      }
+    }
     if (resources.size > 0) {
       await sql`INSERT INTO public.icloud_resource ("connectionId","ownerId","libraryKey",library,"sourceAssetId","recordId","resourceKey",role,fingerprint,source,"expectedSize")
           SELECT ${connection.id}::uuid,${connection.ownerId}::uuid,${libraryKey},${library}::jsonb,
@@ -1883,10 +2012,18 @@ export class ICloudSyncRepository {
           FROM jsonb_to_recordset(${JSON.stringify(resources.values().toArray())}::text::jsonb)
             AS x("sourceAssetId" text,"recordId" text,"resourceKey" text,role text,fingerprint text,source jsonb,"expectedSize" bigint)
           ON CONFLICT ("connectionId","libraryKey","sourceAssetId","resourceKey",fingerprint) WHERE "auditRequestId" IS NULL
-          DO UPDATE SET source = excluded.source || CASE WHEN public.icloud_resource.source ? '_sync' THEN jsonb_build_object('_sync',public.icloud_resource.source->'_sync') ELSE '{}'::jsonb END
-            || CASE WHEN public.icloud_resource.source ? 'repairRequested' THEN jsonb_build_object('repairRequested',public.icloud_resource.source->'repairRequested') ELSE '{}'::jsonb END, "updatedAt" = now()`.execute(
-        db,
-      );
+          DO UPDATE SET
+            source = excluded.source
+              || CASE WHEN public.icloud_resource.source ? '_sync' THEN jsonb_build_object('_sync',public.icloud_resource.source->'_sync') ELSE '{}'::jsonb END
+              || CASE WHEN public.icloud_resource.source ? 'repairRequested' THEN jsonb_build_object('repairRequested',public.icloud_resource.source->'repairRequested') ELSE '{}'::jsonb END,
+            "expectedSize" = excluded."expectedSize",
+            "updatedAt" = now()
+          WHERE public.icloud_resource.source IS DISTINCT FROM (
+              excluded.source
+              || CASE WHEN public.icloud_resource.source ? '_sync' THEN jsonb_build_object('_sync',public.icloud_resource.source->'_sync') ELSE '{}'::jsonb END
+              || CASE WHEN public.icloud_resource.source ? 'repairRequested' THEN jsonb_build_object('repairRequested',public.icloud_resource.source->'repairRequested') ELSE '{}'::jsonb END
+            )
+            OR public.icloud_resource."expectedSize" IS DISTINCT FROM excluded."expectedSize"`.execute(db);
     }
     return rows;
   }
