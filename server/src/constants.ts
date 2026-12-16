@@ -167,6 +167,9 @@ export const PLACE_NAME_PACK = {
 /** FL-987: how many items one slice of the place-name backfill links, and how long it rests between slices. */
 export const PLACE_NAME_BACKFILL_SLICE = 500;
 export const PLACE_NAME_BACKFILL_PAUSE_MS = 250;
+/** FL-804: how many items one slice of the C2PA content-credentials backfill inspects, and how long it rests between slices. */
+export const CONTENT_CREDENTIALS_BACKFILL_SLICE = 50;
+export const CONTENT_CREDENTIALS_BACKFILL_PAUSE_MS = 250;
 
 export const MOBILE_REDIRECT = 'app.immich:///oauth-callback';
 /**

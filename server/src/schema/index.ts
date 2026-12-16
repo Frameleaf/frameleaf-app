@@ -75,6 +75,7 @@ import { AssetAudioTable, AssetKeyframeTable, AssetVideoTable } from 'src/schema
 import { AssetBackupDeletionTable } from 'src/schema/tables/asset-backup-deletion.table.js';
 import { AssetBestPhotoScoreTable } from 'src/schema/tables/asset-best-photo-score.table.js';
 import { AssetCompanionFileTable } from 'src/schema/tables/asset-companion-file.table.js';
+import { AssetContentCredentialTable } from 'src/schema/tables/asset-content-credential.table.js';
 import { AssetDateFindingTable } from 'src/schema/tables/asset-date-finding.table.js';
 import { AssetDocumentEditTable } from 'src/schema/tables/asset-document-edit.table.js';
 import { AssetEditAuditTable } from 'src/schema/tables/asset-edit-audit.table.js';
@@ -778,6 +779,8 @@ export class ImmichDatabase {
     AssetSourceListTable,
     // FL-1036: typed outside DB (TS2590), read and written with raw SQL
     AssetCompanionFileTable,
+    // FL-804: typed outside DB (TS2590), read and written with raw SQL
+    AssetContentCredentialTable,
     DevelopBatchItemTable,
     DevelopBatchReturnTable,
     WorkflowBatchTable,

@@ -9,6 +9,7 @@ packages:
   - .github
   - packages/*
 allowBuilds:
+  '@contentauth/c2pa-node': true
   '@nestjs/core': false
   '@parcel/watcher': false
   '@scarf/scarf': false

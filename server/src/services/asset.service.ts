@@ -40,6 +40,7 @@ import {
   UpdateAssetDto,
   mapStats,
 } from 'src/dtos/asset.dto.js';
+import { AssetContentCredentialsDetailDto } from 'src/dtos/content-credentials.dto.js';
 import {
   AssetEditAction,
   AssetEditActionItem,
@@ -70,6 +71,11 @@ import {
 } from 'src/enum.js';
 import { advanceJobProgress, deferJobAdoption, queueExecution } from 'src/queue/context.js';
 import { isProcessingFailureStep } from 'src/queue/processing-failure.js';
+import {
+  ContentCredentialRepository,
+  mapContentCredentialsDetail,
+  mapContentCredentialsSummary,
+} from 'src/repositories/content-credential.repository.js';
 import { MediaHealthRepository } from 'src/repositories/media-health.repository.js';
 import { AssetOriginField } from 'src/repositories/partner-origin.repository.js';
 import { BaseService } from 'src/services/base.service.js';
@@ -168,6 +174,9 @@ export class AssetService extends BaseService {
    */
   @Inject(MediaHealthRepository)
   private mediaHealthRepository?: MediaHealthRepository;
+
+  @Inject(ContentCredentialRepository)
+  private contentCredentialRepository?: ContentCredentialRepository;
 
   async getStatistics(auth: AuthDto, dto: AssetStatsDto) {
     if (dto.visibility === AssetVisibility.Locked) {
@@ -332,6 +341,14 @@ export class AssetService extends BaseService {
     await this.localizeAssetPlaces(auth, [data]);
 
     data.fileProblem = await this.fileProblemFor(auth, asset);
+
+    // FL-804: validated C2PA content credentials summary (hidden on shared links that hide metadata via the early return above)
+    if (this.contentCredentialRepository) {
+      const credential = await this.contentCredentialRepository.getByAssetId(asset.id);
+      if (credential) {
+        data.contentCredentials = mapContentCredentialsSummary(credential);
+      }
+    }
 
     // FL-326: the viewer's own copy from a partner names the library it came from (info panel)
     if (!auth.sharedLink && asset.ownerId === auth.user.id) {
@@ -1766,6 +1783,28 @@ export class AssetService extends BaseService {
   }
 
   private readonly allMetadataCache = new Map<string, { expiresAt: number; data: AssetAllMetadataResponseDto }>();
+
+  async getContentCredentials(auth: AuthDto, id: string): Promise<AssetContentCredentialsDetailDto> {
+    if (auth.sharedLink && !auth.sharedLink.showExif) {
+      throw new ForbiddenException('This shared link hides metadata');
+    }
+    await this.requireAccess({ auth, permission: Permission.AssetRead, ids: [id] });
+
+    const asset = await this.assetRepository.getById(id);
+    if (!asset) {
+      throw new NotFoundException('Asset not found');
+    }
+    if (isLockedRow(asset) && getLockedOwnerId(auth) !== asset.ownerId) {
+      throw new ForbiddenException('Asset metadata is unavailable');
+    }
+
+    const row = await this.contentCredentialRepository?.getByAssetId(id);
+    if (!row) {
+      throw new NotFoundException('Content credentials not found');
+    }
+
+    return mapContentCredentialsDetail(row);
+  }
 
   async getAllMetadata(auth: AuthDto, id: string): Promise<AssetAllMetadataResponseDto> {
     if (getOriginalLocationPolicy({ auth, purpose: 'download' }) !== OriginalLocationPolicy.Serve) {

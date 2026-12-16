@@ -6,6 +6,10 @@ import type { PhotoLocationInsight } from 'src/utils/photo-locations.js';
 import { AssetFace, AssetFile, Exif, Stack, Tag, User } from 'src/database.js';
 import { HistoryBuilder } from 'src/decorators.js';
 import { AuthDto } from 'src/dtos/auth.dto.js';
+import {
+  AssetContentCredentialsSummaryDto,
+  AssetContentCredentialsSummarySchema,
+} from 'src/dtos/content-credentials.dto.js';
 import { AssetEditActionItem } from 'src/dtos/editing.dto.js';
 import { ExifResponseSchema, mapExif } from 'src/dtos/exif.dto.js';
 import { ImageEncodingSchema, unknownImageEncoding } from 'src/dtos/image-encoding.dto.js';
@@ -182,6 +186,9 @@ export const AssetResponseSchema = SanitizedAssetResponseSchema.extend(
     visibility: AssetVisibilitySchema,
     libraryScope: LibraryScopeSchema.optional(),
     exifInfo: ExifResponseSchema.optional(),
+    contentCredentials: AssetContentCredentialsSummarySchema.optional().describe(
+      'Validated C2PA Content Credentials summary when embedded in the original file. Omitted on shared links that hide metadata.',
+    ),
     locationInsight: LocationInsightSchema.optional(),
     tags: z.array(TagResponseSchema).optional(),
     people: z.array(PersonResponseSchema).optional(),
@@ -219,6 +226,7 @@ export type MapAsset = {
   duration: number | null;
   edits?: ShallowDehydrateObject<AssetEditActionItem>[];
   exifInfo?: ShallowDehydrateObject<Selectable<Exif>> | null;
+  contentCredentials?: AssetContentCredentialsSummaryDto | null;
   locationInsight?: PhotoLocationInsight | null;
   faces?: ShallowDehydrateObject<AssetFace>[];
   fileCreatedAt: Date;
@@ -378,6 +386,7 @@ export function mapAsset(entity: MaybeDehydrated<MapAsset>, options: AssetMapOpt
     libraryScope: entity.libraryScope,
     duration: entity.duration,
     exifInfo: exif,
+    ...(entity.contentCredentials && { contentCredentials: entity.contentCredentials }),
     locationInsight:
       entity.exifInfo?.latitude !== null &&
       entity.exifInfo?.latitude !== undefined &&

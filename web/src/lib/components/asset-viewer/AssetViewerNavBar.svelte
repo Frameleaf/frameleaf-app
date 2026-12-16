@@ -3,6 +3,7 @@
   import DeleteAction from '$lib/components/asset-viewer/actions/DeleteAction.svelte';
   import RatingAction from '$lib/components/asset-viewer/actions/RatingAction.svelte';
   import ViewerMoreMenu from '$lib/components/frameleaf/ViewerMoreMenu.svelte';
+  import AiContentBadge from '$lib/components/frameleaf/AiContentBadge.svelte';
   import CreateViewerMenu from '$lib/components/frameleaf/create/CreateViewerMenu.svelte';
   import ViewerTitle from '$lib/components/frameleaf/ViewerTitle.svelte';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
@@ -183,6 +184,11 @@
     <!-- FL-35: file name with the short EXIF line underneath; VIEWER-P8: "n of N" beside the name. -->
     <ViewerTitle {asset} {position} />
   </div>
+
+  <!-- FL-804 (FL-791): AI-made or AI-edited pill from the file's C2PA Content Credentials. -->
+  {#if !authManager.isSharedLink || asset.hasMetadata}
+    <AiContentBadge credentials={asset.contentCredentials} wide />
+  {/if}
 
   <!-- FL-1338: an open problem with the photo's file (MediaViewer.jsx FILE_PROBLEM); opens its history in Library care. -->
   {#if asset.fileProblem}

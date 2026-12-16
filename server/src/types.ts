@@ -806,6 +806,7 @@ export type JobItem =
   | { name: JobName.LandmarkMatchAll; data?: IBaseJob }
   | { name: JobName.LandmarkInfer; data?: IBaseJob & { id?: string; trigger?: 'metadata' | 'embedding' } }
   | { name: JobName.PlaceNameBackfill; data?: IBaseJob }
+  | { name: JobName.ContentCredentialsBackfill; data?: IBaseJob & { delay?: number } }
   | { name: JobName.AlbumSuggestionAutoAdd; data: IEntityJob }
   | { name: JobName.AlbumSuggestionOutfit; data: IEntityJob }
   | { name: JobName.AlbumCleanupScan; data: { userId: string } }
@@ -1868,6 +1869,12 @@ export interface SystemMetadata extends Record<SystemMetadataKey, Record<string,
   [SystemMetadataKey.ProcessingReconcileLastRun]: import('src/dtos/queue-legacy.dto.js').ProcessingReconcileSummary;
   [SystemMetadataKey.QueuePausedAt]: Record<string, string>;
   [SystemMetadataKey.OvernightSequence]: import('src/utils/overnight.js').OvernightState;
+  [SystemMetadataKey.ContentCredentialsBackfill]: {
+    readVersion: number;
+    afterId: string | null;
+    done: boolean;
+    retryIds?: string[];
+  };
   [SystemMetadataKey.OverviewDismissed]: { ids: string[] };
   [SystemMetadataKey.FileFixSourceRoots]: string[];
   [SystemMetadataKey.FrameleafSetup]: FrameleafSetupState;

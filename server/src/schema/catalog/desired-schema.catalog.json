@@ -66786,6 +66786,138 @@
         }
       ],
       "synchronize": true
+    },
+    {
+      "name": "asset_content_credential",
+      "columns": [
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "assetId",
+          "tableName": "asset_content_credential",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "jsonb",
+          "primary": false,
+          "name": "activeManifest",
+          "tableName": "asset_content_credential",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "signer",
+          "tableName": "asset_content_credential",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "signedAt",
+          "tableName": "asset_content_credential",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "claimGenerator",
+          "tableName": "asset_content_credential",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "boolean",
+          "primary": false,
+          "name": "isAiGenerated",
+          "tableName": "asset_content_credential",
+          "nullable": false,
+          "isArray": false,
+          "default": "false",
+          "synchronize": true
+        },
+        {
+          "type": "boolean",
+          "primary": false,
+          "name": "isAiEdited",
+          "tableName": "asset_content_credential",
+          "nullable": false,
+          "isArray": false,
+          "default": "false",
+          "synchronize": true
+        },
+        {
+          "type": "boolean",
+          "primary": false,
+          "name": "validationOk",
+          "tableName": "asset_content_credential",
+          "nullable": false,
+          "isArray": false,
+          "default": "false",
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "validationErrors",
+          "tableName": "asset_content_credential",
+          "nullable": true,
+          "isArray": true,
+          "synchronize": true
+        },
+        {
+          "type": "smallint",
+          "primary": false,
+          "name": "readVersion",
+          "tableName": "asset_content_credential",
+          "nullable": false,
+          "isArray": false,
+          "numericPrecision": 16,
+          "numericScale": 0,
+          "default": "1",
+          "synchronize": true
+        }
+      ],
+      "indexes": [],
+      "triggers": [],
+      "constraints": [
+        {
+          "type": "primary-key",
+          "name": "asset_content_credential_pkey",
+          "definition": "PRIMARY KEY (\"assetId\")",
+          "tableName": "asset_content_credential",
+          "columnNames": [
+            "assetId"
+          ],
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "asset_content_credential_assetId_fkey",
+          "definition": "FOREIGN KEY (\"assetId\") REFERENCES asset(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "asset_content_credential",
+          "columnNames": [
+            "assetId"
+          ],
+          "referenceTableName": "asset",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        }
+      ],
+      "synchronize": true
     }
   ],
   "sequences": [

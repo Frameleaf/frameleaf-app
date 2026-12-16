@@ -1354,6 +1354,22 @@ with
       "asset_exif"."fileSizeInByte",
       "asset_exif"."city",
       "asset_exif"."country",
+      (
+        SELECT
+          CASE
+            WHEN acc."isAiGenerated"
+            AND acc."validationOk" THEN 'generated'
+            WHEN acc."isAiGenerated" THEN 'generated-unconfirmed'
+            WHEN acc."isAiEdited"
+            AND acc."validationOk" THEN 'edited'
+            WHEN acc."isAiEdited" THEN 'edited-unconfirmed'
+            ELSE NULL
+          END
+        FROM
+          asset_content_credential acc
+        WHERE
+          acc."assetId" = asset.id
+      ) as "aiContent",
       "stack"
     from
       "asset"
@@ -1450,6 +1466,9 @@ with
       coalesce(array_agg("width"), '{}') as "width",
       coalesce(array_agg("height"), '{}') as "height",
       coalesce(array_agg("fileSizeInByte"), '{}') as "fileSizeInByte",
+      case
+        when count("aiContent") > 0 then array_agg("aiContent")
+      end as "aiContent",
       coalesce(json_agg("stack"), '[]') as "stack"
     from
       "cte"
@@ -1531,6 +1550,22 @@ with
       "asset_exif"."fileSizeInByte",
       "asset_exif"."city",
       "asset_exif"."country",
+      (
+        SELECT
+          CASE
+            WHEN acc."isAiGenerated"
+            AND acc."validationOk" THEN 'generated'
+            WHEN acc."isAiGenerated" THEN 'generated-unconfirmed'
+            WHEN acc."isAiEdited"
+            AND acc."validationOk" THEN 'edited'
+            WHEN acc."isAiEdited" THEN 'edited-unconfirmed'
+            ELSE NULL
+          END
+        FROM
+          asset_content_credential acc
+        WHERE
+          acc."assetId" = asset.id
+      ) as "aiContent",
       "stack"
     from
       "asset"
@@ -1673,6 +1708,9 @@ with
       coalesce(array_agg("width"), '{}') as "width",
       coalesce(array_agg("height"), '{}') as "height",
       coalesce(array_agg("fileSizeInByte"), '{}') as "fileSizeInByte",
+      case
+        when count("aiContent") > 0 then array_agg("aiContent")
+      end as "aiContent",
       coalesce(json_agg("stack"), '[]') as "stack"
     from
       "cte"
@@ -1761,6 +1799,22 @@ with
       "asset_exif"."fileSizeInByte",
       "asset_exif"."city",
       "asset_exif"."country",
+      (
+        SELECT
+          CASE
+            WHEN acc."isAiGenerated"
+            AND acc."validationOk" THEN 'generated'
+            WHEN acc."isAiGenerated" THEN 'generated-unconfirmed'
+            WHEN acc."isAiEdited"
+            AND acc."validationOk" THEN 'edited'
+            WHEN acc."isAiEdited" THEN 'edited-unconfirmed'
+            ELSE NULL
+          END
+        FROM
+          asset_content_credential acc
+        WHERE
+          acc."assetId" = asset.id
+      ) as "aiContent",
       "stack"
     from
       "asset"
@@ -1862,6 +1916,9 @@ with
       coalesce(array_agg("width"), '{}') as "width",
       coalesce(array_agg("height"), '{}') as "height",
       coalesce(array_agg("fileSizeInByte"), '{}') as "fileSizeInByte",
+      case
+        when count("aiContent") > 0 then array_agg("aiContent")
+      end as "aiContent",
       coalesce(json_agg("stack"), '[]') as "stack"
     from
       "cte"

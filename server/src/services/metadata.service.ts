@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { ContainerDirectoryItem, ExifDateTime } from 'exiftool-vendored';
 import geotz from 'geo-tz';
 import { Insertable, Kysely } from 'kysely';
@@ -13,6 +13,8 @@ import type { AssetRepository } from 'src/repositories/asset.repository.js';
 import type { ArgOf } from 'src/repositories/event.repository.js';
 import type { JobOf } from 'src/types.js';
 import {
+  CONTENT_CREDENTIALS_BACKFILL_PAUSE_MS,
+  CONTENT_CREDENTIALS_BACKFILL_SLICE,
   LANDMARK_ICON_PACK,
   PLACE_NAME_BACKFILL_PAUSE_MS,
   PLACE_NAME_BACKFILL_SLICE,
@@ -37,6 +39,7 @@ import {
   QueueName,
   SourceType,
   StorageFolder,
+  SystemMetadataKey,
 } from 'src/enum.js';
 import {
   PHOTO_NOT_READY,
@@ -51,6 +54,7 @@ import {
 import { APPLE_GAIN_MAP_UNREAD, processingSetAsideOverride } from 'src/queue/processing-failure.js';
 import { SharpResourceLimitError } from 'src/queue/sharp-protocol.js';
 import { assertPublicationSource, lockLivePhotoPairing } from 'src/queue/transaction.js';
+import { ContentCredentialRepository } from 'src/repositories/content-credential.repository.js';
 import { ReverseGeocodeResult } from 'src/repositories/map.repository.js';
 import { ImmichTags, SidecarTags } from 'src/repositories/metadata.repository.js';
 import { DB } from 'src/schema/index.js';
@@ -61,6 +65,11 @@ import { getAssetFiles } from 'src/utils/asset.util.js';
 import { AUTO_STACK_VERSION } from 'src/utils/auto-stack.js';
 import { resolveCameraIdentification } from 'src/utils/camera-identification.js';
 import { PHOTOGRAPHY_INTAKE_CREDITS_KEY, captureDetails } from 'src/utils/capture-details.js';
+import {
+  CONTENT_CREDENTIALS_READ_VERSION,
+  contentCredentialsMimeType,
+  readContentCredentialsOutcome,
+} from 'src/utils/content-credentials.js';
 import { dateFromFileName, namedDate } from 'src/utils/date-doctor.js';
 import { mergeTimeZone } from 'src/utils/date.js';
 import { isFireworksPng } from 'src/utils/design-preview.js';
@@ -74,8 +83,10 @@ import { isPathWithin } from 'src/utils/media-health-roots.js';
 import { detectMediaKinds } from 'src/utils/media-kinds.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 import { isFaceImportEnabled } from 'src/utils/misc.js';
+import { isHeavyWorkWindow, nextOvernightStart } from 'src/utils/overnight.js';
 import { photoGpsAccuracy } from 'src/utils/photo-locations.js';
 import { getPreferences } from 'src/utils/preferences.js';
+import { serverTimeZone } from 'src/utils/server-time-zone.js';
 import { normalizeTagValue, upsertTags } from 'src/utils/tag.js';
 import { detectVideoProjection, isStitchedVideoProjection, planVideoStitch } from 'src/utils/video-360.js';
 
@@ -189,6 +200,8 @@ type Dates = {
 
 @Injectable()
 export class MetadataService extends BaseService {
+  @Inject(ContentCredentialRepository)
+  private contentCredentialRepository?: ContentCredentialRepository;
   @OnEvent({ name: 'AppBootstrap', workers: [FrameleafWorker.Microservices] })
   async onBootstrap() {
     this.logger.log('Bootstrapping metadata service');
@@ -234,6 +247,7 @@ export class MetadataService extends BaseService {
       void this.syncLandmarkIcons();
       void this.syncPlaceNames();
       await this.queuePlaceNameBackfill();
+      await this.queueContentCredentialsBackfill();
 
       this.logger.log(`Initialized local reverse geocoder`);
     } catch (error: Error | any) {
@@ -288,6 +302,214 @@ export class MetadataService extends BaseService {
     const { reverseGeocoding } = await this.getConfig({ withCache: true });
     if (reverseGeocoding.enabled) {
       await this.jobRepository.queue({ name: JobName.PlaceNameBackfill });
+    }
+  }
+
+  private async queueContentCredentialsBackfill(delay?: number): Promise<void> {
+    if (!this.contentCredentialRepository) {
+      return;
+    }
+    const state = await this.systemMetadataRepository.get(SystemMetadataKey.ContentCredentialsBackfill);
+    if (state?.done && state.readVersion >= CONTENT_CREDENTIALS_READ_VERSION) {
+      return;
+    }
+    await this.jobRepository.queue({
+      name: JobName.ContentCredentialsBackfill,
+      ...(delay && delay > 0 ? { data: { delay } } : {}),
+    });
+  }
+
+  /** FL-804: backfill existing library assets with C2PA Content Credentials during overnight windows. */
+  @OnEvent({ name: 'NightlyDatabaseCleanup', workers: [FrameleafWorker.Microservices] })
+  async onNightlyContentCredentialsBackfill(): Promise<void> {
+    await this.queueContentCredentialsBackfill();
+  }
+
+  /**
+   * Returns how many milliseconds to wait until the next overnight window opens when quiet hours
+   * hold low-priority backfill work, or `null` when backfill work is allowed to run right now.
+   */
+  private async contentCredentialsQuietHoursDelayMs(): Promise<number | null> {
+    const config = await this.getConfig({ withCache: true });
+    const quietHours =
+      config.nightlyTasks.quietHours && this.configRepository.getEnv().environment !== FrameleafEnvironment.Testing;
+    if (!quietHours) {
+      return null;
+    }
+    const zone = serverTimeZone(config.server);
+    const overnight = await this.systemMetadataRepository.get(SystemMetadataKey.OvernightSequence);
+    if (isHeavyWorkWindow(DateTime.now(), config.nightlyTasks, zone, overnight?.quiet?.caughtUpAt)) {
+      return null;
+    }
+    const nextStart = nextOvernightStart(config.nightlyTasks, zone);
+    if (!nextStart) {
+      return -1;
+    }
+    return Math.max(1000, nextStart.getTime() - Date.now());
+  }
+
+  /**
+   * FL-804: walks existing online assets in supported C2PA containers in id order, a low-priority
+   * slice at a time, respecting quiet hours before each candidate, retaining failed/offline items
+   * for retry, and binding writes to each asset's original checksum and path.
+   */
+  @OnJob({ name: JobName.ContentCredentialsBackfill, queue: QueueName.BackgroundTask })
+  async handleContentCredentialsBackfill(): Promise<JobStatus> {
+    if (!this.contentCredentialRepository) {
+      return JobStatus.Skipped;
+    }
+
+    const stored = await this.systemMetadataRepository.get(SystemMetadataKey.ContentCredentialsBackfill);
+    if (stored?.done && stored.readVersion >= CONTENT_CREDENTIALS_READ_VERSION) {
+      return JobStatus.Skipped;
+    }
+
+    const MAX_TRACKED_RETRY_IDS = 500;
+    const sameVersion = stored && stored.readVersion === CONTENT_CREDENTIALS_READ_VERSION;
+    let afterId: string | null = sameVersion ? stored.afterId : null;
+    const retryQueue = sameVersion && Array.isArray(stored.retryIds) ? [...stored.retryIds] : [];
+    const nextRetryIds = new Set<string>();
+
+    const saveProgress = async (done: boolean, remainingRetryIds: string[]) => {
+      const mergedRetries = [...new Set([...remainingRetryIds, ...nextRetryIds])].slice(0, MAX_TRACKED_RETRY_IDS);
+      await this.systemMetadataRepository.set(SystemMetadataKey.ContentCredentialsBackfill, {
+        readVersion: CONTENT_CREDENTIALS_READ_VERSION,
+        afterId,
+        done,
+        ...(mergedRetries.length > 0 ? { retryIds: mergedRetries } : {}),
+      });
+    };
+
+    const inspectCandidate = async (candidate: {
+      id: string;
+      originalPath: string;
+      originalFileName: string;
+      checksum: Buffer;
+    }): Promise<boolean> => {
+      const mimeType =
+        contentCredentialsMimeType(candidate.originalPath) ?? contentCredentialsMimeType(candidate.originalFileName);
+      if (!mimeType) {
+        return true;
+      }
+      const source = { checksum: candidate.checksum, originalPath: candidate.originalPath };
+      try {
+        const outcome = await withPlainCopy(candidate.originalPath, (plainOriginal) =>
+          readContentCredentialsOutcome(plainOriginal, { mimeType }),
+        );
+        if (outcome.status === 'found') {
+          await this.contentCredentialRepository!.upsert(candidate.id, outcome.credentials, source);
+          return true;
+        }
+        if (outcome.status === 'none') {
+          await this.contentCredentialRepository!.deleteByAssetId(candidate.id, source);
+          return true;
+        }
+        this.logger.warn(`C2PA backfill deferred ${candidate.id}: inspection ${outcome.reason}`);
+        return false;
+      } catch (error) {
+        this.logger.warn(`C2PA backfill deferred ${candidate.id}: ${error instanceof Error ? error.message : error}`);
+        return false;
+      }
+    };
+
+    // First retry any specific IDs that failed in an earlier run.
+    if (retryQueue.length > 0) {
+      const retryCandidates = await this.contentCredentialRepository.getBackfillByIds(
+        retryQueue,
+        CONTENT_CREDENTIALS_READ_VERSION,
+      );
+      for (let i = 0; i < retryCandidates.length; i++) {
+        jobSignal()?.throwIfAborted();
+        const quietDelay = await this.contentCredentialsQuietHoursDelayMs();
+        if (quietDelay !== null) {
+          await saveProgress(
+            false,
+            retryCandidates.slice(i).map((item) => item.id),
+          );
+          if (quietDelay > 0) {
+            await this.queueContentCredentialsBackfill(quietDelay);
+          }
+          return JobStatus.Skipped;
+        }
+        const candidate = retryCandidates[i];
+        const ok = await inspectCandidate(candidate);
+        if (!ok) {
+          nextRetryIds.add(candidate.id);
+        }
+      }
+      await saveProgress(false, []);
+    }
+
+    for (;;) {
+      jobSignal()?.throwIfAborted();
+      const quietDelay = await this.contentCredentialsQuietHoursDelayMs();
+      if (quietDelay !== null) {
+        await saveProgress(false, []);
+        if (quietDelay > 0) {
+          await this.queueContentCredentialsBackfill(quietDelay);
+        }
+        return JobStatus.Skipped;
+      }
+
+      const slice = await this.contentCredentialRepository.getBackfillSlice({
+        afterId,
+        limit: CONTENT_CREDENTIALS_BACKFILL_SLICE,
+        readVersion: CONTENT_CREDENTIALS_READ_VERSION,
+      });
+
+      if (slice.length === 0) {
+        const hasOffline = await this.contentCredentialRepository.hasOfflineBackfillCandidates(
+          CONTENT_CREDENTIALS_READ_VERSION,
+        );
+        const done = nextRetryIds.size === 0 && !hasOffline;
+        if (!done) {
+          // Reset cursor so the next nightly run picks up returning-online or previously failed items.
+          afterId = null;
+        }
+        await saveProgress(done, []);
+        return JobStatus.Success;
+      }
+
+      let processed = 0;
+      for (const candidate of slice) {
+        jobSignal()?.throwIfAborted();
+        const perItemDelay = await this.contentCredentialsQuietHoursDelayMs();
+        if (perItemDelay !== null) {
+          await saveProgress(false, []);
+          advanceJobProgress(processed);
+          if (perItemDelay > 0) {
+            await this.queueContentCredentialsBackfill(perItemDelay);
+          }
+          return JobStatus.Skipped;
+        }
+
+        const ok = await inspectCandidate(candidate);
+        if (!ok) {
+          nextRetryIds.add(candidate.id);
+        }
+        afterId = candidate.id;
+        processed += 1;
+      }
+
+      const reachedEnd = slice.length < CONTENT_CREDENTIALS_BACKFILL_SLICE;
+      let done = false;
+      if (reachedEnd) {
+        const hasOffline = await this.contentCredentialRepository.hasOfflineBackfillCandidates(
+          CONTENT_CREDENTIALS_READ_VERSION,
+        );
+        done = nextRetryIds.size === 0 && !hasOffline;
+        if (!done) {
+          afterId = null;
+        }
+      }
+      await saveProgress(done, []);
+      advanceJobProgress(processed);
+
+      if (reachedEnd) {
+        return JobStatus.Success;
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, CONTENT_CREDENTIALS_BACKFILL_PAUSE_MS));
     }
   }
 
@@ -483,11 +705,19 @@ export class MetadataService extends BaseService {
     previous: Awaited<ReturnType<AssetRepository['getForMetadataExtractionTags']>>,
   ) {
     const source = plainOriginal === asset.originalPath ? asset : { ...asset, originalPath: plainOriginal };
-    const [exifResult, stats] = await Promise.all([
+    const contentCredentialsMime =
+      contentCredentialsMimeType(asset.originalPath) ?? contentCredentialsMimeType(asset.originalFileName);
+    const [exifResult, stats, contentCredentialsOutcome] = await Promise.all([
       this.getExifTags(source),
       // FL-721: the plain copy's size is the file's real size (a sealed file is larger), and it
       // carries the stored file's mtime; motion-photo offsets and fileSizeInByte depend on it
       this.storageRepository.stat(plainOriginal),
+      contentCredentialsMime
+        ? readContentCredentialsOutcome(plainOriginal, { mimeType: contentCredentialsMime }).catch((error) => {
+            this.logger.warn(`C2PA read failed for ${asset.id}: ${error instanceof Error ? error.message : error}`);
+            return { status: 'failed' as const, reason: 'error' as const };
+          })
+        : Promise.resolve({ status: 'none' as const }),
     ]);
     const {
       tags: exifTags,
@@ -853,6 +1083,27 @@ export class MetadataService extends BaseService {
         });
       }
     });
+
+    // FL-804: store or clear C2PA Content Credentials in the side table only when the original checksum
+    // and path still match, and preserve existing rows when inspection failed; never fail extraction.
+    if (this.contentCredentialRepository && contentCredentialsMime && contentCredentialsOutcome.status !== 'failed') {
+      const credentialSource = { checksum: asset.checksum, originalPath: asset.originalPath };
+      try {
+        if (contentCredentialsOutcome.status === 'found') {
+          await this.contentCredentialRepository.upsert(
+            asset.id,
+            contentCredentialsOutcome.credentials,
+            credentialSource,
+          );
+        } else {
+          await this.contentCredentialRepository.deleteByAssetId(asset.id, credentialSource);
+        }
+      } catch (error) {
+        this.logger.warn(
+          `Content credentials not stored for ${asset.id}: ${error instanceof Error ? error.message : error}`,
+        );
+      }
+    }
 
     // FL-987: the places behind the names just stored, for showing them in other languages. A side table:
     // a failure here must never fail the extraction. Skip when the photo neither has nor previously had coordinates/place names.

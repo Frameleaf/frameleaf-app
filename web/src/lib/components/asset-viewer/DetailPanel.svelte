@@ -3,6 +3,7 @@
   import { goto } from '$app/navigation';
   import DetailPanelAllMetadata from '$lib/components/asset-viewer/DetailPanelAllMetadata.svelte';
   import DetailPanelCameraIdentification from '$lib/components/asset-viewer/DetailPanelCameraIdentification.svelte';
+  import DetailPanelContentCredentials from '$lib/components/asset-viewer/DetailPanelContentCredentials.svelte';
   import DetailPanelDate from '$lib/components/asset-viewer/DetailPanelDate.svelte';
   import DetailPanelFold from '$lib/components/asset-viewer/DetailPanelFold.svelte';
   import DetailPanelDescription from '$lib/components/asset-viewer/DetailPanelDescription.svelte';
@@ -360,6 +361,9 @@
           {#key asset.id}<DetailPanelAllMetadata {asset} />{/key}
         {/if}
       </DetailPanelFold>
+
+      <!-- FL-804 (FL-791): Content credentials sit after Details so when/where/file stay first in Information. -->
+      <DetailPanelContentCredentials {asset} />
 
       <!-- A shared link never shows the artist, so an artist alone leaves nothing to fold there. -->
       {#if asset.hasMetadata && (isOwner || (!authManager.isSharedLink && asset.exifInfo?.artist) || asset.exifInfo?.copyright)}

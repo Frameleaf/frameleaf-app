@@ -4354,6 +4354,22 @@ export class AssetRepository {
             ),
           )
           .$if(withPlaces, (qb) => qb.select(['asset_exif.city', 'asset_exif.country']))
+          // FL-804: AI Content Credentials marker for library tiles; hidden on shared links that hide metadata
+          .$if(withPlaces, (qb) =>
+            qb.select(
+              sql<string | null>`(
+                SELECT CASE
+                  WHEN acc."isAiGenerated" AND acc."validationOk" THEN 'generated'
+                  WHEN acc."isAiGenerated" THEN 'generated-unconfirmed'
+                  WHEN acc."isAiEdited" AND acc."validationOk" THEN 'edited'
+                  WHEN acc."isAiEdited" THEN 'edited-unconfirmed'
+                  ELSE NULL
+                END
+                FROM asset_content_credential acc
+                WHERE acc."assetId" = asset.id
+              )`.as('aiContent'),
+            ),
+          )
           .$if(!!options.withCoordinates, (qb) => qb.select(['asset_exif.latitude', 'asset_exif.longitude']))
           .where('asset.deletedAt', options.isTrashed ? 'is not' : 'is', null)
           .$if(options.visibility === undefined, (qb) =>
@@ -4596,6 +4612,9 @@ export class AssetRepository {
               eb.fn.coalesce(eb.fn('array_agg', ['width']), sql.lit('{}')).as('width'),
               eb.fn.coalesce(eb.fn('array_agg', ['height']), sql.lit('{}')).as('height'),
               eb.fn.coalesce(eb.fn('array_agg', ['fileSizeInByte']), sql.lit('{}')).as('fileSizeInByte'),
+              sql<(string | null)[] | null>`case when count("aiContent") > 0 then array_agg("aiContent") end`.as(
+                'aiContent',
+              ),
             ]),
           )
           .$if(!!options.withCoordinates, (qb) =>

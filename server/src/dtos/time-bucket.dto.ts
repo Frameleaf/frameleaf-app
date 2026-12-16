@@ -361,6 +361,13 @@ const TimeBucketAssetResponseSchema = z
       .describe('Array of file sizes in bytes (null when unknown). Omitted for shared links that hide EXIF'),
     city: z.array(z.string().nullable()).optional().describe('Array of city names extracted from EXIF GPS data'),
     country: z.array(z.string().nullable()).optional().describe('Array of country names extracted from EXIF GPS data'),
+    // FL-804: plain strings, not an enum, so strict native decoders never break
+    aiContent: z
+      .array(z.string().nullable())
+      .nullish()
+      .describe(
+        "Array of AI Content Credentials markers ('generated', 'edited', 'generated-unconfirmed', 'edited-unconfirmed', or null). Omitted for shared links that hide EXIF; null when no asset in the page has one",
+      ),
     latitude: z
       .array(z.number().meta({ format: 'double' }).nullable())
       .optional()
