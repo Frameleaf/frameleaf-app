@@ -38,6 +38,8 @@ export type TimelineAsset = {
   localDateTime: TimelineDateTime;
   /** FL-936: the date is known only to this period; absent or null for an exact date. */
   dateAccuracy?: DateAccuracy | null;
+  /** FL-804: AI Content Credentials marker from the file's C2PA manifest; absent when none or withheld. */
+  aiContent?: string | null;
   createdAt: TimelineDateTime;
   fileCreatedAt: TimelineDateTime;
   visibility: AssetVisibility;

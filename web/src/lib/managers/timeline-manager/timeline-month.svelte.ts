@@ -565,6 +565,11 @@ export function* bucketTimelineAssets(bucketAssets: TimeBucketAssetResponseDto):
     if (dateAccuracy) {
       timelineAsset.dateAccuracy = dateAccuracyOf(dateAccuracy);
     }
+    // FL-804: the column is null on pages with no AI credentials, and absent when metadata is withheld
+    const aiContent = bucketAssets.aiContent?.[i];
+    if (aiContent) {
+      timelineAsset.aiContent = aiContent;
+    }
     // The list view's columns (S-15), where the source sends them.
     if (bucketAssets.width) {
       timelineAsset.width = bucketAssets.width[i] ?? null;

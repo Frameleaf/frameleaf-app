@@ -28,6 +28,7 @@
   import { endPhotoDrag, startPhotoDrag } from '$lib/frameleaf/photo-drag';
   import ImageThumbnail from '$lib/components/assets/thumbnail/ImageThumbnail.svelte';
   import TileJobState from '$lib/components/frameleaf/TileJobState.svelte';
+  import AiContentBadge from '$lib/components/frameleaf/AiContentBadge.svelte';
   import { beginDragSelect, DRAG_SELECT_EVENT } from '$lib/components/timeline/drag-select';
   import { isRevealingLocks } from '$lib/components/timeline/lock-reveal';
   import Thumbhash from '$lib/components/Thumbhash.svelte';
@@ -652,6 +653,10 @@
             <Icon icon={mdiCloudOffOutline} size="13" />
             <span class="fl-sr">{$t('asset_offline')}</span>
           </span>
+        {/if}
+        <!-- FL-804 (FL-791): AI-made or AI-edited badge from the file's C2PA Content Credentials. -->
+        {#if asset.aiContent}
+          <AiContentBadge aiContent={asset.aiContent} />
         {/if}
         {#if asset.isFavorite && badges.favorite}
           <span class="fl-badge fl-badge-icon fl-favorite" title={$t('favorite')}>

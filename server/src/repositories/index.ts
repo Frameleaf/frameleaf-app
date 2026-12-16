@@ -45,6 +45,7 @@ import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { ConnectEventRepository } from 'src/repositories/connect-event.repository.js';
 import { ConnectMediaRepository } from 'src/repositories/connect-media.repository.js';
 import { ConnectRepository } from 'src/repositories/connect.repository.js';
+import { ContentCredentialRepository } from 'src/repositories/content-credential.repository.js';
 import { CronRepository } from 'src/repositories/cron.repository.js';
 import { CryptoRepository } from 'src/repositories/crypto.repository.js';
 import { DatabaseRepository } from 'src/repositories/database.repository.js';
@@ -268,6 +269,7 @@ export const repositories = [
   AssetJobRepository,
   AssetRestorationRepository,
   ConfigRepository,
+  ContentCredentialRepository,
   CronRepository,
   CryptoRepository,
   DatabaseRepository,

@@ -703,6 +703,8 @@ export enum SystemMetadataKey {
   ApiKeyLastUsed = 'api-key-last-used',
   /** FL-363: the overnight run in progress, and the last few nights' results. */
   OvernightSequence = 'overnight-sequence',
+  /** FL-804: resumable cursor for backfilling C2PA content credentials on existing assets. */
+  ContentCredentialsBackfill = 'content-credentials-backfill',
   ProcessingReconcileLastRun = 'processing-reconcile-last-run',
   /** FL-1486: when a person paused each queue (queue name to ISO time); the server's own pauses are not here */
   QueuePausedAt = 'queue-paused-at',
@@ -2468,6 +2470,8 @@ export enum JobName {
   LandmarkInfer = 'LandmarkInfer',
   /** FL-987: links located items to the places their stored names came from, a slice at a time. */
   PlaceNameBackfill = 'PlaceNameBackfill',
+  /** FL-804: reads C2PA content credentials for existing assets in low-priority slices during allowed hours. */
+  ContentCredentialsBackfill = 'ContentCredentialsBackfill',
   AlbumSuggestionAutoAdd = 'AlbumSuggestionAutoAdd',
   AlbumSuggestionOutfit = 'AlbumSuggestionOutfit',
   AlbumCleanupScan = 'AlbumCleanupScan',
@@ -2640,6 +2644,7 @@ export const JobNameSchema = z
     JobName.DescriptionFillerTagCleanup,
     JobName.LandmarkInfer,
     JobName.PlaceNameBackfill,
+    JobName.ContentCredentialsBackfill,
     JobName.AlbumSuggestionAutoAdd,
     JobName.AlbumSuggestionOutfit,
     JobName.AlbumCleanupScan,

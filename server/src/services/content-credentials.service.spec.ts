@@ -1,0 +1,311 @@
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { join, resolve } from 'node:path';
+import { AssetType, AssetVisibility, FrameleafEnvironment, JobName, JobStatus, SystemMetadataKey } from 'src/enum.js';
+import {
+  AssetContentCredentialRow,
+  ContentCredentialRepository,
+} from 'src/repositories/content-credential.repository.js';
+import { AssetService } from 'src/services/asset.service.js';
+import { MetadataService } from 'src/services/metadata.service.js';
+import { CONTENT_CREDENTIALS_READ_VERSION, readContentCredentials } from 'src/utils/content-credentials.js';
+import { AssetFactory } from 'test/factories/asset.factory.js';
+import { authStub } from 'test/fixtures/auth.stub.js';
+import { getForAsset } from 'test/mappers.js';
+import { mockEnvData } from 'test/repositories/config.repository.mock.js';
+import { newTestService } from 'test/utils.js';
+
+const FIXTURES_DIR = resolve(import.meta.dirname, '../../test/fixtures/c2pa');
+const fixture = (name: string) => join(FIXTURES_DIR, name);
+
+const makeRow = (overrides: Partial<AssetContentCredentialRow> = {}): AssetContentCredentialRow => ({
+  assetId: 'asset-1',
+  activeManifest: {
+    label: 'urn:c2pa:test-1',
+    title: 'summit.jpg',
+    format: 'image/jpeg',
+    claimGenerator: 'Example Enhance 3.1',
+    signer: 'Example Photo Studio',
+    signedAt: '2026-11-03T20:40:00.000Z',
+    validationState: 'valid',
+    validationErrors: [],
+    aiDescription: 'Made larger and sharper with AI',
+    actions: [
+      {
+        action: 'c2pa.edited',
+        digitalSourceType: 'https://cv.iptc.org/newscodes/digitalsourcetype/compositeWithTrainedAlgorithmicMedia',
+        softwareAgent: 'Example Enhance 3.1',
+        when: '2026-11-03T20:40:00.000Z',
+        description: 'Made larger and sharper with AI',
+      },
+    ],
+    ingredients: [
+      {
+        title: 'valid-camera.jpg',
+        format: 'image/jpeg',
+        relationship: 'parentOf',
+        signer: 'Test Camera Corp',
+        signedAt: '2026-08-14T09:14:00.000Z',
+        claimGenerator: 'Test Camera 1.0',
+        isAiGenerated: false,
+        isAiEdited: false,
+        actions: [],
+        ingredients: [],
+      },
+    ],
+    history: [
+      { kind: 'capture', label: 'Test Camera 1.0', when: '2026-08-14T09:14:00.000Z', detail: null },
+      {
+        kind: 'ai',
+        label: 'Made larger and sharper with AI',
+        when: '2026-11-03T20:40:00.000Z',
+        detail: 'Example Enhance 3.1',
+      },
+    ],
+  },
+  signer: 'Example Photo Studio',
+  signedAt: new Date('2026-11-03T20:40:00.000Z'),
+  claimGenerator: 'Example Enhance 3.1',
+  isAiGenerated: false,
+  isAiEdited: true,
+  validationOk: true,
+  validationErrors: null,
+  readVersion: CONTENT_CREDENTIALS_READ_VERSION,
+  ...overrides,
+});
+
+describe('Content credentials service integration (FL-804)', () => {
+  describe('AssetService', () => {
+    const setup = () => {
+      const { sut, mocks } = newTestService(AssetService);
+      const contentCredentialRepo = {
+        getByAssetId: vi.fn<ContentCredentialRepository['getByAssetId']>(),
+        upsert: vi.fn<ContentCredentialRepository['upsert']>(),
+        deleteByAssetId: vi.fn<ContentCredentialRepository['deleteByAssetId']>(),
+        getBackfillSlice: vi.fn<ContentCredentialRepository['getBackfillSlice']>(),
+      };
+      Object.assign(sut, { contentCredentialRepository: contentCredentialRepo });
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
+      mocks.access.asset.checkSharedLinkAccess.mockResolvedValue(new Set(['asset-1']));
+      mocks.partnerOrigin.getOriginLabels.mockResolvedValue(new Map());
+      mocks.asset.getSharedFavoriteIds.mockResolvedValue(new Set());
+      return { sut, mocks, contentCredentialRepo };
+    };
+
+    it('includes contentCredentials summary in GET /assets/{id} when present', async () => {
+      const { sut, mocks, contentCredentialRepo } = setup();
+      const asset = getForAsset(AssetFactory.create({ id: 'asset-1', ownerId: authStub.admin.user.id }));
+      mocks.asset.getById.mockResolvedValue(asset);
+      contentCredentialRepo.getByAssetId.mockResolvedValue(makeRow());
+
+      const response = await sut.get(authStub.admin, 'asset-1');
+
+      expect(response).toMatchObject({
+        id: 'asset-1',
+        contentCredentials: {
+          signer: 'Example Photo Studio',
+          signedAt: '2026-11-03T20:40:00.000Z',
+          claimGenerator: 'Example Enhance 3.1',
+          isAiGenerated: false,
+          isAiEdited: true,
+          isValid: true,
+          hasIngredients: true,
+        },
+      });
+    });
+
+    it('omits contentCredentials on shared links that hide metadata', async () => {
+      const { sut, mocks, contentCredentialRepo } = setup();
+      const asset = getForAsset(AssetFactory.create({ id: 'asset-1', ownerId: authStub.admin.user.id }));
+      mocks.asset.getById.mockResolvedValue(asset);
+      contentCredentialRepo.getByAssetId.mockResolvedValue(makeRow());
+
+      const sharedLinkNoMeta = {
+        ...authStub.adminSharedLink,
+        sharedLink: { ...authStub.adminSharedLink.sharedLink, showExif: false },
+      };
+
+      const response = await sut.get(sharedLinkNoMeta, 'asset-1');
+
+      expect('contentCredentials' in response).toBe(false);
+      expect(contentCredentialRepo.getByAssetId).not.toHaveBeenCalled();
+    });
+
+    it('returns detailed manifest and ingredient tree from getContentCredentials', async () => {
+      const { sut, mocks, contentCredentialRepo } = setup();
+      const asset = getForAsset(AssetFactory.create({ id: 'asset-1', ownerId: authStub.admin.user.id }));
+      mocks.asset.getById.mockResolvedValue(asset);
+      contentCredentialRepo.getByAssetId.mockResolvedValue(makeRow());
+
+      const detail = await sut.getContentCredentials(authStub.admin, 'asset-1');
+
+      expect(detail).toMatchObject({
+        signer: 'Example Photo Studio',
+        claimGenerator: 'Example Enhance 3.1',
+        isAiGenerated: false,
+        isAiEdited: true,
+        isValid: true,
+        validationState: 'valid',
+        validationErrors: [],
+        aiDescription: 'Made larger and sharper with AI',
+        hasIngredients: true,
+        originalPreservesCredentials: true,
+      });
+      expect(detail.ingredients).toHaveLength(1);
+      expect(detail.history).toHaveLength(2);
+      expect(detail.activeManifest).not.toBeNull();
+    });
+
+    it('allows shared links with showExif: true to read content credentials and blocks showExif: false', async () => {
+      const { sut, mocks, contentCredentialRepo } = setup();
+      const asset = getForAsset(AssetFactory.create({ id: 'asset-1', ownerId: authStub.admin.user.id }));
+      mocks.asset.getById.mockResolvedValue(asset);
+      contentCredentialRepo.getByAssetId.mockResolvedValue(makeRow());
+
+      const sharedAllowed = {
+        ...authStub.adminSharedLink,
+        sharedLink: { ...authStub.adminSharedLink.sharedLink, showExif: true },
+      };
+      await expect(sut.getContentCredentials(sharedAllowed, 'asset-1')).resolves.toMatchObject({
+        signer: 'Example Photo Studio',
+        isValid: true,
+      });
+
+      const sharedHidden = {
+        ...authStub.adminSharedLink,
+        sharedLink: { ...authStub.adminSharedLink.sharedLink, showExif: false },
+      };
+      await expect(sut.getContentCredentials(sharedHidden, 'asset-1')).rejects.toThrow(ForbiddenException);
+    });
+
+    it('rejects locked assets when session is not unlocked and throws 404 when no credentials exist', async () => {
+      const { sut, mocks, contentCredentialRepo } = setup();
+      const lockedAsset = getForAsset(
+        AssetFactory.create({
+          id: 'asset-1',
+          ownerId: authStub.admin.user.id,
+          visibility: AssetVisibility.Locked,
+        }),
+      );
+      mocks.asset.getById.mockResolvedValue(lockedAsset);
+      await expect(sut.getContentCredentials(authStub.admin, 'asset-1')).rejects.toThrow(ForbiddenException);
+
+      const normalAsset = getForAsset(
+        AssetFactory.create({
+          id: 'asset-1',
+          ownerId: authStub.admin.user.id,
+          type: AssetType.Image,
+          visibility: AssetVisibility.Timeline,
+        }),
+      );
+      mocks.asset.getById.mockResolvedValue(normalAsset);
+      contentCredentialRepo.getByAssetId.mockResolvedValue(null);
+      await expect(sut.getContentCredentials(authStub.admin, 'asset-1')).rejects.toThrow(NotFoundException);
+    });
+  });
+
+  describe('MetadataService backfill and quiet hours', () => {
+    const setup = () => {
+      const { sut, mocks } = newTestService(MetadataService);
+      const contentCredentialRepo = {
+        getByAssetId: vi.fn<ContentCredentialRepository['getByAssetId']>(),
+        upsert: vi.fn<ContentCredentialRepository['upsert']>(),
+        deleteByAssetId: vi.fn<ContentCredentialRepository['deleteByAssetId']>(),
+        getBackfillSlice: vi.fn<ContentCredentialRepository['getBackfillSlice']>(),
+      };
+      Object.assign(sut, { contentCredentialRepository: contentCredentialRepo });
+      mocks.config.getEnv.mockReturnValue(mockEnvData({ environment: FrameleafEnvironment.Testing }));
+      return { sut, mocks, contentCredentialRepo };
+    };
+
+    it('backfills slices, upserts files with credentials, clears files without, and persists cursor', async () => {
+      const { sut, mocks, contentCredentialRepo } = setup();
+      mocks.systemMetadata.get.mockResolvedValue(null);
+      contentCredentialRepo.getBackfillSlice.mockResolvedValueOnce([
+        {
+          id: '00000000-0000-0000-0000-000000000001',
+          originalPath: fixture('ai-generated.jpg'),
+          originalFileName: 'ai-generated.jpg',
+        },
+        {
+          id: '00000000-0000-0000-0000-000000000002',
+          originalPath: fixture('no-credentials.jpg'),
+          originalFileName: 'no-credentials.jpg',
+        },
+      ]);
+
+      const status = await sut.handleContentCredentialsBackfill();
+
+      expect(status).toBe(JobStatus.Success);
+      expect(contentCredentialRepo.upsert).toHaveBeenCalledTimes(1);
+      expect(contentCredentialRepo.upsert).toHaveBeenCalledWith(
+        '00000000-0000-0000-0000-000000000001',
+        expect.objectContaining({
+          isAiGenerated: true,
+          validationOk: true,
+          readVersion: CONTENT_CREDENTIALS_READ_VERSION,
+        }),
+      );
+      expect(contentCredentialRepo.deleteByAssetId).toHaveBeenCalledWith('00000000-0000-0000-0000-000000000002');
+      expect(mocks.systemMetadata.set).toHaveBeenCalledWith(SystemMetadataKey.ContentCredentialsBackfill, {
+        readVersion: CONTENT_CREDENTIALS_READ_VERSION,
+        afterId: '00000000-0000-0000-0000-000000000002',
+        done: true,
+      });
+    });
+
+    it('skips immediately when backfill already completed for current readVersion', async () => {
+      const { sut, mocks, contentCredentialRepo } = setup();
+      mocks.systemMetadata.get.mockResolvedValue({
+        readVersion: CONTENT_CREDENTIALS_READ_VERSION,
+        afterId: '00000000-0000-0000-0000-000000000099',
+        done: true,
+      });
+
+      const status = await sut.handleContentCredentialsBackfill();
+
+      expect(status).toBe(JobStatus.Skipped);
+      expect(contentCredentialRepo.getBackfillSlice).not.toHaveBeenCalled();
+    });
+
+    it('defers backfill during quiet hours outside the overnight window', async () => {
+      const { sut, mocks, contentCredentialRepo } = setup();
+      mocks.config.getEnv.mockReturnValue(mockEnvData({ environment: FrameleafEnvironment.Production }));
+      mocks.systemMetadata.get.mockImplementation((key) => {
+        if (key === SystemMetadataKey.SystemConfig) {
+          return Promise.resolve({
+            server: { timeZone: 'UTC' },
+            nightlyTasks: {
+              quietHours: true,
+              startTime: '02:00',
+              stopTime: '05:00',
+              days: [0, 1, 2, 3, 4, 5, 6],
+            },
+          } as never);
+        }
+        return Promise.resolve(null);
+      });
+
+      vi.useFakeTimers();
+      try {
+        // 14:00 UTC is outside the 02:00–05:00 overnight window.
+        vi.setSystemTime(new Date('2026-11-10T14:00:00.000Z'));
+
+        const status = await sut.handleContentCredentialsBackfill();
+
+        expect(status).toBe(JobStatus.Skipped);
+        expect(contentCredentialRepo.getBackfillSlice).not.toHaveBeenCalled();
+        expect(mocks.job.queue).toHaveBeenCalledWith({
+          name: JobName.ContentCredentialsBackfill,
+          data: { delay: expect.any(Number) },
+        });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('reads tampered fixture cleanly without failing backfill', async () => {
+      const extracted = await readContentCredentials(fixture('tampered.jpg'));
+      expect(extracted?.validationOk).toBe(false);
+    });
+  });
+});

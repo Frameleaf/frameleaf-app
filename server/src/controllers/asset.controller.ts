@@ -42,6 +42,7 @@ import {
   AssetStatsResponseDto,
   UpdateAssetDto,
 } from 'src/dtos/asset.dto.js';
+import { AssetContentCredentialsDetailDto } from 'src/dtos/content-credentials.dto.js';
 import {
   AssetEditKeyframesResponseDto,
   AssetEditsCreateDto,
@@ -380,6 +381,21 @@ export class AssetController {
   @Endpoint({ summary: 'Get original and sidecar metadata', history: new HistoryBuilder().added('v3') })
   getAssetAllMetadata(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<AssetAllMetadataResponseDto> {
     return this.service.getAllMetadata(auth, id);
+  }
+
+  @Get(':id/content-credentials')
+  @Authenticated({ permission: Permission.AssetRead, sharedLink: true })
+  @Endpoint({
+    summary: 'Get C2PA content credentials',
+    description:
+      'Retrieve the validated C2PA Content Credentials manifest, provenance history, and ingredient tree for a specific asset. Hidden on shared links that withhold metadata.',
+    history: new HistoryBuilder().added('v3'),
+  })
+  getAssetContentCredentials(
+    @Auth() auth: AuthDto,
+    @Param() { id }: UUIDParamDto,
+  ): Promise<AssetContentCredentialsDetailDto> {
+    return this.service.getContentCredentials(auth, id);
   }
 
   @Get(':id/metadata')

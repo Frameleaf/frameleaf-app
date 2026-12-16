@@ -46,6 +46,7 @@
   },
   "dependencies": {
     "@achingbrain/nat-port-mapper": "4.0.5",
+    "@contentauth/c2pa-node": "^0.12.3",
     "@extism/extism": "2.0.0-rc13",
     "@fontsource/anton": "5.3.0",
     "@fontsource/bebas-neue": "5.3.0",

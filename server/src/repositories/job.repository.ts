@@ -180,6 +180,8 @@ const REPEATABLE_JOBS = new Set<JobName>([
   JobName.LandmarkInfer,
   // FL-987: a slice links only items without a row, so a re-run carries on where the last one stopped
   JobName.PlaceNameBackfill,
+  // FL-804: persists cursor per slice and upserts by assetId, so a re-run carries on where the last one stopped
+  JobName.ContentCredentialsBackfill,
   // FL-1094: outfits are upserted per face, and only faces without one are encoded
   JobName.AlbumSuggestionOutfit,
   // FL-413: every batch saves the run's cursor; a retry carries on from it
@@ -1656,6 +1658,13 @@ export class JobRepository {
       case JobName.PlaceNameBackfill: {
         // FL-987: every start and every night asks; one run at a time, and one waiting, is enough
         return { deduplication: { id: JobName.PlaceNameBackfill, keepLastIfActive: true } };
+      }
+      case JobName.ContentCredentialsBackfill: {
+        // FL-804: one backfill run at a time, low priority (deferred behind immediate work via delay when set)
+        return {
+          deduplication: { id: JobName.ContentCredentialsBackfill, keepLastIfActive: true },
+          ...(item.data?.delay ? { delay: item.data.delay } : {}),
+        };
       }
       case JobName.AlbumSuggestionOutfit: {
         // every load of an album's suggestions asks again until the crops exist; one waiting job is enough

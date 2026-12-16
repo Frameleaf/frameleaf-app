@@ -21230,6 +21230,74 @@
         "x-immich-state": "Beta"
       }
     },
+    "/assets/{id}/content-credentials": {
+      "get": {
+        "description": "Retrieve the validated C2PA Content Credentials manifest, provenance history, and ingredient tree for a specific asset. Hidden on shared links that withhold metadata.",
+        "operationId": "getAssetContentCredentials",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "key",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetContentCredentialsDetailDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Get C2PA content credentials",
+        "tags": [
+          "Assets"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "asset.read"
+      }
+    },
     "/assets/{id}/creation/discard": {
       "post": {
         "description": "Moves a result you made with Create to the trash for 30 days, where it can be put back. Nothing is deleted for good, and what was paid stays paid.",
@@ -102451,6 +102519,279 @@
         ],
         "type": "object"
       },
+      "AssetContentCredentialActionDto": {
+        "properties": {
+          "action": {
+            "description": "C2PA action identifier (for example c2pa.created or c2pa.edited)",
+            "type": "string"
+          },
+          "description": {
+            "description": "Human-readable action description, or null",
+            "nullable": true,
+            "type": "string"
+          },
+          "digitalSourceType": {
+            "description": "IPTC or C2PA digital source type URI, or null",
+            "nullable": true,
+            "type": "string"
+          },
+          "softwareAgent": {
+            "description": "App or tool recorded for this action, or null",
+            "nullable": true,
+            "type": "string"
+          },
+          "when": {
+            "description": "Timestamp recorded for this action, or null",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "description",
+          "digitalSourceType",
+          "softwareAgent",
+          "when"
+        ],
+        "type": "object"
+      },
+      "AssetContentCredentialHistoryStepDto": {
+        "properties": {
+          "detail": {
+            "description": "Optional app or device detail for this step",
+            "nullable": true,
+            "type": "string"
+          },
+          "kind": {
+            "description": "Step kind ('capture', 'ai', 'edit', or 'tampered')",
+            "type": "string"
+          },
+          "label": {
+            "description": "Plain-language summary of what happened in this step",
+            "type": "string"
+          },
+          "when": {
+            "description": "When the step occurred (ISO-8601), or null when unknown",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail",
+          "kind",
+          "label",
+          "when"
+        ],
+        "type": "object"
+      },
+      "AssetContentCredentialIngredientDto": {
+        "properties": {
+          "actions": {
+            "description": "Recorded C2PA actions on this ingredient",
+            "items": {
+              "$ref": "#/components/schemas/AssetContentCredentialActionDto"
+            },
+            "type": "array"
+          },
+          "claimGenerator": {
+            "description": "App or device that generated the ingredient manifest, or null",
+            "nullable": true,
+            "type": "string"
+          },
+          "format": {
+            "description": "Ingredient MIME format, or null",
+            "nullable": true,
+            "type": "string"
+          },
+          "ingredients": {
+            "description": "Nested parent or component ingredients",
+            "items": {
+              "$ref": "#/components/schemas/AssetContentCredentialIngredientDto"
+            },
+            "type": "array"
+          },
+          "isAiEdited": {
+            "description": "Whether this ingredient or its ancestors were edited with AI",
+            "type": "boolean"
+          },
+          "isAiGenerated": {
+            "description": "Whether this ingredient or its ancestors were generated by AI",
+            "type": "boolean"
+          },
+          "relationship": {
+            "description": "Ingredient relationship (for example parentOf or componentOf)",
+            "nullable": true,
+            "type": "string"
+          },
+          "signedAt": {
+            "description": "When the ingredient manifest was signed, or null",
+            "nullable": true,
+            "type": "string"
+          },
+          "signer": {
+            "description": "Who signed the ingredient manifest, or null",
+            "nullable": true,
+            "type": "string"
+          },
+          "title": {
+            "description": "Ingredient title or file name, or null",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "actions",
+          "claimGenerator",
+          "format",
+          "ingredients",
+          "isAiEdited",
+          "isAiGenerated",
+          "relationship",
+          "signedAt",
+          "signer",
+          "title"
+        ],
+        "type": "object"
+      },
+      "AssetContentCredentialsDetailDto": {
+        "properties": {
+          "activeManifest": {
+            "additionalProperties": {},
+            "description": "Trimmed active C2PA manifest JSON (capped at 64 KB)",
+            "nullable": true,
+            "type": "object"
+          },
+          "aiDescription": {
+            "description": "Recorded AI action description, or null when absent",
+            "nullable": true,
+            "type": "string"
+          },
+          "claimGenerator": {
+            "description": "App or device recorded as the claim generator, or null when absent",
+            "nullable": true,
+            "type": "string"
+          },
+          "hasIngredients": {
+            "description": "Whether the active manifest lists source ingredients",
+            "type": "boolean"
+          },
+          "history": {
+            "description": "Chronological provenance history steps",
+            "items": {
+              "$ref": "#/components/schemas/AssetContentCredentialHistoryStepDto"
+            },
+            "type": "array"
+          },
+          "ingredients": {
+            "description": "Ingredient provenance tree",
+            "items": {
+              "$ref": "#/components/schemas/AssetContentCredentialIngredientDto"
+            },
+            "type": "array"
+          },
+          "isAiEdited": {
+            "description": "Whether the credentials state AI was used to edit or enhance the item",
+            "type": "boolean"
+          },
+          "isAiGenerated": {
+            "description": "Whether the credentials state the item was generated by AI",
+            "type": "boolean"
+          },
+          "isValid": {
+            "description": "Whether the cryptographic signature and file hash validated without errors",
+            "type": "boolean"
+          },
+          "originalPreservesCredentials": {
+            "description": "True when downloading the original file keeps the embedded Content Credentials",
+            "type": "boolean"
+          },
+          "signedAt": {
+            "description": "When the Content Credentials were signed (ISO-8601), or null when absent",
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "signer": {
+            "description": "Who signed the Content Credentials, or null when absent",
+            "nullable": true,
+            "type": "string"
+          },
+          "validationErrors": {
+            "description": "Validation failure codes reported by C2PA verification",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "validationState": {
+            "description": "Validation summary state: 'valid', 'unknown' (unrecognised signer), or 'tampered'",
+            "type": "string"
+          }
+        },
+        "required": [
+          "activeManifest",
+          "aiDescription",
+          "claimGenerator",
+          "hasIngredients",
+          "history",
+          "ingredients",
+          "isAiEdited",
+          "isAiGenerated",
+          "isValid",
+          "originalPreservesCredentials",
+          "signedAt",
+          "signer",
+          "validationErrors",
+          "validationState"
+        ],
+        "type": "object"
+      },
+      "AssetContentCredentialsSummaryDto": {
+        "properties": {
+          "claimGenerator": {
+            "description": "App or device recorded as the claim generator, or null when absent",
+            "nullable": true,
+            "type": "string"
+          },
+          "hasIngredients": {
+            "description": "Whether the active manifest lists source ingredients",
+            "type": "boolean"
+          },
+          "isAiEdited": {
+            "description": "Whether the credentials state AI was used to edit or enhance the item",
+            "type": "boolean"
+          },
+          "isAiGenerated": {
+            "description": "Whether the credentials state the item was generated by AI",
+            "type": "boolean"
+          },
+          "isValid": {
+            "description": "Whether the cryptographic signature and file hash validated without errors",
+            "type": "boolean"
+          },
+          "signedAt": {
+            "description": "When the Content Credentials were signed (ISO-8601), or null when absent",
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "signer": {
+            "description": "Who signed the Content Credentials, or null when absent",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "claimGenerator",
+          "hasIngredients",
+          "isAiEdited",
+          "isAiGenerated",
+          "isValid",
+          "signedAt",
+          "signer"
+        ],
+        "type": "object"
+      },
       "AssetCopyDto": {
         "properties": {
           "albums": {
@@ -106529,6 +106870,10 @@
             "description": "Base64-encoded file checksum. SHA-256 (44 chars) for assets uploaded after the SHA-256 transition; SHA-1 (28 chars) for legacy assets. Use the asset `checksumAlgorithm` field to disambiguate when length-based detection is insufficient.",
             "type": "string"
           },
+          "contentCredentials": {
+            "$ref": "#/components/schemas/AssetContentCredentialsSummaryDto",
+            "description": "Validated C2PA Content Credentials summary when embedded in the original file. Omitted on shared links that hide metadata."
+          },
           "createdAt": {
             "description": "The UTC timestamp when the asset was originally uploaded to Frameleaf.",
             "format": "date-time",
@@ -110172,6 +110517,10 @@
           "checksum": {
             "description": "Base64-encoded file checksum. SHA-256 (44 chars) for assets uploaded after the SHA-256 transition; SHA-1 (28 chars) for legacy assets. Use the asset `checksumAlgorithm` field to disambiguate when length-based detection is insufficient.",
             "type": "string"
+          },
+          "contentCredentials": {
+            "$ref": "#/components/schemas/AssetContentCredentialsSummaryDto",
+            "description": "Validated C2PA Content Credentials summary when embedded in the original file. Omitted on shared links that hide metadata."
           },
           "createdAt": {
             "description": "The UTC timestamp when the asset was originally uploaded to Frameleaf.",
@@ -207392,6 +207741,15 @@
       },
       "TimeBucketAssetResponseDto": {
         "properties": {
+          "aiContent": {
+            "description": "Array of AI Content Credentials markers ('generated', 'edited', 'generated-unconfirmed', 'edited-unconfirmed', or null). Omitted for shared links that hide EXIF; null when no asset in the page has one",
+            "items": {
+              "nullable": true,
+              "type": "string"
+            },
+            "nullable": true,
+            "type": "array"
+          },
           "city": {
             "description": "Array of city names extracted from EXIF GPS data",
             "items": {
