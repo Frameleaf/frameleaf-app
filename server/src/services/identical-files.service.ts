@@ -21,6 +21,7 @@ import {
 import {
   AlbumUserRole,
   AssetFileType,
+  AssetStatus,
   AssetVisibility,
   ChecksumAlgorithm,
   DatabaseLock,
@@ -54,6 +55,7 @@ import { SystemMetadataRepository } from 'src/repositories/system-metadata.repos
 import { UserRepository } from 'src/repositories/user.repository.js';
 import { MediaIntegrityService } from 'src/services/media-integrity.service.js';
 import { MediaOperationService } from 'src/services/media-operation.service.js';
+import { isSameDirectoryEntry } from 'src/utils/file-identity.js';
 import { fileIdentity, libraryHoldsFile, moveFileWithin, verifyStoredCopy } from 'src/utils/file-trash.js';
 import { isLockedPath } from 'src/utils/locked-read.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
@@ -268,27 +270,44 @@ export class IdenticalFilesService {
     if (await this.storageRepository.checkFileExists(change.ownPath)) {
       throw new ConflictException('Another file now sits where the photo’s own file was');
     }
+    // FL-2160: verify the trashed file BEFORE moving it out or deleting its trash row.
+    const proven = await verifyStoredCopy(this.storageRepository, this.cryptoRepository, entry.path, {
+      checksum: change.checksum,
+      sizeInBytes: change.sizeInBytes,
+    });
+    if (!proven) {
+      throw new ConflictException('The restored file does not hold the photo’s bytes; the photo was left as it is');
+    }
     await this.databaseRepository.withLock(DatabaseLock.StorageTemplateMigration, async () => {
-      const restored = await this.fileTrashRepository.untrash(entry.id, change.ownPath, (from, to) =>
-        moveFileWithin(this.storageRepository, from, to),
+      const restored = await this.fileTrashRepository.untrash(
+        entry.id,
+        change.ownPath,
+        (from, to) => moveFileWithin(this.storageRepository, from, to),
+        async (trx) => {
+          const moved = await verifyStoredCopy(this.storageRepository, this.cryptoRepository, change.ownPath, {
+            checksum: change.checksum,
+            sizeInBytes: change.sizeInBytes,
+          });
+          if (!moved) {
+            throw new ConflictException(
+              'The restored file does not hold the photo’s bytes; the photo was left as it is',
+            );
+          }
+          await this.physicalFileRepository.restoreOriginalPhysicalFile(
+            change.assetId,
+            {
+              path: change.ownPath,
+              checksum: change.checksum,
+              sizeInBytes: change.sizeInBytes,
+            },
+            trx,
+          );
+          await this.repository.markUndone(change.id, trx);
+        },
       );
       if (!restored) {
         throw new ConflictException('The photo’s own file is no longer in Unused files');
       }
-      const proven = await verifyStoredCopy(this.storageRepository, this.cryptoRepository, change.ownPath, {
-        checksum: change.checksum,
-        sizeInBytes: change.sizeInBytes,
-      });
-      if (!proven) {
-        // never point the photo at bytes that are not its own; the file stays where it is, for review
-        throw new ConflictException('The restored file does not hold the photo’s bytes; the photo was left as it is');
-      }
-      await this.physicalFileRepository.restoreOriginalPhysicalFile(change.assetId, {
-        path: change.ownPath,
-        checksum: change.checksum,
-        sizeInBytes: change.sizeInBytes,
-      });
-      await this.repository.markUndone(change.id);
     });
     return (await this.getChanges(change.assetId)).find((item) => item.id === change.id)!;
   }
@@ -589,7 +608,10 @@ export class IdenticalFilesService {
       this.addProblem(state, 'changed', { assetId: member.id });
       return;
     }
-    if (ownExists) {
+    // FL-2160: two spellings of the exact same directory entry (e.g., case-insensitive FS or symlink alias)
+    // must never have `ownPath` moved/unlinked, because doing so would remove `kept.file.path` too.
+    const aliased = ownExists && (await isSameDirectoryEntry(ownPath, kept.file.path));
+    if (ownExists && !aliased) {
       // its own file is registered first, so it can move to Unused files once nothing uses it
       await this.physicalFileRepository.ensureOriginalPhysicalFile(member.id);
       // FL-412: a sidecar beside its own file is its own and never ends up beside another person's file
@@ -611,7 +633,7 @@ export class IdenticalFilesService {
       return;
     }
     state.counts.linked++;
-    if (ownExists) {
+    if (ownExists && !aliased) {
       await this.moveToUnused(state, { changeId, assetId: member.id, ownerId: member.ownerId, path: ownPath, content });
     }
   }
@@ -696,6 +718,10 @@ export class IdenticalFilesService {
 
   private async mergeBatch(state: IdenticalFilesState): Promise<boolean> {
     const contents = await this.repository.getLibraryContents(state.cursor, IDENTICAL_FILES_BATCH);
+    const systemConfig = await this.systemMetadataRepository.get(SystemMetadataKey.SystemConfig);
+    // FL-2160: with server Trash disabled, ResolveDuplicates deletes duplicate rows permanently with no Undo;
+    // list identical pairs for manual review instead of auto-deleting permanently.
+    const trashEnabled = systemConfig?.trash?.enabled !== false;
     const decisions = new Map<string, Array<{ duplicateId: string; memberIds: string[]; keepAssetIds: string[] }>>();
     for (const content of contents) {
       const members = await this.repository.getMembers(content, content.ownerId);
@@ -720,6 +746,27 @@ export class IdenticalFilesService {
           // Duplicate review lists them, as identical files to check before merging
           await this.repository.groupPhotos(content.ownerId, [kept.id, ...guards.keys()], this.groupId(state, kept.id));
         }
+        continue;
+      }
+      // FL-2160: prove the keeper's file still holds the expected bytes on disk right before auto-merging.
+      const keptVerified = await verifyStoredCopy(this.storageRepository, this.cryptoRepository, kept.originalPath, {
+        checksum: content.sha256,
+        sizeInBytes: content.sizeInBytes,
+      });
+      if (!keptVerified) {
+        this.addProblem(state, 'changed', { assetId: kept.id });
+        continue;
+      }
+      if (!trashEnabled) {
+        for (const asset of mergeable) {
+          this.addProblem(state, 'check-before-merging', { assetId: asset.id, detail: 'trash-disabled' });
+        }
+        await this.repository.swapChecksums(content.ownerId, kept.id, newer, content.sha256);
+        await this.repository.groupPhotos(
+          content.ownerId,
+          [kept.id, ...newer.map(({ id }) => id)],
+          this.groupId(state, kept.id),
+        );
         continue;
       }
       await this.repository.swapChecksums(content.ownerId, kept.id, newer, content.sha256);
@@ -890,10 +937,54 @@ export class IdenticalFilesService {
     }
     const content = { sha256: checked.sha256, sizeInBytes: checked.sizeInBytes };
 
-    if (await this.repository.ownerHolds(owner.id, { ...content, sha1: checked.sha1 })) {
-      // already in the owner's library: a duplicate
-      state.counts.orphanDuplicates++;
-      await this.moveToUnused(state, { assetId: null, ownerId: owner.id, path, content });
+    // FL-2160: only classify as a duplicate when the owner holds a healthy copy on disk; if the owner's
+    // matching active managed photo is missing on disk, restore it from this verified copy instead of
+    // moving the healthy file to Unused files.
+    const ownerMatches = await this.repository.findOwnerMatches(owner.id, { ...content, sha1: checked.sha1 });
+    if (ownerMatches.length > 0) {
+      let hasHealthyCopy = false;
+      let missingManaged: (typeof ownerMatches)[number] | undefined;
+      for (const match of ownerMatches) {
+        const present = !!(await fileIdentity(this.storageRepository, match.originalPath));
+        if (present && !match.isOffline && !match.hasOpenHealth) {
+          hasHealthyCopy = true;
+          break;
+        }
+        if (
+          !present &&
+          !match.deletedAt &&
+          match.status === AssetStatus.Active &&
+          !match.libraryId &&
+          !match.isExternal
+        ) {
+          missingManaged ??= match;
+        }
+      }
+      if (hasHealthyCopy) {
+        state.counts.orphanDuplicates++;
+        await this.moveToUnused(state, { assetId: null, ownerId: owner.id, path, content });
+        return;
+      }
+      if (missingManaged) {
+        const restored = await this.physicalFileRepository.restoreLostOriginal({
+          assetId: missingManaged.id,
+          expectedOriginalPath: missingManaged.originalPath,
+          originalPath: path,
+          sha1: checked.sha1,
+          sha256: checked.sha256,
+          sizeInBytes: checked.sizeInBytes,
+          reason: 'restored_from_untracked_file',
+        });
+        if (restored) {
+          await this.jobRepository.queue({
+            name: JobName.AssetExtractMetadata,
+            data: { id: missingManaged.id, source: 'upload' },
+          });
+          return;
+        }
+      }
+      // Owner's only matching copy is damaged/offline or could not be restored automatically: keep the healthy file in place.
+      this.addProblem(state, 'needs-a-look', { path: this.shown(path), detail: 'owner copy damaged or offline' });
       return;
     }
 
@@ -902,6 +993,11 @@ export class IdenticalFilesService {
       Number(owner.quotaUsageInBytes) + content.sizeInBytes > Number(owner.quotaSizeInBytes)
     ) {
       this.addProblem(state, 'over-quota', { path: this.shown(path) });
+      return;
+    }
+
+    // Re-check under the path lock after validation in case another operation adopted this file meanwhile.
+    if (!(await this.repository.isUnreferenced(path))) {
       return;
     }
 
@@ -953,6 +1049,7 @@ export class IdenticalFilesService {
           sizeInBytes: content.sizeInBytes,
         }));
       if (file && identity) {
+        const aliased = await isSameDirectoryEntry(path, file.path);
         const changeId = await this.repository.linkToKept({
           runId: state.runId,
           assetId: asset.id,
@@ -965,8 +1062,12 @@ export class IdenticalFilesService {
         });
         if (changeId) {
           shared = true;
+          asset.originalPath = file.path;
+          asset.physicalOriginalFileId = file.id;
           state.counts.linked++;
-          await this.moveToUnused(state, { changeId, assetId: asset.id, ownerId: owner.id, path, content });
+          if (!aliased) {
+            await this.moveToUnused(state, { changeId, assetId: asset.id, ownerId: owner.id, path, content });
+          }
         }
       }
     }
@@ -984,7 +1085,7 @@ export class IdenticalFilesService {
         uuid: asset.id,
         checksum: checked.sha256,
         legacyChecksum: checked.sha1,
-        originalPath: path,
+        originalPath: asset.originalPath,
         originalName: originalFileName,
         size: content.sizeInBytes,
       },

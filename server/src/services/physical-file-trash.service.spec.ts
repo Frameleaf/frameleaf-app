@@ -500,5 +500,34 @@ describe(PhysicalFileTrashService.name, () => {
 
       await expect(sut.purge(authStub.admin, 'trash-id')).rejects.toBeInstanceOf(NotFoundException);
     });
+
+    it('passes a live disk verifier to purge that rejects missing or corrupted kept copies (FL-2160)', async () => {
+      mocks.physicalFileTrash.getById.mockResolvedValue(entry);
+      mocks.physicalFileTrash.purge.mockImplementation(async (_id, unlink, options) => {
+        const healthy = await options?.verifyKept?.(['/data/library/other/IMG_0001.jpg'], entry);
+        if (!healthy) {
+          throw new Error('kept copy missing');
+        }
+        await unlink(entry.path, entry);
+        return entry;
+      });
+      mocks.storage.stat.mockRejectedValue(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }));
+
+      await expect(sut.purge(authStub.admin, 'trash-id')).rejects.toThrow('kept copy missing');
+      expect(mocks.storage.unlink).not.toHaveBeenCalled();
+
+      mocks.storage.stat.mockResolvedValue({
+        isFile: () => true,
+        dev: 1,
+        ino: 2,
+        size: entry.sizeInBytes,
+        mtimeMs: 3,
+        ctimeMs: 4,
+      } as never);
+      mocks.crypto.hashFileMatching.mockResolvedValue(entry.checksum);
+
+      await sut.purge(authStub.admin, 'trash-id');
+      expect(mocks.storage.unlink).toHaveBeenCalledWith(entry.path);
+    });
   });
 });

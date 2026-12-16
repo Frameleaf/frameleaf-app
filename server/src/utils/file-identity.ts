@@ -29,3 +29,23 @@ export const isOtherLinkOf = async (first: string, second: string): Promise<bool
   const names = await readdir(path.dirname(first));
   return names.includes(nameA) && names.includes(nameB);
 };
+
+/**
+ * Whether `first` and `second` name the exact same directory entry under two spellings (same resolved path,
+ * or same device and inode without being distinct hard links: different letter case on a case-insensitive
+ * drive, a symlinked parent folder, or a bind mount). Removing either spelling would delete the file for both.
+ */
+export const isSameDirectoryEntry = async (first: string, second: string): Promise<boolean> => {
+  if (path.resolve(first) === path.resolve(second)) {
+    return true;
+  }
+  try {
+    const [a, b] = await Promise.all([lstat(first, { bigint: true }), lstat(second, { bigint: true })]);
+    if (a.dev !== b.dev || a.ino !== b.ino) {
+      return false;
+    }
+    return !(await isOtherLinkOf(first, second));
+  } catch {
+    return false;
+  }
+};

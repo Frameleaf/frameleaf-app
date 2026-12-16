@@ -1,11 +1,21 @@
+import { createHash } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { StorageCore } from 'src/cores/storage.core.js';
-import { AssetFileType, JobName, JobStatus, QueueName, StorageFolder, SystemMetadataKey } from 'src/enum.js';
+import {
+  AssetFileType,
+  AssetStatus,
+  JobName,
+  JobStatus,
+  QueueName,
+  StorageFolder,
+  SystemMetadataKey,
+} from 'src/enum.js';
+import { CryptoRepository } from 'src/repositories/crypto.repository.js';
 import { StorageRepository } from 'src/repositories/storage.repository.js';
-import { IdenticalFilesService } from 'src/services/identical-files.service.js';
+import { IdenticalFilesService, ORPHAN_SETTLE_MS } from 'src/services/identical-files.service.js';
 
 /** FL-413 run control; the stages themselves are proved with real files in the medium spec. */
 const setup = (state: Record<string, unknown> | null) => {
@@ -242,6 +252,192 @@ describe(IdenticalFilesService.name, () => {
       expect(upsertFile).toHaveBeenCalledWith({ assetId: 'asset', type: AssetFileType.Sidecar, path: target });
       // its edits are imported, though metadata extraction ran before the sidecar was its own
       expect(jobs.queue).toHaveBeenCalledWith({ name: JobName.DevelopImport, data: { id: 'asset' } });
+    } finally {
+      StorageCore.setMediaLocation('/data');
+      await rm(folder, { recursive: true, force: true });
+    }
+  });
+
+  it('never moves an aliased directory entry to Unused files in linkMember (FL-2160)', async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'identical-alias-'));
+    try {
+      StorageCore.setMediaLocation(folder);
+      const realDir = join(folder, 'library', 'alice');
+      const aliasDir = join(folder, 'library', 'bob');
+      await mkdir(realDir, { recursive: true });
+      const bytes = Buffer.from('shared bytes');
+      const keptPath = join(realDir, 'photo.jpg');
+      await writeFile(keptPath, bytes);
+      await symlink(realDir, aliasDir);
+      const ownPath = join(aliasDir, 'photo.jpg');
+      const sha256 = createHash('sha256').update(bytes).digest();
+      const storage = new StorageRepository({ setContext: vi.fn(), log: vi.fn(), warn: vi.fn() } as never);
+      const crypto = new CryptoRepository();
+      const deleteUnreferencedPath = vi.fn();
+      const ensureOriginalPhysicalFile = vi.fn();
+      const linkToKept = vi.fn().mockResolvedValue('change-id');
+      const { sut, repository } = setup(null);
+      Object.assign(repository, { linkToKept });
+      Object.assign(sut as object, {
+        storageRepository: storage,
+        cryptoRepository: crypto,
+        physicalFileRepository: { deleteUnreferencedPath, ensureOriginalPhysicalFile },
+      });
+      const state = { runId: 'run-id', requestedBy: 'admin', counts: { linked: 0, problems: 0 }, problems: [] };
+      const keptIdentity = await storage
+        .stat(keptPath)
+        .then((s) => [s.dev, s.ino, s.size, s.mtimeMs, s.ctimeMs].join(':'));
+
+      await (sut as any).linkMember(
+        state,
+        { sha256, sizeInBytes: bytes.length },
+        { member: { id: 'kept-id', ownerId: 'alice' }, file: { id: 'pf-1', path: keptPath }, identity: keptIdentity },
+        { id: 'member-id', ownerId: 'bob', originalPath: ownPath },
+      );
+
+      expect(linkToKept).toHaveBeenCalledTimes(1);
+      expect(ensureOriginalPhysicalFile).not.toHaveBeenCalled();
+      expect(deleteUnreferencedPath).not.toHaveBeenCalled();
+      await expect(readFile(keptPath)).resolves.toEqual(bytes);
+    } finally {
+      StorageCore.setMediaLocation('/data');
+      await rm(folder, { recursive: true, force: true });
+    }
+  });
+
+  it('lists identical pairs for review instead of auto-merging permanently when Trash is disabled (FL-2160)', async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'identical-trash-off-'));
+    try {
+      StorageCore.setMediaLocation(folder);
+      const bytes = Buffer.from('same photo');
+      const keptPath = join(folder, 'kept.jpg');
+      await writeFile(keptPath, bytes);
+      const sha256 = createHash('sha256').update(bytes).digest();
+      const sha1 = createHash('sha1').update(bytes).digest();
+      const { sut, repository, metadata } = setup(null);
+      metadata.get.mockImplementation((key: SystemMetadataKey) =>
+        Promise.resolve(key === SystemMetadataKey.SystemConfig ? { trash: { enabled: false } } : null),
+      );
+      const groupPhotos = vi.fn().mockResolvedValue(undefined);
+      const swapChecksums = vi.fn().mockResolvedValue(true);
+      const createBulk = vi.fn();
+      Object.assign(repository, {
+        getLibraryContents: vi.fn().mockResolvedValue([{ ownerId: 'owner-1', sha256, sizeInBytes: bytes.length }]),
+        getMembers: vi.fn().mockResolvedValue([
+          { id: 'kept-id', ownerId: 'owner-1', originalPath: keptPath, checksum: sha256, sha1 },
+          { id: 'dup-id', ownerId: 'owner-1', originalPath: join(folder, 'dup.jpg'), checksum: sha1, sha1 },
+        ]),
+        getMergeGuards: vi.fn().mockResolvedValue(new Map()),
+        groupPhotos,
+        swapChecksums,
+      });
+      Object.assign(sut as object, {
+        storageRepository: new StorageRepository({ setContext: vi.fn(), log: vi.fn(), warn: vi.fn() } as never),
+        cryptoRepository: new CryptoRepository(),
+        mediaOperations: { createBulk },
+      });
+      const state = { runId: 'run-id', cursor: null, counts: { photosMerged: 0, problems: 0 }, problems: [] };
+
+      await (sut as any).mergeBatch(state);
+
+      expect(createBulk).not.toHaveBeenCalled();
+      expect(groupPhotos).toHaveBeenCalledWith('owner-1', ['kept-id', 'dup-id'], expect.any(String));
+      expect(state.counts.photosMerged).toBe(0);
+      expect(state.problems).toContainEqual(
+        expect.objectContaining({ kind: 'check-before-merging', assetId: 'dup-id', detail: 'trash-disabled' }),
+      );
+    } finally {
+      StorageCore.setMediaLocation('/data');
+      await rm(folder, { recursive: true, force: true });
+    }
+  });
+
+  it('restores a missing managed original from a healthy orphan instead of moving it to Unused files (FL-2160)', async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'identical-orphan-restore-'));
+    try {
+      StorageCore.setMediaLocation(folder);
+      const orphanPath = join(folder, 'library', 'owner-1', 'orphan.jpg');
+      await mkdir(join(folder, 'library', 'owner-1'), { recursive: true });
+      const bytes = Buffer.from('healthy orphan bytes');
+      await writeFile(orphanPath, bytes);
+      const oldTime = new Date(Date.now() - 2 * ORPHAN_SETTLE_MS);
+      await utimes(orphanPath, oldTime, oldTime);
+      const sha256 = createHash('sha256').update(bytes).digest();
+      const sha1 = createHash('sha1').update(bytes).digest();
+      const restoreLostOriginal = vi.fn().mockResolvedValue(true);
+      const deleteUnreferencedPath = vi.fn();
+      const { sut, repository, jobs } = setup(null);
+      Object.assign(repository, {
+        isUnreferenced: vi.fn().mockResolvedValue(true),
+        findOwnerMatches: vi.fn().mockResolvedValue([
+          {
+            id: 'missing-asset',
+            originalPath: join(folder, 'library', 'owner-1', 'gone.jpg'),
+            deletedAt: null,
+            status: AssetStatus.Active,
+            libraryId: null,
+            isExternal: false,
+            isOffline: false,
+            hasOpenHealth: true,
+          },
+        ]),
+      });
+      Object.assign(sut as object, {
+        storageRepository: new StorageRepository({ setContext: vi.fn(), log: vi.fn(), warn: vi.fn() } as never),
+        physicalFileRepository: { restoreLostOriginal, deleteUnreferencedPath },
+        integrityService: {
+          validate: vi.fn().mockResolvedValue({ status: 'healthy', sha1, sha256, sizeInBytes: bytes.length }),
+        },
+      });
+      const state = { runId: 'run-id', counts: { orphansFound: 0, orphanDuplicates: 0, problems: 0 }, problems: [] };
+
+      await (sut as any).recoverOrphan(state, orphanPath, [
+        { id: 'owner-1', storageLabel: 'owner-1', deletedAt: null },
+      ]);
+
+      expect(restoreLostOriginal).toHaveBeenCalledWith(
+        expect.objectContaining({ assetId: 'missing-asset', originalPath: orphanPath }),
+      );
+      expect(deleteUnreferencedPath).not.toHaveBeenCalled();
+      expect(state.counts.orphanDuplicates).toBe(0);
+      expect(jobs.queue).toHaveBeenCalledWith({
+        name: JobName.AssetExtractMetadata,
+        data: { id: 'missing-asset', source: 'upload' },
+      });
+    } finally {
+      StorageCore.setMediaLocation('/data');
+      await rm(folder, { recursive: true, force: true });
+    }
+  });
+
+  it('verifies the trashed copy BEFORE calling untrash in undoChange (FL-2160)', async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'identical-undo-'));
+    try {
+      StorageCore.setMediaLocation(folder);
+      const trashPath = join(folder, 'file-trash', 'entry-1', 'photo.jpg');
+      await mkdir(join(folder, 'file-trash', 'entry-1'), { recursive: true });
+      await writeFile(trashPath, Buffer.from('corrupted bytes'));
+      const untrash = vi.fn();
+      const { sut, repository } = setup(null);
+      Object.assign(repository, {
+        getChange: vi.fn().mockResolvedValue({
+          id: 'change-1',
+          assetId: 'asset-1',
+          ownPath: join(folder, 'library', 'bob', 'photo.jpg'),
+          checksum: createHash('sha256').update(Buffer.from('expected bytes')).digest(),
+          sizeInBytes: 'expected bytes'.length,
+          trashEntryId: 'entry-1',
+          undoneAt: null,
+        }),
+      });
+      Object.assign(sut as object, {
+        storageRepository: new StorageRepository({ setContext: vi.fn(), log: vi.fn(), warn: vi.fn() } as never),
+        cryptoRepository: new CryptoRepository(),
+        fileTrashRepository: { getById: vi.fn().mockResolvedValue({ id: 'entry-1', path: trashPath }), untrash },
+      });
+
+      await expect(sut.undoChange('change-1')).rejects.toThrow('does not hold the photo’s bytes');
+      expect(untrash).not.toHaveBeenCalled();
     } finally {
       StorageCore.setMediaLocation('/data');
       await rm(folder, { recursive: true, force: true });

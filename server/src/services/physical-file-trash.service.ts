@@ -27,7 +27,8 @@ import {
 import { BaseService } from 'src/services/base.service.js';
 import { IdenticalFilesService } from 'src/services/identical-files.service.js';
 import { isAssetChecksumConstraint } from 'src/utils/database.js';
-import { libraryHoldsFile, moveFileWithin, storedCopyChecks } from 'src/utils/file-trash.js';
+import { libraryHoldsFile, moveFileWithin, storedCopyChecks, verifyStoredCopy } from 'src/utils/file-trash.js';
+import { isLockedPath } from 'src/utils/locked-read.js';
 import { getLockedOwnerId } from 'src/utils/locked.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 
@@ -223,10 +224,14 @@ export class PhysicalFileTrashService extends BaseService {
   async purge(auth: AuthDto, id: string): Promise<void> {
     await this.requireServerOwner(auth);
     this.requireVisible(auth, await this.physicalFileTrashRepository.getById(id));
-    const entry = await this.physicalFileTrashRepository.purge(id, (path, current) => {
-      this.requireVisible(auth, current);
-      return this.storageRepository.unlink(path);
-    });
+    const entry = await this.physicalFileTrashRepository.purge(
+      id,
+      (path, current) => {
+        this.requireVisible(auth, current);
+        return this.storageRepository.unlink(path);
+      },
+      { verifyKept: (paths, current) => this.hasHealthyKeptCopy(paths, current) },
+    );
     if (!entry) {
       throw new NotFoundException('File not found in Unused files');
     }
@@ -251,10 +256,14 @@ export class PhysicalFileTrashService extends BaseService {
       }
       for (const item of items) {
         try {
-          const entry = await this.physicalFileTrashRepository.purge(item.id, (path, current) => {
-            this.requireVisible(auth, current);
-            return this.storageRepository.unlink(path);
-          });
+          const entry = await this.physicalFileTrashRepository.purge(
+            item.id,
+            (path, current) => {
+              this.requireVisible(auth, current);
+              return this.storageRepository.unlink(path);
+            },
+            { verifyKept: (paths, current) => this.hasHealthyKeptCopy(paths, current) },
+          );
           if (entry) {
             files++;
             bytes += Number(entry.sizeInBytes);
@@ -267,6 +276,23 @@ export class PhysicalFileTrashService extends BaseService {
     }
     this.logger.log(`Emptied Unused files: ${files} files, ${bytes} bytes deleted permanently`);
     return { files, bytes, kept };
+  }
+
+  /**
+   * FL-2160: proves at least one surviving kept file on disk still holds `entry`'s bytes (or is an existing
+   * sealed Locked file) before permanently deleting a backup copy from Unused files.
+   */
+  private async hasHealthyKeptCopy(paths: string[], entry: PhysicalFileTrashEntry): Promise<boolean> {
+    const expected = { checksum: entry.checksum, sizeInBytes: Number(entry.sizeInBytes) };
+    for (const path of paths) {
+      if (await isLockedPath(path)) {
+        return true;
+      }
+      if (await verifyStoredCopy(this.storageRepository, this.cryptoRepository, path, expected)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private move(from: string, to: string) {

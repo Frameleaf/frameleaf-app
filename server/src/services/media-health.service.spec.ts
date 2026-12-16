@@ -7113,6 +7113,32 @@ describe(MediaHealthService.name, () => {
         await expect(sut.undoFileProblemFix(admin, 'health-1')).rejects.toThrow("Only the photo's owner can do that");
         expect(mediaHealthRepository.undoFix).not.toHaveBeenCalled();
       });
+
+      it('refuses to undo a restore when another photo shares the restored file (FL-2160)', async () => {
+        const original = join(root, 'library', 'photo.jpg');
+        await mkdir(join(root, 'library'), { recursive: true });
+        await writeFile(original, 'the restored original');
+        const digest = sha256('the restored original');
+        photo({ originalPath: original, checksum: digest });
+        shows(problem({ originalPath: original, evidence: { fixState: 'restored' } }));
+        history(
+          step('step-1', 'restored', 'ok', {
+            undo: {
+              kind: 'restore',
+              previousPath: original,
+              originalPath: original,
+              checksum: digest.toString('hex'),
+            },
+          }),
+        );
+        vi.mocked(mediaHealthRepository.undoFix).mockResolvedValue('shared');
+
+        await expect(sut.undoFileProblemFix(owner, 'health-1')).rejects.toMatchObject({
+          message: "Another photo shares this file now, so this restore can't be undone.",
+          status: 409,
+        });
+        expect(mocks.job.queueOutsideRun).not.toHaveBeenCalled();
+      });
     });
 
     describe('the damaged file a repair kept (Task 11b)', () => {

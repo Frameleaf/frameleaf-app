@@ -532,7 +532,7 @@ export class LockedFileRepository {
    * is turning encryption off, when every item is decrypted.
    */
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.STRING] })
-  async sealedReaders(assetId: string, path: string): Promise<string[]> {
+  async sealedReaders(assetId: string, path: string, kysely: Kysely<DB> = this.db): Promise<string[]> {
     const { rows } = await sql<{ id: string }>`
       with self as (select id, "ownerId" from public.asset where id = ${asUuid(assetId)}),
       readers as (
@@ -551,7 +551,7 @@ export class LockedFileRepository {
           select 1 from public.asset_lock l where l."assetId" = reader.id and l."pendingUnlockAt" is null
         )
       order by reader.id
-    `.execute(this.db);
+    `.execute(kysely);
     return rows.map(({ id }) => id);
   }
 

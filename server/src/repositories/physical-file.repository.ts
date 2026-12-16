@@ -22,9 +22,11 @@ import { DB } from 'src/schema/index.js';
 import { PhysicalFileTable } from 'src/schema/tables/physical-file.table.js';
 import { sweepAttemptOutputs } from 'src/utils/attempt-sweep.js';
 import { asUuid } from 'src/utils/database.js';
+import { isSameDirectoryEntry } from 'src/utils/file-identity.js';
 import { libraryPathOnRelink } from 'src/utils/library-path.js';
 import { encryptsFilesOf, holdsEncryptedOriginal } from 'src/utils/locked-encryption-set.js';
 import { isLockedPath } from 'src/utils/locked-read.js';
+import { LIBRARY_CARE_FOLDER } from 'src/utils/media-health-roots.js';
 
 type PhysicalFile = Selectable<PhysicalFileTable>;
 /** `linkUploadedOriginal`: the candidate is not the file that was proven; prove it and try again. */
@@ -44,7 +46,7 @@ export const lockFilePath = async (db: Kysely<DB>, path: string): Promise<void> 
 };
 /** The advisory-lock key of one file path, shared by `lockFilePath` and the Locked file jobs (FL-721). */
 export const filePathLockKey = (path: string): string =>
-  createHash('sha1').update(path).digest().readBigInt64BE(0).toString();
+  createHash('sha1').update(normalize(path)).digest().readBigInt64BE(0).toString();
 /**
  * Serializes universal-storage linking per content hash (see `linkUploadedOriginal`). Taken before any
  * path lock, never after one.
@@ -164,6 +166,25 @@ export const countPathReferences = async (
       restoration."resultPath", restoration."resultPreviewPath"
     )
     UNION ALL SELECT 1 FROM public.asset_companion_file companion WHERE companion.path = ${path}
+    UNION ALL SELECT 1 FROM public.asset_upload_resource upload
+    WHERE upload."finalPath" = ${path} AND upload."ownerId" IS NOT NULL
+      AND ((upload.state IN ('receiving', 'pair-receiving', 'finalizing', 'pair-finalizing', 'verified', 'pair-verified')
+            AND upload."expiresAt" > clock_timestamp())
+        OR (upload.state = 'published' AND NOT upload.ingested))
+    UNION ALL SELECT 1 FROM public.asset_upload_part part
+    JOIN public.asset_upload_resource upload ON upload.id = part."resourceId"
+    WHERE part.path = ${path} AND upload."ownerId" IS NOT NULL
+      AND ((upload.state IN ('receiving', 'pair-receiving', 'finalizing', 'pair-finalizing', 'verified', 'pair-verified')
+            AND upload."expiresAt" > clock_timestamp())
+        OR (upload.state = 'published' AND NOT upload.ingested))
+    UNION ALL SELECT 1 FROM public.asset_health health
+    WHERE health.evidence->>'retainedPath' = ${path}
+    UNION ALL SELECT 1 FROM public.asset_health_step step
+    WHERE jsonb_typeof(step.undo) = 'object'
+      AND (step.undo->>'previousPath' = ${path}
+        OR step.undo->>'retainedPath' = ${path}
+        OR (step.undo->>'originalPath' = ${path}
+          AND strpos(step.undo->>'originalPath', ${`/${LIBRARY_CARE_FOLDER}/`}) > 0))
   ) retained`.execute(trx);
   return (
     Number(assetRefs.count) +
@@ -459,13 +480,20 @@ export class PhysicalFileRepository {
     // A candidate can appear, or change, between the proof and the transaction (a concurrent upload of the
     // same content): the proof is made once more for it, then the upload keeps its own file.
     for (let attempt = 0; ; attempt++) {
+      const lastAttempt = !!adoption || attempt > 0;
       const proof = adoption ? adoption.proof : await this.proveStoredCopy(assetId, file, options.verify);
+      if (!adoption && options.untrash && !proof?.identity && !lastAttempt) {
+        const trashed = await this.tryLinkUploadedOriginalFromTrash(assetId, file, options, proof?.path);
+        if (trashed !== RETRY_LINK) {
+          return trashed;
+        }
+      }
       const result = await this.linkUploadedOriginalOnce(
         assetId,
         file,
         options,
         proof,
-        !!adoption || attempt > 0,
+        lastAttempt,
         adoption?.transaction,
       );
       if (result !== RETRY_LINK) {
@@ -493,6 +521,162 @@ export class PhysicalFileRepository {
       : undefined;
     const path = target?.path ?? candidate.originalPath;
     return { path, identity: await verify(path) };
+  }
+  /**
+   * FL-2160: proves a matching non-locked entry in `physical_file_trash` actually holds the expected
+   * bytes on disk before it can take the place of a fresh upload. Damaged, missing or sealed entries
+   * are passed over so the fresh healthy upload is never replaced by bad bytes.
+   */
+  private async proveTrashedCopy(
+    file: { checksum: Buffer; sizeInBytes: number },
+    verify: (path: string) => Promise<string | null>,
+  ): Promise<{ id: string; path: string; originalFileName: string; identity: string } | undefined> {
+    const { rows } = await sql<{ id: string; path: string; originalFileName: string }>`
+      SELECT id, path, "originalFileName" FROM public.physical_file_trash
+      WHERE checksum = ${file.checksum} AND "sizeInBytes" = ${file.sizeInBytes}::bigint
+      ORDER BY "trashedAt" DESC, id
+      LIMIT ${UNTRASH_CANDIDATES}`.execute(this.db);
+    for (const row of rows) {
+      if (await isLockedPath(row.path)) {
+        continue;
+      }
+      const identity = await verify(row.path);
+      if (identity) {
+        return { ...row, identity };
+      }
+    }
+    return undefined;
+  }
+  /**
+   * Takes a proven file-trash copy back out under a durable `withFileTrashMove` journal, re-checking
+   * identity under the path locks. Returns `RETRY_LINK` when no proven trash copy can be adopted so
+   * the caller falls through to active-candidate linking or registering the upload's own healthy file.
+   */
+  private async tryLinkUploadedOriginalFromTrash(
+    assetId: string,
+    file: { checksum: Buffer; sizeInBytes: number },
+    options: Parameters<PhysicalFileRepository['linkUploadedOriginal']>[2],
+    failedCandidatePath?: string,
+  ): Promise<undefined | typeof RETRY_LINK | { physicalFile: PhysicalFile; linked: boolean }> {
+    const untrash = options.untrash;
+    if (!untrash) {
+      return RETRY_LINK;
+    }
+    const assetRow = await this.db
+      .selectFrom('asset')
+      .select(['asset.id', 'asset.originalPath', 'asset.physicalOriginalFileId'])
+      .select(
+        sql<boolean>`exists (select 1 from public.asset_lock l where l."assetId" = asset.id) and ${encryptsFilesOf('asset')}`.as(
+          'encrypted',
+        ),
+      )
+      .where('asset.id', '=', asUuid(assetId))
+      .where('asset.checksum', '=', file.checksum)
+      .where('asset.libraryId', 'is', null)
+      .where('asset.isExternal', '=', false)
+      .where('asset.isOffline', '=', false)
+      .where('asset.deletedAt', 'is', null)
+      .executeTakeFirst();
+    if (!assetRow || assetRow.physicalOriginalFileId || assetRow.encrypted) {
+      return RETRY_LINK;
+    }
+    const proven = await this.proveTrashedCopy(file, options.verify);
+    if (!proven || (await isSameDirectoryEntry(proven.path, assetRow.originalPath))) {
+      return RETRY_LINK;
+    }
+    const upload = parse(assetRow.originalPath);
+    const target = join(upload.dir, `${upload.name}-restored${upload.ext}`);
+    return withFileTrashMove(
+      this.db,
+      proven.path,
+      proven.originalFileName || parse(proven.path).base,
+      untrash,
+      async (trx) => {
+        const asset = await trx
+          .selectFrom('asset')
+          .select(['asset.id', 'asset.originalPath', 'asset.physicalOriginalFileId'])
+          .select(
+            sql<boolean>`exists (select 1 from public.asset_lock l where l."assetId" = asset.id) and ${encryptsFilesOf('asset')}`.as(
+              'encrypted',
+            ),
+          )
+          .where('asset.id', '=', asUuid(assetId))
+          .where('asset.checksum', '=', file.checksum)
+          .where('asset.libraryId', 'is', null)
+          .where('asset.isExternal', '=', false)
+          .where('asset.isOffline', '=', false)
+          .where('asset.deletedAt', 'is', null)
+          .forUpdate()
+          .executeTakeFirst();
+        if (!asset) {
+          return;
+        }
+        if (asset.physicalOriginalFileId) {
+          const physicalFile = await this.getPhysicalFile(asset.physicalOriginalFileId, trx);
+          if (physicalFile && options.ingestion) {
+            await this.requireIngestionClaim(trx, asset.id, file.checksum, options.ingestion);
+          }
+          return physicalFile ? { physicalFile, linked: physicalFile.canonicalAssetId !== asset.id } : undefined;
+        }
+        if (asset.encrypted || asset.originalPath !== assetRow.originalPath) {
+          return RETRY_LINK;
+        }
+        const candidate = await this.getServerOriginalCandidate(file.checksum, file.sizeInBytes, {
+          excludeAssetId: asset.id,
+          kysely: trx,
+        });
+        if (candidate) {
+          const candidateTarget = candidate.physicalOriginalFileId
+            ? await this.getPhysicalFile(candidate.physicalOriginalFileId, trx)
+            : undefined;
+          const candidatePath = candidateTarget?.path ?? candidate.originalPath;
+          if (candidatePath !== failedCandidatePath) {
+            return RETRY_LINK;
+          }
+        }
+        const { rows } = await sql<{ id: string; path: string }>`
+          SELECT id, path FROM public.physical_file_trash
+          WHERE id = ${proven.id}::uuid AND path = ${proven.path}
+          FOR UPDATE`.execute(trx);
+        const entry = rows[0];
+        if (!entry || (await isLockedPath(entry.path)) || (await options.identify(entry.path)) !== proven.identity) {
+          return RETRY_LINK;
+        }
+        if (options.ingestion) {
+          await this.requireIngestionClaim(trx, asset.id, file.checksum, options.ingestion);
+        }
+        try {
+          await untrash(entry.path, target);
+        } catch (error) {
+          if (
+            (error as NodeJS.ErrnoException)?.code === 'ENOENT' &&
+            !(await trashPathExists(entry.path)) &&
+            !(await trashPathExists(target))
+          ) {
+            return RETRY_LINK;
+          }
+          throw error;
+        }
+        await sql`DELETE FROM public.physical_file_trash WHERE id = ${entry.id}::uuid`.execute(trx);
+        const physicalFile = await this.registerOriginal(trx, {
+          canonicalAssetId: asset.id,
+          checksum: file.checksum,
+          path: target,
+          sizeInBytes: file.sizeInBytes,
+        });
+        await trx
+          .updateTable('asset')
+          .set({
+            physicalOriginalFileId: physicalFile.id,
+            originalPath: physicalFile.path,
+            libraryPath: libraryPathOnRelink(physicalFile.path, true),
+          })
+          .where('id', '=', asUuid(asset.id))
+          .execute();
+        return { physicalFile, linked: true };
+      },
+      { targetPath: target, checksum: file.checksum },
+    );
   }
   private linkUploadedOriginalOnce(
     assetId: string,
@@ -555,7 +739,12 @@ export class PhysicalFileRepository {
           await this.lockPath(trx, path);
           return (await options.identify(path)) === identity;
         };
-        if (path !== asset.originalPath && proven && (await unchangedUnderLock(proven))) {
+        if (
+          path !== asset.originalPath &&
+          proven &&
+          !(await isSameDirectoryEntry(path, asset.originalPath)) &&
+          (await unchangedUnderLock(proven))
+        ) {
           if (options.ingestion) {
             await this.requireIngestionClaim(trx, asset.id, file.checksum, options.ingestion);
           }
@@ -579,61 +768,6 @@ export class PhysicalFileRepository {
             .where((eb) => eb.or([eb('id', '=', asUuid(candidate.id)), eb('id', '=', asUuid(asset.id))]))
             .execute();
           return { physicalFile, linked: true };
-        }
-      }
-      // the content is in the file trash: take that file back out and link to it, never keep two copies
-      if (options.untrash && !asset.encrypted) {
-        const trashed = await sql<{
-          id: string;
-          path: string;
-        }>`
-          SELECT id, path FROM public.physical_file_trash
-          WHERE checksum = ${file.checksum} AND "sizeInBytes" = ${file.sizeInBytes}::bigint
-          ORDER BY "trashedAt" DESC, id
-          LIMIT ${UNTRASH_CANDIDATES}
-          FOR UPDATE`.execute(trx);
-        // FL-721 (spec §6.1): a sealed Locked file in the trash holds ciphertext; it is never taken back
-        // for an upload of the plain content
-        let entry: { id: string; path: string } | undefined;
-        for (const row of trashed.rows) {
-          if (!(await isLockedPath(row.path))) {
-            entry = row;
-            break;
-          }
-        }
-        if (entry) {
-          const upload = parse(asset.originalPath);
-          const target = join(upload.dir, `${upload.name}-restored${upload.ext}`);
-          for (const path of [entry.path, target].toSorted()) {
-            await this.lockPath(trx, path);
-          }
-          if (options.ingestion) {
-            await this.requireIngestionClaim(trx, asset.id, file.checksum, options.ingestion);
-          }
-          await options.untrash(entry.path, target);
-          try {
-            await sql`DELETE FROM public.physical_file_trash WHERE id = ${entry.id}::uuid`.execute(trx);
-            const physicalFile = await this.registerOriginal(trx, {
-              canonicalAssetId: asset.id,
-              checksum: file.checksum,
-              path: target,
-              sizeInBytes: file.sizeInBytes,
-            });
-            await trx
-              .updateTable('asset')
-              .set({
-                physicalOriginalFileId: physicalFile.id,
-                originalPath: physicalFile.path,
-                libraryPath: libraryPathOnRelink(physicalFile.path, true),
-              })
-              .where('id', '=', asUuid(asset.id))
-              .execute();
-            return { physicalFile, linked: true };
-          } catch (error) {
-            // the rollback keeps the trash row: the file goes back to where that row says it is
-            await options.untrash(target, entry.path).catch(() => {});
-            throw error;
-          }
         }
       }
       await this.lockPath(trx, asset.originalPath);
@@ -1228,8 +1362,18 @@ export class PhysicalFileRepository {
       checksum: Buffer;
       sizeInBytes: number;
     },
+    kysely?: Transaction<DB>,
   ): Promise<PhysicalFile> {
-    return this.withPathLock(file.path, async (trx) => {
+    const execute = async (trx: Transaction<DB>) => {
+      const asset = await trx
+        .selectFrom('asset')
+        .select('id')
+        .where('id', '=', asUuid(assetId))
+        .forUpdate()
+        .executeTakeFirst();
+      if (!asset) {
+        throw new ConflictException('The photo no longer exists; nothing can be restored');
+      }
       const physicalFile = await trx
         .insertInto('physical_file')
         .values({
@@ -1259,18 +1403,38 @@ export class PhysicalFileRepository {
         .where('id', '=', asUuid(assetId))
         .execute();
       return physicalFile;
-    });
+    };
+    return kysely ? execute(kysely) : this.withPathLock(file.path, execute);
   }
-  // Moves a physical file onto `path`, which makes that path referenced.
+  // Moves a physical file onto `path`, which makes that path referenced. Locks both old and new paths
+  // and scopes strictly to the asset's own `physicalOriginalFileId`.
   async updateOriginalPhysicalPathForAsset(assetId: string, path: string) {
-    await this.withPathLock(path, async (trx) => {
+    const current = await this.db
+      .selectFrom('asset')
+      .innerJoin('physical_file', 'physical_file.id', 'asset.physicalOriginalFileId')
+      .select(['physical_file.id', 'physical_file.path'])
+      .where('asset.id', '=', asUuid(assetId))
+      .where('physical_file.canonicalAssetId', '=', asUuid(assetId))
+      .where('physical_file.type', '=', PhysicalFileType.Original)
+      .executeTakeFirst();
+    if (!current || current.path === path) {
+      return;
+    }
+    await this.db.transaction().execute(async (trx) => {
+      for (const lockedPath of [...new Set([current.path, path])].toSorted()) {
+        await this.lockPath(trx, lockedPath);
+      }
       const physicalFile = await trx
-        .selectFrom('physical_file')
-        .select(['id'])
-        .where('canonicalAssetId', '=', asUuid(assetId))
-        .where('type', '=', PhysicalFileType.Original)
+        .selectFrom('asset')
+        .innerJoin('physical_file', 'physical_file.id', 'asset.physicalOriginalFileId')
+        .select(['physical_file.id', 'physical_file.path'])
+        .where('asset.id', '=', asUuid(assetId))
+        .where('physical_file.id', '=', asUuid(current.id))
+        .where('physical_file.canonicalAssetId', '=', asUuid(assetId))
+        .where('physical_file.type', '=', PhysicalFileType.Original)
+        .forUpdate()
         .executeTakeFirst();
-      if (!physicalFile) {
+      if (!physicalFile || physicalFile.path === path) {
         return;
       }
       await trx.updateTable('physical_file').set({ path }).where('id', '=', physicalFile.id).execute();
