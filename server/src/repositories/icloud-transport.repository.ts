@@ -20,6 +20,8 @@ export type ICloudPage = {
   session: unknown;
   records: ICloudRecord[];
   nextCursor?: unknown;
+  /** Optional zone change cursor seeded from getCurrentSyncToken=true on an initial assets listing page. */
+  changeCursor?: unknown;
   complete: boolean;
   capabilities: Record<string, unknown>;
   /** FL-1955: with kind `counts`, the library's totals as the bridge read them. */

@@ -39,6 +39,21 @@ const validationTimeout = () => {
   const value = Number(readAliasedEnv('FRAMELEAF_MEDIA_VALIDATION_TIMEOUT_MS') ?? 120_000);
   return Number.isFinite(value) ? Math.min(86_400_000, Math.max(10_000, Math.trunc(value))) : 120_000;
 };
+/**
+ * Validation slots across the process. Scales with the image worker pool so high-concurrency imports
+ * (e.g. iCloud at 100 downloads at once) do not bottleneck behind two slots; videos are capped separately
+ * so long ffprobe packet scans never starve photos.
+ */
+const validationConcurrency = () => {
+  const configured = readAliasedEnv('FRAMELEAF_MEDIA_VALIDATION_CONCURRENCY');
+  if (configured !== undefined) {
+    const value = Number(configured);
+    if (Number.isFinite(value)) {
+      return Math.min(32, Math.max(1, Math.trunc(value)));
+    }
+  }
+  return Math.min(16, Math.max(4, sharpConfiguration().workers * 2));
+};
 export type MediaIntegrityIdentity = Pick<Stats, 'dev' | 'ino' | 'size' | 'mtimeMs' | 'ctimeMs'>;
 export type MediaIntegrityResult =
   | {
@@ -101,6 +116,10 @@ const isDecoderLimit = (error: unknown) =>
 export class MediaIntegrityService {
   // Hold a slot until native hashing/LibRaw settles, even after the caller's deadline expires.
   private activeValidations = 0;
+  private activeVideoValidations = 0;
+  private readonly maxValidations = validationConcurrency();
+  private readonly maxVideoValidations = Math.max(1, Math.min(4, Math.floor(this.maxValidations / 2)));
+  private readonly slotWaiters = new Set<() => void>();
   private readonly timeoutMs = validationTimeout();
   constructor(
     private storageRepository: StorageRepository,
@@ -108,12 +127,46 @@ export class MediaIntegrityService {
     private mediaRepository: MediaRepository,
   ) {}
 
+  /** Resolves the next time a validation slot frees, so callers waiting on `validation_busy` wake immediately. */
+  waitForSlot(signal?: AbortSignal): Promise<void> {
+    if (signal?.aborted) {
+      return Promise.reject(signal.reason ?? new Error('Aborted'));
+    }
+    return new Promise<void>((resolve, reject) => {
+      const wake = () => {
+        signal?.removeEventListener('abort', onAbort);
+        resolve();
+      };
+      const onAbort = () => {
+        this.slotWaiters.delete(wake);
+        reject(signal?.reason ?? new Error('Aborted'));
+      };
+      this.slotWaiters.add(wake);
+      signal?.addEventListener('abort', onAbort, { once: true });
+    });
+  }
+
+  private notifySlotWaiters(): void {
+    if (this.slotWaiters.size === 0) {
+      return;
+    }
+    const waiters = [...this.slotWaiters];
+    this.slotWaiters.clear();
+    for (const resolve of waiters) {
+      resolve();
+    }
+  }
+
   async validate(input: MediaIntegrityInput): Promise<MediaIntegrityResult> {
     return this.validateWithSettlement(input).result;
   }
 
   validateWithSettlement(input: MediaIntegrityInput): MediaIntegrityValidation {
-    if (this.activeValidations >= 2) {
+    const isVideo = input.type === AssetType.Video;
+    if (
+      this.activeValidations >= this.maxValidations ||
+      (isVideo && this.activeVideoValidations >= this.maxVideoValidations)
+    ) {
       return {
         result: Promise.resolve({ status: 'transient', reason: 'validation_busy' }),
         settled: Promise.resolve(),
@@ -121,6 +174,9 @@ export class MediaIntegrityService {
       };
     }
     this.activeValidations++;
+    if (isVideo) {
+      this.activeVideoValidations++;
+    }
     const controller = new AbortController();
     const refusal = Promise.withResolvers<MediaIntegrityResult>();
     const cancel = () => {
@@ -142,6 +198,10 @@ export class MediaIntegrityService {
     const signal = execution ? AbortSignal.any([controller.signal, execution]) : controller.signal;
     const work = this.validateFile(input, signal, touch).finally(() => {
       this.activeValidations--;
+      if (isVideo) {
+        this.activeVideoValidations--;
+      }
+      this.notifySlotWaiters();
     });
     return {
       result: Promise.race([work, refusal.promise]).finally(() => clearTimeout(timer)),

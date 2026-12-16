@@ -113,8 +113,8 @@
     !!selected && selected.authenticated && ['connected', 'paused', 'error'].includes(selected.state),
   );
   const run = $derived(selected?.run ?? null);
-  const progress = $derived(icloudRunProgress(run));
   const totals = $derived(icloudLibraryTotals(selected?.counts ?? {}, run));
+  const progress = $derived(icloudRunProgress(run, totals));
   const problems = $derived(icloudDraftProblems(draft));
   const summary = $derived(icloudSummary(selected?.counts ?? {}));
   // What the review page handles is reached through its button; failures and the like stay listed here.

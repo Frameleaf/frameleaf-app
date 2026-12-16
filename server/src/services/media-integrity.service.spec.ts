@@ -96,6 +96,12 @@ describe(MediaIntegrityService.name, () => {
     });
   });
   it('refuses immediately on cancellation but settles only after noncooperative decode and retains its slot', async () => {
+    vi.stubEnv('FRAMELEAF_MEDIA_VALIDATION_CONCURRENCY', '2');
+    sut = new MediaIntegrityService(
+      new StorageRepository(mocks.logger as never),
+      new CryptoRepository(),
+      mocks.media as never,
+    );
     const entered = Promise.withResolvers<void>();
     const resume = Promise.withResolvers<void>();
     mocks.media.decodeImage.mockImplementation(async () => {
@@ -119,6 +125,35 @@ describe(MediaIntegrityService.name, () => {
     expect(settled).toBe(true);
     expect((await sut.validate(input)).status).toBe('healthy');
     expect(await first.result).toEqual({ status: 'timeout', reason: 'validation_timeout' });
+  });
+
+  it('scales validation concurrency past two and prevents videos from starving photos', async () => {
+    vi.stubEnv('FRAMELEAF_MEDIA_VALIDATION_CONCURRENCY', '6');
+    sut = new MediaIntegrityService(
+      new StorageRepository(mocks.logger as never),
+      new CryptoRepository(),
+      mocks.media as never,
+    );
+    const videoGate = Promise.withResolvers<void>();
+    mocks.media.probe.mockImplementation(async () => {
+      await videoGate.promise;
+      return { format: { duration: 10 }, videoStreams: [{ index: 0, timeBase: 30_000, duration: 10 }] } as never;
+    });
+    mocks.media.probePackets.mockResolvedValue({ presentation: { startPts: 0, endPts: 300_000 } } as never);
+    // Max video slots for concurrency 6 is floor(6/2) = 3; a 4th video is busy while photos still run freely.
+    const videoInput = { ...input, type: AssetType.Video, deep: true };
+    const v1 = sut.validateWithSettlement(videoInput);
+    const v2 = sut.validateWithSettlement(videoInput);
+    const v3 = sut.validateWithSettlement(videoInput);
+    expect(await sut.validate(videoInput)).toEqual({ status: 'transient', reason: 'validation_busy' });
+
+    // Photos can still use the remaining 3 slots concurrently while all 3 video slots are occupied.
+    const slotFreed = sut.waitForSlot();
+    expect(await sut.validate({ ...input, deep: true })).toMatchObject({ status: 'healthy' });
+    await expect(slotFreed).resolves.toBeUndefined();
+
+    videoGate.resolve();
+    await Promise.all([v1.settled, v2.settled, v3.settled]);
   });
   it('reports missing', async () => {
     await rm(input.path);
@@ -615,6 +650,7 @@ describe(MediaIntegrityService.name, () => {
     expect(await result).toEqual({ status: 'timeout', reason: 'validation_timeout' });
   });
   it('keeps timed-out native work within the global validation limit', async () => {
+    vi.stubEnv('FRAMELEAF_MEDIA_VALIDATION_CONCURRENCY', '2');
     vi.useFakeTimers();
     const storage = new StorageRepository(mocks.logger as never);
     vi.spyOn(storage, 'stat').mockImplementation(() => new Promise(() => {}));

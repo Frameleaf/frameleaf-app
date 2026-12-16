@@ -145,6 +145,35 @@ describe('icloudRunProgress', () => {
     expect(icloudRunProgress(run())).toBe(40);
     expect(icloudRunProgress(run({ status: MediaOperationStatus.Completed, totalUnits: null }))).toBe(100);
   });
+
+  it('tracks the displayed library totals so the bar matches the headline count', () => {
+    const active = run({ progress: 70, processedUnits: 266_000, totalUnits: 380_000 });
+    const listing = icloudLibraryTotals(
+      {
+        libraryPhotos: 200,
+        libraryVideos: 50,
+        libraryHidden: 0,
+        libraryItemsFound: 125,
+        libraryItemsHere: 10,
+        libraryListing: 1,
+      },
+      active,
+    );
+    expect(icloudRunProgress(active, listing)).toBe(50);
+
+    const importing = icloudLibraryTotals(
+      {
+        libraryPhotos: 200,
+        libraryVideos: 50,
+        libraryHidden: 0,
+        libraryItemsFound: 250,
+        libraryItemsHere: 50,
+        libraryListing: 0,
+      },
+      active,
+    );
+    expect(icloudRunProgress(active, importing)).toBe(20);
+  });
 });
 
 describe('icloudLibraryTotals (FL-1955)', () => {

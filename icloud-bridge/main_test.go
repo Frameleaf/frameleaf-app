@@ -1471,3 +1471,48 @@ func TestDownloadTellsAMissingResourceFromAnOutage(t *testing.T) {
 		}
 	})
 }
+
+func TestAssetsInventoryExposesInitialChangeCursor(t *testing.T) {
+	b := newBridge([]byte(testToken))
+	var forwardedToken string
+	b.http = &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/records/query"):
+			return response(`{"records":[{"recordName":"a1","recordType":"CPLAsset"}],"syncToken":"initial-zone-token"}`), nil
+		case strings.HasSuffix(r.URL.Path, "/changes/zone"):
+			var body struct {
+				Zones []struct {
+					SyncToken string `json:"syncToken"`
+				} `json:"zones"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Fatal(err)
+			}
+			if len(body.Zones) == 1 {
+				forwardedToken = body.Zones[0].SyncToken
+			}
+			return response(`{"zones":[{"records":[],"syncToken":"next-zone-token","moreComing":false}]}`), nil
+		default:
+			t.Fatalf("unexpected path: %s", r.URL.Path)
+			return nil, nil
+		}
+	})}
+	lib := &library{Area: "private", ZoneID: map[string]string{"zoneName": "PrimarySync"}}
+	w := call(t, b, "/v1/inventory", request{Session: testSession(t), Kind: "assets", Library: lib, Limit: 100})
+	if w.Code != 200 {
+		t.Fatalf("assets failed: %d %s", w.Code, w.Body)
+	}
+	var out struct {
+		ChangeCursor string `json:"changeCursor"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || out.ChangeCursor == "" {
+		t.Fatalf("missing changeCursor: %v %s", err, w.Body)
+	}
+	w2 := call(t, b, "/v1/inventory", request{Session: testSession(t), Kind: "changes", Library: lib, Limit: 100, Cursor: out.ChangeCursor})
+	if w2.Code != 200 {
+		t.Fatalf("changes with changeCursor failed: %d %s", w2.Code, w2.Body)
+	}
+	if forwardedToken != "initial-zone-token" {
+		t.Fatalf("expected initial-zone-token forwarded to changes/zone, got %q", forwardedToken)
+	}
+}

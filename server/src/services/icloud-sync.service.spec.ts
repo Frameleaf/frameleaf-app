@@ -1472,6 +1472,65 @@ describe(ICloudSyncService.name, () => {
       expect(slowDoneAtRequeue).toBe(true);
     });
 
+    it('steps down high concurrency on rate_limited instead of parking the whole run', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      try {
+        repository.get.mockResolvedValue({ ...connection, config: { ...connection.config, concurrency: 16 } });
+        const item = (id: string) => ({ ...resource, id, sourceAssetId: id });
+        const claimBatch = vi
+          .fn()
+          .mockResolvedValueOnce([item('t1'), item('t2'), item('ok1')])
+          .mockResolvedValueOnce([item('ok2')])
+          .mockResolvedValue([]);
+        (repository as Record<string, unknown>).claimBatch = claimBatch;
+        staging.download.mockImplementation((_connection: unknown, current: { id: string }) =>
+          current.id.startsWith('t')
+            ? Promise.reject(new ICloudTransportError('rate_limited'))
+            : Promise.resolve('/private/complete'),
+        );
+
+        const done = sut.run(operation(), 'token');
+        await vi.runAllTimersAsync();
+        await done;
+
+        expect(repository.defer).not.toHaveBeenCalled();
+        expect(operations.complete).toHaveBeenCalled();
+        // First batch asks for full concurrency (16); after the throttle burst it steps down to 8.
+        expect(claimBatch.mock.calls[0][2]).toBe(16);
+        expect(claimBatch.mock.calls[1][2]).toBe(8);
+      } finally {
+        delete (repository as Record<string, unknown>).claimBatch;
+        vi.useRealTimers();
+      }
+    });
+
+    it('seeds changes:<library> from the first assets page changeCursor to avoid a full-zone replay', async () => {
+      const library = { area: 'private', zoneID: { zoneName: 'PrimarySync' } };
+      repository.inventory.mockResolvedValue({ libraries: [{ id: 'lib', fields: library }], albums: [] });
+      repository.checkpoint.mockImplementation((_id: string, scope: string) =>
+        Promise.resolve(scope === 'assets:lib' || scope === 'changes:lib' ? undefined : { complete: true }),
+      );
+      transport.inventory.mockResolvedValueOnce({
+        session: {},
+        records: [{ recordName: 'a1', recordType: 'CPLAsset', fields: {} }],
+        nextCursor: 'page-2',
+        changeCursor: 'seeded-change-cursor',
+        complete: false,
+        capabilities: {},
+      });
+      const enumerate = (sut as unknown as { enumerate(c: typeof connection): Promise<boolean> }).enumerate.bind(sut);
+      await expect(enumerate(connection)).resolves.toBe(false);
+      expect(repository.savePage).toHaveBeenCalledWith(
+        'connection',
+        'changes:lib',
+        'lib',
+        [],
+        'seeded-change-cursor',
+        false,
+        undefined,
+      );
+    });
+
     it('carries on past one photo whose download fails, and forgets earlier failures once a download works', async () => {
       const item = (id: string) => ({ ...resource, id, sourceAssetId: id });
       repository.claim.mockReset();

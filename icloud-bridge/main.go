@@ -712,6 +712,7 @@ func (b *bridge) inventory(w http.ResponseWriter, r *http.Request, q *request) e
 	records := []json.RawMessage{}
 	complete := false
 	next := ""
+	changeCursor := ""
 	var totals map[string]int64
 	switch q.Kind {
 	case "libraries":
@@ -834,11 +835,20 @@ func (b *bridge) inventory(w http.ResponseWriter, r *http.Request, q *request) e
 		var out struct {
 			Records            []json.RawMessage `json:"records"`
 			ContinuationMarker string            `json:"continuationMarker"`
+			SyncToken          string            `json:"syncToken"`
 		}
 		if err = b.cloud(r.Context(), e, q.Library.Area, "records/query", body, &out); err != nil {
 			return err
 		}
 		records = out.Records
+		if q.Kind == "assets" && q.SmartAlbum == "" && out.SyncToken != "" {
+			// endpoint() requests getCurrentSyncToken=true; exposing this as a changes cursor lets the
+			// server seed changes:<library> at the start of a first sync instead of replaying the whole zone.
+			changeCursor = encodeCursor(cursor{
+				Scope: scope(&request{Kind: "changes", Library: q.Library, Limit: q.Limit}),
+				Token: out.SyncToken,
+			})
+		}
 		if q.Kind == "albums" {
 			complete = out.ContinuationMarker == ""
 			if !complete && out.ContinuationMarker == c.Marker {
@@ -1011,6 +1021,9 @@ func (b *bridge) inventory(w http.ResponseWriter, r *http.Request, q *request) e
 	}
 	if next != "" {
 		result["nextCursor"] = next
+	}
+	if changeCursor != "" {
+		result["changeCursor"] = changeCursor
 	}
 	writeJSON(w, result)
 	return nil
