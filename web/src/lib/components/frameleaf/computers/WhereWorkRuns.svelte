@@ -117,7 +117,7 @@
 
   let loadGeneration = 0;
   /** A reading the page can do without: unreadable is null, and the page says so. */
-  const read = async <T,>(request: () => Promise<T>, generation: number) => {
+  const read = async <T,>(request: () => Promise<T>, generation = loadGeneration) => {
     try {
       return (await request()) ?? null;
     } catch {
