@@ -131,6 +131,7 @@ describe(TimelineService.name, () => {
       const rawResponse = await sut.getTimeBucket(factory.auth(), { timeBucket: '1970-02-01' });
       const response = JSON.parse(rawResponse);
       expect(response).toEqual({
+        aiContent: null,
         city: [],
         country: [],
         createdAt: [],
