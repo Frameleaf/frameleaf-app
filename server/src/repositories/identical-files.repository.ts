@@ -489,17 +489,17 @@ export class IdenticalFilesRepository {
             AND h."resolvedAt" IS NULL AND h."dismissedAt" IS NULL
             AND h.status IN (${sql.join(openHealthStatuses)}))) AS "hasOpenHealth"
       FROM public.asset a LEFT JOIN public.asset_checksum c ON c."assetId" = a.id
-      WHERE a."ownerId" = ${ownerId}::uuid AND a.status <> ${AssetStatus.Deleted}
+      WHERE a."ownerId" = ${ownerId}::uuid
         AND (a.checksum IN (${content.sha256}, ${content.sha1})
           OR (c.sha256 = ${content.sha256} AND c."sizeInBytes" = ${content.sizeInBytes}::bigint))
-      ORDER BY a."deletedAt" IS NOT NULL, a."createdAt", a.id`.execute(this.db);
+      ORDER BY a.status = ${AssetStatus.Deleted}, a."deletedAt" IS NOT NULL, a."createdAt", a.id`.execute(this.db);
     return rows;
   }
 
   /** Whether the owner's library already holds this content as a non-deleted, online photo (Trash included). */
   async ownerHolds(ownerId: string, content: IdenticalFilesContent & { sha1: Buffer }): Promise<boolean> {
     const matches = await this.findOwnerMatches(ownerId, content);
-    return matches.some((match) => !match.isOffline && !match.hasOpenHealth);
+    return matches.some((match) => match.status !== AssetStatus.Deleted && !match.isOffline && !match.hasOpenHealth);
   }
 
   /** Import paths of external libraries: never walked, never touched. */

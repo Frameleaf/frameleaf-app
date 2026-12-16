@@ -279,14 +279,15 @@ export class PhysicalFileTrashService extends BaseService {
   }
 
   /**
-   * FL-2160: proves at least one surviving kept file on disk still holds `entry`'s bytes (or is an existing
-   * sealed Locked file) before permanently deleting a backup copy from Unused files.
+   * FL-2160: proves at least one surviving kept file on disk still holds `entry`'s bytes before
+   * permanently deleting a backup copy from Unused files. Sealed Locked files cannot be verified
+   * without decrypting, so a Locked header alone is never accepted as proof.
    */
   private async hasHealthyKeptCopy(paths: string[], entry: PhysicalFileTrashEntry): Promise<boolean> {
     const expected = { checksum: entry.checksum, sizeInBytes: Number(entry.sizeInBytes) };
     for (const path of paths) {
       if (await isLockedPath(path)) {
-        return true;
+        continue;
       }
       if (await verifyStoredCopy(this.storageRepository, this.cryptoRepository, path, expected)) {
         return true;

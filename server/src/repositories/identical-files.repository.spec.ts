@@ -57,4 +57,30 @@ describe(IdenticalFilesRepository.name, () => {
       await db.destroy();
     }
   });
+
+  it('includes Deleted checksum reservations in findOwnerMatches without treating them as held copies (FL-2160)', async () => {
+    const { db } = scriptedKysely(() => ({
+      rows: [
+        {
+          id: 'deleted-asset',
+          originalPath: '/data/library/owner/deleted.jpg',
+          deletedAt: new Date(),
+          status: 'deleted',
+          libraryId: null,
+          isExternal: false,
+          isOffline: false,
+          hasOpenHealth: false,
+        },
+      ],
+    }));
+    try {
+      const repo = new IdenticalFilesRepository(db);
+      const content = { sha256: Buffer.alloc(32, 1), sha1: Buffer.alloc(20, 2), sizeInBytes: 100 };
+      const matches = await repo.findOwnerMatches('owner-id', content);
+      expect(matches).toHaveLength(1);
+      await expect(repo.ownerHolds('owner-id', content)).resolves.toBe(false);
+    } finally {
+      await db.destroy();
+    }
+  });
 });

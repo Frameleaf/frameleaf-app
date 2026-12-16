@@ -486,7 +486,9 @@ export class PhysicalFileRepository {
       const lastAttempt = !!adoption || attempt > 0;
       const proof = adoption ? adoption.proof : await this.proveStoredCopy(assetId, file, options.verify);
       if (!adoption && options.untrash && !proof?.identity && !lastAttempt) {
-        const trashed = await this.tryLinkUploadedOriginalFromTrash(assetId, file, options, proof?.path);
+        const trashed = await this.tryLinkUploadedOriginalFromTrash(assetId, file, options, proof?.path).catch(
+          (): typeof RETRY_LINK => RETRY_LINK,
+        );
         if (trashed !== RETRY_LINK) {
           return trashed;
         }
@@ -589,6 +591,9 @@ export class PhysicalFileRepository {
     }
     const upload = parse(assetRow.originalPath);
     const target = join(upload.dir, `${upload.name}-restored${upload.ext}`);
+    if (await trashPathExists(target)) {
+      return RETRY_LINK;
+    }
     return withFileTrashMove(
       this.db,
       proven.path,
@@ -1437,7 +1442,7 @@ export class PhysicalFileRepository {
         .where('physical_file.type', '=', PhysicalFileType.Original)
         .forUpdate()
         .executeTakeFirst();
-      if (!physicalFile || physicalFile.path === path) {
+      if (!physicalFile || physicalFile.path === path || physicalFile.path !== current.path) {
         return;
       }
       await trx.updateTable('physical_file').set({ path }).where('id', '=', physicalFile.id).execute();
@@ -1610,10 +1615,9 @@ export class PhysicalFileRepository {
       locked: boolean;
     }>`SELECT pg_try_advisory_xact_lock_shared(${BUDDY_CAPTURE_LOCK}::bigint) AS locked`.execute(trx);
     if (!barrier.rows[0]?.locked) throw new Error('Backup is capturing file ownership; retry this restore');
-    const key = createHash('sha1').update(path).digest().readBigInt64BE(0);
     const lock = await sql<{
       locked: boolean;
-    }>`SELECT pg_try_advisory_xact_lock(${key.toString()}::bigint) AS locked`.execute(trx);
+    }>`SELECT pg_try_advisory_xact_lock(${filePathLockKey(path)}::bigint) AS locked`.execute(trx);
     if (!lock.rows[0]?.locked) throw new Error('Owner restore destination is changing');
     const physical = await trx.selectFrom('physical_file').select('id').where('path', '=', path).executeTakeFirst();
     const references = await this.countPathReferencesIn(trx, path, physical?.id);

@@ -410,6 +410,85 @@ describe(IdenticalFilesService.name, () => {
     }
   });
 
+  it('keeps a healthy orphan in place when the owner copy holds wrong bytes or is Deleted (FL-2160)', async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'identical-orphan-verify-'));
+    try {
+      StorageCore.setMediaLocation(folder);
+      const ownerDir = join(folder, 'library', 'owner-1');
+      await mkdir(ownerDir, { recursive: true });
+      const orphanPath = join(ownerDir, 'orphan.jpg');
+      const corruptedOwnerPath = join(ownerDir, 'owner.jpg');
+      const goodBytes = Buffer.from('healthy orphan bytes');
+      await writeFile(orphanPath, goodBytes);
+      await writeFile(corruptedOwnerPath, Buffer.from('corrupted owner bytes'));
+      const oldTime = new Date(Date.now() - 2 * ORPHAN_SETTLE_MS);
+      await utimes(orphanPath, oldTime, oldTime);
+      const sha256 = createHash('sha256').update(goodBytes).digest();
+      const sha1 = createHash('sha1').update(goodBytes).digest();
+
+      const deleteUnreferencedPath = vi.fn();
+      const createAsset = vi.fn();
+      const { sut, repository } = setup(null);
+      Object.assign(repository, {
+        isUnreferenced: vi.fn().mockResolvedValue(true),
+        findOwnerMatches: vi.fn().mockResolvedValue([
+          {
+            id: 'corrupt-owner-asset',
+            originalPath: corruptedOwnerPath,
+            deletedAt: null,
+            status: AssetStatus.Active,
+            libraryId: null,
+            isExternal: false,
+            isOffline: false,
+            hasOpenHealth: false,
+          },
+        ]),
+      });
+      Object.assign(sut as object, {
+        storageRepository: new StorageRepository({ setContext: vi.fn(), log: vi.fn(), warn: vi.fn() } as never),
+        cryptoRepository: new CryptoRepository(),
+        assetRepository: { create: createAsset },
+        physicalFileRepository: { deleteUnreferencedPath },
+        integrityService: {
+          validate: vi.fn().mockResolvedValue({ status: 'healthy', sha1, sha256, sizeInBytes: goodBytes.length }),
+        },
+      });
+      const state = { runId: 'run-id', counts: { orphansFound: 0, orphanDuplicates: 0, problems: 0 }, problems: [] };
+
+      await (sut as any).recoverOrphan(state, orphanPath, [
+        { id: 'owner-1', storageLabel: 'owner-1', deletedAt: null },
+      ]);
+
+      expect(deleteUnreferencedPath).not.toHaveBeenCalled();
+      expect(createAsset).not.toHaveBeenCalled();
+      expect(state.counts.orphanDuplicates).toBe(0);
+
+      // Deleted checksum reservation also defers without inserting or moving to Unused files.
+      Object.assign(repository, {
+        findOwnerMatches: vi.fn().mockResolvedValue([
+          {
+            id: 'deleted-owner-asset',
+            originalPath: join(ownerDir, 'deleted.jpg'),
+            deletedAt: new Date(),
+            status: AssetStatus.Deleted,
+            libraryId: null,
+            isExternal: false,
+            isOffline: false,
+            hasOpenHealth: false,
+          },
+        ]),
+      });
+      await (sut as any).recoverOrphan(state, orphanPath, [
+        { id: 'owner-1', storageLabel: 'owner-1', deletedAt: null },
+      ]);
+      expect(deleteUnreferencedPath).not.toHaveBeenCalled();
+      expect(createAsset).not.toHaveBeenCalled();
+    } finally {
+      StorageCore.setMediaLocation('/data');
+      await rm(folder, { recursive: true, force: true });
+    }
+  });
+
   it('verifies the trashed copy BEFORE calling untrash in undoChange (FL-2160)', async () => {
     const folder = await mkdtemp(join(tmpdir(), 'identical-undo-'));
     try {

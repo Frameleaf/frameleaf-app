@@ -945,8 +945,17 @@ export class IdenticalFilesService {
       let hasHealthyCopy = false;
       let missingManaged: (typeof ownerMatches)[number] | undefined;
       for (const match of ownerMatches) {
+        if (match.status === AssetStatus.Deleted) {
+          continue;
+        }
         const present = !!(await fileIdentity(this.storageRepository, match.originalPath));
-        if (present && !match.isOffline && !match.hasOpenHealth) {
+        const intact =
+          present &&
+          !!(await verifyStoredCopy(this.storageRepository, this.cryptoRepository, match.originalPath, {
+            checksum: content.sha256,
+            sizeInBytes: content.sizeInBytes,
+          }));
+        if (intact && !match.isOffline && !match.hasOpenHealth) {
           hasHealthyCopy = true;
           break;
         }

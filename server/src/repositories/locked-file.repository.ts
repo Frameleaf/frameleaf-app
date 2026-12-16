@@ -759,6 +759,7 @@ export class LockedFileRepository {
       return work(async (step) => {
         await sql`SET LOCAL lock_timeout = '120s'`.execute(trx);
         await sql`SELECT pg_advisory_xact_lock_shared(-721, hashtext(${ownerId})::int)`.execute(trx);
+        await sql`SELECT pg_advisory_xact_lock_shared(-722, hashtext(${ownerId})::int)`.execute(trx);
         return step(trx);
       });
     });

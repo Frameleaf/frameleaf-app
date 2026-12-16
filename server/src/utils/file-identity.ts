@@ -41,7 +41,12 @@ export const isSameDirectoryEntry = async (first: string, second: string): Promi
   }
   try {
     const [a, b] = await Promise.all([lstat(first, { bigint: true }), lstat(second, { bigint: true })]);
-    if (a.dev !== b.dev || a.ino !== b.ino) {
+    // A symbolic link is identified by the file it reaches, so compare what each name reaches.
+    const [x, y] =
+      a.isSymbolicLink() || b.isSymbolicLink()
+        ? await Promise.all([stat(first, { bigint: true }), stat(second, { bigint: true })])
+        : [a, b];
+    if (x.dev !== y.dev || x.ino !== y.ino) {
       return false;
     }
     return !(await isOtherLinkOf(first, second));

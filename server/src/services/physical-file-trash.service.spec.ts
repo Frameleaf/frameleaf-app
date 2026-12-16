@@ -1,5 +1,8 @@
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Mock } from 'vitest';
 import { AssetLockReason, ChecksumAlgorithm, JobName, MetadataKey } from 'src/enum.js';
 import { PhysicalFileTrashService } from 'src/services/physical-file-trash.service.js';
@@ -528,6 +531,50 @@ describe(PhysicalFileTrashService.name, () => {
 
       await sut.purge(authStub.admin, 'trash-id');
       expect(mocks.storage.unlink).toHaveBeenCalledWith(entry.path);
+    });
+
+    it('never treats a Locked FLLK header alone (e.g. truncated file) as proof of a healthy kept copy (FL-2160)', async () => {
+      const folder = await mkdtemp(join(tmpdir(), 'trash-locked-'));
+      try {
+        const truncatedSealed = join(folder, 'truncated.jpg');
+        await writeFile(truncatedSealed, Buffer.from('FLLK'));
+        mocks.physicalFileTrash.getById.mockResolvedValue(entry);
+        mocks.physicalFileTrash.purge.mockImplementation(async (_id, unlink, options) => {
+          const healthy = await options?.verifyKept?.([truncatedSealed], entry);
+          if (!healthy) {
+            throw new Error('no verified kept copy');
+          }
+          await unlink(entry.path, entry);
+          return entry;
+        });
+
+        await expect(sut.purge(authStub.admin, 'trash-id')).rejects.toThrow('no verified kept copy');
+        expect(mocks.storage.unlink).not.toHaveBeenCalled();
+
+        // Continues past the sealed candidate and succeeds if another candidate is verified plain on disk.
+        mocks.storage.stat.mockResolvedValue({
+          isFile: () => true,
+          dev: 1,
+          ino: 2,
+          size: entry.sizeInBytes,
+          mtimeMs: 3,
+          ctimeMs: 4,
+        } as never);
+        mocks.crypto.hashFileMatching.mockResolvedValue(entry.checksum);
+        mocks.physicalFileTrash.purge.mockImplementation(async (_id, unlink, options) => {
+          const healthy = await options?.verifyKept?.([truncatedSealed, '/data/library/other/verified.jpg'], entry);
+          if (!healthy) {
+            throw new Error('no verified kept copy');
+          }
+          await unlink(entry.path, entry);
+          return entry;
+        });
+
+        await sut.purge(authStub.admin, 'trash-id');
+        expect(mocks.storage.unlink).toHaveBeenCalledWith(entry.path);
+      } finally {
+        await rm(folder, { recursive: true, force: true });
+      }
     });
   });
 });

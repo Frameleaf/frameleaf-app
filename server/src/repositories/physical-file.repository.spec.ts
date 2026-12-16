@@ -115,6 +115,17 @@ describe(PhysicalFileRepository.name, () => {
     expect(queries.some(({ sql }) => sql.includes('inner join "physical_file"') && sql.includes('for update'))).toBe(
       true,
     );
+
+    // If the locked row moved concurrently from `current.path` before locks were acquired, do not rewrite it.
+    let calls = 0;
+    const { db: db2, queries: queries2 } = scriptedKysely(({ sql }) => {
+      if (sql.includes('inner join "physical_file"')) {
+        calls++;
+        return { rows: [{ id: 'physical-id', path: calls === 1 ? oldPath : '/data/library/owner/other.jpg' }] };
+      }
+    });
+    await new PhysicalFileRepository(db2).updateOriginalPhysicalPathForAsset('asset-id', newPath);
+    expect(queries2.some(({ sql }) => sql.startsWith('update "physical_file"'))).toBe(false);
   });
 
   it('refuses restoreOriginalPhysicalFile when the asset was deleted concurrently (FL-2160)', async () => {
@@ -291,5 +302,37 @@ describe('universal storage upload linking from the file trash', () => {
     ]);
     expect(files).toEqual(new Set([trashed.path]));
     expect(queries.some(({ sql }) => sql === 'rollback')).toBe(true);
+  });
+
+  it('falls back to keeping the healthy upload when the restored target already exists or adoption throws (FL-2160)', async () => {
+    const inspection = vi.mocked(fs.lstat).mockImplementation((filePath) =>
+      tryPromise(() => {
+        if (String(filePath) === target) {
+          return {} as never;
+        }
+        throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+      }),
+    );
+    onTestFinished(() => {
+      inspection.mockReset();
+    });
+
+    const { db } = script();
+    const untrash = vi.fn().mockResolvedValue(undefined);
+    await expect(
+      new PhysicalFileRepository(db).linkUploadedOriginal('asset-id', { checksum, sizeInBytes: 10 }, options(untrash)),
+    ).resolves.toMatchObject({ linked: false, physicalFile: { path: upload } });
+    expect(untrash).not.toHaveBeenCalled();
+
+    inspection.mockReset();
+    const { db: db2 } = script();
+    const failingUntrash = vi.fn().mockRejectedValue(new Error('already holds a different file'));
+    await expect(
+      new PhysicalFileRepository(db2).linkUploadedOriginal(
+        'asset-id',
+        { checksum, sizeInBytes: 10 },
+        options(failingUntrash),
+      ),
+    ).resolves.toMatchObject({ linked: false, physicalFile: { path: upload } });
   });
 });

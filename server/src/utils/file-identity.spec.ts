@@ -14,16 +14,20 @@ describe('isSameDirectoryEntry (FL-2160)', () => {
     await rm(root, { recursive: true, force: true });
   });
 
-  it('recognizes non-normalized spellings and symlinked parent folders as one directory entry', async () => {
+  it('recognizes non-normalized spellings, symlinked parent folders, and file symlinks as one entry', async () => {
     const dir = join(root, 'real');
     const aliasDir = join(root, 'alias');
     await mkdir(dir, { recursive: true });
     const file = join(dir, 'photo.jpg');
+    const fileLink = join(dir, 'kept-link.jpg');
     await writeFile(file, 'bytes');
     await symlink(dir, aliasDir);
+    await symlink(file, fileLink);
 
     await expect(isSameDirectoryEntry(file, join(root, 'real', '.', 'photo.jpg'))).resolves.toBe(true);
     await expect(isSameDirectoryEntry(file, join(aliasDir, 'photo.jpg'))).resolves.toBe(true);
+    await expect(isSameDirectoryEntry(file, fileLink)).resolves.toBe(true);
+    await expect(isSameDirectoryEntry(fileLink, file)).resolves.toBe(true);
   });
 
   it('distinguishes separate hard links and separate files from aliased spellings', async () => {

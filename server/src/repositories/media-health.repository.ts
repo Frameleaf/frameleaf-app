@@ -945,24 +945,35 @@ export class MediaHealthRepository {
     destination: string,
     move: () => Promise<void>,
   ): Promise<boolean> {
-    return this.db.transaction().execute(async (trx) => {
-      for (const filePath of [...new Set([path.normalize(retained), path.normalize(destination)])].toSorted()) {
-        await lockFilePath(trx, filePath);
+    let moved = false;
+    try {
+      return await this.db.transaction().execute(async (trx) => {
+        for (const filePath of [...new Set([path.normalize(retained), path.normalize(destination)])].toSorted()) {
+          await lockFilePath(trx, filePath);
+        }
+        if (await this.isOriginalPathInUse(retained, trx)) {
+          return false;
+        }
+        const { rows } = await sql`
+          SELECT 1 FROM public.asset_original o
+          JOIN public.physical_file pf ON pf.id = o."physicalFileId"
+          WHERE pf.path = ${retained}
+          LIMIT 1`.execute(trx);
+        if (rows.length > 0) {
+          return false;
+        }
+        await move();
+        moved = true;
+        return true;
+      });
+    } catch (error) {
+      // Only advisory locks were held (no DB writes): once the move completed on disk, the file is
+      // already at `destination` even if releasing the transaction failed.
+      if (moved) {
+        return true;
       }
-      if (await this.isOriginalPathInUse(retained, trx)) {
-        return false;
-      }
-      const { rows } = await sql`
-        SELECT 1 FROM public.asset_original o
-        JOIN public.physical_file pf ON pf.id = o."physicalFileId"
-        WHERE pf.path = ${retained}
-        LIMIT 1`.execute(trx);
-      if (rows.length > 0) {
-        return false;
-      }
-      await move();
-      return true;
-    });
+      throw error;
+    }
   }
   /**
    * Record where a replaced damaged original is kept now (FL-69). Metadata only. FL-1337: `steps` (the
