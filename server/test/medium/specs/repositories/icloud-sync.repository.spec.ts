@@ -1256,21 +1256,27 @@ describe(ICloudSyncRepository.name, () => {
         fields: { masterRef: field({ recordName: `master-${id}` }) },
       },
     ];
-    // 100 bytes + 900 bytes + 100 bytes + 100 bytes under a 1000-byte staging cap:
-    // the 900-byte item does not fit after the first 100-byte item, so claimBatch skips it
+    // 100 bytes + 950 bytes + 100 bytes + 100 bytes under a 1000-byte staging cap:
+    // the 950-byte item does not fit after the first 100-byte item (1050 > 1000), so claimBatch skips it
     // and claims the smaller items behind it in the same call.
     await repository.savePage(
       connection.id,
       'assets:library',
       'library',
-      [...makePair('1', 100), ...makePair('2', 900), ...makePair('3', 100), ...makePair('4', 100)],
+      [...makePair('1', 100), ...makePair('2', 950), ...makePair('3', 100), ...makePair('4', 100)],
       null,
       true,
     );
     await repository.materialize(connection, 'library', library);
+    // Stagger createdAt so the queue order is deterministic (all rows materialized in one transaction share now()).
+    for (const [index, sourceAssetId] of ['asset-1', 'asset-2', 'asset-3', 'asset-4'].entries()) {
+      await sql`UPDATE public.icloud_resource
+        SET "createdAt" = timestamp with time zone '2026-01-01T00:00:00Z' + make_interval(secs => ${index})
+        WHERE "connectionId" = ${connection.id}::uuid AND "sourceAssetId" = ${sourceAssetId}`.execute(db);
+    }
     const batch = await repository.claimBatch(connection.id, 1000, 4);
     expect(batch.map((item) => item.sourceAssetId)).toEqual(['asset-1', 'asset-3', 'asset-4']);
-    // After the small items finish, the 900-byte item fits and can be claimed.
+    // After the small items finish, the 950-byte item fits and can be claimed.
     for (const item of batch) {
       await repository.finish(item, 'finalized');
     }
