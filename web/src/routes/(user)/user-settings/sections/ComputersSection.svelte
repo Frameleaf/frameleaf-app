@@ -17,6 +17,7 @@
   import SegmentedControl from '$lib/components/frameleaf/SegmentedControl.svelte';
   import DesktopHousehold from '$lib/components/frameleaf/computers/DesktopHousehold.svelte';
   import ModelDownloadKey from '$lib/components/frameleaf/computers/ModelDownloadKey.svelte';
+  import RemoveDesktopHelperDialog from '$lib/components/frameleaf/computers/RemoveDesktopHelperDialog.svelte';
   import WhereWorkRuns from '$lib/components/frameleaf/computers/WhereWorkRuns.svelte';
   import { WorkRunsDraft } from '$lib/components/frameleaf/computers/work-runs-draft.svelte';
   import Button from '$lib/components/frameleaf/Button.svelte';
@@ -38,7 +39,7 @@
   import { Route } from '$lib/route';
   import { OpenQueryParam } from '$lib/constants';
   import { locale } from '$lib/stores/preferences.store';
-  import { getWorkerInventory, WorkerInventorySource } from '@frameleaf/sdk';
+  import { getWorkerInventory, WorkerInventorySource, type WorkerDesktopHelperDto } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import {
     mdiAlertCircleOutline,
@@ -166,7 +167,7 @@
             : undefined,
     };
   };
-  /** A computer known only through its Frameleaf Desktop app: the app is managed on the computer itself. */
+  /** A computer known only through its Frameleaf Desktop app (no AI address or Studio helper record). */
   const desktopOnly = (computer: Computer) => computer.entries.length === 0 && computer.desktops.length > 0;
   /** The platform a Frameleaf Desktop helper runs on, as people call it. */
   const platform = (computer: Computer) => {
@@ -277,6 +278,14 @@
     await tick();
     addSection?.scrollIntoView({ block: 'start' });
   };
+  /** Linked Frameleaf Desktop helper(s) waiting for confirmation to be removed. */
+  let removeTarget = $state<{ name: string; desktops: WorkerDesktopHelperDto[] } | null>(null);
+  const askRemove = (computer: Computer) => {
+    if (computer.desktops.length === 0) {
+      return;
+    }
+    removeTarget = { name: name(computer), desktops: [...computer.desktops] };
+  };
   // "Add a computer" links from the other pages (`?add=`) land on the two ways to connect one.
   onMount(() => {
     if (page.url.searchParams.has('add')) {
@@ -346,7 +355,31 @@
             <a class="button" href={commandCenterUrl('cloud', 'cloud-account')}>
               {$t('frameleaf_computers_cloud_credit')}<Icon icon={mdiChevronRight} size="16" aria-hidden />
             </a>
-          {:else if !desktopOnly(computer)}
+          {:else if desktopOnly(computer)}
+            <Button
+              variant="danger"
+              label={$t('frameleaf_computers_remove_named', { values: { name: name(computer) } })}
+              onclick={() => askRemove(computer)}
+            >
+              {$t('frameleaf_computers_remove')}
+            </Button>
+          {:else if computer.desktops.length > 0}
+            <div class="computer-actions">
+              <Button
+                label={$t('frameleaf_computers_manage_named', { values: { name: name(computer) } })}
+                onclick={() => void manage(computer)}
+              >
+                {$t('frameleaf_computers_details')}<Icon icon={mdiChevronRight} size="16" aria-hidden />
+              </Button>
+              <Button
+                variant="danger"
+                label={$t('frameleaf_computers_remove_named', { values: { name: name(computer) } })}
+                onclick={() => askRemove(computer)}
+              >
+                {$t('frameleaf_computers_remove')}
+              </Button>
+            </div>
+          {:else}
             <Button
               label={$t('frameleaf_computers_manage_named', { values: { name: name(computer) } })}
               onclick={() => void manage(computer)}
@@ -403,7 +436,7 @@
       <!-- FL-1484: whose photos each Frameleaf Desktop helper works on. -->
       <DesktopHousehold desktops={inventory?.desktopHelpers ?? []} onChanged={refresh} />
     {/if}
-    <WhereWorkRuns part="everyday" draft={everydayDraft} onAdd={() => void addComputer()} />
+    <WhereWorkRuns part="everyday" draft={everydayDraft} refreshKey={inventoryKey} onAdd={() => void addComputer()} />
   {:else}
     <!-- Advanced (prototype `WorkV3.jsx` ComputersAdvanced): Each computer, Finer choices, Limits for each
          person, Connections, History, then what is set somewhere else. The operator managers (addresses,
@@ -428,13 +461,30 @@
             <a class="button" href={commandCenterUrl('cloud', 'cloud-processing')}>
               {$t('frameleaf_computers_manage')}<Icon icon={mdiChevronRight} size="16" aria-hidden />
             </a>
-          {:else if !desktopOnly(computer)}
+          {:else if desktopOnly(computer)}
+            <Button
+              variant="danger"
+              label={$t('frameleaf_computers_remove_named', { values: { name: name(computer) } })}
+              onclick={() => askRemove(computer)}
+            >
+              {$t('frameleaf_computers_remove')}
+            </Button>
+          {:else}
             <Button
               label={$t('frameleaf_computers_manage_named', { values: { name: name(computer) } })}
               onclick={() => void manage(computer)}
             >
               {$t('frameleaf_computers_manage')}<Icon icon={mdiChevronRight} size="16" aria-hidden />
             </Button>
+            {#if computer.desktops.length > 0}
+              <Button
+                variant="danger"
+                label={$t('frameleaf_computers_remove_named', { values: { name: name(computer) } })}
+                onclick={() => askRemove(computer)}
+              >
+                {$t('frameleaf_computers_remove')}
+              </Button>
+            {/if}
           {/if}
         </Row>
       {/each}
@@ -488,7 +538,7 @@
         </Advanced>
       </div>
     </Section>
-    <WhereWorkRuns part="advanced" draft={advancedDraft}>
+    <WhereWorkRuns part="advanced" draft={advancedDraft} refreshKey={inventoryKey}>
       {#snippet between()}
         <RenderWorkersSection data={data.render} store={renderState} part="limits" />
       {/snippet}
@@ -545,6 +595,14 @@
         <a class="button" href={Route.hardware()}>{$t('frameleaf_computers_page_hardware')}</a>
       </Row>
     </Section>
+  {/if}
+  {#if removeTarget}
+    <RemoveDesktopHelperDialog
+      name={removeTarget.name}
+      desktops={removeTarget.desktops}
+      onClose={() => (removeTarget = null)}
+      onRemoved={refresh}
+    />
   {/if}
 </KitPage>
 
@@ -661,9 +719,15 @@
     text-align: end;
   }
   .computer > :global(.button),
-  .computer > :global(button) {
+  .computer > :global(button),
+  .computer-actions {
     grid-column: 1 / -1;
     justify-self: start;
+  }
+  .computer-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--fl-space-2);
   }
   .add-tile {
     display: grid;

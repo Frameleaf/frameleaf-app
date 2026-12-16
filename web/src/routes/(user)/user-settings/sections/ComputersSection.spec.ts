@@ -49,6 +49,12 @@ const computer = (name: string) =>
 describe('Computers (FL-364)', () => {
   beforeAll(() => {
     addMessages('dev', en);
+    HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+      this.open = true;
+    };
+    HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+      this.open = false;
+    };
   });
 
   beforeEach(() => {
@@ -133,14 +139,53 @@ describe('Computers (FL-364)', () => {
     expect(mac.getByText('At home · Mac')).toBeInTheDocument();
     expect(mac.getByText('Ready')).toBeInTheDocument();
     expect(mac.getByText('Frameleaf Desktop is helping with search and recognition.')).toBeInTheDocument();
-    // The app is managed on the computer itself, so there is no Details for it here.
-    expect(mac.queryByRole('button')).not.toBeInTheDocument();
+    expect(mac.getByRole('button', { name: 'Remove Studio Mac' })).toBeInTheDocument();
 
     const laptop = within(computer('Laptop'));
     expect(laptop.getByText('At home · Windows')).toBeInTheDocument();
     expect(laptop.getByText('Not answering')).toBeInTheDocument();
     expect(laptop.getByText('Open Frameleaf Desktop on it to help again.')).toBeInTheDocument();
+    expect(laptop.getByRole('button', { name: 'Remove Laptop' })).toBeInTheDocument();
     expect(screen.getByText('Laptop isn’t answering')).toBeInTheDocument();
+  });
+
+  it('removes a linked computer after confirmation in Everyday and Advanced views', async () => {
+    sdkMock.removeDesktopHelper.mockResolvedValue(undefined as never);
+    sdkMock.getWorkerInventory.mockResolvedValue({
+      entries: [entry({})],
+      machineLearningEnabled: true,
+      desktopHelpers: [{ id: 'd1', name: 'Studio Mac', platform: 'macos', ready: true, lastSeenAt: null }],
+    } as never);
+
+    render(ComputersSection, {
+      data: data([entry({})], true, [
+        { id: 'd1', name: 'Studio Mac', platform: 'macos', ready: true, lastSeenAt: null },
+        { id: 'd2', name: 'Old Laptop', platform: 'windows', ready: false, lastSeenAt: null },
+      ]),
+    });
+
+    await fireEvent.click(within(computer('Old Laptop')).getByRole('button', { name: 'Remove Old Laptop' }));
+    const dialog = screen.getByRole('dialog', { name: 'Remove Old Laptop?' });
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Remove computer' }));
+
+    expect(sdkMock.removeDesktopHelper).toHaveBeenCalledWith({ id: 'd2' });
+    await waitFor(() =>
+      expect(screen.queryByText('Old Laptop', { selector: '.computer-name strong' })).not.toBeInTheDocument(),
+    );
+
+    // Advanced view also exposes Remove for linked desktop helpers.
+    sdkMock.getWorkerInventory.mockResolvedValue({
+      entries: [entry({})],
+      machineLearningEnabled: true,
+      desktopHelpers: [],
+    } as never);
+    await fireEvent.click(screen.getByRole('button', { name: 'Advanced' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Remove Studio Mac' }));
+    const advancedDialog = screen.getByRole('dialog', { name: 'Remove Studio Mac?' });
+    await fireEvent.click(within(advancedDialog).getByRole('button', { name: 'Remove computer' }));
+
+    expect(sdkMock.removeDesktopHelper).toHaveBeenCalledWith({ id: 'd1' });
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Remove Studio Mac' })).not.toBeInTheDocument());
   });
 
   it('says AI features are off and links to the switch, instead of naming a place', () => {

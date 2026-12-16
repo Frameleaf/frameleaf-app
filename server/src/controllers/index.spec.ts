@@ -33,6 +33,7 @@ const ADMIN_ROUTES = new Set([
   'GET import-connections/statistics',
   'POST libraries/:id/removal',
   'GET desktop/accounts/:id/approval',
+  'DELETE desktop/helpers/:id',
   'GET enrichment/options',
   // FL-1294: how many syncs are unfinished across every account, for the warning before turning iCloud Photos off.
   'GET icloud-sync/connections/activity',

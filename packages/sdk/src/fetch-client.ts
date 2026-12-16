@@ -37104,6 +37104,17 @@ export function setDesktopTranscode({ id, desktopTranscodeSettingsDto }: {
     })));
 }
 /**
+ * Remove a linked Frameleaf Desktop helper computer
+ */
+export function removeDesktopHelper({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/desktop/helpers/${encodeURIComponent(id)}`, {
+        ...opts,
+        method: "DELETE"
+    }));
+}
+/**
  * Report a bounded desktop attempt failure
  */
 export function failDesktopTask({ id, xFrameleafDesktopProof, desktopWorkerPayloadDto }: {

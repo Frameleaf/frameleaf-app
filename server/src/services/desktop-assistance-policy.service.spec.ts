@@ -143,3 +143,101 @@ describe('setTranscode (FL-1761)', () => {
     expect((saved as { household: object }).household).not.toHaveProperty('transcodeDevices');
   });
 });
+
+describe('removeHelper', () => {
+  const device = '4a4f7c32-6c1c-4e7f-9d52-1a2b3c4d5e6f';
+  const sibling = '3b3f7c32-6c1c-4e7f-9d52-1a2b3c4d5e6f';
+  const revisionId = '9f0f5a52-73f2-4e43-8f3d-7f1f6c1a2b3c';
+  const auth = { user: { id: owner, isAdmin: true }, session: { id: other } } as never;
+  const updateTable = vi.fn();
+  const deleteFrom = vi.fn();
+  const row = (value: unknown) => {
+    const query: Record<string, unknown> = {};
+    for (const name of ['select', 'innerJoin', 'where', 'forUpdate', 'forShare']) query[name] = () => query;
+    query.executeTakeFirst = () => Promise.resolve(value);
+    query.execute = () => Promise.resolve([]);
+    return query;
+  };
+  let target: unknown;
+
+  beforeEach(() => {
+    target = { id: device, revokedAt: null };
+    const update = { set: vi.fn(), where: vi.fn(), execute: vi.fn().mockResolvedValue(undefined) };
+    update.set.mockReturnValue(update);
+    update.where.mockReturnValue(update);
+    updateTable.mockReturnValue(update);
+    const deletion = { where: vi.fn(), execute: vi.fn().mockResolvedValue(undefined) };
+    deletion.where.mockReturnValue(deletion);
+    deleteFrom.mockReturnValue(deletion);
+    const tx = {
+      selectFrom: (table: string) => row(table === 'desktop_device' ? target : { id: owner }),
+      updateTable,
+      withTables: () => ({ deleteFrom }),
+    };
+    metadata.withConfigTransaction.mockImplementation((write) => write(metadata, tx));
+  });
+
+  it('revokes the device, deletes active worker sessions, and removes it from household and transcode policy', async () => {
+    saved = {
+      version: 1,
+      accounts: { [owner]: { revisionId } },
+      household: { revisionId, devices: [device, sibling], transcodeDevices: [device] },
+      transcodeEnabledDevices: [device, sibling],
+    };
+
+    await service.removeHelper(auth, device);
+
+    expect(updateTable).toHaveBeenCalledWith('desktop_device');
+    expect(deleteFrom).toHaveBeenCalledWith('desktop_worker_session');
+    expect(metadata.set).toHaveBeenCalledTimes(1);
+    const next = saved as {
+      accounts: Record<string, unknown>;
+      household: { revisionId: string; devices: string[]; transcodeDevices?: string[] };
+      transcodeEnabledDevices?: string[];
+    };
+    expect(next.accounts).toEqual({ [owner]: { revisionId } });
+    expect(next.household.devices).toEqual([sibling]);
+    expect(next.household.revisionId).not.toBe(revisionId);
+    expect(next.household).not.toHaveProperty('transcodeDevices');
+    expect(next.transcodeEnabledDevices).toEqual([sibling]);
+  });
+
+  it('drops empty transcodeEnabledDevices without touching policy when the helper was not in any list', async () => {
+    saved = { version: 1, accounts: { [owner]: { revisionId } } };
+
+    await service.removeHelper(auth, device);
+
+    expect(updateTable).toHaveBeenCalledWith('desktop_device');
+    expect(deleteFrom).toHaveBeenCalledWith('desktop_worker_session');
+    expect(metadata.set).not.toHaveBeenCalled();
+  });
+
+  it('is idempotent when the helper was already revoked and still clears stale policy entries', async () => {
+    target = { id: device, revokedAt: new Date() };
+    saved = {
+      version: 1,
+      accounts: {},
+      transcodeEnabledDevices: [device],
+    };
+
+    await service.removeHelper(auth, device);
+
+    expect(updateTable).not.toHaveBeenCalled();
+    expect(deleteFrom).toHaveBeenCalledWith('desktop_worker_session');
+    expect(saved).toEqual({ version: 1, accounts: {} });
+  });
+
+  it('throws not found when no linked helper exists', async () => {
+    target = undefined;
+    await expect(service.removeHelper(auth, device)).rejects.toThrow('Computer not found');
+    expect(updateTable).not.toHaveBeenCalled();
+    expect(deleteFrom).not.toHaveBeenCalled();
+  });
+
+  it('refuses a non-administrator or non-photo session', async () => {
+    const member = { user: { id: owner, isAdmin: false }, session: { id: other } } as never;
+    await expect(service.removeHelper(member, device)).rejects.toThrow('desktop_administrator_photo_session_required');
+    const apiKey = { user: { id: owner, isAdmin: true }, apiKey: { id: other } } as never;
+    await expect(service.removeHelper(apiKey, device)).rejects.toThrow('desktop_administrator_photo_session_required');
+  });
+});

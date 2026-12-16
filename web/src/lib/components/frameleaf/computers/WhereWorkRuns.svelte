@@ -175,12 +175,15 @@
     connections,
     draft,
     onAdd,
+    refreshKey = 0,
   }: {
     part?: 'all' | 'everyday' | 'advanced';
     /** The unsaved choices, kept by the page so they outlast this part being drawn again (FL-1252). */
     draft?: WorkRunsDraft;
     /** Opens the page's own "Add a computer" in place of following the link to it (FL-1245). */
     onAdd?: () => void;
+    /** Raised by ComputersSection after a helper is added, changed or removed, so desktop counts stay fresh. */
+    refreshKey?: number;
     /** Advanced only: what the page draws between Finer choices and Connections (Limits for each person). */
     between?: Snippet;
     /** Advanced only: the page's own rows at the top of Connections, before the order to try. */
@@ -188,6 +191,14 @@
   } = $props();
   // svelte-ignore state_referenced_locally (the page hands over one draft for the life of this part)
   const work = draft ?? new WorkRunsDraft();
+  // svelte-ignore state_referenced_locally (only reload when the parent increments refreshKey after mount)
+  let seenRefresh = refreshKey;
+  $effect(() => {
+    if (refreshKey !== seenRefresh) {
+      seenRefresh = refreshKey;
+      void load();
+    }
+  });
   /** A plain click on an "Add a computer" link, when the page shows the ways to add one itself. */
   const addHere = (event: MouseEvent) => {
     if (onAdd && !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) {

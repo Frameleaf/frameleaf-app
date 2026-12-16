@@ -185,6 +185,74 @@ export class DesktopAssistancePolicyService {
     });
   }
 
+  /**
+   * Remove a linked Frameleaf Desktop helper from the server: revoke its device identity, end any
+   * active worker sessions, and clear it from household and video-conversion lists in one config
+   * transaction so in-flight work under the old epoch or household revision cannot be adopted.
+   */
+  async removeHelper(auth: AuthDto, deviceId: string): Promise<void> {
+    z.uuid().parse(deviceId);
+    await this.asAdministrator(auth, async (metadata, tx) => {
+      const device = await tx
+        .selectFrom('desktop_device')
+        .select(['id', 'revokedAt'])
+        .where('id', '=', deviceId)
+        .where('mode', '=', 'client-worker')
+        .forUpdate()
+        .executeTakeFirst();
+      if (!device) throw new NotFoundException('Computer not found');
+
+      if (!device.revokedAt) {
+        await tx
+          .updateTable('desktop_device')
+          .set({
+            state: 'revoked',
+            revokedAt: sql`coalesce("revokedAt", now())`,
+            authorizationEpoch: sql`"authorizationEpoch" + 1`,
+          })
+          .where('id', '=', deviceId)
+          .execute();
+      }
+
+      await tx
+        .withTables<DesktopWorkerTables>()
+        .deleteFrom('desktop_worker_session')
+        .where('deviceId', '=', deviceId)
+        .execute();
+
+      const policy = await this.registry(metadata);
+      let policyChanged = false;
+
+      if (policy.household) {
+        const hadHousehold = policy.household.devices.includes(deviceId);
+        const hadHouseholdTranscode = policy.household.transcodeDevices?.includes(deviceId) ?? false;
+        if (hadHousehold || hadHouseholdTranscode) {
+          const devices = policy.household.devices.filter((id) => id !== deviceId);
+          const transcodeDevices = policy.household.transcodeDevices?.filter(
+            (id) => id !== deviceId && devices.includes(id),
+          );
+          policy.household = {
+            revisionId: hadHousehold ? randomUUID() : policy.household.revisionId,
+            devices,
+            ...(transcodeDevices?.length ? { transcodeDevices } : {}),
+          };
+          policyChanged = true;
+        }
+      }
+
+      if (policy.transcodeEnabledDevices?.includes(deviceId)) {
+        const nextOn = policy.transcodeEnabledDevices.filter((id) => id !== deviceId);
+        if (nextOn.length > 0) policy.transcodeEnabledDevices = nextOn;
+        else delete policy.transcodeEnabledDevices;
+        policyChanged = true;
+      }
+
+      if (policyChanged) {
+        await metadata.set(SystemMetadataKey.FrameleafDesktopAssistance, policy);
+      }
+    });
+  }
+
   private withAdministrator<T>(
     auth: AuthDto,
     ownerId: string,
