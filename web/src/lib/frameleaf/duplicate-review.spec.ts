@@ -24,6 +24,7 @@ import {
   isActionable,
   matchReviewShortcut,
   nextGroupId,
+  remainingFigures,
   suggestedKeeper,
   toggleKeepers,
   undoableBatches,
@@ -354,6 +355,38 @@ describe('duplicate review', () => {
         { key: 'taken', values: ['12 Aug 2025', '12 Aug 2025'], differs: false },
         { key: 'folder', values: ['Photos/2025', 'Exports'], differs: true },
       ]);
+    });
+  });
+
+  describe('remainingFigures', () => {
+    it('computes remaining figures without structuredClone so reactive proxies work', () => {
+      const proxy = new Proxy(
+        {
+          same: new Proxy({ groups: 3, editable: 3 }, {}),
+          alike: new Proxy({ groups: 1, editable: 1 }, {}),
+          bestGroups: 3,
+          bestCopies: 3,
+          bestBytes: 3000,
+        },
+        {},
+      );
+      const read = [
+        group('dup-1', ['a1', 'b1'], {
+          assets: [
+            { ...asset('a1'), exifInfo: { fileSizeInByte: 2000 } } as ReviewGroup['assets'][number],
+            { ...asset('b1'), exifInfo: { fileSizeInByte: 1000 } } as ReviewGroup['assets'][number],
+          ],
+          suggestedKeepAssetIds: ['a1'],
+        }),
+      ];
+
+      expect(remainingFigures(proxy, read)).toEqual({
+        same: { groups: 2, editable: 2 },
+        alike: { groups: 1, editable: 1 },
+        bestGroups: 2,
+        bestCopies: 2,
+        bestBytes: 2000,
+      });
     });
   });
 

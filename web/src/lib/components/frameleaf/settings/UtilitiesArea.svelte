@@ -50,7 +50,7 @@
   });
   const parentTool = $derived(selected?.parent ? utilityTool(selected.parent) : undefined);
   const denied = $derived(selected?.adminOnly && !authManager.user.isAdmin);
-  let data = $state<UtilityData | null>(null);
+  let data = $state.raw<UtilityData | null>(null);
   let failed = $state(false);
   let retry = $state(0);
 

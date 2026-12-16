@@ -256,17 +256,27 @@ export class DuplicateDecisionService {
         shares.delete(duplicateId);
       }
       const built = await this.buildReview(auth, await this.duplicates.getDuplicates(auth, { ids: chunk }));
-      await this.repository.saveReviewSummaries(
-        built.filter((group) => storable(group)).map((group) => reviewSummaryOf(auth.user.id, group, rulesKey)),
-      );
-      for (const group of built) {
-        shares.set(group.duplicateId, reviewSummaryOf(auth.user.id, group, rulesKey));
+      const summaries = built.map((group) => reviewSummaryOf(auth.user.id, group, rulesKey));
+      for (const summary of summaries) {
+        shares.set(summary.duplicateId, summary);
+      }
+      try {
+        await this.repository.saveReviewSummaries(
+          built.flatMap((group, position) => (storable(group) ? [summaries[position]] : [])),
+        );
+      } catch (error) {
+        // the figures are already in `shares` for this response and will be stored on the next read
+        this.logger.warn(`Could not store duplicate review figures: ${error}`);
       }
     }
-    await this.repository.deleteReviewSummariesExcept(
-      auth.user.id,
-      groups.map(({ duplicateId }) => duplicateId),
-    );
+    try {
+      await this.repository.deleteReviewSummariesExcept(
+        auth.user.id,
+        groups.map(({ duplicateId }) => duplicateId),
+      );
+    } catch (error) {
+      this.logger.warn(`Could not prune duplicate review figures: ${error}`);
+    }
 
     const members = await this.repository.getGroupMembers(groups.map(({ duplicateId }) => duplicateId));
     const blocked = new Set<string>();
