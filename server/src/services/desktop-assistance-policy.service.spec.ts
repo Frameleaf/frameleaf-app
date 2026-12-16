@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { SystemMetadataKey } from 'src/enum.js';
+import { MediaOperationKind, MediaOperationStatus, SystemMetadataKey } from 'src/enum.js';
 import { DesktopAssistancePolicyService } from 'src/services/desktop-assistance-policy.service.js';
+import { CLAIMED_MEDIA_OPERATION_STATUSES } from 'src/utils/media-operation.js';
 
 const owner = '8da8d162-c2c3-4d1d-b6e1-9148b0bfd327';
 const other = '2bd5aa96-614a-4df1-bd20-1c285bd8be63';
@@ -151,6 +152,14 @@ describe('removeHelper', () => {
   const auth = { user: { id: owner, isAdmin: true }, session: { id: other } } as never;
   const updateTable = vi.fn();
   const deleteFrom = vi.fn();
+  const makeUpdate = () => {
+    const query = { set: vi.fn(), where: vi.fn(), execute: vi.fn().mockResolvedValue(undefined) };
+    query.set.mockReturnValue(query);
+    query.where.mockReturnValue(query);
+    return query;
+  };
+  let deviceUpdate: ReturnType<typeof makeUpdate>;
+  let operationUpdate: ReturnType<typeof makeUpdate>;
   const row = (value: unknown) => {
     const query: Record<string, unknown> = {};
     for (const name of ['select', 'innerJoin', 'where', 'forUpdate', 'forShare']) query[name] = () => query;
@@ -162,10 +171,9 @@ describe('removeHelper', () => {
 
   beforeEach(() => {
     target = { id: device, revokedAt: null };
-    const update = { set: vi.fn(), where: vi.fn(), execute: vi.fn().mockResolvedValue(undefined) };
-    update.set.mockReturnValue(update);
-    update.where.mockReturnValue(update);
-    updateTable.mockReturnValue(update);
+    deviceUpdate = makeUpdate();
+    operationUpdate = makeUpdate();
+    updateTable.mockImplementation((table: string) => (table === 'media_operation' ? operationUpdate : deviceUpdate));
     const deletion = { where: vi.fn(), execute: vi.fn().mockResolvedValue(undefined) };
     deletion.where.mockReturnValue(deletion);
     deleteFrom.mockReturnValue(deletion);
@@ -177,7 +185,21 @@ describe('removeHelper', () => {
     metadata.withConfigTransaction.mockImplementation((write) => write(metadata, tx));
   });
 
-  it('revokes the device, deletes active worker sessions, and removes it from household and transcode policy', async () => {
+  const expectInvalidatedTranscodes = () => {
+    expect(operationUpdate.set).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: MediaOperationStatus.Failed,
+        claimToken: null,
+        claimExpiresAt: null,
+        errorCode: 'desktop_helper_removed',
+      }),
+    );
+    expect(operationUpdate.where).toHaveBeenCalledWith('kind', '=', MediaOperationKind.PlaybackTranscode);
+    expect(operationUpdate.where).toHaveBeenCalledWith('status', 'in', [...CLAIMED_MEDIA_OPERATION_STATUSES]);
+    expect(operationUpdate.where).toHaveBeenCalledWith('claimedBy', 'like', `desktop:${device}:%`);
+  };
+
+  it('revokes the device, deletes active worker sessions, invalidates claimed transcodes, and cleans policy even for uppercase UUID input', async () => {
     saved = {
       version: 1,
       accounts: { [owner]: { revisionId } },
@@ -185,10 +207,12 @@ describe('removeHelper', () => {
       transcodeEnabledDevices: [device, sibling],
     };
 
-    await service.removeHelper(auth, device);
+    await service.removeHelper(auth, device.toUpperCase());
 
     expect(updateTable).toHaveBeenCalledWith('desktop_device');
+    expect(deviceUpdate.where).toHaveBeenCalledWith('id', '=', device);
     expect(updateTable).toHaveBeenCalledWith('media_operation');
+    expectInvalidatedTranscodes();
     expect(deleteFrom).toHaveBeenCalledWith('desktop_worker_session');
     expect(metadata.set).toHaveBeenCalledTimes(1);
     const next = saved as {
@@ -209,11 +233,12 @@ describe('removeHelper', () => {
     await service.removeHelper(auth, device);
 
     expect(updateTable).toHaveBeenCalledWith('desktop_device');
+    expectInvalidatedTranscodes();
     expect(deleteFrom).toHaveBeenCalledWith('desktop_worker_session');
     expect(metadata.set).not.toHaveBeenCalled();
   });
 
-  it('is idempotent when the helper was already revoked and still clears stale policy entries', async () => {
+  it('is idempotent when the helper was already revoked and still clears stale policy entries and claims', async () => {
     target = { id: device, revokedAt: new Date() };
     saved = {
       version: 1,
@@ -225,6 +250,7 @@ describe('removeHelper', () => {
 
     expect(updateTable).not.toHaveBeenCalledWith('desktop_device');
     expect(updateTable).toHaveBeenCalledWith('media_operation');
+    expectInvalidatedTranscodes();
     expect(deleteFrom).toHaveBeenCalledWith('desktop_worker_session');
     expect(saved).toEqual({ version: 1, accounts: {} });
   });

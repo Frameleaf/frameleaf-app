@@ -2354,7 +2354,10 @@ export class MediaService extends BaseService {
           tx,
           true,
         );
-        if (!completed) throw new Error('Desktop conversion ended before it was published');
+        if (!completed) {
+          await this.storageRepository.unlink(output).catch(() => {});
+          throw new Error('Desktop conversion ended before it was published');
+        }
       });
     } catch (error) {
       // The job was cancelled: nothing will publish this video-sized copy.

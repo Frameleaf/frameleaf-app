@@ -214,10 +214,15 @@
   const work = draft ?? new WorkRunsDraft();
   // svelte-ignore state_referenced_locally (only reload when the parent increments refreshKey after mount)
   let seenRefresh = refreshKey;
+  let refreshPending = false;
   $effect(() => {
     if (refreshKey !== seenRefresh) {
       seenRefresh = refreshKey;
-      void load();
+      if (saving) {
+        refreshPending = true;
+      } else {
+        void load();
+      }
     }
   });
   /** A plain click on an "Add a computer" link, when the page shows the ways to add one itself. */
@@ -271,6 +276,8 @@
   };
 
   const save = async () => {
+    // Invalidate any in-flight load started before Save so it cannot overwrite the saved state.
+    loadGeneration += 1;
     saving = true;
     said = '';
     failed = '';
@@ -328,6 +335,10 @@
       processing = (await read(getMlProcessingOrder)) ?? processing;
     } finally {
       saving = false;
+      if (refreshPending) {
+        refreshPending = false;
+        void load();
+      }
     }
   };
 

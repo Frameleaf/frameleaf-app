@@ -11,6 +11,7 @@
   import { formatDateTime } from '$lib/frameleaf/date-format';
   import { locale } from '$lib/stores/preferences.store';
   import { removeDesktopHelper, type WorkerDesktopHelperDto } from '@frameleaf/sdk';
+  import { tick } from 'svelte';
   import { t, type Translations } from 'svelte-i18n';
 
   let {
@@ -29,6 +30,8 @@
   let removing = $state<string>();
   let failed = $state(false);
   let removedIds = $state<string[]>([]);
+  let candidatesList = $state<HTMLUListElement>();
+  let doneAction = $state<HTMLElement>();
   // Keep single- vs multi-computer layout stable until the dialog closes, even while onRemoved() refreshes.
   // svelte-ignore state_referenced_locally
   const multiple = desktops.length > 1;
@@ -72,6 +75,8 @@
     if (removing !== undefined) {
       return;
     }
+    const index = multiple ? remaining.findIndex((item) => item.id === desktop.id) : -1;
+    let nextFocusIndex: number | undefined;
     removing = desktop.id;
     failed = false;
     try {
@@ -80,11 +85,19 @@
       await onRemoved();
       if (!multiple || remaining.length === 0) {
         open = false;
+      } else {
+        nextFocusIndex = Math.min(Math.max(index, 0), remaining.length - 1);
       }
     } catch {
       failed = true;
     } finally {
       removing = undefined;
+    }
+    if (nextFocusIndex !== undefined) {
+      await tick();
+      const buttons = candidatesList?.querySelectorAll<HTMLButtonElement>('button');
+      const next = buttons?.[nextFocusIndex] ?? doneAction?.querySelector<HTMLButtonElement>('button');
+      next?.focus();
     }
   };
 </script>
@@ -104,7 +117,7 @@
       <p>{$t('frameleaf_computers_remove_body')}</p>
     {:else}
       <p>{$t('frameleaf_computers_remove_multiple_body', { values: { name } })}</p>
-      <ul class="candidates">
+      <ul class="candidates" bind:this={candidatesList}>
         {#each remaining as desktop (desktop.id)}
           {@const details = [
             desktop.ownerName ? $t('frameleaf_computers_remove_owner', { values: { name: desktop.ownerName } }) : '',
@@ -147,7 +160,9 @@
         {$t('frameleaf_computers_remove_confirm')}
       </Button>
     {:else}
-      <Button initialFocus disabled={removing !== undefined} onclick={requestClose}>{$t('done')}</Button>
+      <span bind:this={doneAction}>
+        <Button initialFocus disabled={removing !== undefined} onclick={requestClose}>{$t('done')}</Button>
+      </span>
     {/if}
   {/snippet}
 </Dialog>

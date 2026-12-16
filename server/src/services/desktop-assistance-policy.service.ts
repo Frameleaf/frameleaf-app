@@ -202,6 +202,7 @@ export class DesktopAssistancePolicyService {
         .forUpdate()
         .executeTakeFirst();
       if (!device) throw new NotFoundException('Computer not found');
+      const canonicalId = device.id;
 
       if (!device.revokedAt) {
         await tx
@@ -211,14 +212,14 @@ export class DesktopAssistancePolicyService {
             revokedAt: sql`coalesce("revokedAt", now())`,
             authorizationEpoch: sql`"authorizationEpoch" + 1`,
           })
-          .where('id', '=', deviceId)
+          .where('id', '=', canonicalId)
           .execute();
       }
 
       await tx
         .withTables<DesktopWorkerTables>()
         .deleteFrom('desktop_worker_session')
-        .where('deviceId', '=', deviceId)
+        .where('deviceId', '=', canonicalId)
         .execute();
 
       // Invalidate any claimed or staged playback-conversion operations held by this computer so
@@ -235,19 +236,19 @@ export class DesktopAssistancePolicyService {
         })
         .where('kind', '=', MediaOperationKind.PlaybackTranscode)
         .where('status', 'in', [...CLAIMED_MEDIA_OPERATION_STATUSES])
-        .where('claimedBy', 'like', `desktop:${deviceId}:%`)
+        .where('claimedBy', 'like', `desktop:${canonicalId}:%`)
         .execute();
 
       const policy = await this.registry(metadata);
       let policyChanged = false;
 
       if (policy.household) {
-        const hadHousehold = policy.household.devices.includes(deviceId);
-        const hadHouseholdTranscode = policy.household.transcodeDevices?.includes(deviceId) ?? false;
+        const hadHousehold = policy.household.devices.includes(canonicalId);
+        const hadHouseholdTranscode = policy.household.transcodeDevices?.includes(canonicalId) ?? false;
         if (hadHousehold || hadHouseholdTranscode) {
-          const devices = policy.household.devices.filter((id) => id !== deviceId);
+          const devices = policy.household.devices.filter((id) => id !== canonicalId);
           const transcodeDevices = policy.household.transcodeDevices?.filter(
-            (id) => id !== deviceId && devices.includes(id),
+            (id) => id !== canonicalId && devices.includes(id),
           );
           policy.household = {
             revisionId: hadHousehold ? randomUUID() : policy.household.revisionId,
@@ -258,8 +259,8 @@ export class DesktopAssistancePolicyService {
         }
       }
 
-      if (policy.transcodeEnabledDevices?.includes(deviceId)) {
-        const nextOn = policy.transcodeEnabledDevices.filter((id) => id !== deviceId);
+      if (policy.transcodeEnabledDevices?.includes(canonicalId)) {
+        const nextOn = policy.transcodeEnabledDevices.filter((id) => id !== canonicalId);
         if (nextOn.length > 0) policy.transcodeEnabledDevices = nextOn;
         else delete policy.transcodeEnabledDevices;
         policyChanged = true;

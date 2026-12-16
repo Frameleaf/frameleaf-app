@@ -111,7 +111,12 @@ describe('RemoveDesktopHelperDialog', () => {
 
     expect(sdkMock.removeDesktopHelper).toHaveBeenCalledWith({ id: 'bbbbbbbb-0000-0000-0000-000000000002' });
     await waitFor(() => expect(onRemoved).toHaveBeenCalledTimes(1));
-    expect(within(dialog).getAllByRole('listitem')).toHaveLength(2);
+    const remainingItems = within(dialog).getAllByRole('listitem');
+    expect(remainingItems).toHaveLength(2);
+    // Focus moves to the next surviving row's Remove button after removing an individual entry.
+    await waitFor(() =>
+      expect(document.activeElement).toBe(within(remainingItems[1]).getByRole('button', { name: 'Remove' })),
+    );
     expect(onClose).not.toHaveBeenCalled();
 
     await fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
