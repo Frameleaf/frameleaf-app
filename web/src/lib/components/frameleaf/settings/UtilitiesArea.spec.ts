@@ -28,6 +28,11 @@ vi.mock('$lib/managers/auth-manager.svelte', () => ({
     params: {},
   },
 }));
+vi.mock('$lib/managers/feature-flags-manager.svelte', () => ({
+  featureFlagsManager: {
+    value: { trash: true },
+  },
+}));
 vi.mock('$lib/frameleaf/utilities-load', () => ({ loadUtility: state.load }));
 
 describe('Utilities area', () => {
@@ -107,5 +112,51 @@ describe('Utilities area', () => {
     state.url.searchParams.set('assetId', 'photo');
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(state.load).toHaveBeenCalledTimes(1);
+  });
+  it('renders a multi-page duplicate review without failing to clone reactive figures', async () => {
+    state.url.searchParams.set('section', 'duplicates');
+    const groups = Array.from({ length: 200 }, (_, index) => ({
+      duplicateId: `dup-${index}`,
+      assets: [
+        {
+          id: `a-${index}`,
+          type: 'IMAGE',
+          originalFileName: `IMG_${index}.JPG`,
+          localDateTime: '2026-09-06T16:24:12.000Z',
+          exifInfo: { dateTimeOriginal: '2026-09-06T16:24:12.000Z', fileSizeInByte: 2000 },
+        },
+        {
+          id: `b-${index}`,
+          type: 'IMAGE',
+          originalFileName: `IMG_${index}_copy.JPG`,
+          localDateTime: '2026-09-06T16:24:12.000Z',
+          exifInfo: { dateTimeOriginal: '2026-09-06T16:24:12.000Z', fileSizeInByte: 1000 },
+        },
+      ],
+      suggestedKeepAssetIds: [`a-${index}`],
+      kind: 'duplicates',
+      lookAlike: false,
+      editable: true,
+      blockedReason: null,
+      hiddenMemberCount: 0,
+      totalBytes: 3000,
+      qualities: [],
+      albums: [],
+    }));
+    state.load.mockResolvedValue({
+      tool: 'duplicates',
+      groups,
+      figures: {
+        same: { groups: 250, editable: 250 },
+        alike: { groups: 0, editable: 0 },
+        bestGroups: 250,
+        bestCopies: 250,
+        bestBytes: 250_000,
+      },
+      history: { recent: [], active: [] },
+    });
+    render(UtilitiesArea);
+    expect(await screen.findByTestId('frameleaf-duplicate-review')).toBeInTheDocument();
+    expect(screen.getByTestId('frameleaf-duplicate-lane-same')).toHaveTextContent('250');
   });
 });

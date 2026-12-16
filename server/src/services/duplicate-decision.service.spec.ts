@@ -288,6 +288,20 @@ describe(DuplicateDecisionService.name, () => {
         expect.objectContaining({ duplicateId, ownerId, same: true, suggestable: true, removeCount: 2 }),
       ]);
     });
+
+    it('still returns the computed figures when storing or pruning cached summaries fails', async () => {
+      duplicates.getDuplicates.mockResolvedValue([copies, burst]);
+      repository.saveReviewSummaries.mockRejectedValueOnce(new Error('deadlock detected'));
+      repository.deleteReviewSummariesExcept.mockRejectedValueOnce(new Error('lock timeout'));
+
+      await expect(sut.getReviewSummary(owner)).resolves.toEqual({
+        same: { groups: 1, editable: 1 },
+        alike: { groups: 1, editable: 1 },
+        bestGroups: 1,
+        bestCopies: 2,
+        bestBytes: 2000,
+      });
+    });
   });
 
   describe('getReview', () => {

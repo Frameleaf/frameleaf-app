@@ -106,7 +106,14 @@ export const noReviewFigures = (): ReviewFigures => ({
  * the pages still to come hold. Never below zero, should a group have arrived after the figures.
  */
 export const remainingFigures = (figures: ReviewFigures, read: Iterable<ReviewGroup>): ReviewFigures => {
-  const left = structuredClone(figures);
+  // Copy fields explicitly rather than calling `structuredClone`, which throws DataCloneError on Svelte $state proxies.
+  const left: ReviewFigures = {
+    same: { groups: figures.same.groups, editable: figures.same.editable },
+    alike: { groups: figures.alike.groups, editable: figures.alike.editable },
+    bestGroups: figures.bestGroups,
+    bestCopies: figures.bestCopies,
+    bestBytes: figures.bestBytes,
+  };
   for (const group of read) {
     const lane = left[laneOf(group)];
     lane.groups--;

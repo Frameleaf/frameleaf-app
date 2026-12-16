@@ -111,20 +111,33 @@ export class DuplicateDecisionRepository {
     if (rows.length === 0) {
       return;
     }
-    await (this.db as unknown as Kysely<ReviewSummaryDB>)
-      .insertInto('duplicate_review_summary')
-      .values(rows)
-      .onConflict((oc) =>
-        oc.columns(['ownerId', 'duplicateId']).doUpdateSet((eb) => ({
-          memberKey: eb.ref('excluded.memberKey'),
-          same: eb.ref('excluded.same'),
-          suggestable: eb.ref('excluded.suggestable'),
-          removeCount: eb.ref('excluded.removeCount'),
-          removeBytes: eb.ref('excluded.removeBytes'),
-          computedAt: eb.ref('excluded.computedAt'),
-        })),
-      )
-      .execute();
+    // Sort by primary key so concurrent review/summary upserts acquire row locks in one order (no deadlock),
+    // and chunk so an unpaged review stays well below PostgreSQL's 65,535 bind-parameter limit.
+    const unique = new Map<string, Insertable<DuplicateReviewSummaryTable>>();
+    for (const row of rows) {
+      unique.set(`${row.ownerId}:${row.duplicateId}`, row);
+    }
+    const ordered = unique
+      .values()
+      .toArray()
+      .toSorted((a, b) => a.ownerId.localeCompare(b.ownerId) || a.duplicateId.localeCompare(b.duplicateId));
+    const chunkSize = 500;
+    for (let index = 0; index < ordered.length; index += chunkSize) {
+      await (this.db as unknown as Kysely<ReviewSummaryDB>)
+        .insertInto('duplicate_review_summary')
+        .values(ordered.slice(index, index + chunkSize))
+        .onConflict((oc) =>
+          oc.columns(['ownerId', 'duplicateId']).doUpdateSet((eb) => ({
+            memberKey: eb.ref('excluded.memberKey'),
+            same: eb.ref('excluded.same'),
+            suggestable: eb.ref('excluded.suggestable'),
+            removeCount: eb.ref('excluded.removeCount'),
+            removeBytes: eb.ref('excluded.removeBytes'),
+            computedAt: eb.ref('excluded.computedAt'),
+          })),
+        )
+        .execute();
+    }
   }
 
   /** FL-1907: forget the stored figures of the owner's groups that are no longer reviewed. */
