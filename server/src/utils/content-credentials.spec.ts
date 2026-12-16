@@ -6,7 +6,9 @@ import {
   CONTENT_CREDENTIALS_READ_VERSION,
   contentCredentialsMimeType,
   deriveValidationState,
+  parseManifestStore,
   readContentCredentials,
+  readContentCredentialsOutcome,
   trimManifestToLimit,
 } from 'src/utils/content-credentials.js';
 
@@ -123,18 +125,118 @@ describe('content-credentials', () => {
       expect(averageMs).toBeLessThan(10);
     });
 
-    it('never throws for missing files or unsupported extensions', async () => {
+    it('never throws for missing files or unsupported extensions and distinguishes failure from none', async () => {
       await expect(readContentCredentials(fixture('does-not-exist.jpg'))).resolves.toBeNull();
       await expect(readContentCredentials(fixture('test-ca.pem'))).resolves.toBeNull();
+      await expect(readContentCredentialsOutcome(fixture('does-not-exist.jpg'))).resolves.toEqual({
+        status: 'failed',
+        reason: 'error',
+      });
+      await expect(readContentCredentialsOutcome(fixture('no-credentials.jpg'))).resolves.toEqual({
+        status: 'none',
+      });
     });
   });
 
   describe('deriveValidationState', () => {
-    it('classifies valid, unknown, and tampered states', () => {
+    it('classifies valid, unknown, cert-status, and tampered states', () => {
       expect(deriveValidationState(true, [])).toBe('valid');
       expect(deriveValidationState(false, ['signingCredential.untrusted'], 'Valid')).toBe('unknown');
+      expect(deriveValidationState(false, ['signingCredential.ocsp.revoked'], 'Invalid')).toBe('unknown');
       expect(deriveValidationState(false, ['assertion.dataHash.mismatch'], 'Invalid')).toBe('tampered');
       expect(deriveValidationState(false, ['signingCredential.untrusted', 'claimSignature.mismatch'])).toBe('tampered');
+    });
+  });
+
+  describe('parseManifestStore edge cases', () => {
+    it('bounds total ingredient traversal on diamond DAG manifests', () => {
+      // 8 layers where each manifest points to the next layer 10 times (10^7 paths without a total budget).
+      const manifests: Record<string, any> = {};
+      for (let level = 0; level < 8; level++) {
+        manifests[`urn:c2pa:layer-${level}`] = {
+          title: `layer-${level}.jpg`,
+          claim_generator: `Tool ${level}`,
+          ingredients:
+            level < 7
+              ? Array.from({ length: 10 }, (_, idx) => ({
+                  title: `ref-${level}-${idx}.jpg`,
+                  active_manifest: `urn:c2pa:layer-${level + 1}`,
+                }))
+              : [],
+        };
+      }
+
+      const start = performance.now();
+      const parsed = parseManifestStore({
+        active_manifest: 'urn:c2pa:layer-0',
+        manifests,
+        validation_state: 'Valid',
+      });
+      const elapsedMs = performance.now() - start;
+
+      expect(parsed).not.toBeNull();
+      expect(parsed?.activeManifest.ingredientsTruncated).toBe(true);
+      expect(elapsedMs).toBeLessThan(100);
+    });
+
+    it('classifies AI edits beyond action index 32, preserves both AI flags, and uses local AI flags for steps', () => {
+      const fillerActions = Array.from({ length: 35 }, (_, idx) => ({
+        action: `c2pa.cropped.${idx}`,
+      }));
+      const parsed = parseManifestStore({
+        active_manifest: 'urn:c2pa:top',
+        validation_state: 'Valid',
+        manifests: {
+          'urn:c2pa:parent': {
+            title: 'parent.jpg',
+            claim_generator: 'Gen Studio',
+            assertions: [
+              {
+                label: 'c2pa.actions.v2',
+                data: {
+                  actions: [
+                    {
+                      action: 'c2pa.created',
+                      digitalSourceType: 'https://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia',
+                    },
+                    ...fillerActions,
+                    {
+                      action: 'c2pa.edited',
+                      digitalSourceType:
+                        'https://cv.iptc.org/newscodes/digitalsourcetype/compositeWithTrainedAlgorithmicMedia',
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+          'urn:c2pa:top': {
+            title: 'cropped.jpg',
+            claim_generator: 'Plain Cropper',
+            assertions: [
+              {
+                label: 'c2pa.actions.v2',
+                data: {
+                  actions: [{ action: 'c2pa.cropped' }],
+                },
+              },
+            ],
+            ingredients: [
+              {
+                title: 'parent.jpg',
+                relationship: 'parentOf',
+                active_manifest: 'urn:c2pa:parent',
+              },
+            ],
+          },
+        },
+      });
+
+      expect(parsed?.isAiGenerated).toBe(true);
+      expect(parsed?.isAiEdited).toBe(true);
+      // The top ordinary crop step keeps kind='edit' instead of mislabeling the cropper as AI.
+      expect(parsed?.activeManifest.history.at(-1)?.kind).toBe('edit');
+      expect(parsed?.activeManifest.history[0]?.kind).toBe('ai');
     });
   });
 

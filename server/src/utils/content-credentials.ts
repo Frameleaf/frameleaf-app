@@ -54,6 +54,7 @@ export const CONTENT_CREDENTIALS_MAX_MANIFEST_BYTES = 65_536;
 const MAX_INGREDIENT_DEPTH = 8;
 const MAX_ACTIONS_PER_MANIFEST = 32;
 const MAX_INGREDIENTS_PER_MANIFEST = 32;
+const MAX_TOTAL_INGREDIENT_NODES = 64;
 const MAX_HISTORY_STEPS = 32;
 
 const SUPPORTED_EXTENSIONS: Record<string, string> = {
@@ -122,6 +123,7 @@ export type TrimmedContentCredentialManifest = {
   actions: ContentCredentialActionSummary[];
   ingredients: ContentCredentialIngredientNode[];
   history: ContentCredentialHistoryStep[];
+  ingredientsTruncated?: boolean;
 };
 
 export type ExtractedContentCredentials = {
@@ -135,6 +137,12 @@ export type ExtractedContentCredentials = {
   validationErrors: string[];
   readVersion: number;
 };
+
+/** Discriminated read result distinguishing confirmed absence from transient inspection failures. */
+export type ReadContentCredentialsOutcome =
+  | { status: 'found'; credentials: ExtractedContentCredentials }
+  | { status: 'none' }
+  | { status: 'failed'; reason: 'unavailable' | 'timeout' | 'error' };
 
 export type ReadContentCredentialsOptions = {
   mimeType?: string;
@@ -152,7 +160,28 @@ const AI_GENERATED_SOURCE_TYPES = new Set([
 
 const AI_EDITED_SOURCE_TYPES = new Set(['compositewithtrainedalgorithmicmedia', 'algorithmicallyenhanced']);
 
-const TRUST_ONLY_VALIDATION_CODES = new Set(['signingCredential.untrusted', 'timeStamp.untrusted']);
+const TAMPERING_VALIDATION_CODE_PREFIXES = [
+  'assertion.dataHash.',
+  'assertion.bmffHash.',
+  'assertion.boxesHash.',
+  'assertion.hashedURI.',
+  'assertion.inaccessible',
+  'claimSignature.mismatch',
+  'claimSignature.missing',
+  'claim.missing',
+  'claim.malformed',
+  'claim.multiple',
+  'manifest.inaccessible',
+  'manifest.unknownParent',
+];
+
+const isTamperingValidationCode = (code: string): boolean => {
+  const lower = code.toLowerCase();
+  if (lower.includes('hash.mismatch') || lower.includes('signature.mismatch')) {
+    return true;
+  }
+  return TAMPERING_VALIDATION_CODE_PREFIXES.some((prefix) => code.startsWith(prefix));
+};
 
 const clampText = (value: unknown, maxLength = 256): string | null => {
   if (typeof value !== 'string') {
@@ -200,7 +229,7 @@ const formatSoftwareAgent = (agent: unknown): string | null => {
 const extractClaimGenerator = (manifest: Manifest): string | null => {
   const infoList = manifest.claim_generator_info;
   if (Array.isArray(infoList) && infoList.length > 0) {
-    const first = infoList[0] as Record<string, unknown> | undefined;
+    const first = infoList[0];
     const formatted = formatSoftwareAgent(first);
     if (formatted) {
       return formatted;
@@ -226,7 +255,8 @@ const extractSigner = (manifest: Manifest): string | null => {
   return clampText(info.issuer, 180) ?? clampText(info.common_name, 180) ?? null;
 };
 
-const extractActions = (manifest: Manifest): ContentCredentialActionSummary[] => {
+/** Extracts all actions in the manifest so AI classification inspects every action before summary capping. */
+const extractAllActions = (manifest: Manifest): ContentCredentialActionSummary[] => {
   const assertions = Array.isArray(manifest.assertions) ? manifest.assertions : [];
   const results: ContentCredentialActionSummary[] = [];
 
@@ -257,9 +287,6 @@ const extractActions = (manifest: Manifest): ContentCredentialActionSummary[] =>
         when: clampText(entry.when, 64),
         description: clampText(entry.description ?? params?.description, 320),
       });
-      if (results.length >= MAX_ACTIONS_PER_MANIFEST) {
-        return results;
-      }
     }
   }
   return results;
@@ -323,16 +350,22 @@ export const deriveValidationState = (
   validationErrors: string[],
   rawState?: string,
 ): ContentCredentialValidationState => {
-  if (rawState === 'Invalid') {
+  if (validationErrors.some((code) => isTamperingValidationCode(code))) {
     return 'tampered';
   }
-  if (validationErrors.some((code) => !TRUST_ONLY_VALIDATION_CODES.has(code))) {
-    return 'tampered';
-  }
-  if (validationOk || rawState === 'Trusted' || validationErrors.length === 0) {
+  if (validationOk || rawState === 'Trusted' || (validationErrors.length === 0 && rawState !== 'Invalid')) {
     return 'valid';
   }
+  if (rawState === 'Invalid' && validationErrors.length === 0) {
+    return 'tampered';
+  }
   return 'unknown';
+};
+
+type InternalIngredientNode = ContentCredentialIngredientNode & {
+  localIsAiGenerated: boolean;
+  localIsAiEdited: boolean;
+  internalIngredients: InternalIngredientNode[];
 };
 
 const buildIngredientTree = (
@@ -340,22 +373,37 @@ const buildIngredientTree = (
   manifests: Record<string, Manifest>,
   depth: number,
   visited: Set<string>,
-): ContentCredentialIngredientNode[] => {
-  if (depth >= MAX_INGREDIENT_DEPTH || !Array.isArray(manifest.ingredients) || manifest.ingredients.length === 0) {
+  budget: { remaining: number; truncated: boolean },
+): InternalIngredientNode[] => {
+  if (!Array.isArray(manifest.ingredients) || manifest.ingredients.length === 0) {
+    return [];
+  }
+  if (depth >= MAX_INGREDIENT_DEPTH || budget.remaining <= 0) {
+    budget.truncated = true;
     return [];
   }
 
-  const nodes: ContentCredentialIngredientNode[] = [];
+  const nodes: InternalIngredientNode[] = [];
+  if (manifest.ingredients.length > MAX_INGREDIENTS_PER_MANIFEST) {
+    budget.truncated = true;
+  }
+
   for (const ingredient of manifest.ingredients.slice(0, MAX_INGREDIENTS_PER_MANIFEST)) {
+    if (budget.remaining <= 0) {
+      budget.truncated = true;
+      break;
+    }
+    budget.remaining -= 1;
+
     const childLabel = typeof ingredient.active_manifest === 'string' ? ingredient.active_manifest : null;
     const childManifest = childLabel && !visited.has(childLabel) ? manifests[childLabel] : undefined;
 
     if (childManifest && childLabel) {
       const nextVisited = new Set(visited);
       nextVisited.add(childLabel);
-      const actions = extractActions(childManifest);
-      const ai = classifyActionsAi(actions);
-      const childIngredients = buildIngredientTree(childManifest, manifests, depth + 1, nextVisited);
+      const allActions = extractAllActions(childManifest);
+      const localAi = classifyActionsAi(allActions);
+      const childIngredients = buildIngredientTree(childManifest, manifests, depth + 1, nextVisited, budget);
       const nestedAiGenerated = childIngredients.some((item) => item.isAiGenerated);
       const nestedAiEdited = childIngredients.some((item) => item.isAiEdited);
       const signedAtDate = parseIsoDate(childManifest.signature_info?.time);
@@ -367,10 +415,13 @@ const buildIngredientTree = (
         signer: extractSigner(childManifest),
         signedAt: signedAtDate ? signedAtDate.toISOString() : null,
         claimGenerator: extractClaimGenerator(childManifest),
-        isAiGenerated: ai.isAiGenerated || nestedAiGenerated,
-        isAiEdited: ai.isAiEdited || nestedAiEdited,
-        actions,
-        ingredients: childIngredients,
+        isAiGenerated: localAi.isAiGenerated || nestedAiGenerated,
+        isAiEdited: localAi.isAiEdited || nestedAiEdited,
+        localIsAiGenerated: localAi.isAiGenerated,
+        localIsAiEdited: localAi.isAiEdited,
+        actions: allActions.slice(0, MAX_ACTIONS_PER_MANIFEST),
+        ingredients: childIngredients.map((node) => stripInternalIngredientNode(node)),
+        internalIngredients: childIngredients,
       });
     } else {
       nodes.push({
@@ -382,8 +433,11 @@ const buildIngredientTree = (
         claimGenerator: null,
         isAiGenerated: false,
         isAiEdited: false,
+        localIsAiGenerated: false,
+        localIsAiEdited: false,
         actions: [],
         ingredients: [],
+        internalIngredients: [],
       });
     }
   }
@@ -391,14 +445,27 @@ const buildIngredientTree = (
   return nodes;
 };
 
+const stripInternalIngredientNode = (node: InternalIngredientNode): ContentCredentialIngredientNode => ({
+  title: node.title,
+  format: node.format,
+  relationship: node.relationship,
+  signer: node.signer,
+  signedAt: node.signedAt,
+  claimGenerator: node.claimGenerator,
+  isAiGenerated: node.isAiGenerated,
+  isAiEdited: node.isAiEdited,
+  actions: node.actions,
+  ingredients: node.ingredients,
+});
+
 const summarizeManifestStep = (
   claimGenerator: string | null,
   signer: string | null,
   title: string | null,
   signedAt: string | null,
   actions: ContentCredentialActionSummary[],
-  isAiGenerated: boolean,
-  isAiEdited: boolean,
+  localIsAiGenerated: boolean,
+  localIsAiEdited: boolean,
 ): ContentCredentialHistoryStep | null => {
   const actor = claimGenerator ?? signer ?? title;
   const actionTime = actions.find((item) => item.when)?.when ?? signedAt;
@@ -407,10 +474,10 @@ const summarizeManifestStep = (
     return slug ? AI_GENERATED_SOURCE_TYPES.has(slug) || AI_EDITED_SOURCE_TYPES.has(slug) : false;
   });
 
-  if (isAiGenerated || isAiEdited) {
+  if (localIsAiGenerated || localIsAiEdited) {
     return {
       kind: 'ai',
-      label: aiAction?.description ?? actor ?? (isAiGenerated ? 'AI' : 'AI edit'),
+      label: aiAction?.description ?? actor ?? (localIsAiGenerated ? 'AI' : 'AI edit'),
       when: aiAction?.when ?? actionTime,
       detail: actor && aiAction?.description ? actor : null,
     };
@@ -446,14 +513,14 @@ const collectHistorySteps = (active: {
   title: string | null;
   signedAt: string | null;
   actions: ContentCredentialActionSummary[];
-  isAiGenerated: boolean;
-  isAiEdited: boolean;
-  ingredients: ContentCredentialIngredientNode[];
+  localIsAiGenerated: boolean;
+  localIsAiEdited: boolean;
+  ingredients: InternalIngredientNode[];
 }): ContentCredentialHistoryStep[] => {
   const steps: ContentCredentialHistoryStep[] = [];
 
-  const visitIngredient = (node: ContentCredentialIngredientNode) => {
-    for (const child of node.ingredients) {
+  const visitIngredient = (node: InternalIngredientNode) => {
+    for (const child of node.internalIngredients) {
       visitIngredient(child);
     }
     const step = summarizeManifestStep(
@@ -462,8 +529,8 @@ const collectHistorySteps = (active: {
       node.title,
       node.signedAt,
       node.actions,
-      node.isAiGenerated,
-      node.isAiEdited,
+      node.localIsAiGenerated,
+      node.localIsAiEdited,
     );
     if (step) {
       steps.push(step);
@@ -480,8 +547,8 @@ const collectHistorySteps = (active: {
     active.title,
     active.signedAt,
     active.actions,
-    active.isAiGenerated,
-    active.isAiEdited,
+    active.localIsAiGenerated,
+    active.localIsAiEdited,
   );
   if (currentStep) {
     steps.push(currentStep);
@@ -529,12 +596,14 @@ export const trimManifestToLimit = (
       actions: manifest.actions.slice(0, 12).map((action) => ({ ...action, description: null })),
       ingredients: pruneIngredientsByDepth(manifest.ingredients, 4, 10, true),
       history: manifest.history.slice(0, 16),
+      ingredientsTruncated: manifest.ingredientsTruncated || manifest.ingredients.length > 0,
     }),
     () => ({
       ...manifest,
       actions: manifest.actions.slice(0, 6).map((action) => ({ ...action, description: null })),
       ingredients: pruneIngredientsByDepth(manifest.ingredients, 2, 6, true),
       history: manifest.history.slice(0, 8),
+      ingredientsTruncated: manifest.ingredientsTruncated || manifest.ingredients.length > 0,
     }),
     () => ({
       ...manifest,
@@ -542,6 +611,7 @@ export const trimManifestToLimit = (
       ingredients: pruneIngredientsByDepth(manifest.ingredients, 1, 4, true),
       history: manifest.history.slice(0, 6),
       validationErrors: manifest.validationErrors.slice(0, 10),
+      ingredientsTruncated: manifest.ingredientsTruncated || manifest.ingredients.length > 0,
     }),
     () => ({
       ...manifest,
@@ -550,6 +620,7 @@ export const trimManifestToLimit = (
       ingredients: [],
       history: manifest.history.slice(0, 4),
       validationErrors: manifest.validationErrors.slice(0, 6),
+      ingredientsTruncated: manifest.ingredientsTruncated || manifest.ingredients.length > 0,
     }),
   ];
 
@@ -573,6 +644,7 @@ export const trimManifestToLimit = (
     actions: [],
     ingredients: [],
     history: [],
+    ...(manifest.ingredientsTruncated || manifest.ingredients.length > 0 ? { ingredientsTruncated: true } : {}),
   };
 };
 
@@ -590,15 +662,18 @@ export const parseManifestStore = (store: ManifestStore | null | undefined): Ext
   const signer = extractSigner(activeManifest);
   const signedAt = parseIsoDate(activeManifest.signature_info?.time);
   const claimGenerator = extractClaimGenerator(activeManifest);
-  const actions = extractActions(activeManifest);
-  const activeAi = classifyActionsAi(actions);
+  const allActions = extractAllActions(activeManifest);
+  const activeAi = classifyActionsAi(allActions);
+  const actions = allActions.slice(0, MAX_ACTIONS_PER_MANIFEST);
   const visited = new Set<string>([store.active_manifest]);
-  const ingredients = buildIngredientTree(activeManifest, store.manifests, 0, visited);
+  const budget = { remaining: MAX_TOTAL_INGREDIENT_NODES, truncated: false };
+  const internalIngredients = buildIngredientTree(activeManifest, store.manifests, 0, visited, budget);
+  const ingredients = internalIngredients.map((node) => stripInternalIngredientNode(node));
 
-  const ingredientHasAiGenerated = ingredients.some((node) => node.isAiGenerated);
-  const ingredientHasAiEdited = ingredients.some((node) => node.isAiEdited);
+  const ingredientHasAiGenerated = internalIngredients.some((node) => node.isAiGenerated);
+  const ingredientHasAiEdited = internalIngredients.some((node) => node.isAiEdited);
   const isAiGenerated = activeAi.isAiGenerated || ingredientHasAiGenerated;
-  const isAiEdited = activeAi.isAiEdited || (!isAiGenerated && ingredientHasAiEdited);
+  const isAiEdited = activeAi.isAiEdited || ingredientHasAiEdited;
 
   const validationErrors = collectValidationErrors(store);
   const rawState = typeof store.validation_state === 'string' ? store.validation_state : undefined;
@@ -611,9 +686,9 @@ export const parseManifestStore = (store: ManifestStore | null | undefined): Ext
     title: clampText(activeManifest.title, 180),
     signedAt: signedAt ? signedAt.toISOString() : null,
     actions,
-    isAiGenerated,
-    isAiEdited,
-    ingredients,
+    localIsAiGenerated: activeAi.isAiGenerated,
+    localIsAiEdited: activeAi.isAiEdited,
+    ingredients: internalIngredients,
   });
 
   const trimmedManifest = trimManifestToLimit({
@@ -629,6 +704,7 @@ export const parseManifestStore = (store: ManifestStore | null | undefined): Ext
     actions,
     ingredients,
     history,
+    ...(budget.truncated ? { ingredientsTruncated: true } : {}),
   });
 
   return {
@@ -687,47 +763,63 @@ const getContext = (c2pa: C2paNodeModule, trustAnchorsPem?: string) => {
 };
 
 /**
- * Reads and validates embedded C2PA Content Credentials from a media file.
+ * Reads and validates embedded C2PA Content Credentials from a media file, distinguishing confirmed
+ * absence (`none`) from read errors, timeouts, or unavailable bindings (`failed`).
  * Time-boxed to 5 s by default and guaranteed never to throw so metadata extraction cannot fail.
  */
-export const readContentCredentials = async (
+export const readContentCredentialsOutcome = async (
   filePath: string,
   options: ReadContentCredentialsOptions = {},
-): Promise<ExtractedContentCredentials | null> => {
+): Promise<ReadContentCredentialsOutcome> => {
   const mimeType = options.mimeType ?? contentCredentialsMimeType(filePath);
   if (!mimeType) {
-    return null;
+    return { status: 'none' };
   }
 
   const c2pa = await loadC2paModule();
   if (!c2pa) {
-    return null;
+    return { status: 'failed', reason: 'unavailable' };
   }
 
   const timeoutMs = options.timeoutMs ?? CONTENT_CREDENTIALS_TIMEOUT_MS;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  const readPromise = (async (): Promise<ExtractedContentCredentials | null> => {
+  const readPromise = (async (): Promise<ReadContentCredentialsOutcome> => {
     const context = getContext(c2pa, options.trustAnchorsPem);
     const reader = await c2pa.Reader.fromAsset({ path: filePath, mimeType }, context);
     if (!reader) {
-      return null;
+      return { status: 'none' };
     }
-    return parseManifestStore(reader.json() as unknown as ManifestStore);
+    const parsed = parseManifestStore(reader.json() as unknown as ManifestStore);
+    return parsed ? { status: 'found', credentials: parsed } : { status: 'none' };
   })();
 
-  const timeoutPromise = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), timeoutMs);
+  const timeoutPromise = new Promise<ReadContentCredentialsOutcome>((resolve) => {
+    timer = setTimeout(() => resolve({ status: 'failed', reason: 'timeout' }), timeoutMs);
     timer.unref?.();
   });
 
   try {
-    return await Promise.race([readPromise.catch(() => null), timeoutPromise]);
+    return await Promise.race([
+      readPromise.catch((): ReadContentCredentialsOutcome => ({ status: 'failed', reason: 'error' })),
+      timeoutPromise,
+    ]);
   } catch {
-    return null;
+    return { status: 'failed', reason: 'error' };
   } finally {
     if (timer) {
       clearTimeout(timer);
     }
   }
+};
+
+/**
+ * Convenience wrapper returning the extracted Content Credentials or `null` when absent or unreadable.
+ */
+export const readContentCredentials = async (
+  filePath: string,
+  options: ReadContentCredentialsOptions = {},
+): Promise<ExtractedContentCredentials | null> => {
+  const outcome = await readContentCredentialsOutcome(filePath, options);
+  return outcome.status === 'found' ? outcome.credentials : null;
 };

@@ -27,6 +27,12 @@ export type ContentCredentialBackfillCandidate = {
   id: string;
   originalPath: string;
   originalFileName: string;
+  checksum: Buffer;
+};
+
+export type ContentCredentialSourceIdentity = {
+  checksum: Buffer;
+  originalPath: string;
 };
 
 const toIsoOrNull = (value: Date | string | null | undefined): string | null => {
@@ -79,6 +85,9 @@ export const mapContentCredentialsDetail = (row: AssetContentCredentialRow): Ass
   };
 };
 
+const SUPPORTED_EXT_REGEX =
+  String.raw`\.(` + CONTENT_CREDENTIALS_SUPPORTED_EXTENSIONS.map((ext) => ext.slice(1)).join('|') + ')$';
+
 @Injectable()
 export class ContentCredentialRepository {
   constructor(@InjectKysely() private db: Kysely<DB>) {
@@ -105,9 +114,60 @@ export class ContentCredentialRepository {
     return result.rows[0] ?? null;
   }
 
-  async upsert(assetId: string, credential: ExtractedContentCredentials): Promise<void> {
+  /**
+   * Upserts C2PA credentials only while the asset's stored original checksum and path still match
+   * what was inspected, preventing a stale read from describing a replaced original.
+   */
+  async upsert(
+    assetId: string,
+    credential: ExtractedContentCredentials,
+    source?: ContentCredentialSourceIdentity,
+  ): Promise<void> {
     const manifestJson = JSON.stringify(credential.activeManifest);
     const errors = credential.validationErrors.length > 0 ? credential.validationErrors : null;
+
+    if (source) {
+      await sql`
+        INSERT INTO asset_content_credential (
+          "assetId",
+          "activeManifest",
+          signer,
+          "signedAt",
+          "claimGenerator",
+          "isAiGenerated",
+          "isAiEdited",
+          "validationOk",
+          "validationErrors",
+          "readVersion"
+        )
+        SELECT
+          a.id,
+          ${manifestJson}::jsonb,
+          ${credential.signer},
+          ${credential.signedAt},
+          ${credential.claimGenerator},
+          ${credential.isAiGenerated},
+          ${credential.isAiEdited},
+          ${credential.validationOk},
+          ${errors},
+          ${credential.readVersion}
+        FROM asset a
+        WHERE a.id = ${assetId}::uuid
+          AND a.checksum = ${source.checksum}
+          AND a."originalPath" = ${source.originalPath}
+        ON CONFLICT ("assetId") DO UPDATE SET
+          "activeManifest" = EXCLUDED."activeManifest",
+          signer = EXCLUDED.signer,
+          "signedAt" = EXCLUDED."signedAt",
+          "claimGenerator" = EXCLUDED."claimGenerator",
+          "isAiGenerated" = EXCLUDED."isAiGenerated",
+          "isAiEdited" = EXCLUDED."isAiEdited",
+          "validationOk" = EXCLUDED."validationOk",
+          "validationErrors" = EXCLUDED."validationErrors",
+          "readVersion" = EXCLUDED."readVersion"
+      `.execute(this.db);
+      return;
+    }
 
     await sql`
       INSERT INTO asset_content_credential (
@@ -147,7 +207,22 @@ export class ContentCredentialRepository {
     `.execute(this.db);
   }
 
-  async deleteByAssetId(assetId: string): Promise<void> {
+  /**
+   * Deletes a stored credential row; when `source` is given, deletes only while the asset's stored
+   * original checksum and path still match what was inspected.
+   */
+  async deleteByAssetId(assetId: string, source?: ContentCredentialSourceIdentity): Promise<void> {
+    if (source) {
+      await sql`
+        DELETE FROM asset_content_credential acc
+        USING asset a
+        WHERE acc."assetId" = ${assetId}::uuid
+          AND a.id = acc."assetId"
+          AND a.checksum = ${source.checksum}
+          AND a."originalPath" = ${source.originalPath}
+      `.execute(this.db);
+      return;
+    }
     await sql`DELETE FROM asset_content_credential WHERE "assetId" = ${assetId}::uuid`.execute(this.db);
   }
 
@@ -164,20 +239,19 @@ export class ContentCredentialRepository {
     limit: number;
     readVersion: number;
   }): Promise<ContentCredentialBackfillCandidate[]> {
-    const extPattern =
-      String.raw`\.(` + CONTENT_CREDENTIALS_SUPPORTED_EXTENSIONS.map((ext) => ext.slice(1)).join('|') + ')$';
     const result = await sql<ContentCredentialBackfillCandidate>`
       SELECT
         a.id,
         a."originalPath",
-        a."originalFileName"
+        a."originalFileName",
+        a.checksum
       FROM asset a
       LEFT JOIN asset_content_credential acc ON acc."assetId" = a.id
       WHERE a."deletedAt" IS NULL
         AND a."isOffline" = false
         AND a."originalPath" IS NOT NULL
         AND a."originalPath" <> ''
-        AND a."originalPath" ~* ${extPattern}
+        AND a."originalPath" ~* ${SUPPORTED_EXT_REGEX}
         AND (acc."assetId" IS NULL OR acc."readVersion" < ${readVersion})
         ${afterId ? sql`AND a.id > ${afterId}::uuid` : sql``}
       ORDER BY a.id ASC
@@ -185,5 +259,50 @@ export class ContentCredentialRepository {
     `.execute(this.db);
 
     return result.rows;
+  }
+
+  /** Fetches specific previously-failed asset IDs that are still active and online for retry. */
+  async getBackfillByIds(ids: string[], readVersion: number): Promise<ContentCredentialBackfillCandidate[]> {
+    if (ids.length === 0) {
+      return [];
+    }
+    const result = await sql<ContentCredentialBackfillCandidate>`
+      SELECT
+        a.id,
+        a."originalPath",
+        a."originalFileName",
+        a.checksum
+      FROM asset a
+      LEFT JOIN asset_content_credential acc ON acc."assetId" = a.id
+      WHERE a.id = ANY(${ids}::uuid[])
+        AND a."deletedAt" IS NULL
+        AND a."isOffline" = false
+        AND a."originalPath" IS NOT NULL
+        AND a."originalPath" <> ''
+        AND a."originalPath" ~* ${SUPPORTED_EXT_REGEX}
+        AND (acc."assetId" IS NULL OR acc."readVersion" < ${readVersion})
+      ORDER BY a.id ASC
+    `.execute(this.db);
+
+    return result.rows;
+  }
+
+  /** True when at least one offline asset in a supported C2PA container still lacks a row at `readVersion`. */
+  async hasOfflineBackfillCandidates(readVersion: number): Promise<boolean> {
+    const result = await sql<{ exists: boolean }>`
+      SELECT EXISTS (
+        SELECT 1
+        FROM asset a
+        LEFT JOIN asset_content_credential acc ON acc."assetId" = a.id
+        WHERE a."deletedAt" IS NULL
+          AND a."isOffline" = true
+          AND a."originalPath" IS NOT NULL
+          AND a."originalPath" <> ''
+          AND a."originalPath" ~* ${SUPPORTED_EXT_REGEX}
+          AND (acc."assetId" IS NULL OR acc."readVersion" < ${readVersion})
+      ) AS exists
+    `.execute(this.db);
+
+    return result.rows[0]?.exists ?? false;
   }
 }

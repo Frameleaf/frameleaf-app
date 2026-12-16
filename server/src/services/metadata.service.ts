@@ -68,7 +68,7 @@ import { PHOTOGRAPHY_INTAKE_CREDITS_KEY, captureDetails } from 'src/utils/captur
 import {
   CONTENT_CREDENTIALS_READ_VERSION,
   contentCredentialsMimeType,
-  readContentCredentials,
+  readContentCredentialsOutcome,
 } from 'src/utils/content-credentials.js';
 import { dateFromFileName, namedDate } from 'src/utils/date-doctor.js';
 import { mergeTimeZone } from 'src/utils/date.js';
@@ -350,7 +350,8 @@ export class MetadataService extends BaseService {
 
   /**
    * FL-804: walks existing online assets in supported C2PA containers in id order, a low-priority
-   * slice at a time, respecting quiet hours and persisting a resumable cursor in system metadata.
+   * slice at a time, respecting quiet hours before each candidate, retaining failed/offline items
+   * for retry, and binding writes to each asset's original checksum and path.
    */
   @OnJob({ name: JobName.ContentCredentialsBackfill, queue: QueueName.BackgroundTask })
   async handleContentCredentialsBackfill(): Promise<JobStatus> {
@@ -363,13 +364,87 @@ export class MetadataService extends BaseService {
       return JobStatus.Skipped;
     }
 
-    let afterId: string | null =
-      stored && stored.readVersion === CONTENT_CREDENTIALS_READ_VERSION ? stored.afterId : null;
+    const MAX_TRACKED_RETRY_IDS = 500;
+    const sameVersion = stored && stored.readVersion === CONTENT_CREDENTIALS_READ_VERSION;
+    let afterId: string | null = sameVersion ? stored.afterId : null;
+    const retryQueue = sameVersion && Array.isArray(stored.retryIds) ? [...stored.retryIds] : [];
+    const nextRetryIds = new Set<string>();
+
+    const saveProgress = async (done: boolean, remainingRetryIds: string[]) => {
+      const mergedRetries = [...new Set([...remainingRetryIds, ...nextRetryIds])].slice(0, MAX_TRACKED_RETRY_IDS);
+      await this.systemMetadataRepository.set(SystemMetadataKey.ContentCredentialsBackfill, {
+        readVersion: CONTENT_CREDENTIALS_READ_VERSION,
+        afterId,
+        done,
+        ...(mergedRetries.length > 0 ? { retryIds: mergedRetries } : {}),
+      });
+    };
+
+    const inspectCandidate = async (candidate: {
+      id: string;
+      originalPath: string;
+      originalFileName: string;
+      checksum: Buffer;
+    }): Promise<boolean> => {
+      const mimeType =
+        contentCredentialsMimeType(candidate.originalPath) ?? contentCredentialsMimeType(candidate.originalFileName);
+      if (!mimeType) {
+        return true;
+      }
+      const source = { checksum: candidate.checksum, originalPath: candidate.originalPath };
+      try {
+        const outcome = await withPlainCopy(candidate.originalPath, (plainOriginal) =>
+          readContentCredentialsOutcome(plainOriginal, { mimeType }),
+        );
+        if (outcome.status === 'found') {
+          await this.contentCredentialRepository!.upsert(candidate.id, outcome.credentials, source);
+          return true;
+        }
+        if (outcome.status === 'none') {
+          await this.contentCredentialRepository!.deleteByAssetId(candidate.id, source);
+          return true;
+        }
+        this.logger.warn(`C2PA backfill deferred ${candidate.id}: inspection ${outcome.reason}`);
+        return false;
+      } catch (error) {
+        this.logger.warn(`C2PA backfill deferred ${candidate.id}: ${error instanceof Error ? error.message : error}`);
+        return false;
+      }
+    };
+
+    // First retry any specific IDs that failed in an earlier run.
+    if (retryQueue.length > 0) {
+      const retryCandidates = await this.contentCredentialRepository.getBackfillByIds(
+        retryQueue,
+        CONTENT_CREDENTIALS_READ_VERSION,
+      );
+      for (let i = 0; i < retryCandidates.length; i++) {
+        jobSignal()?.throwIfAborted();
+        const quietDelay = await this.contentCredentialsQuietHoursDelayMs();
+        if (quietDelay !== null) {
+          await saveProgress(
+            false,
+            retryCandidates.slice(i).map((item) => item.id),
+          );
+          if (quietDelay > 0) {
+            await this.queueContentCredentialsBackfill(quietDelay);
+          }
+          return JobStatus.Skipped;
+        }
+        const candidate = retryCandidates[i];
+        const ok = await inspectCandidate(candidate);
+        if (!ok) {
+          nextRetryIds.add(candidate.id);
+        }
+      }
+      await saveProgress(false, []);
+    }
 
     for (;;) {
       jobSignal()?.throwIfAborted();
       const quietDelay = await this.contentCredentialsQuietHoursDelayMs();
       if (quietDelay !== null) {
+        await saveProgress(false, []);
         if (quietDelay > 0) {
           await this.queueContentCredentialsBackfill(quietDelay);
         }
@@ -383,45 +458,54 @@ export class MetadataService extends BaseService {
       });
 
       if (slice.length === 0) {
-        await this.systemMetadataRepository.set(SystemMetadataKey.ContentCredentialsBackfill, {
-          readVersion: CONTENT_CREDENTIALS_READ_VERSION,
-          afterId,
-          done: true,
-        });
+        const hasOffline = await this.contentCredentialRepository.hasOfflineBackfillCandidates(
+          CONTENT_CREDENTIALS_READ_VERSION,
+        );
+        const done = nextRetryIds.size === 0 && !hasOffline;
+        if (!done) {
+          // Reset cursor so the next nightly run picks up returning-online or previously failed items.
+          afterId = null;
+        }
+        await saveProgress(done, []);
         return JobStatus.Success;
       }
 
+      let processed = 0;
       for (const candidate of slice) {
         jobSignal()?.throwIfAborted();
-        const mimeType =
-          contentCredentialsMimeType(candidate.originalPath) ?? contentCredentialsMimeType(candidate.originalFileName);
-        if (!mimeType) {
-          continue;
-        }
-        try {
-          const extracted = await withPlainCopy(candidate.originalPath, (plainOriginal) =>
-            readContentCredentials(plainOriginal, { mimeType }),
-          );
-          if (extracted) {
-            await this.contentCredentialRepository.upsert(candidate.id, extracted);
-          } else {
-            await this.contentCredentialRepository.deleteByAssetId(candidate.id);
+        const perItemDelay = await this.contentCredentialsQuietHoursDelayMs();
+        if (perItemDelay !== null) {
+          await saveProgress(false, []);
+          advanceJobProgress(processed);
+          if (perItemDelay > 0) {
+            await this.queueContentCredentialsBackfill(perItemDelay);
           }
-        } catch (error) {
-          this.logger.warn(`C2PA backfill skipped ${candidate.id}: ${error instanceof Error ? error.message : error}`);
+          return JobStatus.Skipped;
         }
+
+        const ok = await inspectCandidate(candidate);
+        if (!ok) {
+          nextRetryIds.add(candidate.id);
+        }
+        afterId = candidate.id;
+        processed += 1;
       }
 
-      afterId = slice.at(-1)!.id;
-      const done = slice.length < CONTENT_CREDENTIALS_BACKFILL_SLICE;
-      await this.systemMetadataRepository.set(SystemMetadataKey.ContentCredentialsBackfill, {
-        readVersion: CONTENT_CREDENTIALS_READ_VERSION,
-        afterId,
-        done,
-      });
-      advanceJobProgress(slice.length);
+      const reachedEnd = slice.length < CONTENT_CREDENTIALS_BACKFILL_SLICE;
+      let done = false;
+      if (reachedEnd) {
+        const hasOffline = await this.contentCredentialRepository.hasOfflineBackfillCandidates(
+          CONTENT_CREDENTIALS_READ_VERSION,
+        );
+        done = nextRetryIds.size === 0 && !hasOffline;
+        if (!done) {
+          afterId = null;
+        }
+      }
+      await saveProgress(done, []);
+      advanceJobProgress(processed);
 
-      if (done) {
+      if (reachedEnd) {
         return JobStatus.Success;
       }
 
@@ -623,17 +707,17 @@ export class MetadataService extends BaseService {
     const source = plainOriginal === asset.originalPath ? asset : { ...asset, originalPath: plainOriginal };
     const contentCredentialsMime =
       contentCredentialsMimeType(asset.originalPath) ?? contentCredentialsMimeType(asset.originalFileName);
-    const [exifResult, stats, contentCredentials] = await Promise.all([
+    const [exifResult, stats, contentCredentialsOutcome] = await Promise.all([
       this.getExifTags(source),
       // FL-721: the plain copy's size is the file's real size (a sealed file is larger), and it
       // carries the stored file's mtime; motion-photo offsets and fileSizeInByte depend on it
       this.storageRepository.stat(plainOriginal),
       contentCredentialsMime
-        ? readContentCredentials(plainOriginal, { mimeType: contentCredentialsMime }).catch((error) => {
+        ? readContentCredentialsOutcome(plainOriginal, { mimeType: contentCredentialsMime }).catch((error) => {
             this.logger.warn(`C2PA read failed for ${asset.id}: ${error instanceof Error ? error.message : error}`);
-            return null;
+            return { status: 'failed' as const, reason: 'error' as const };
           })
-        : Promise.resolve(null),
+        : Promise.resolve({ status: 'none' as const }),
     ]);
     const {
       tags: exifTags,
@@ -1000,13 +1084,19 @@ export class MetadataService extends BaseService {
       }
     });
 
-    // FL-804: store or clear C2PA Content Credentials in the side table; never fail metadata extraction.
-    if (this.contentCredentialRepository && contentCredentialsMime) {
+    // FL-804: store or clear C2PA Content Credentials in the side table only when the original checksum
+    // and path still match, and preserve existing rows when inspection failed; never fail extraction.
+    if (this.contentCredentialRepository && contentCredentialsMime && contentCredentialsOutcome.status !== 'failed') {
+      const credentialSource = { checksum: asset.checksum, originalPath: asset.originalPath };
       try {
-        if (contentCredentials) {
-          await this.contentCredentialRepository.upsert(asset.id, contentCredentials);
+        if (contentCredentialsOutcome.status === 'found') {
+          await this.contentCredentialRepository.upsert(
+            asset.id,
+            contentCredentialsOutcome.credentials,
+            credentialSource,
+          );
         } else {
-          await this.contentCredentialRepository.deleteByAssetId(asset.id);
+          await this.contentCredentialRepository.deleteByAssetId(asset.id, credentialSource);
         }
       } catch (error) {
         this.logger.warn(

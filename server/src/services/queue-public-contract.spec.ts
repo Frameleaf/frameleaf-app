@@ -44,6 +44,7 @@ describe('public queue job compatibility (FL-283)', () => {
       JobName.DescriptionFillerTagCleanup,
       JobName.LandmarkInfer,
       JobName.PlaceNameBackfill,
+      JobName.ContentCredentialsBackfill,
       JobName.AlbumSuggestionAutoAdd,
       JobName.AlbumSuggestionOutfit,
       JobName.AlbumCleanupScan,

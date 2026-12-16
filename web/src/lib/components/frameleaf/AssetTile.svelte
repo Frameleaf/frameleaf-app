@@ -1243,7 +1243,8 @@
    */
   :global([data-view-hide~='ratings']) .fl-tile-rating,
   :global([data-view-hide~='favorites']) .fl-badge.fl-favorite,
-  :global([data-view-hide~='badges']) .fl-badge:not(.fl-favorite) {
+  :global([data-view-hide~='badges']) .fl-badge:not(.fl-favorite),
+  :global([data-view-hide~='badges']) .fl-tile-badges :global(.crd-ai) {
     display: none;
   }
   :global([data-view-fit='whole']) .fl-tile:is([data-layout='browse'], [data-layout='work']) :global(.fl-tile-image) {

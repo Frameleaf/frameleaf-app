@@ -64,16 +64,29 @@ describe('DetailPanelContentCredentials', () => {
       activeManifest: {},
       ingredients: [
         {
-          title: 'summit-raw.jpg',
+          title: 'summit-edited.jpg',
           format: 'image/jpeg',
           relationship: 'parentOf',
-          signer: 'Apple Inc.',
-          signedAt: '2026-08-14T09:00:00.000Z',
-          claimGenerator: 'iPhone 16 Pro',
+          signer: 'Photo Editor Corp',
+          signedAt: '2026-08-15T10:00:00.000Z',
+          claimGenerator: 'Photo Editor',
           isAiGenerated: false,
           isAiEdited: false,
           actions: [],
-          ingredients: [],
+          ingredients: [
+            {
+              title: 'summit-raw.jpg',
+              format: 'image/jpeg',
+              relationship: 'parentOf',
+              signer: 'Apple Inc.',
+              signedAt: '2026-08-14T09:00:00.000Z',
+              claimGenerator: 'iPhone 16 Pro',
+              isAiGenerated: false,
+              isAiEdited: false,
+              actions: [],
+              ingredients: [],
+            },
+          ],
         },
       ],
       history: [
@@ -121,7 +134,32 @@ describe('DetailPanelContentCredentials', () => {
     await fireEvent.click(toggle);
 
     expect(screen.getByTestId('content-credentials-history').textContent).toContain('Taken with an iPhone 16 Pro');
+    expect(screen.getByTestId('content-credentials-ingredients').textContent).toContain('summit-edited.jpg');
     expect(screen.getByTestId('content-credentials-ingredients').textContent).toContain('summit-raw.jpg');
+  });
+
+  it('does not label an intact file as tampered when detail loading fails with isValid false', async () => {
+    sdkMock.getAssetContentCredentials.mockRejectedValue(new Error('network error'));
+
+    const asset = assetFactory.build({
+      id: 'asset-detail-failed',
+      hasMetadata: true,
+      contentCredentials: {
+        signer: 'Unknown Signer',
+        signedAt: '2026-09-01T11:20:00.000Z',
+        claimGenerator: 'Camera Tool',
+        isAiGenerated: false,
+        isAiEdited: false,
+        isValid: false,
+        hasIngredients: false,
+      },
+    });
+
+    render(DetailPanelContentCredentials, { asset });
+
+    expect(await screen.findByText(en.frameleaf_content_credentials_unknown_title)).toBeTruthy();
+    expect(screen.getByTestId('content-credentials-state').dataset.state).toBe('unknown');
+    expect(screen.queryByText(en.frameleaf_content_credentials_tampered_title)).toBeNull();
   });
 
   it('shows unknown signer warning and marks AI disclosure as unconfirmed', async () => {

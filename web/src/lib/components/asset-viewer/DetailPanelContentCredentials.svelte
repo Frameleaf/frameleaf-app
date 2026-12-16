@@ -281,23 +281,33 @@
           {#if ingredients.length > 0}
             <div class="crd-ingredients" data-testid="content-credentials-ingredients">
               <h4>{$t('frameleaf_content_credentials_ingredients_heading')}</h4>
-              <ul>
-                {#each ingredients as item, index (`${item.title ?? item.claimGenerator ?? 'ingredient'}-${index}`)}
-                  <li>
-                    <span class="crd-ingredient-title">
-                      {item.title ??
-                        item.claimGenerator ??
-                        item.signer ??
-                        $t('frameleaf_content_credentials_unknown_value')}
-                    </span>
-                    {#if item.claimGenerator && item.claimGenerator !== item.title}
-                      <small>{item.claimGenerator}</small>
-                    {:else if item.signer && item.signer !== item.title}
-                      <small>{item.signer}</small>
-                    {/if}
-                  </li>
-                {/each}
-              </ul>
+              {#snippet ingredientBranch(items: AssetContentCredentialIngredientDto[])}
+                <ul>
+                  {#each items as item, index (`${item.title ?? item.claimGenerator ?? 'ingredient'}-${index}`)}
+                    <li>
+                      <div class="crd-ingredient-row">
+                        <span class="crd-ingredient-title">
+                          {item.title ??
+                            item.claimGenerator ??
+                            item.signer ??
+                            $t('frameleaf_content_credentials_unknown_value')}
+                        </span>
+                        {#if item.claimGenerator && item.claimGenerator !== item.title}
+                          <small>{item.claimGenerator}</small>
+                        {:else if item.signer && item.signer !== item.title}
+                          <small>{item.signer}</small>
+                        {/if}
+                      </div>
+                      {#if item.ingredients.length > 0}
+                        <div class="crd-ingredient-children">
+                          {@render ingredientBranch(item.ingredients)}
+                        </div>
+                      {/if}
+                    </li>
+                  {/each}
+                </ul>
+              {/snippet}
+              {@render ingredientBranch(ingredients)}
             </div>
           {/if}
         {/if}
@@ -313,30 +323,30 @@
 <style>
   .crd-section {
     display: grid;
-    gap: 14px;
+    gap: var(--fl-space-4);
   }
 
   .crd-state {
     display: grid;
     grid-template-columns: 20px minmax(0, 1fr);
-    gap: 12px;
-    padding: 14px;
-    border-radius: var(--fl-radius-card, 12px);
-    background: var(--fl-viewer-raised, rgb(255 255 255 / 7%));
+    gap: var(--fl-space-3);
+    padding: var(--fl-space-4);
+    border-radius: var(--fl-radius-card);
+    background: var(--fl-viewer-raised);
     color: var(--fl-viewer-text);
   }
 
   .crd-state-body strong {
     display: block;
-    font-size: var(--fl-font-small, 13px);
+    font-size: var(--fl-font-small);
     font-weight: 600;
     line-height: 1.4;
   }
 
   .crd-state-body p {
-    margin: 4px 0 0;
+    margin: var(--fl-space-1) 0 0;
     color: var(--fl-viewer-muted);
-    font-size: var(--fl-font-small, 13px);
+    font-size: var(--fl-font-small);
     line-height: 1.5;
   }
 
@@ -345,19 +355,19 @@
   }
 
   .crd-state.is-warn {
-    background: color-mix(in srgb, var(--fl-warning, #d39e3a) 16%, transparent);
+    background: color-mix(in srgb, var(--fl-warning) 16%, transparent);
   }
 
   .crd-state.is-warn .crd-state-icon {
-    color: var(--fl-warning, #d39e3a);
+    color: var(--fl-warning);
   }
 
   .crd-state.is-bad {
-    background: color-mix(in srgb, var(--fl-danger, #e5534b) 16%, transparent);
+    background: color-mix(in srgb, var(--fl-danger) 16%, transparent);
   }
 
   .crd-state.is-bad .crd-state-icon {
-    color: var(--fl-danger, #e5534b);
+    color: var(--fl-danger);
   }
 
   .crd-state.is-off .crd-state-icon {
@@ -367,15 +377,15 @@
   .crd-ai-line {
     display: grid;
     grid-template-columns: 16px minmax(0, 1fr);
-    gap: 10px;
+    gap: var(--fl-space-3);
     margin: 0;
     color: var(--fl-viewer-text);
-    font-size: var(--fl-font-small, 13px);
+    font-size: var(--fl-font-small);
     line-height: 1.5;
   }
 
   .crd-ai-icon {
-    margin-top: 2px;
+    margin-top: var(--fl-space-half);
     color: var(--fl-accent);
   }
 
@@ -391,7 +401,7 @@
   .crd-facts {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 10px;
+    gap: var(--fl-space-3);
     margin: 0;
     padding: 0;
     border: 0;
@@ -401,8 +411,8 @@
   .crd-facts div {
     display: grid;
     grid-template-columns: 96px minmax(0, 1fr);
-    gap: 12px;
-    font-size: var(--fl-font-small, 13px);
+    gap: var(--fl-space-3);
+    font-size: var(--fl-font-small);
     line-height: 1.45;
   }
 
@@ -418,16 +428,16 @@
   .crd-history-toggle {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     justify-self: start;
     min-height: 36px;
-    padding: 0 10px 0 6px;
+    padding: 0 var(--fl-space-3) 0 var(--fl-space-2);
     border: 0;
-    border-radius: var(--fl-radius-control, 8px);
+    border-radius: var(--fl-radius-control);
     background: transparent;
     color: var(--fl-accent);
     font: inherit;
-    font-size: var(--fl-font-small, 13px);
+    font-size: var(--fl-font-small);
     font-weight: 600;
     cursor: pointer;
   }
@@ -438,7 +448,7 @@
 
   .crd-history {
     display: grid;
-    gap: 10px;
+    gap: var(--fl-space-3);
     margin: 0;
     padding: 0;
     list-style: none;
@@ -447,15 +457,15 @@
   .crd-history li {
     display: grid;
     grid-template-columns: 16px minmax(0, 1fr) auto;
-    gap: 10px;
+    gap: var(--fl-space-3);
     align-items: start;
     color: var(--fl-viewer-text);
-    font-size: var(--fl-font-small, 13px);
+    font-size: var(--fl-font-small);
     line-height: 1.45;
   }
 
   .crd-history-icon {
-    margin-top: 2px;
+    margin-top: var(--fl-space-half);
     color: var(--fl-viewer-muted);
   }
 
@@ -467,25 +477,25 @@
   .crd-history-detail {
     display: block;
     color: var(--fl-viewer-muted);
-    font-size: var(--fl-font-micro, 11px);
+    font-size: var(--fl-font-micro);
   }
 
   .crd-history small {
     color: var(--fl-viewer-muted);
-    font-size: var(--fl-font-micro, 11px);
+    font-size: var(--fl-font-micro);
     white-space: nowrap;
   }
 
   .crd-ingredients {
     display: grid;
-    gap: 6px;
-    padding-top: 4px;
+    gap: var(--fl-space-2);
+    padding-top: var(--fl-space-1);
   }
 
   .crd-ingredients h4 {
     margin: 0;
     color: var(--fl-viewer-muted);
-    font-size: var(--fl-font-micro, 11px);
+    font-size: var(--fl-font-micro);
     font-weight: 600;
     letter-spacing: 0.04em;
     text-transform: uppercase;
@@ -493,31 +503,41 @@
 
   .crd-ingredients ul {
     display: grid;
-    gap: 6px;
+    gap: var(--fl-space-2);
     margin: 0;
     padding: 0;
     list-style: none;
   }
 
   .crd-ingredients li {
+    display: grid;
+    gap: var(--fl-space-1);
+    color: var(--fl-viewer-text);
+    font-size: var(--fl-font-small);
+  }
+
+  .crd-ingredient-row {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
     justify-content: space-between;
-    gap: 4px 10px;
-    color: var(--fl-viewer-text);
-    font-size: var(--fl-font-small, 13px);
+    gap: var(--fl-space-1) var(--fl-space-3);
+  }
+
+  .crd-ingredient-children {
+    padding-inline-start: var(--fl-space-4);
+    border-inline-start: 1px solid var(--fl-viewer-border);
   }
 
   .crd-ingredients small {
     color: var(--fl-viewer-muted);
-    font-size: var(--fl-font-micro, 11px);
+    font-size: var(--fl-font-micro);
   }
 
   .crd-download-note {
     margin: 0;
     color: var(--fl-viewer-muted);
-    font-size: var(--fl-font-micro, 11px);
+    font-size: var(--fl-font-micro);
     line-height: 1.5;
   }
 </style>

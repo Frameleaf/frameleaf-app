@@ -1873,6 +1873,7 @@ export interface SystemMetadata extends Record<SystemMetadataKey, Record<string,
     readVersion: number;
     afterId: string | null;
     done: boolean;
+    retryIds?: string[];
   };
   [SystemMetadataKey.OverviewDismissed]: { ids: string[] };
   [SystemMetadataKey.FileFixSourceRoots]: string[];

@@ -66,7 +66,8 @@ export const resolveCredentialUiState = (
     return 'checking';
   }
   if (summary) {
-    return summary.isValid ? 'valid' : 'tampered';
+    // Without full detail, an unconfirmed summary cannot distinguish unknown signer from tampering.
+    return summary.isValid ? 'valid' : 'unknown';
   }
   return 'checking';
 };

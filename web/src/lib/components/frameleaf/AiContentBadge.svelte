@@ -75,13 +75,13 @@
   .crd-ai {
     display: inline-flex;
     align-items: center;
-    gap: 3px;
+    gap: var(--fl-space-1);
     height: 20px;
-    padding: 0 6px;
-    border-radius: var(--fl-radius-xs, 4px);
+    padding: 0 var(--fl-space-2);
+    border-radius: var(--fl-radius-xs);
     background: rgb(0 0 0 / 58%);
-    color: #fff;
-    font-size: var(--fl-font-micro, 11px);
+    color: var(--fl-white);
+    font-size: var(--fl-font-micro);
     font-weight: 600;
     line-height: 1;
     white-space: nowrap;
@@ -92,11 +92,11 @@
   .crd-ai.is-wide {
     flex-shrink: 0;
     height: 32px;
-    gap: 6px;
-    padding: 0 12px;
-    border-radius: var(--fl-radius-pill, 999px);
-    background: var(--fl-viewer-raised, rgb(255 255 255 / 12%));
-    color: var(--fl-viewer-text, #fff);
-    font-size: var(--fl-font-small, 13px);
+    gap: var(--fl-space-2);
+    padding: 0 var(--fl-space-3);
+    border-radius: var(--fl-radius-pill);
+    background: var(--fl-viewer-raised);
+    color: var(--fl-viewer-text);
+    font-size: var(--fl-font-small);
   }
 </style>
