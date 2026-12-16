@@ -376,7 +376,12 @@ export class LockedFileRepository {
       taken.add(path);
     }
     for (const path of paths) {
-      if (!taken.has(path) && (await countPathReferences(trx as Transaction<DB>, path)) > 0) {
+      if (
+        !taken.has(path) &&
+        (await countPathReferences(trx as Transaction<DB>, path, undefined, undefined, {
+          excludeHealthAssetId: assetId,
+        })) > 0
+      ) {
         taken.add(path);
       }
     }

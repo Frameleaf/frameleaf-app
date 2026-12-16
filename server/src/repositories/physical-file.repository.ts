@@ -64,6 +64,7 @@ export const countPathReferences = async (
   path: string,
   physicalFileId?: string,
   releasing?: ReleasingPublicationRole,
+  options?: { excludeHealthAssetId?: string },
 ): Promise<number> => {
   // A path can be the live original of an asset that has no `physical_file`
   // link at all — both upload-time dedup and the dedup migration point
@@ -179,8 +180,10 @@ export const countPathReferences = async (
         OR (upload.state = 'published' AND NOT upload.ingested))
     UNION ALL SELECT 1 FROM public.asset_health health
     WHERE health.evidence->>'retainedPath' = ${path}
+      AND (${options?.excludeHealthAssetId ?? null}::uuid IS NULL OR health."assetId" <> ${options?.excludeHealthAssetId ?? null}::uuid)
     UNION ALL SELECT 1 FROM public.asset_health_step step
     WHERE jsonb_typeof(step.undo) = 'object'
+      AND (${options?.excludeHealthAssetId ?? null}::uuid IS NULL OR step."assetId" <> ${options?.excludeHealthAssetId ?? null}::uuid)
       AND (step.undo->>'previousPath' = ${path}
         OR step.undo->>'retainedPath' = ${path}
         OR (step.undo->>'originalPath' = ${path}

@@ -3,6 +3,7 @@ import { StorageCore } from 'src/cores/storage.core.js';
 import {
   BUDDY_CAPTURE_LOCK,
   PhysicalFileRepository,
+  countPathReferences,
   filePathLockKey,
   recoverFileTrashMoves,
   withFileTrashMove,
@@ -89,6 +90,13 @@ describe(PhysicalFileRepository.name, () => {
     expect(retainedSql).toContain('public.asset_upload_part');
     expect(retainedSql).toContain('public.asset_health');
     expect(retainedSql).toContain('public.asset_health_step');
+
+    const { db: db2, queries: queries2 } = scriptedKysely(referenceAnswer());
+    await db2
+      .transaction()
+      .execute((trx) => countPathReferences(trx, path, undefined, undefined, { excludeHealthAssetId: 'asset-self' }));
+    const excludedQuery = queries2.find(({ sql }) => sql.includes('public.buddy_backup_reference'));
+    expect(excludedQuery?.parameters).toContain('asset-self');
   });
 
   it('scopes updateOriginalPhysicalPathForAsset to the asset’s own physicalOriginalFileId and locks both paths (FL-2160)', async () => {
