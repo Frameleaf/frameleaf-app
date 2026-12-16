@@ -11,7 +11,7 @@ import z from 'zod';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { DesktopWorkerTables } from 'src/repositories/desktop-worker.repository.js';
 import type { DB } from 'src/schema/index.js';
-import { SystemMetadataKey } from 'src/enum.js';
+import { MediaOperationKind, MediaOperationStatus, SystemMetadataKey } from 'src/enum.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import {
   type DesktopAssistancePolicyRegistry,
@@ -19,6 +19,7 @@ import {
   desktopRevisionCurrent,
 } from 'src/utils/desktop-assistance-policy.js';
 import { lockEffectiveConfig } from 'src/utils/effective-config-lock.js';
+import { CLAIMED_MEDIA_OPERATION_STATUSES } from 'src/utils/media-operation.js';
 
 export type { DesktopAssistancePolicyRegistry } from 'src/utils/desktop-assistance-policy.js';
 
@@ -218,6 +219,23 @@ export class DesktopAssistancePolicyService {
         .withTables<DesktopWorkerTables>()
         .deleteFrom('desktop_worker_session')
         .where('deviceId', '=', deviceId)
+        .execute();
+
+      // Invalidate any claimed or staged playback-conversion operations held by this computer so
+      // deferred adoption cannot publish output staged before removal.
+      await tx
+        .updateTable('media_operation')
+        .set({
+          status: MediaOperationStatus.Failed,
+          claimToken: null,
+          claimExpiresAt: null,
+          error: 'Desktop helper was removed',
+          errorCode: 'desktop_helper_removed',
+          finishedAt: sql<Date>`now()`,
+        })
+        .where('kind', '=', MediaOperationKind.PlaybackTranscode)
+        .where('status', 'in', [...CLAIMED_MEDIA_OPERATION_STATUSES])
+        .where('claimedBy', 'like', `desktop:${deviceId}:%`)
         .execute();
 
       const policy = await this.registry(metadata);

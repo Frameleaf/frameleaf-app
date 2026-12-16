@@ -40,6 +40,8 @@ type AuthorizedRoute = {
    * (PIN-unlocked) session the way a request the person made does. Defaults to `true`.
    */
   refreshElevation?: boolean;
+  /** Omits `api_key` from the OpenAPI security alternatives for routes that require a user session. */
+  sessionOnly?: true;
 } & (AdminRoute | SharedLinkRoute);
 type PublicRoute = { public: true; setup?: true; permission?: never; admin?: never; sharedLink?: never };
 export type AuthenticatedOptions = AuthorizedRoute | PublicRoute;
@@ -58,7 +60,10 @@ export const Authenticated = (options: AuthenticatedOptions = {}): MethodDecorat
   const decorators: MethodDecorator[] = [SetMetadata(MetadataKey.AuthRoute, options)];
 
   if (!options.public) {
-    decorators.push(ApiBearerAuth(), ApiCookieAuth(), ApiSecurity(MetadataKey.ApiKeySecurity));
+    decorators.push(ApiBearerAuth(), ApiCookieAuth());
+    if (!options.sessionOnly) {
+      decorators.push(ApiSecurity(MetadataKey.ApiKeySecurity));
+    }
   }
 
   if ((options as AdminRoute).admin) {

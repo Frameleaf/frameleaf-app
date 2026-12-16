@@ -188,6 +188,7 @@ describe('removeHelper', () => {
     await service.removeHelper(auth, device);
 
     expect(updateTable).toHaveBeenCalledWith('desktop_device');
+    expect(updateTable).toHaveBeenCalledWith('media_operation');
     expect(deleteFrom).toHaveBeenCalledWith('desktop_worker_session');
     expect(metadata.set).toHaveBeenCalledTimes(1);
     const next = saved as {
@@ -222,7 +223,8 @@ describe('removeHelper', () => {
 
     await service.removeHelper(auth, device);
 
-    expect(updateTable).not.toHaveBeenCalled();
+    expect(updateTable).not.toHaveBeenCalledWith('desktop_device');
+    expect(updateTable).toHaveBeenCalledWith('media_operation');
     expect(deleteFrom).toHaveBeenCalledWith('desktop_worker_session');
     expect(saved).toEqual({ version: 1, accounts: {} });
   });

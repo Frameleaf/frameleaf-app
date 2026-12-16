@@ -77,7 +77,7 @@ export class DesktopDeviceController {
 
   @Delete('helpers/:id')
   @HttpCode(HttpStatus.NO_CONTENT)
-  @Authenticated({ permission: Permission.AdminUserUpdate, admin: true })
+  @Authenticated({ permission: Permission.AdminUserUpdate, admin: true, sessionOnly: true })
   @Endpoint({
     summary: 'Remove a linked Frameleaf Desktop helper computer',
     history: history(),

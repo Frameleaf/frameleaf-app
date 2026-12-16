@@ -115,32 +115,53 @@
   let people = $state<PersonCloudChoice[]>([]);
   const homeOnly = $derived(keptHome(people));
 
+  let loadGeneration = 0;
   /** A reading the page can do without: unreadable is null, and the page says so. */
-  const read = async <T,>(request: () => Promise<T>) => {
+  const read = async <T,>(request: () => Promise<T>, generation: number) => {
     try {
       return (await request()) ?? null;
     } catch {
-      unread = true;
+      if (generation === loadGeneration) {
+        unread = true;
+      }
       return null;
     }
   };
   const load = async () => {
+    const generation = ++loadGeneration;
     loadError = false;
     unread = false;
     try {
       const [places, saved] = await Promise.all([listMlDestinations(), getMlWorkloadRoutes()]);
-      [inventory, compatibility, hardware, cloud, processing] = await Promise.all([
-        read(getWorkerInventory),
-        read(getRenderWorkerCompatibility),
-        read(getHardwareCheck),
-        read(getCloudMlStatus),
-        read(getMlProcessingOrder),
+      if (generation !== loadGeneration) {
+        return;
+      }
+      const [nextInventory, nextCompatibility, nextHardware, nextCloud, nextProcessing] = await Promise.all([
+        read(getWorkerInventory, generation),
+        read(getRenderWorkerCompatibility, generation),
+        read(getHardwareCheck, generation),
+        read(getCloudMlStatus, generation),
+        read(getMlProcessingOrder, generation),
       ]);
+      if (generation !== loadGeneration) {
+        return;
+      }
+      const nextPeople = await loadCloudChoices();
+      if (generation !== loadGeneration) {
+        return;
+      }
+      inventory = nextInventory;
+      compatibility = nextCompatibility;
+      hardware = nextHardware;
+      cloud = nextCloud;
+      processing = nextProcessing;
       routes = saved.routes;
       destinations = places;
-      people = await loadCloudChoices();
+      people = nextPeople;
     } catch {
-      loadError = true;
+      if (generation === loadGeneration) {
+        loadError = true;
+      }
     }
   };
   onMount(() => void load());

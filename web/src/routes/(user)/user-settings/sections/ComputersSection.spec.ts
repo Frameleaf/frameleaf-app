@@ -164,7 +164,9 @@ describe('Computers (FL-364)', () => {
       ]),
     });
 
-    await fireEvent.click(within(computer('Old Laptop')).getByRole('button', { name: 'Remove Old Laptop' }));
+    const removeOld = within(computer('Old Laptop')).getByRole('button', { name: 'Remove Old Laptop' });
+    removeOld.focus();
+    await fireEvent.click(removeOld);
     const dialog = screen.getByRole('dialog', { name: 'Remove Old Laptop?' });
     await fireEvent.click(within(dialog).getByRole('button', { name: 'Remove computer' }));
 
@@ -172,6 +174,8 @@ describe('Computers (FL-364)', () => {
     await waitFor(() =>
       expect(screen.queryByText('Old Laptop', { selector: '.computer-name strong' })).not.toBeInTheDocument(),
     );
+    // Focus moves to a connected control after the removed card's button detaches.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: /^Add a computer/ })));
 
     // Advanced view also exposes Remove for linked desktop helpers.
     sdkMock.getWorkerInventory.mockResolvedValue({

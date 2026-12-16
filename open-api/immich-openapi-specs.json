@@ -33410,9 +33410,6 @@
           },
           {
             "cookie": []
-          },
-          {
-            "api_key": []
           }
         ],
         "summary": "Remove a linked Frameleaf Desktop helper computer",

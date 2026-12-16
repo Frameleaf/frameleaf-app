@@ -8,6 +8,7 @@
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
   import Pill from '$lib/components/frameleaf/settings/kit/Pill.svelte';
+  import { locale } from '$lib/stores/preferences.store';
   import { removeDesktopHelper, type WorkerDesktopHelperDto } from '@frameleaf/sdk';
   import { t, type Translations } from 'svelte-i18n';
 
@@ -19,7 +20,7 @@
   }: {
     name: string;
     desktops: WorkerDesktopHelperDto[];
-    onClose: () => void;
+    onClose: (removed: boolean) => void;
     onRemoved: () => Promise<void> | void;
   } = $props();
 
@@ -27,12 +28,38 @@
   let removing = $state<string>();
   let failed = $state(false);
   let removedIds = $state<string[]>([]);
-  // Keep multi-choice layout stable while removing items one at a time.
+  // Keep single- vs multi-computer layout stable until the dialog closes, even while onRemoved() refreshes.
   // svelte-ignore state_referenced_locally
   const multiple = desktops.length > 1;
+  // svelte-ignore state_referenced_locally
+  const singleTarget = desktops[0];
 
   const remaining = $derived(desktops.filter((desktop) => !removedIds.includes(desktop.id)));
-  const single = $derived(!multiple ? remaining[0] : undefined);
+
+  const formatSeen = (iso: string | null | undefined) => {
+    if (!iso) {
+      return $t('frameleaf_computers_remove_never_seen');
+    }
+    const parsed = new Date(iso);
+    if (Number.isNaN(parsed.getTime())) {
+      return $t('frameleaf_computers_remove_never_seen');
+    }
+    const formatted = new Intl.DateTimeFormat($locale, { dateStyle: 'medium', timeStyle: 'short' }).format(parsed);
+    return $t('frameleaf_computers_remove_last_seen', { values: { date: formatted } });
+  };
+
+  /** Fingerprint of the human-readable fields shown for a duplicate row, to detect identical rows. */
+  const visibleKey = (desktop: WorkerDesktopHelperDto) =>
+    `${desktop.platform}|${desktop.ready}|${desktop.ownerName ?? ''}|${desktop.lastSeenAt ?? ''}`;
+
+  const needsDisambiguator = $derived.by(() => {
+    const counts = new Map<string, number>();
+    for (const desktop of remaining) {
+      const key = visibleKey(desktop);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return new Set(remaining.filter((desktop) => (counts.get(visibleKey(desktop)) ?? 0) > 1).map(({ id }) => id));
+  });
 
   const requestClose = () => {
     if (removing === undefined) {
@@ -50,7 +77,7 @@
       await removeDesktopHelper({ id: desktop.id });
       removedIds = [...removedIds, desktop.id];
       await onRemoved();
-      if (remaining.length === 0) {
+      if (!multiple || remaining.length === 0) {
         open = false;
       }
     } catch {
@@ -66,18 +93,25 @@
   closeLabel={$t('close')}
   bind:open
   onRequestClose={requestClose}
-  onClosed={onClose}
+  onClosed={() => onClose(removedIds.length > 0)}
 >
   <div class="remove-body">
     {#if failed}
       <InlineError compact message={$t('frameleaf_computers_remove_failed')} />
     {/if}
-    {#if single}
+    {#if !multiple}
       <p>{$t('frameleaf_computers_remove_body')}</p>
     {:else}
       <p>{$t('frameleaf_computers_remove_multiple_body', { values: { name } })}</p>
       <ul class="candidates">
         {#each remaining as desktop (desktop.id)}
+          {@const details = [
+            desktop.ownerName ? $t('frameleaf_computers_remove_owner', { values: { name: desktop.ownerName } }) : '',
+            formatSeen(desktop.lastSeenAt),
+            needsDisambiguator.has(desktop.id)
+              ? $t('frameleaf_computers_remove_id', { values: { id: desktop.id.slice(0, 8) } })
+              : '',
+          ].filter(Boolean)}
           <li class="candidate">
             <div class="candidate-info">
               <div class="candidate-meta">
@@ -86,8 +120,8 @@
                   {$t(desktop.ready ? 'frameleaf_computers_state_ready' : 'frameleaf_computers_state_not_answering')}
                 </Pill>
               </div>
-              {#if desktop.ownerName}
-                <small>{$t('frameleaf_computers_remove_owner', { values: { name: desktop.ownerName } })}</small>
+              {#if details.length > 0}
+                <small>{details.join(' · ')}</small>
               {/if}
             </div>
             <Button variant="danger" disabled={removing !== undefined} onclick={() => void removeOne(desktop)}>
@@ -100,9 +134,15 @@
     <p class="hint">{$t('frameleaf_computers_remove_hint')}</p>
   </div>
   {#snippet actions()}
-    {#if single}
-      <Button initialFocus disabled={removing !== undefined} onclick={requestClose}>{$t('cancel')}</Button>
-      <Button variant="danger" disabled={removing !== undefined} onclick={() => void removeOne(single)}>
+    {#if !multiple && singleTarget}
+      <Button initialFocus disabled={removing !== undefined || removedIds.length > 0} onclick={requestClose}>
+        {$t('cancel')}
+      </Button>
+      <Button
+        variant="danger"
+        disabled={removing !== undefined || removedIds.length > 0}
+        onclick={() => void removeOne(singleTarget)}
+      >
         {$t('frameleaf_computers_remove_confirm')}
       </Button>
     {:else}

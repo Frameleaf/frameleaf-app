@@ -6,7 +6,7 @@ import RemoveDesktopHelperDialog from '$lib/components/frameleaf/computers/Remov
 import en from '../../../../../../i18n/en.json';
 
 const mac = {
-  id: 'd1',
+  id: 'd1111111-1111-1111-1111-111111111111',
   name: 'Studio Mac',
   platform: 'macos' as const,
   ready: true,
@@ -30,24 +30,37 @@ describe('RemoveDesktopHelperDialog', () => {
     vi.clearAllMocks();
   });
 
-  it('confirms and removes a single linked computer', async () => {
+  it('confirms and removes a single linked computer while keeping the single layout stable during refresh', async () => {
     sdkMock.removeDesktopHelper.mockResolvedValue(undefined as never);
-    const onRemoved = vi.fn();
+    let resolveRefresh!: () => void;
+    const onRemoved = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveRefresh = resolve;
+        }),
+    );
     const onClose = vi.fn();
     render(RemoveDesktopHelperDialog, { name: 'Studio Mac', desktops: [mac], onRemoved, onClose });
 
     const dialog = screen.getByRole('dialog', { name: 'Remove Studio Mac?' });
-    expect(within(dialog).getByText(/It stops helping this server right away/)).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(/Its Frameleaf Desktop connection stops helping this server right away/),
+    ).toBeInTheDocument();
     expect(within(dialog).getByText(/This doesn’t uninstall Frameleaf Desktop/)).toBeInTheDocument();
 
     await fireEvent.click(within(dialog).getByRole('button', { name: 'Remove computer' }));
 
-    expect(sdkMock.removeDesktopHelper).toHaveBeenCalledWith({ id: 'd1' });
+    expect(sdkMock.removeDesktopHelper).toHaveBeenCalledWith({ id: mac.id });
     await waitFor(() => expect(onRemoved).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    // While refresh is still pending, stay in single-computer mode instead of flashing the duplicate list.
+    expect(within(dialog).queryByText(/More than one computer/)).not.toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Remove computer' })).toBeDisabled();
+
+    resolveRefresh();
+    await waitFor(() => expect(onClose).toHaveBeenCalledWith(true));
   });
 
-  it('stays open and shows an error when removal fails', async () => {
+  it('stays open and shows an error when removal fails, and reports false on cancel', async () => {
     sdkMock.removeDesktopHelper.mockRejectedValue(new Error('offline'));
     const onRemoved = vi.fn();
     const onClose = vi.fn();
@@ -58,34 +71,50 @@ describe('RemoveDesktopHelperDialog', () => {
     expect(await screen.findByText('Couldn’t remove that computer. Try again.')).toBeInTheDocument();
     expect(onRemoved).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledWith(false));
   });
 
-  it('lets an administrator choose which duplicate linked computer to remove', async () => {
+  it('distinguishes duplicate same-owner computers with last-seen info and short ID fallback', async () => {
     sdkMock.removeDesktopHelper.mockResolvedValue(undefined as never);
     const onRemoved = vi.fn();
     const onClose = vi.fn();
     render(RemoveDesktopHelperDialog, {
       name: 'Studio Mac',
-      desktops: [mac, { ...mac, id: 'd2', ready: false, ownerName: 'Alex' }],
+      desktops: [
+        { ...mac, id: 'aaaaaaaa-0000-0000-0000-000000000001', ready: false, lastSeenAt: null },
+        { ...mac, id: 'bbbbbbbb-0000-0000-0000-000000000002', ready: false, lastSeenAt: null },
+        {
+          ...mac,
+          id: 'cccccccc-0000-0000-0000-000000000003',
+          ready: true,
+          lastSeenAt: '2026-12-10T18:00:00.000Z',
+          ownerName: 'Alex',
+        },
+      ],
       onRemoved,
       onClose,
     });
 
     const dialog = screen.getByRole('dialog', { name: 'Remove Studio Mac?' });
     const items = within(dialog).getAllByRole('listitem');
-    expect(items).toHaveLength(2);
-    expect(within(items[0]).getByText('Signed in as Taylor')).toBeInTheDocument();
-    expect(within(items[1]).getByText('Signed in as Alex')).toBeInTheDocument();
+    expect(items).toHaveLength(3);
+    // Two identical offline Taylor entries show Never checked in + short IDs to tell them apart.
+    expect(within(items[0]).getByText(/Signed in as Taylor · Never checked in · ID aaaaaaaa/)).toBeInTheDocument();
+    expect(within(items[1]).getByText(/Signed in as Taylor · Never checked in · ID bbbbbbbb/)).toBeInTheDocument();
+    // Distinct Alex entry shows Last seen without needing an ID suffix.
+    expect(within(items[2]).getByText(/Signed in as Alex · Last seen/)).toBeInTheDocument();
+    expect(within(items[2]).queryByText(/ID cccccccc/)).not.toBeInTheDocument();
 
     await fireEvent.click(within(items[1]).getByRole('button', { name: 'Remove' }));
 
-    expect(sdkMock.removeDesktopHelper).toHaveBeenCalledWith({ id: 'd2' });
+    expect(sdkMock.removeDesktopHelper).toHaveBeenCalledWith({ id: 'bbbbbbbb-0000-0000-0000-000000000002' });
     await waitFor(() => expect(onRemoved).toHaveBeenCalledTimes(1));
-    // Stays open with the remaining computer listed so the user can close or remove the other.
-    expect(within(dialog).getAllByRole('listitem')).toHaveLength(1);
+    expect(within(dialog).getAllByRole('listitem')).toHaveLength(2);
     expect(onClose).not.toHaveBeenCalled();
 
     await fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
-    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(onClose).toHaveBeenCalledWith(true));
   });
 });

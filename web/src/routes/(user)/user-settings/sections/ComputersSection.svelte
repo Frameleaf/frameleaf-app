@@ -237,6 +237,8 @@
   let aiDetails = $state<HTMLElement>();
   let studioDetails = $state<HTMLElement>();
   let addSection = $state<HTMLElement>();
+  let addButton = $state<HTMLButtonElement>();
+  let viewsBar = $state<HTMLElement>();
   /** The closed technical details under Each computer, opened by Manage and the ways to add a computer. */
   let technical = $state<HTMLElement>();
   /** The tile's two ways to connect a computer; links that say `?add=` open them. */
@@ -280,11 +282,24 @@
   };
   /** Linked Frameleaf Desktop helper(s) waiting for confirmation to be removed. */
   let removeTarget = $state<{ name: string; desktops: WorkerDesktopHelperDto[] } | null>(null);
+  let removeOpener: Element | null = null;
   const askRemove = (computer: Computer) => {
     if (computer.desktops.length === 0) {
       return;
     }
+    removeOpener = document.activeElement;
     removeTarget = { name: name(computer), desktops: [...computer.desktops] };
+  };
+  const closeRemove = (removed: boolean) => {
+    const opener = removeOpener;
+    removeOpener = null;
+    removeTarget = null;
+    if (removed && (!(opener instanceof HTMLElement) || !opener.isConnected)) {
+      const fallback = addButton?.isConnected
+        ? addButton
+        : viewsBar?.querySelector<HTMLElement>('button[aria-pressed="true"], button');
+      fallback?.focus();
+    }
   };
   // "Add a computer" links from the other pages (`?add=`) land on the two ways to connect one.
   onMount(() => {
@@ -295,7 +310,7 @@
 </script>
 
 <KitPage>
-  <div class="views">
+  <div class="views" bind:this={viewsBar}>
     <SegmentedControl
       label={$t('frameleaf_computers_view_label')}
       options={[
@@ -406,6 +421,7 @@
       {/if}
       <li class="add-tile">
         <button
+          bind:this={addButton}
           type="button"
           class="add"
           aria-expanded={addOpen}
@@ -600,7 +616,7 @@
     <RemoveDesktopHelperDialog
       name={removeTarget.name}
       desktops={removeTarget.desktops}
-      onClose={() => (removeTarget = null)}
+      onClose={closeRemove}
       onRemoved={refresh}
     />
   {/if}
