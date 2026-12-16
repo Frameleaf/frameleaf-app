@@ -8,6 +8,7 @@
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
   import Pill from '$lib/components/frameleaf/settings/kit/Pill.svelte';
+  import { formatDateTime } from '$lib/frameleaf/date-format';
   import { locale } from '$lib/stores/preferences.store';
   import { removeDesktopHelper, type WorkerDesktopHelperDto } from '@frameleaf/sdk';
   import { t, type Translations } from 'svelte-i18n';
@@ -44,7 +45,7 @@
     if (Number.isNaN(parsed.getTime())) {
       return $t('frameleaf_computers_remove_never_seen');
     }
-    const formatted = new Intl.DateTimeFormat($locale, { dateStyle: 'medium', timeStyle: 'short' }).format(parsed);
+    const formatted = formatDateTime(parsed, undefined, $locale);
     return $t('frameleaf_computers_remove_last_seen', { values: { date: formatted } });
   };
 
