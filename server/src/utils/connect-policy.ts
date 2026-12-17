@@ -14,6 +14,7 @@ export const CONNECT_SCOPES = [
   'albums:write',
   'tags:write',
   'photos:upload',
+  'photos:replace',
   'boards:upload',
   'events:read',
 ] as const;

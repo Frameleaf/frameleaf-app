@@ -32066,6 +32066,64 @@
             "state": "Added"
           }
         ]
+      },
+      "put": {
+        "operationId": "replaceConnectAssetTags",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectReplaceTagsDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectTagResultDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Replace tags on a writable readable asset",
+        "tags": [
+          "Connect"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v1.3.17",
+            "state": "Added"
+          }
+        ]
       }
     },
     "/connect/capabilities": {
@@ -121651,6 +121709,25 @@
         ],
         "type": "object"
       },
+      "ConnectReplaceTagsDto": {
+        "additionalProperties": false,
+        "properties": {
+          "tags": {
+            "items": {
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[^/]+$",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "type": "array"
+          }
+        },
+        "required": [
+          "tags"
+        ],
+        "type": "object"
+      },
       "ConnectSearchDto": {
         "additionalProperties": false,
         "properties": {
@@ -121719,6 +121796,12 @@
             "maxLength": 500,
             "minLength": 1,
             "type": "string"
+          },
+          "parentAlbumId": {
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
           }
         },
         "type": "object"
@@ -121738,6 +121821,20 @@
           },
           "isFavorite": {
             "type": "boolean"
+          },
+          "latitude": {
+            "format": "double",
+            "maximum": 90,
+            "minimum": -90,
+            "nullable": true,
+            "type": "number"
+          },
+          "longitude": {
+            "format": "double",
+            "maximum": 180,
+            "minimum": -180,
+            "nullable": true,
+            "type": "number"
           },
           "rating": {
             "maximum": 5,
@@ -121848,6 +121945,11 @@
               "entryOrdinal"
             ],
             "type": "object"
+          },
+          "replaceAssetId": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
           },
           "requestId": {
             "maxLength": 200,

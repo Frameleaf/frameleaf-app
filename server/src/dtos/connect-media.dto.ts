@@ -52,6 +52,7 @@ export class ConnectUploadStartDto extends createZodDto(
       fileModifiedAt: z.iso.datetime({ offset: true }),
       provenance: ConnectProvenanceSchema.optional(),
       stackOverAssetId: z.uuid().optional(),
+      replaceAssetId: z.uuid().optional(),
     })
     .strict()
     .refine((value) => {
@@ -65,7 +66,8 @@ export class ConnectUploadStartDto extends createZodDto(
       return (
         CONNECT_UPLOAD_TYPES[value.workspace].includes(value.contentType) &&
         extensions[value.contentType].includes(extension ?? '') &&
-        (!value.provenance || value.workspace === 'design')
+        (!value.provenance || value.workspace === 'design') &&
+        !(value.stackOverAssetId && value.replaceAssetId)
       );
     })
     .meta({ id: 'ConnectUploadStartDto' }),

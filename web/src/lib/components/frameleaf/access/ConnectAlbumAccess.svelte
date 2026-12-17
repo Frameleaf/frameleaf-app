@@ -24,7 +24,9 @@
   } = $props();
 
   const canWrite = $derived(
-    scopes.some((scope) => ['albums:write', 'tags:write', 'photos:upload', 'boards:upload'].includes(scope)),
+    scopes.some((scope) =>
+      ['albums:write', 'tags:write', 'photos:upload', 'photos:replace', 'boards:upload'].includes(scope),
+    ),
   );
   let created = $state<typeof albums>([]);
   let albumName = $state('');
@@ -34,7 +36,8 @@
       (value) =>
         scopes.includes('albums:write') ||
         scopes.includes('tags:write') ||
-        scopes.includes(value === 'photo' ? 'photos:upload' : 'boards:upload'),
+        scopes.includes(value === 'photo' ? 'photos:upload' : 'boards:upload') ||
+        (value === 'photo' && scopes.includes('photos:replace')),
     ),
   );
   const destinations = $derived([...albums, ...created]);

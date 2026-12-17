@@ -4,6 +4,7 @@ import {
   ConnectAddAssetsDto,
   ConnectAddTagsDto,
   ConnectCreateCommentDto,
+  ConnectReplaceTagsDto,
   ConnectSearchDto,
   ConnectUpdateAlbumDto,
   ConnectUpdateAssetDto,
@@ -99,6 +100,32 @@ export class ConnectService extends BaseService {
     });
   }
 
+  async replaceTags(auth: AuthDto, id: string, dto: ConnectReplaceTagsDto) {
+    return this.connectRepository.withGrantWrite(auth, async (current) => {
+      requireConnectScope(current, 'tags:write');
+      await this.connectRepository.requireReadableAssets(current, [id], true);
+      const existingTagIds = new Set(await this.connectRepository.getAssetTagIds(id));
+      const tagIds: string[] = [];
+      for (const name of new Set(dto.tags)) {
+        const tag = await this.tagService.create(current, { name });
+        tagIds.push(tag.id);
+      }
+      const desiredTagIds = new Set(tagIds);
+      for (const tagId of desiredTagIds) {
+        if (existingTagIds.has(tagId)) continue;
+        const results = await this.tagService.addAssets(current, tagId, { ids: [id] });
+        if (results.some((result) => !(result.success || result.error === 'duplicate'))) {
+          throw new ForbiddenException('Asset could not be tagged');
+        }
+      }
+      for (const tagId of existingTagIds) {
+        if (desiredTagIds.has(tagId)) continue;
+        await this.tagService.removeAssets(current, tagId, { ids: [id] });
+      }
+      return { tagIds };
+    });
+  }
+
   async updateAsset(auth: AuthDto, id: string, dto: ConnectUpdateAssetDto) {
     return this.connectRepository.withGrantWrite(auth, async (current) => {
       if (!current.oauthApp!.scopes.includes('photos:upload') && !current.oauthApp!.scopes.includes('tags:write')) {
@@ -113,6 +140,9 @@ export class ConnectService extends BaseService {
     return this.connectRepository.withGrantWrite(auth, async (current) => {
       requireConnectScope(current, 'albums:write');
       await this.connectRepository.requireWritableAlbum(current, id);
+      if (dto.parentAlbumId) {
+        await this.connectRepository.requireWritableAlbum(current, dto.parentAlbumId);
+      }
       if (dto.albumThumbnailAssetId) {
         await this.connectRepository.requireReadableAssets(current, [dto.albumThumbnailAssetId]);
       }

@@ -81,6 +81,7 @@ export const OAUTH_APP_SCOPES = Object.freeze({
   /** See the names of people and pets the person named. */
   'people:read': [Permission.PersonRead],
   'photos:upload': [Permission.AssetUpload],
+  'photos:replace': [Permission.AssetUpload],
   'boards:upload': [Permission.AssetUpload],
   'events:read': [],
 } satisfies Record<string, Permission[]>);

@@ -16,6 +16,7 @@ export const APP_SCOPES = [
   'tags:write',
   'library:download',
   'photos:upload',
+  'photos:replace',
   'boards:upload',
   'events:read',
 ] as const;

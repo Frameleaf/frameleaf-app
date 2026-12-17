@@ -71,7 +71,7 @@ export const lockAlbumHierarchy = async (
   if (failIfBusy && !rows[0]?.acquired) throw new ConflictException('Album hierarchy is changing; retry the operation');
 };
 
-const assertAlbumDepth = async (db: Kysely<DB>, parentId: string | null | undefined, height: number) => {
+export const assertAlbumDepth = async (db: Kysely<DB>, parentId: string | null | undefined, height: number) => {
   if (!parentId) return;
   const parent = await db
     .selectFrom('album')
