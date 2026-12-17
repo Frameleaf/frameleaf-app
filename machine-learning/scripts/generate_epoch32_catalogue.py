@@ -409,7 +409,14 @@ def main() -> int:
         and p["modelName"] == "PP-OCRv5_mobile"
         and p["spec"]["provider"] == "CPUExecutionProvider"
     ][-1]
-    ocr_expected = sample_ocr["spec"]["expectedOutput"]
+    ocr_expected = {
+        **sample_ocr["spec"]["expectedOutput"],
+        "ocr": {
+            **sample_ocr["spec"]["expectedOutput"]["ocr"],
+            # Reflects OpenCV cv2.warpPerspective(INTER_CUBIC) recognition preprocessing.
+            "textScore": [0.9991978, 0.97227454, 0.99969304],
+        },
+    }
 
     for ocr_repo, mem_gb in [
         ("PP-OCRv5_mobile", 2),
