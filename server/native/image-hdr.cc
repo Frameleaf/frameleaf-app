@@ -161,7 +161,13 @@ bool hasGainMap(Input& input) {
 }
 // A primary ICC must match the pinned JPEG decoder's known primaries and sRGB transfer.
 bool jpegHdrProfileValid(const Input& input, const Decoder& dec, int* colorPrimaries = nullptr);
-Decoder decoder(Input& input, bool linear = false, bool sdr = false) {
+uhdr_color_gamut_t primariesToUhdrGamut(int primaries) {
+  return primaries == 9 ? UHDR_CG_BT_2100
+    : primaries == 12 ? UHDR_CG_DISPLAY_P3
+    : primaries == 1 ? UHDR_CG_BT_709
+    : UHDR_CG_UNSPECIFIED;
+}
+Decoder decoder(Input& input, bool linear = false, bool sdr = false, int* verifiedPrimaries = nullptr) {
   auto dec = preparedDecoder(input);
   if (linear || sdr) {
     check(uhdr_dec_set_out_img_format(dec.get(), sdr ? UHDR_IMG_FMT_32bppRGBA8888 : UHDR_IMG_FMT_64bppRGBAHalfFloat));
@@ -175,7 +181,7 @@ Decoder decoder(Input& input, bool linear = false, bool sdr = false) {
     if (rotation) check(uhdr_add_effect_rotate(dec.get(), rotation));
   }
   check(uhdr_dec_probe(dec.get()));
-  if ((linear || sdr) && !jpegHdrProfileValid(input, dec)) throw std::runtime_error("HDR_PROFILE_UNSUPPORTED");
+  if ((linear || sdr) && !jpegHdrProfileValid(input, dec, verifiedPrimaries)) throw std::runtime_error("HDR_PROFILE_UNSUPPORTED");
   input.dimensions(uhdr_dec_get_image_width(dec.get()), uhdr_dec_get_image_height(dec.get()),
     uhdr_dec_get_gainmap_width(dec.get()), uhdr_dec_get_gainmap_height(dec.get()));
   auto* metadata = uhdr_dec_get_gainmap_metadata(dec.get());
@@ -850,7 +856,9 @@ napi_value inspect(napi_env env, napi_callback_info info) {
         field(env, result, "transfer", double(transfer));
         if (transfer == 16 || transfer == 18) {
           field(env, result, "dynamicRange", "hdr");
+          const int bitDepth = heif_image_handle_get_luma_bits_per_pixel(raw);
           const bool supported = supportedHdrProfile(profileRaw)
+            && bitDepth >= 10 && bitDepth <= 16
             && heif_image_handle_get_raw_color_profile_size(raw) == 0
             && !heif_image_handle_is_premultiplied_alpha(raw);
           field(env, result, "reconstructionAvailable", supported);
@@ -903,12 +911,15 @@ napi_value decodeLinear(napi_env env, Input& input) {
     if (!hasGainMap(input)
         && (type == heif_filetype_yes_supported || type == heif_filetype_yes_unsupported))
       return decodeHeif(env, input);
-    auto dec = decoder(input, true);
+    int verifiedPrimaries = 0;
+    auto dec = decoder(input, true, false, &verifiedPrimaries);
     check(uhdr_decode(dec.get()));
     const auto* image = uhdr_get_decoded_image(dec.get());
+    const auto gamut = (image && image->cg >= UHDR_CG_BT_709 && image->cg <= UHDR_CG_BT_2100)
+      ? image->cg : primariesToUhdrGamut(verifiedPrimaries);
     // the JS contract names gamut 0, 1 or 2; an unspecified gamut is never passed on as sRGB
     if (!image || image->fmt != UHDR_IMG_FMT_64bppRGBAHalfFloat || image->ct != UHDR_CT_LINEAR
-        || image->cg < UHDR_CG_BT_709 || image->cg > UHDR_CG_BT_2100)
+        || gamut < UHDR_CG_BT_709 || gamut > UHDR_CG_BT_2100)
       throw std::runtime_error("HDR_RECONSTRUCTION_UNAVAILABLE");
     napi_value data; void* pixels;
     check(napi_create_buffer(env, size_t(image->w) * image->h * 16, &pixels, &data));
@@ -921,7 +932,7 @@ napi_value decodeLinear(napi_env env, Input& input) {
     }
     auto result = object(env); check(napi_set_named_property(env, result, "data", data));
     field(env, result, "width", double(image->w)); field(env, result, "height", double(image->h));
-    field(env, result, "gamut", double(image->cg)); field(env, result, "referenceWhite", 203.0);
+    field(env, result, "gamut", double(gamut)); field(env, result, "referenceWhite", 203.0);
     return result;
 }
 napi_value decode(napi_env env, napi_callback_info info) {
@@ -939,13 +950,16 @@ napi_value decodePaired(napi_env env, napi_callback_info info) {
     check(napi_get_named_property(env, result, "data", &retained));
     check(napi_get_buffer_info(env, retained, &retainedPixels, &retainedSize));
     input.maxBytes -= double(retainedSize);
-    auto dec = decoder(input, false, true);
+    int verifiedPrimaries = 0;
+    auto dec = decoder(input, false, true, &verifiedPrimaries);
     check(uhdr_decode(dec.get()));
     const auto* image = uhdr_get_decoded_image(dec.get());
+    const auto sdrGamut = (image && image->cg >= UHDR_CG_BT_709 && image->cg <= UHDR_CG_BT_2100)
+      ? image->cg : primariesToUhdrGamut(verifiedPrimaries);
     // The pinned decoder copies the JPEG base with an unspecified transfer tag; this output mode is sRGB.
     if (!image || image->fmt != UHDR_IMG_FMT_32bppRGBA8888
         || (image->ct != UHDR_CT_SRGB && image->ct != UHDR_CT_UNSPECIFIED)
-        || image->cg < UHDR_CG_BT_709 || image->cg > UHDR_CG_BT_2100)
+        || sdrGamut < UHDR_CG_BT_709 || sdrGamut > UHDR_CG_BT_2100)
       throw std::runtime_error("SDR_BASELINE_UNAVAILABLE");
     napi_value sdr; void* pixels;
     check(napi_create_buffer(env, size_t(image->w) * image->h * 4, &pixels, &sdr));
@@ -954,7 +968,7 @@ napi_value decodePaired(napi_env env, napi_callback_info info) {
       std::memcpy(static_cast<uint8_t*>(pixels) + size_t(y) * image->w * 4,
         source + size_t(y) * image->stride[0] * 4, size_t(image->w) * 4);
     check(napi_set_named_property(env, result, "sdr", sdr));
-    field(env, result, "sdrGamut", double(image->cg));
+    field(env, result, "sdrGamut", double(sdrGamut));
     return result;
   });
 }

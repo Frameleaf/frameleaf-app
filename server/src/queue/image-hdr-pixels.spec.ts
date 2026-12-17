@@ -77,4 +77,19 @@ describe('hdrRenditionTarget', () => {
       SharpResourceLimitError,
     );
   });
+
+  it('does not double-count source surfaces at full resolution when sourceBytes is provided', () => {
+    const sourceBytes = width * height * 20;
+    expect(hdrRenditionTarget({ ...photo, retained: sourceBytes, sourceBytes })).toBe(width);
+  });
+
+  it('shrinks a fitted preview whose requested size exceeds the budget', () => {
+    const target = hdrRenditionTarget({ ...photo, fit: true, size: width });
+    expect(target).toBeLessThan(width);
+    expect(target).toBeGreaterThan(width * 0.99);
+    const scale = target / width;
+    expect(photo.retained + Math.round(width * scale) * Math.round(height * scale) * 68).toBeLessThanOrEqual(
+      photo.maxBytes,
+    );
+  });
 });

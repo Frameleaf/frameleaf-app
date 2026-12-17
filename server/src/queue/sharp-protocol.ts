@@ -60,7 +60,7 @@ export class SharpDecodeError extends Error {}
 
 export class SharpResourceLimitError extends Error {
   constructor(message: string) {
-    super(`Sharp resource limit: ${message}`);
+    super(message.startsWith('Sharp resource limit: ') ? message : `Sharp resource limit: ${message}`);
   }
 }
 

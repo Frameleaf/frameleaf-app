@@ -14,21 +14,26 @@ export function hdrRenditionTarget(options: {
   size?: number;
   fit?: boolean;
   retained: number;
+  sourceBytes?: number;
   perPixel: number;
   maxBytes: number;
 }): number {
-  const { width, height, size, fit, retained, perPixel, maxBytes } = options;
+  const { width, height, size, fit, retained, sourceBytes = 0, perPixel, maxBytes } = options;
   const longest = Math.max(width, height);
   const exceeds = (target: number) => {
     const scale = Math.min(1, target / longest);
+    // At full scale resizeHdrImage returns source unchanged, so its pixel buffers are not duplicated.
+    const extraRetained = scale === 1 ? retained - sourceBytes : retained;
     return (
-      retained + Math.max(1, Math.round(width * scale)) * Math.max(1, Math.round(height * scale)) * perPixel > maxBytes
+      extraRetained + Math.max(1, Math.round(width * scale)) * Math.max(1, Math.round(height * scale)) * perPixel >
+      maxBytes
     );
   };
   let target = size ?? longest;
-  if (exceeds(target) && fit && size === undefined) {
+  if (exceeds(target) && fit) {
+    const requested = Math.min(target, longest);
     target = Math.floor(longest * Math.sqrt((maxBytes - retained) / (width * height * perPixel)) - 1);
-    if (!(target >= longest / 4)) target = NaN;
+    if (!(target >= requested / 4)) target = NaN;
   }
   if (!(target >= 1) || exceeds(target)) {
     throw new SharpResourceLimitError('HDR rendition exceeds the combined surface budget');

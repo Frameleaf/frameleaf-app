@@ -295,7 +295,7 @@ export class SharpOperations {
       )
         throw new Error('INVALID_HDR_OUTPUT_FORMAT');
     }
-    const bytes = await imageHdrInput(input, this.maxBytes);
+    let bytes = await imageHdrInput(input, this.maxBytes);
     if (checksum !== undefined) {
       // Bind the exact decoded snapshot, including replacements after the caller's file checks.
       if (!Buffer.isBuffer(checksum) || ![20, 32].includes(checksum.length))
@@ -325,6 +325,8 @@ export class SharpOperations {
         ? codec.decodePaired(bytes, this.maxPixels, decodeBudget)
         : codec.decode(bytes, this.maxPixels, decodeBudget),
     );
+    // Compressed input is not read again after decode; drop it from the retained surface budget.
+    bytes = Buffer.alloc(0);
     this.progress();
     let retainedEditBytes = 0;
     if (develop) {
@@ -384,13 +386,15 @@ export class SharpOperations {
     try {
       for (const { path, size, dynamicRange = 'hdr', histogram, format = 'jpeg', fit } of outputs) {
         const longest = Math.max(source.width, source.height);
+        const sourceBytes = source.data.length + ('sdr' in source ? source.sdr.length : 0);
         const target = hdrRenditionTarget({
           width: source.width,
           height: source.height,
           size,
           // an edit or an export keeps its exact size or fails
           fit: !!fit && !develop,
-          retained: bytes.length + retainedEditBytes + source.data.length + ('sdr' in source ? source.sdr.length : 0),
+          retained: retainedEditBytes + sourceBytes,
+          sourceBytes,
           perPixel: 'sdr' in source ? 68 : 64,
           maxBytes: this.maxBytes,
         });
