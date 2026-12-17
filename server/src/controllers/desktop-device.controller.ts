@@ -75,6 +75,17 @@ export class DesktopDeviceController {
     return this.policy.setTranscode(auth, id, dto);
   }
 
+  @Delete('helpers/:id')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Authenticated({ permission: Permission.AdminUserUpdate, admin: true, sessionOnly: true })
+  @Endpoint({
+    summary: 'Remove a linked Frameleaf Desktop helper computer',
+    history: history(),
+  })
+  removeDesktopHelper(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<void> {
+    return this.policy.removeHelper(auth, id);
+  }
+
   @Get('capabilities')
   @Authenticated({ permission: false })
   @Endpoint({ summary: 'Get desktop capabilities', history: history() })

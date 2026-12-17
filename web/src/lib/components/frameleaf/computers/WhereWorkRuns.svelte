@@ -115,32 +115,53 @@
   let people = $state<PersonCloudChoice[]>([]);
   const homeOnly = $derived(keptHome(people));
 
+  let loadGeneration = 0;
   /** A reading the page can do without: unreadable is null, and the page says so. */
-  const read = async <T,>(request: () => Promise<T>) => {
+  const read = async <T,>(request: () => Promise<T>, generation = loadGeneration) => {
     try {
       return (await request()) ?? null;
     } catch {
-      unread = true;
+      if (generation === loadGeneration) {
+        unread = true;
+      }
       return null;
     }
   };
   const load = async () => {
+    const generation = ++loadGeneration;
     loadError = false;
     unread = false;
     try {
       const [places, saved] = await Promise.all([listMlDestinations(), getMlWorkloadRoutes()]);
-      [inventory, compatibility, hardware, cloud, processing] = await Promise.all([
-        read(getWorkerInventory),
-        read(getRenderWorkerCompatibility),
-        read(getHardwareCheck),
-        read(getCloudMlStatus),
-        read(getMlProcessingOrder),
+      if (generation !== loadGeneration) {
+        return;
+      }
+      const [nextInventory, nextCompatibility, nextHardware, nextCloud, nextProcessing] = await Promise.all([
+        read(getWorkerInventory, generation),
+        read(getRenderWorkerCompatibility, generation),
+        read(getHardwareCheck, generation),
+        read(getCloudMlStatus, generation),
+        read(getMlProcessingOrder, generation),
       ]);
+      if (generation !== loadGeneration) {
+        return;
+      }
+      const nextPeople = await loadCloudChoices();
+      if (generation !== loadGeneration) {
+        return;
+      }
+      inventory = nextInventory;
+      compatibility = nextCompatibility;
+      hardware = nextHardware;
+      cloud = nextCloud;
+      processing = nextProcessing;
       routes = saved.routes;
       destinations = places;
-      people = await loadCloudChoices();
+      people = nextPeople;
     } catch {
-      loadError = true;
+      if (generation === loadGeneration) {
+        loadError = true;
+      }
     }
   };
   onMount(() => void load());
@@ -175,12 +196,15 @@
     connections,
     draft,
     onAdd,
+    refreshKey = 0,
   }: {
     part?: 'all' | 'everyday' | 'advanced';
     /** The unsaved choices, kept by the page so they outlast this part being drawn again (FL-1252). */
     draft?: WorkRunsDraft;
     /** Opens the page's own "Add a computer" in place of following the link to it (FL-1245). */
     onAdd?: () => void;
+    /** Raised by ComputersSection after a helper is added, changed or removed, so desktop counts stay fresh. */
+    refreshKey?: number;
     /** Advanced only: what the page draws between Finer choices and Connections (Limits for each person). */
     between?: Snippet;
     /** Advanced only: the page's own rows at the top of Connections, before the order to try. */
@@ -188,6 +212,19 @@
   } = $props();
   // svelte-ignore state_referenced_locally (the page hands over one draft for the life of this part)
   const work = draft ?? new WorkRunsDraft();
+  // svelte-ignore state_referenced_locally (only reload when the parent increments refreshKey after mount)
+  let seenRefresh = refreshKey;
+  let refreshPending = false;
+  $effect(() => {
+    if (refreshKey !== seenRefresh) {
+      seenRefresh = refreshKey;
+      if (saving) {
+        refreshPending = true;
+      } else {
+        void load();
+      }
+    }
+  });
   /** A plain click on an "Add a computer" link, when the page shows the ways to add one itself. */
   const addHere = (event: MouseEvent) => {
     if (onAdd && !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) {
@@ -239,6 +276,8 @@
   };
 
   const save = async () => {
+    // Invalidate any in-flight load started before Save so it cannot overwrite the saved state.
+    loadGeneration += 1;
     saving = true;
     said = '';
     failed = '';
@@ -296,6 +335,10 @@
       processing = (await read(getMlProcessingOrder)) ?? processing;
     } finally {
       saving = false;
+      if (refreshPending) {
+        refreshPending = false;
+        void load();
+      }
     }
   };
 

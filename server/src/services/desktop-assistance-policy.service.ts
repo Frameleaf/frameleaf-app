@@ -11,7 +11,7 @@ import z from 'zod';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { DesktopWorkerTables } from 'src/repositories/desktop-worker.repository.js';
 import type { DB } from 'src/schema/index.js';
-import { SystemMetadataKey } from 'src/enum.js';
+import { MediaOperationKind, MediaOperationStatus, SystemMetadataKey } from 'src/enum.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import {
   type DesktopAssistancePolicyRegistry,
@@ -19,6 +19,7 @@ import {
   desktopRevisionCurrent,
 } from 'src/utils/desktop-assistance-policy.js';
 import { lockEffectiveConfig } from 'src/utils/effective-config-lock.js';
+import { CLAIMED_MEDIA_OPERATION_STATUSES } from 'src/utils/media-operation.js';
 
 export type { DesktopAssistancePolicyRegistry } from 'src/utils/desktop-assistance-policy.js';
 
@@ -182,6 +183,92 @@ export class DesktopAssistancePolicyService {
       }
       await metadata.set(SystemMetadataKey.FrameleafDesktopAssistance, policy);
       return { enabled, everyone };
+    });
+  }
+
+  /**
+   * Remove a linked Frameleaf Desktop helper from the server: revoke its device identity, end any
+   * active worker sessions, and clear it from household and video-conversion lists in one config
+   * transaction so in-flight work under the old epoch or household revision cannot be adopted.
+   */
+  async removeHelper(auth: AuthDto, deviceId: string): Promise<void> {
+    z.uuid().parse(deviceId);
+    await this.asAdministrator(auth, async (metadata, tx) => {
+      const device = await tx
+        .selectFrom('desktop_device')
+        .select(['id', 'revokedAt'])
+        .where('id', '=', deviceId)
+        .where('mode', '=', 'client-worker')
+        .forUpdate()
+        .executeTakeFirst();
+      if (!device) throw new NotFoundException('Computer not found');
+      const canonicalId = device.id;
+
+      if (!device.revokedAt) {
+        await tx
+          .updateTable('desktop_device')
+          .set({
+            state: 'revoked',
+            revokedAt: sql`coalesce("revokedAt", now())`,
+            authorizationEpoch: sql`"authorizationEpoch" + 1`,
+          })
+          .where('id', '=', canonicalId)
+          .execute();
+      }
+
+      await tx
+        .withTables<DesktopWorkerTables>()
+        .deleteFrom('desktop_worker_session')
+        .where('deviceId', '=', canonicalId)
+        .execute();
+
+      // Invalidate any claimed or staged playback-conversion operations held by this computer so
+      // deferred adoption cannot publish output staged before removal.
+      await tx
+        .updateTable('media_operation')
+        .set({
+          status: MediaOperationStatus.Failed,
+          claimToken: null,
+          claimExpiresAt: null,
+          error: 'Desktop helper was removed',
+          errorCode: 'desktop_helper_removed',
+          finishedAt: sql<Date>`now()`,
+        })
+        .where('kind', '=', MediaOperationKind.PlaybackTranscode)
+        .where('status', 'in', [...CLAIMED_MEDIA_OPERATION_STATUSES])
+        .where('claimedBy', 'like', `desktop:${canonicalId}:%`)
+        .execute();
+
+      const policy = await this.registry(metadata);
+      let policyChanged = false;
+
+      if (policy.household) {
+        const hadHousehold = policy.household.devices.includes(canonicalId);
+        const hadHouseholdTranscode = policy.household.transcodeDevices?.includes(canonicalId) ?? false;
+        if (hadHousehold || hadHouseholdTranscode) {
+          const devices = policy.household.devices.filter((id) => id !== canonicalId);
+          const transcodeDevices = policy.household.transcodeDevices?.filter(
+            (id) => id !== canonicalId && devices.includes(id),
+          );
+          policy.household = {
+            revisionId: hadHousehold ? randomUUID() : policy.household.revisionId,
+            devices,
+            ...(transcodeDevices?.length ? { transcodeDevices } : {}),
+          };
+          policyChanged = true;
+        }
+      }
+
+      if (policy.transcodeEnabledDevices?.includes(canonicalId)) {
+        const nextOn = policy.transcodeEnabledDevices.filter((id) => id !== canonicalId);
+        if (nextOn.length > 0) policy.transcodeEnabledDevices = nextOn;
+        else delete policy.transcodeEnabledDevices;
+        policyChanged = true;
+      }
+
+      if (policyChanged) {
+        await metadata.set(SystemMetadataKey.FrameleafDesktopAssistance, policy);
+      }
     });
   }
 

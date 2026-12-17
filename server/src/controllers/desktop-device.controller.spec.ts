@@ -88,3 +88,28 @@ it('keeps member approval behind administrator permissions and strict boolean in
     await ctx.close();
   }
 });
+
+it('keeps removing a linked desktop helper behind administrator permissions', async () => {
+  const policy = { removeHelper: vi.fn().mockResolvedValue(undefined) };
+  const ctx = await controllerSetup(DesktopDeviceController, [
+    { provide: DesktopDeviceService, useValue: {} },
+    { provide: DesktopWorkerAuthService, useValue: {} },
+    { provide: DesktopAssistancePolicyService, useValue: policy },
+  ]);
+  const id = '445bc2b6-f4cd-439e-b8bb-7e84d7ee0550';
+  try {
+    ctx.authenticate.mockResolvedValue({ user: { id: 'admin', isAdmin: true }, session: { id: 'photo' } });
+    expect((await request(ctx.getHttpServer()).delete(`/desktop/helpers/${id}`)).status).toBe(204);
+    expect(policy.removeHelper).toHaveBeenCalledWith(expect.anything(), id);
+    expect(ctx.authenticate).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        metadata: expect.objectContaining({ adminRoute: true, permission: Permission.AdminUserUpdate }),
+      }),
+    );
+    ctx.authenticate.mockRejectedValue(new ForbiddenException());
+    expect((await request(ctx.getHttpServer()).delete(`/desktop/helpers/${id}`)).status).toBe(403);
+    expect(policy.removeHelper).toHaveBeenCalledTimes(1);
+  } finally {
+    await ctx.close();
+  }
+});
