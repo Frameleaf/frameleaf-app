@@ -104,12 +104,24 @@ export class ConnectService extends BaseService {
     return this.connectRepository.withGrantWrite(auth, async (current) => {
       requireConnectScope(current, 'tags:write');
       await this.connectRepository.requireReadableAssets(current, [id], true);
+      const existingTagIds = new Set(await this.connectRepository.getAssetTagIds(id));
       const tagIds: string[] = [];
       for (const name of new Set(dto.tags)) {
         const tag = await this.tagService.create(current, { name });
         tagIds.push(tag.id);
       }
-      await this.connectRepository.replaceAssetTags(id, tagIds);
+      const desiredTagIds = new Set(tagIds);
+      for (const tagId of desiredTagIds) {
+        if (existingTagIds.has(tagId)) continue;
+        const results = await this.tagService.addAssets(current, tagId, { ids: [id] });
+        if (results.some((result) => !(result.success || result.error === 'duplicate'))) {
+          throw new ForbiddenException('Asset could not be tagged');
+        }
+      }
+      for (const tagId of existingTagIds) {
+        if (desiredTagIds.has(tagId)) continue;
+        await this.tagService.removeAssets(current, tagId, { ids: [id] });
+      }
       return { tagIds };
     });
   }

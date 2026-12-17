@@ -11,6 +11,8 @@ import type {
 import type { DB } from 'src/schema/index.js';
 import { AssetType, LibraryScope } from 'src/enum.js';
 import { publicationDatabase, publicationTransaction } from 'src/queue/transaction.js';
+import { assertAlbumDepth } from 'src/repositories/album.repository.js';
+import { reconcileSubAlbumAccess } from 'src/utils/album-subtree.js';
 import {
   ConnectAccessPolicy,
   connectAssetPredicate,
@@ -173,17 +175,49 @@ export class ConnectRepository {
       dateTimeOriginal?: Date;
       latitude?: number | null;
       longitude?: number | null;
+      gpsAccuracyM?: number | null;
+      city?: string | null;
+      state?: string | null;
+      country?: string | null;
     } = {};
+    const lockFields: ('latitude' | 'longitude')[] = [];
     if (dto.description !== undefined) exifUpdate.description = dto.description ?? '';
     if (dto.rating !== undefined) exifUpdate.rating = dto.rating;
     if (dto.dateTimeOriginal !== undefined) exifUpdate.dateTimeOriginal = new Date(dto.dateTimeOriginal);
-    if (dto.latitude !== undefined) exifUpdate.latitude = dto.latitude;
-    if (dto.longitude !== undefined) exifUpdate.longitude = dto.longitude;
+    if (dto.latitude !== undefined) {
+      exifUpdate.latitude = dto.latitude;
+      lockFields.push('latitude');
+    }
+    if (dto.longitude !== undefined) {
+      exifUpdate.longitude = dto.longitude;
+      lockFields.push('longitude');
+    }
+    if (dto.latitude === null && dto.longitude === null) {
+      exifUpdate.gpsAccuracyM = null;
+      exifUpdate.city = null;
+      exifUpdate.state = null;
+      exifUpdate.country = null;
+    }
     if (Object.keys(exifUpdate).length > 0) {
       await this.db
         .insertInto('asset_exif')
-        .values({ assetId: id, ...exifUpdate })
-        .onConflict((oc) => oc.column('assetId').doUpdateSet(exifUpdate))
+        .values({
+          assetId: id,
+          ...exifUpdate,
+          ...(lockFields.length > 0 ? { lockedProperties: lockFields } : {}),
+        })
+        .onConflict((oc) =>
+          oc.column('assetId').doUpdateSet({
+            ...exifUpdate,
+            ...(lockFields.length > 0
+              ? {
+                  lockedProperties: sql<
+                    ('latitude' | 'longitude')[]
+                  >`ARRAY(SELECT DISTINCT x FROM unnest(COALESCE(asset_exif."lockedProperties", ARRAY[]::text[]) || ${lockFields}::text[]) AS x)`,
+                }
+              : {}),
+          }),
+        )
         .execute();
     }
     return this.asset(auth, id);
@@ -208,6 +242,12 @@ export class ConnectRepository {
           .executeTakeFirst();
         if (cycle) throw new BadRequestException('Cannot move an album inside one of its own sub-albums');
       }
+      const { rows: heights } = await sql<{ height: number }>`
+        SELECT count(*)::int AS height FROM album_closure
+        WHERE id_ancestor IN (SELECT id_descendant FROM album_closure WHERE id_ancestor = ${id}::uuid)
+        GROUP BY id_descendant ORDER BY height DESC LIMIT 1
+      `.execute(this.db);
+      await assertAlbumDepth(this.db, dto.parentAlbumId, heights[0]?.height ?? 1);
       albumUpdate.parentId = dto.parentAlbumId;
     }
     if (dto.albumThumbnailAssetId !== undefined) albumUpdate.albumThumbnailAssetId = dto.albumThumbnailAssetId;
@@ -245,6 +285,7 @@ export class ConnectRepository {
             .execute();
         }
       }
+      await reconcileSubAlbumAccess(this.db, id);
     }
     if (dto.assetOrder && dto.assetOrder.length > 0) {
       for (let i = 0; i < dto.assetOrder.length; i++) {
@@ -261,17 +302,9 @@ export class ConnectRepository {
     return album;
   }
 
-  async replaceAssetTags(id: string, tagIds: string[]) {
-    if (tagIds.length === 0) {
-      await this.db.deleteFrom('tag_asset').where('assetId', '=', id).execute();
-      return;
-    }
-    await this.db.deleteFrom('tag_asset').where('assetId', '=', id).where('tagId', 'not in', tagIds).execute();
-    await this.db
-      .insertInto('tag_asset')
-      .values(tagIds.map((tagId) => ({ assetId: id, tagId })))
-      .onConflict((oc) => oc.doNothing())
-      .execute();
+  async getAssetTagIds(id: string): Promise<string[]> {
+    const rows = await this.db.selectFrom('tag_asset').select('tagId').where('assetId', '=', id).execute();
+    return rows.map((row) => row.tagId);
   }
 
   async assetComments(auth: AuthDto, id: string) {

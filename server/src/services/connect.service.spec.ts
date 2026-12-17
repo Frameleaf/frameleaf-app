@@ -36,7 +36,7 @@ describe('ConnectService additive writes', () => {
       updateAlbum: vi
         .fn()
         .mockResolvedValue({ id: albumId, name: 'Renamed', workspace: 'photo', canRead: true, canWrite: true }),
-      replaceAssetTags: vi.fn().mockResolvedValue({ assetId, tags: ['Wedding', 'Portrait'] }),
+      getAssetTagIds: vi.fn().mockResolvedValue(['old-tag']),
       assetComments: vi.fn().mockResolvedValue({ items: [] }),
       createAssetComment: vi.fn().mockResolvedValue({
         id: randomUUID(),
@@ -51,6 +51,7 @@ describe('ConnectService additive writes', () => {
     const tags = {
       create: vi.fn().mockResolvedValue({ id: 'tag' }),
       addAssets: vi.fn().mockResolvedValue([{ id: assetId, success: true }]),
+      removeAssets: vi.fn().mockResolvedValue([{ id: assetId, success: true }]),
     };
     Object.assign(sut, { connectRepository: repo, albumService: albums, tagService: tags });
     return { sut, repo, albums, tags };
@@ -123,14 +124,15 @@ describe('ConnectService additive writes', () => {
       longitude: -0.1278,
     });
   });
-  it('replaces writable asset tags after checking writable membership', async () => {
+  it('replaces writable asset tags via TagService so EXIF tags and events stay in sync', async () => {
     const { sut, repo, tags } = setup();
     await expect(sut.replaceTags(auth, assetId, { tags: ['Wedding', 'Portrait'] })).resolves.toEqual({
       tagIds: ['tag', 'tag'],
     });
     expect(repo.requireReadableAssets).toHaveBeenCalledWith(auth, [assetId], true);
     expect(tags.create).toHaveBeenCalledTimes(2);
-    expect(repo.replaceAssetTags).toHaveBeenCalledWith(assetId, ['tag', 'tag']);
+    expect(tags.addAssets).toHaveBeenCalledWith(auth, 'tag', { ids: [assetId] });
+    expect(tags.removeAssets).toHaveBeenCalledWith(auth, 'old-tag', { ids: [assetId] });
   });
   it('updates writable album name, cover, custom sort order, and parentAlbumId after checking boundaries', async () => {
     const { sut, repo } = setup();

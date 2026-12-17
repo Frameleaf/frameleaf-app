@@ -238,7 +238,12 @@ export class ConnectMediaRepository {
       const current = await this.current(tx, auth, true, true);
       await lockConnectPolicyAlbums(tx, current);
       await this.destination(tx, current, dto.albumId, dto.workspace, true);
-      if (dto.replaceAssetId) requireConnectScope(current, 'photos:replace');
+      if (dto.replaceAssetId) {
+        requireConnectScope(current, 'photos:replace');
+        if (dto.workspace !== 'photo') {
+          throw new BadRequestException('In-place replacement is only supported for photos and videos');
+        }
+      }
       const existing = await this.findReceipt(tx, current, 'upload-start', dto.requestId, dto);
       if (existing) {
         const row = await tx
@@ -371,6 +376,9 @@ export class ConnectMediaRepository {
     let published = await publish();
     if (!published.resultAssetId || !published.resultStatus) throw unavailable();
     if (binding.replaceAssetId && binding.replaceAssetId !== published.resultAssetId) {
+      if (duplicate || published.resultStatus === 'duplicate') {
+        throw new ConflictException('Replacement file matches another existing asset');
+      }
       published = await this.replaceInPlace(tx, current, published, binding.replaceAssetId, binding.workspace);
     }
     await tx
@@ -413,11 +421,14 @@ export class ConnectMediaRepository {
     workspace: 'photo' | 'design',
   ): Promise<AssetUploadResource> {
     requireConnectScope(auth, 'photos:replace');
+    if (workspace !== 'photo') {
+      throw new BadRequestException('In-place replacement is only supported for photos and videos');
+    }
     const newAssetId = published.resultAssetId!;
     await lockConnectAssets(tx, auth, [targetAssetId, newAssetId]);
     const target = await tx
       .selectFrom('asset')
-      .select(['id'])
+      .select(['id', 'type'])
       .where('id', '=', targetAssetId)
       .where('libraryScope', 'in', [scope(workspace), LibraryScope.Both])
       .where(connectAssetPredicate(auth, 'asset', true))
@@ -426,6 +437,7 @@ export class ConnectMediaRepository {
     const fresh = await tx
       .selectFrom('asset')
       .select([
+        'type',
         'originalPath',
         'physicalOriginalFileId',
         'checksum',
@@ -440,6 +452,40 @@ export class ConnectMediaRepository {
       .where('ownerId', '=', auth.user.id)
       .executeTakeFirst();
     if (!fresh) throw unavailable();
+    if (target.type !== fresh.type) {
+      throw new BadRequestException('Replacement file must match the target media type');
+    }
+    // Reconcile quota for the displaced target bytes (publish() already charged the replacement's bytes).
+    const displacedExif = await tx
+      .selectFrom('asset_exif')
+      .select(['fileSizeInByte'])
+      .where('assetId', '=', targetAssetId)
+      .executeTakeFirst();
+    const displacedBytes = Number(displacedExif?.fileSizeInByte ?? 0);
+    if (displacedBytes > 0) {
+      await tx
+        .updateTable('user')
+        .set({ quotaUsageInBytes: sql`GREATEST(0, "quotaUsageInBytes" - ${displacedBytes})` })
+        .where('id', '=', auth.user.id)
+        .execute();
+    }
+    // Preserve existing tag associations during post-publication metadata extraction on the replaced target.
+    await tx
+      .insertInto('asset_exif')
+      .values({ assetId: targetAssetId, lockedProperties: ['tags'] })
+      .onConflict((oc) =>
+        oc.column('assetId').doUpdateSet({
+          lockedProperties: sql<
+            'tags'[]
+          >`ARRAY(SELECT DISTINCT x FROM unnest(COALESCE(asset_exif."lockedProperties", ARRAY[]::text[]) || ARRAY['tags']::text[]) AS x)`,
+        }),
+      )
+      .execute();
+    // Transfer checksum evidence from the temporary asset to targetAssetId before deleting the temporary row.
+    await sql`DELETE FROM public.asset_checksum WHERE "assetId" = ${targetAssetId}::uuid`.execute(tx);
+    await sql`UPDATE public.asset_checksum SET "assetId" = ${targetAssetId}::uuid, "updatedAt" = now() WHERE "assetId" = ${newAssetId}::uuid`.execute(
+      tx,
+    );
     // Delete the temporary freshly-inserted row first so the unique (ownerId, checksum) constraint allows moving checksum onto target.
     await tx.deleteFrom('asset').where('id', '=', newAssetId).where('ownerId', '=', auth.user.id).execute();
     await tx
