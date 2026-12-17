@@ -387,6 +387,57 @@ function Util.isoFromCocoa(cocoaSeconds)
   return Util.isoUtc(cocoaSeconds + Util.COCOA_EPOCH_OFFSET)
 end
 
+-- Parse RFC 3339 UTC timestamp ("2026-12-17T12:34:56Z") into Lightroom Cocoa epoch seconds.
+function Util.cocoaFromIso(iso)
+  if type(iso) ~= 'string' then return nil end
+  local y, m, d, H, M, S = iso:match('^(%d%d%d%d)%-(%d%d)%-(%d%d)[T ](%d%d):(%d%d):(%d%d)')
+  if not y then return nil end
+  -- Compute UTC epoch seconds without local-timezone drift.
+  local t = { year = tonumber(y), month = tonumber(m), day = tonumber(d), hour = tonumber(H), min = tonumber(M), sec = tonumber(S) }
+  local localEpoch = os.time(t)
+  local utcFromLocal = os.time(os.date('!*t', localEpoch))
+  local offset = os.difftime(localEpoch, utcFromLocal)
+  return localEpoch + offset - Util.COCOA_EPOCH_OFFSET
+end
+
+-- Canonical SHA-256 fingerprint of a photo's develop settings table (for metadata-only republish detection).
+local function sanitizeForHash(value, depth)
+  if (depth or 0) > 8 then return nil end
+  local kind = type(value)
+  if kind == 'boolean' or kind == 'string' then return value end
+  if kind == 'number' then
+    if value ~= value or value == math.huge or value == -math.huge then return nil end
+    return value
+  end
+  if kind ~= 'table' then return nil end
+  local out = {}
+  local isArr = true
+  local n = #value
+  if n == 0 then
+    isArr = false
+  else
+    for k in pairs(value) do
+      if type(k) ~= 'number' or k < 1 or k > n or k ~= floor(k) then isArr = false; break end
+    end
+  end
+  if isArr then
+    for i = 1, n do out[i] = sanitizeForHash(value[i], (depth or 0) + 1) end
+    return out
+  end
+  for k, v in pairs(value) do
+    if type(k) == 'string' then
+      local clean = sanitizeForHash(v, (depth or 0) + 1)
+      if clean ~= nil then out[k] = clean end
+    end
+  end
+  return out
+end
+
+function Util.developHash(developSettings)
+  if type(developSettings) ~= 'table' then return nil end
+  return Util.sha256Hex(Util.encodeJson(sanitizeForHash(developSettings, 0)))
+end
+
 -- Content type for a rendered Lightroom file path.
 -- Extensionless temp files default to JPEG; explicit unsupported extensions (e.g. .mov, .tif) return nil.
 function Util.uploadContentType(path)
@@ -484,6 +535,7 @@ function Util.republishTriggers(settings)
     keywords = settings.addKeywordTags == true,
     gps = settings.includeLocation == true,
     gpsAltitude = settings.includeLocation == true,
+    rating = settings.syncRatings == true,
   }
 end
 

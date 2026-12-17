@@ -426,14 +426,40 @@ function Connect.downloadRendition(conn, assetId, variant, destPath)
   fail(LOC('$$$/Frameleaf/Error/Busy=Frameleaf is busy. Try again in a moment.'), 'busy')
 end
 
-function Connect.createAlbum(conn, name, collectionId, folder)
-  local album = Connect.api(conn, 'POST', 'albums', {
+function Connect.createAlbum(conn, name, collectionId, folder, parentAlbumId)
+  local body = {
     requestId = Util.albumRequestId(collectionId, folder),
     name = name,
     workspace = 'photo',
-  })
+  }
+  if parentAlbumId and parentAlbumId ~= '' then body.parentAlbumId = parentAlbumId end
+  local album = Connect.api(conn, 'POST', 'albums', body)
   if type(album) ~= 'table' or not album.id then fail(serverMessage(500, album)) end
   return album
+end
+
+function Connect.updateAlbum(conn, albumId, fields)
+  return Connect.api(conn, 'PATCH', 'albums/' .. albumId, fields)
+end
+
+function Connect.getAsset(conn, assetId)
+  return Connect.api(conn, 'GET', 'assets/' .. assetId)
+end
+
+function Connect.updateAsset(conn, assetId, fields)
+  return Connect.api(conn, 'PATCH', 'assets/' .. assetId, fields)
+end
+
+function Connect.assetComments(conn, assetId)
+  local data = Connect.api(conn, 'GET', 'assets/' .. assetId .. '/comments')
+  return type(data) == 'table' and data.items or {}
+end
+
+function Connect.createAssetComment(conn, assetId, albumId, comment)
+  return Connect.api(conn, 'POST', 'assets/' .. assetId .. '/comments', {
+    albumId = albumId,
+    comment = comment,
+  })
 end
 
 ---------------------------------------------------------------------------
@@ -483,7 +509,7 @@ function Connect.upload(conn, opts)
   end
   local sha = Connect.fileSha256(path)
   local requestId = Util.requestId(opts.localIdentifier, sha)
-  local state = Connect.api(conn, 'POST', 'uploads', {
+  local uploadBody = {
     requestId = requestId,
     albumId = opts.albumId,
     workspace = 'photo',
@@ -493,7 +519,11 @@ function Connect.upload(conn, opts)
     contentType = contentType,
     fileCreatedAt = opts.capturedAt or Util.isoUtc(os.time()),
     fileModifiedAt = Util.isoUtc(os.time()),
-  })
+  }
+  if opts.stackOverAssetId and opts.stackOverAssetId ~= '' then
+    uploadBody.stackOverAssetId = opts.stackOverAssetId
+  end
+  local state = Connect.api(conn, 'POST', 'uploads', uploadBody)
   if state.receipt then return state.receipt end
 
   local chunkSize = math.min(tonumber(limits.maxAppendBytes) or 8388608, 8388608)
