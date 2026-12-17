@@ -4,7 +4,7 @@ import { DesktopModelInventoryDto, DesktopModelInventoryRequestSchema } from 'sr
 import { MlWorkload } from 'src/enum.js';
 import { parseDesktopClipSpaces } from 'src/utils/desktop-clip-space.js';
 import { parseDesktopModelCatalogue } from 'src/utils/desktop-model-catalogue.js';
-import { selectDesktopModelInventory } from 'src/utils/desktop-model-inventory.js';
+import { selectDesktopModelInventory, selectDesktopV3ModelInventory } from 'src/utils/desktop-model-inventory.js';
 
 const catalogue = parseDesktopModelCatalogue(
   JSON.parse(readFileSync('resources/desktop/model-catalogue.json', 'utf8')),
@@ -185,4 +185,53 @@ it('FD-31: offers descriptions when the configured model has a desktop build for
   input.config.imageDescription.enabled = false;
   input.config.nsfwDetection.enabled = false;
   expect(enrichment()?.state).toBe('disabled');
+});
+
+it('excludes unmirrored placeholder models while keeping code-only scan-split and mirrored models eligible', () => {
+  const runtimeSourceRevision = '64eae8b8b2d8ef62db65f75bcc863f36667dd598';
+  const scanSplit = catalogue.profiles.find(
+    (item) => (item.workload as string) === 'scan-split' && item.runtimeSourceRevision === runtimeSourceRevision,
+  );
+  expect(scanSplit).toBeDefined();
+  expect(Object.keys(scanSplit!.artifactBytes)).toEqual(['models--frameleaf--scan-split/refs/main']);
+
+  const config = structuredClone(defaults);
+  config.machineLearning.enabled = true;
+  config.machineLearning.nsfwDetection.enabled = true;
+  const v3 = selectDesktopV3ModelInventory({
+    config,
+    catalogue,
+    spaces,
+    provider: 'CPUExecutionProvider',
+    runtimeSourceRevision,
+  });
+  const byWorkload = new Map(v3.map((entry) => [entry.workload, entry]));
+  expect(byWorkload.get('scan-split')?.state).toBe('eligible');
+  expect(byWorkload.get('nsfw-detection')?.state).toBe('eligible');
+  expect(byWorkload.get('subject-matte')?.state).toBe('eligible');
+  // Unmirrored deterministic_artifacts placeholders are never assigned to desktop workers.
+  expect(byWorkload.get('restoration-faithful')?.state).toBe('unsupported');
+  const v3ProGpu = selectDesktopV3ModelInventory({
+    config,
+    catalogue,
+    spaces,
+    provider: 'ProGpuMps',
+    runtimeSourceRevision,
+    hardwareProfile: {
+      schemaVersion: 1,
+      platform: 'macos',
+      architecture: 'aarch64',
+      cpuCores: 12,
+      systemMemoryBytes: 64 * 1024 ** 3,
+      unifiedMemoryBytes: 64 * 1024 ** 3,
+      gpus: [],
+      installedEngines: ['pro-gpu'],
+      hardwareEncoders: [],
+      proGpuPack: { available: true, installed: true, backend: 'mps', version: null, error: null },
+      reportedAt: '2026-12-17T00:00:00.000Z',
+    },
+  });
+  const byProWorkload = new Map(v3ProGpu.map((entry) => [entry.workload, entry]));
+  expect(byProWorkload.get('photo-repair')?.state).toBe('unsupported');
+  expect(byProWorkload.get('subject-matte')?.state).toBe('eligible');
 });

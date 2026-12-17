@@ -696,7 +696,7 @@ def main() -> int:
 
     nsfw_rev, nsfw_art, nsfw_sizes = repo_with_ref(
         hf,
-        "onnx-community/nsfw_image_detection-ONNX",
+        "frameleaf/nsfw_image_detection-ONNX",
         "nsfw_image_detection-ONNX",
         include_exact=("config.json", "onnx/model.onnx", "preprocessor_config.json"),
     )
@@ -725,7 +725,8 @@ def main() -> int:
             artifact_bytes=nsfw_sizes,
         )
 
-    split_rev, split_art, split_sizes = deterministic_artifacts("scan-split", [("split/rules.json", 512)])
+    # FL-923: scan-split is pure image processing with no model weights; keep only the local ref marker.
+    split_rev, split_art, split_sizes = deterministic_artifacts("scan-split", [])
     add_profile(
         profiles,
         seen_keys,
@@ -770,7 +771,7 @@ def main() -> int:
         ),
         (
             "whisper-large-v3",
-            "Systran/faster-whisper-large-v3",
+            "frameleaf/whisper-large-v3",
             "whisper",
             ("CUDAExecutionProvider", "CPUExecutionProvider"),
             None,
@@ -922,19 +923,13 @@ def main() -> int:
             artifact_bytes=ap_sizes,
         )
 
-    # Shared Florence-2 + SAM 2.1 manifest for subject-matte & semantic-mask
-    sm_manifest = json.loads((ROOT / "frameleaf_ml/models/semantic-mask-models.json").read_text())
-    sm_rev = sm_manifest[1]["revision"]
-    sm_artifacts = {
-        "florence2/model.safetensors": sm_manifest[0]["files"]["model.safetensors"]["sha256"],
-        "sam2.1/model.safetensors": sm_manifest[1]["files"]["model.safetensors"]["sha256"],
-        "models--frameleaf--frameleaf-florence2-sam2.1/refs/main": sha256_text(sm_rev),
-    }
-    sm_sizes = {
-        "florence2/model.safetensors": 465_000_000,
-        "sam2.1/model.safetensors": 185_000_000,
-        "models--frameleaf--frameleaf-florence2-sam2.1/refs/main": len(sm_rev),
-    }
+    # Shared Florence-2 + SAM 2.1 manifest for subject-matte & semantic-mask (mirrored on frameleaf/frameleaf-florence2-sam2.1)
+    sm_rev, sm_artifacts, sm_sizes = repo_with_ref(
+        hf,
+        "frameleaf/frameleaf-florence2-sam2.1",
+        "frameleaf-florence2-sam2.1",
+        include_exact=("florence2/model.safetensors", "sam2.1/model.safetensors"),
+    )
     for provider in ("CUDAExecutionProvider", "ProGpuMps", "CPUExecutionProvider"):
         add_profile(
             profiles,
