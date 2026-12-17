@@ -32,6 +32,19 @@ describe('ConnectService additive writes', () => {
       withGrantWrite: vi.fn((_auth, work) => work(auth)),
       requireWritableAlbum: vi.fn().mockResolvedValue(undefined),
       requireReadableAssets: vi.fn().mockResolvedValue(undefined),
+      updateAsset: vi.fn().mockResolvedValue({ id: assetId, description: 'Updated', isFavorite: true, rating: 5 }),
+      updateAlbum: vi
+        .fn()
+        .mockResolvedValue({ id: albumId, name: 'Renamed', workspace: 'photo', canRead: true, canWrite: true }),
+      assetComments: vi.fn().mockResolvedValue({ items: [] }),
+      createAssetComment: vi.fn().mockResolvedValue({
+        id: randomUUID(),
+        albumId,
+        authorName: auth.user.name,
+        comment: 'Nice shot',
+        isLiked: false,
+        createdAt: new Date().toISOString(),
+      }),
     };
     const albums = { addAssets: vi.fn().mockResolvedValue([{ id: assetId, success: true }]) };
     const tags = {
@@ -83,5 +96,42 @@ describe('ConnectService additive writes', () => {
     const { sut, tags } = setup();
     tags.addAssets.mockResolvedValue([{ id: assetId, success: false }] as never);
     await expect(sut.addTags(auth, assetId, { tags: ['Holiday'] })).rejects.toThrow();
+  });
+  it('updates writable asset metadata only after checking writable membership', async () => {
+    const { sut, repo } = setup();
+    await expect(
+      sut.updateAsset(auth, assetId, { description: 'Updated', isFavorite: true, rating: 5 }),
+    ).resolves.toMatchObject({
+      id: assetId,
+      description: 'Updated',
+      isFavorite: true,
+      rating: 5,
+    });
+    expect(repo.requireReadableAssets).toHaveBeenCalledWith(auth, [assetId], true);
+    expect(repo.updateAsset).toHaveBeenCalledWith(auth, assetId, {
+      description: 'Updated',
+      isFavorite: true,
+      rating: 5,
+    });
+  });
+  it('updates writable album name, cover, and custom sort order after checking asset readability', async () => {
+    const { sut, repo } = setup();
+    await expect(
+      sut.updateAlbum(auth, albumId, { name: 'Renamed', albumThumbnailAssetId: assetId, assetOrder: [assetId] }),
+    ).resolves.toMatchObject({ id: albumId, name: 'Renamed' });
+    expect(repo.requireWritableAlbum).toHaveBeenCalledWith(auth, albumId);
+    expect(repo.requireReadableAssets).toHaveBeenCalledWith(auth, [assetId]);
+  });
+  it('reads and creates comments within authorized album and asset boundaries', async () => {
+    const { sut, repo } = setup();
+    await expect(sut.assetComments(auth, assetId)).resolves.toEqual({ items: [] });
+    expect(repo.requireReadableAssets).toHaveBeenCalledWith(auth, [assetId]);
+    await expect(sut.createAssetComment(auth, assetId, { albumId, comment: 'Nice shot' })).resolves.toMatchObject({
+      albumId,
+      comment: 'Nice shot',
+      isLiked: false,
+    });
+    expect(repo.requireWritableAlbum).toHaveBeenCalledWith(auth, albumId);
+    expect(repo.requireReadableAssets).toHaveBeenCalledWith(auth, [assetId], true);
   });
 });

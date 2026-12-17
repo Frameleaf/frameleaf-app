@@ -51,6 +51,7 @@ export class ConnectUploadStartDto extends createZodDto(
       fileCreatedAt: z.iso.datetime({ offset: true }),
       fileModifiedAt: z.iso.datetime({ offset: true }),
       provenance: ConnectProvenanceSchema.optional(),
+      stackOverAssetId: z.uuid().optional(),
     })
     .strict()
     .refine((value) => {
@@ -74,7 +75,12 @@ export class ConnectUploadCommitDto extends createZodDto(
 ) {}
 export class ConnectAlbumCreateDto extends createZodDto(
   z
-    .object({ requestId, name: z.string().trim().min(1).max(500), workspace })
+    .object({
+      requestId,
+      name: z.string().trim().min(1).max(500),
+      workspace,
+      parentAlbumId: z.uuid().optional(),
+    })
     .strict()
     .meta({ id: 'ConnectAlbumCreateDto' }),
 ) {}

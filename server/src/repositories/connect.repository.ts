@@ -2,7 +2,12 @@ import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/commo
 import { Kysely, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
-import type { ConnectSearchDto } from 'src/dtos/connect.dto.js';
+import type {
+  ConnectCreateCommentDto,
+  ConnectSearchDto,
+  ConnectUpdateAlbumDto,
+  ConnectUpdateAssetDto,
+} from 'src/dtos/connect.dto.js';
 import type { DB } from 'src/schema/index.js';
 import { AssetType, LibraryScope } from 'src/enum.js';
 import { publicationDatabase, publicationTransaction } from 'src/queue/transaction.js';
@@ -26,12 +31,12 @@ export class ConnectRepository {
   async availableAlbums(userId: string) {
     const rows = await this.db
       .selectFrom('album')
-      .select(['album.id', 'album.albumName', 'album.libraryScope'])
+      .select(['album.id', 'album.albumName', 'album.libraryScope', 'album.parentId'])
       .where(connectOwnedAlbumPredicate(userId))
       .orderBy('album.albumName')
       .orderBy('album.id')
       .execute();
-    return rows.map(({ id, albumName, libraryScope }) => ({
+    return rows.map(({ id, albumName, libraryScope, parentId }) => ({
       id,
       name: albumName,
       workspace:
@@ -40,6 +45,7 @@ export class ConnectRepository {
           : libraryScope === LibraryScope.Both
             ? ('both' as const)
             : ('photo' as const),
+      parentAlbumId: parentId,
       canWrite: libraryScope !== LibraryScope.Both,
     }));
   }
@@ -106,9 +112,12 @@ export class ConnectRepository {
         'asset.width',
         'asset.height',
         'asset.duration',
+        'asset.isFavorite',
+        'asset.stackId',
         'asset.fileCreatedAt as createdAt',
         'asset.updatedAt',
         'asset_exif.description',
+        'asset_exif.rating',
       ])
       .select(sql<number>`count(*) over ()::integer`.as('total'))
       .orderBy('asset.fileCreatedAt', 'desc')
@@ -135,15 +144,119 @@ export class ConnectRepository {
         'asset.width',
         'asset.height',
         'asset.duration',
+        'asset.isFavorite',
+        'asset.stackId',
         'asset.fileCreatedAt as createdAt',
         'asset.updatedAt',
         'asset_exif.description',
+        'asset_exif.rating',
       ])
       .where('asset.id', '=', id)
       .where('asset.type', 'in', [AssetType.Image, AssetType.Video])
       .executeTakeFirst();
     if (!row) throw new NotFoundException('Asset not found');
     return this.mapAsset(row);
+  }
+
+  async updateAsset(auth: AuthDto, id: string, dto: ConnectUpdateAssetDto) {
+    if (dto.isFavorite !== undefined) {
+      await this.db
+        .updateTable('asset')
+        .set({ isFavorite: dto.isFavorite })
+        .where('id', '=', id)
+        .where('ownerId', '=', auth.user.id)
+        .execute();
+    }
+    const exifUpdate: { description?: string; rating?: number | null; dateTimeOriginal?: Date } = {};
+    if (dto.description !== undefined) exifUpdate.description = dto.description ?? '';
+    if (dto.rating !== undefined) exifUpdate.rating = dto.rating;
+    if (dto.dateTimeOriginal !== undefined) exifUpdate.dateTimeOriginal = new Date(dto.dateTimeOriginal);
+    if (Object.keys(exifUpdate).length > 0) {
+      await this.db
+        .insertInto('asset_exif')
+        .values({ assetId: id, ...exifUpdate })
+        .onConflict((oc) => oc.column('assetId').doUpdateSet(exifUpdate))
+        .execute();
+    }
+    return this.asset(auth, id);
+  }
+
+  async updateAlbum(auth: AuthDto, id: string, dto: ConnectUpdateAlbumDto) {
+    const albumUpdate: { albumName?: string; albumThumbnailAssetId?: string; isCustomOrder?: boolean } = {};
+    if (dto.name !== undefined) albumUpdate.albumName = dto.name;
+    if (dto.albumThumbnailAssetId !== undefined) albumUpdate.albumThumbnailAssetId = dto.albumThumbnailAssetId;
+    if (dto.assetOrder !== undefined) albumUpdate.isCustomOrder = true;
+    if (Object.keys(albumUpdate).length > 0) {
+      await this.db.updateTable('album').set(albumUpdate).where('id', '=', id).execute();
+    }
+    if (dto.assetOrder && dto.assetOrder.length > 0) {
+      for (let i = 0; i < dto.assetOrder.length; i++) {
+        await this.db
+          .updateTable('album_asset')
+          .set({ position: (i + 1) * 1000 })
+          .where('albumId', '=', id)
+          .where('assetId', '=', dto.assetOrder[i])
+          .execute();
+      }
+    }
+    const album = (await this.albums(auth)).find((item) => item.id === id);
+    if (!album) throw new NotFoundException('Album not found');
+    return album;
+  }
+
+  async assetComments(auth: AuthDto, id: string) {
+    const readableAlbumIds = (await this.albums(auth)).filter((a) => a.canRead).map((a) => a.id);
+    if (readableAlbumIds.length === 0) return { items: [] };
+    const rows = await this.db
+      .selectFrom('activity')
+      .leftJoin('user', 'user.id', 'activity.userId')
+      .leftJoin('household_remote_author as remote', 'remote.id', 'activity.remoteAuthorId')
+      .select([
+        'activity.id',
+        'activity.albumId',
+        'activity.comment',
+        'activity.isLiked',
+        'activity.createdAt',
+        'user.name as localAuthorName',
+        'remote.displayName as remoteAuthorName',
+      ])
+      .where('activity.assetId', '=', id)
+      .where('activity.albumId', 'in', readableAlbumIds)
+      .orderBy('activity.createdAt', 'asc')
+      .limit(200)
+      .execute();
+    return {
+      items: rows.map((row) => ({
+        id: row.id,
+        albumId: row.albumId,
+        authorName: row.localAuthorName ?? row.remoteAuthorName ?? 'Frameleaf',
+        comment: row.comment,
+        isLiked: row.isLiked,
+        createdAt: new Date(row.createdAt).toISOString(),
+      })),
+    };
+  }
+
+  async createAssetComment(auth: AuthDto, id: string, dto: ConnectCreateCommentDto) {
+    const row = await this.db
+      .insertInto('activity')
+      .values({
+        albumId: dto.albumId,
+        assetId: id,
+        userId: auth.user.id,
+        comment: dto.comment,
+        isLiked: false,
+      })
+      .returning(['id', 'albumId', 'comment', 'isLiked', 'createdAt'])
+      .executeTakeFirstOrThrow();
+    return {
+      id: row.id,
+      albumId: row.albumId,
+      authorName: auth.user.name,
+      comment: row.comment,
+      isLiked: row.isLiked,
+      createdAt: new Date(row.createdAt).toISOString(),
+    };
   }
 
   private mapAsset<T extends { createdAt: Date; updatedAt: Date; type: AssetType }>(row: T) {
