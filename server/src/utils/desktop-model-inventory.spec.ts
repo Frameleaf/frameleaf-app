@@ -190,7 +190,7 @@ it('FD-31: offers descriptions when the configured model has a desktop build for
 it('excludes unmirrored placeholder models while keeping code-only scan-split and mirrored models eligible', () => {
   const runtimeSourceRevision = '64eae8b8b2d8ef62db65f75bcc863f36667dd598';
   const scanSplit = catalogue.profiles.find(
-    (item) => item.workload === 'scan-split' && item.runtimeSourceRevision === runtimeSourceRevision,
+    (item) => (item.workload as string) === 'scan-split' && item.runtimeSourceRevision === runtimeSourceRevision,
   );
   expect(scanSplit).toBeDefined();
   expect(Object.keys(scanSplit!.artifactBytes)).toEqual(['models--frameleaf--scan-split/refs/main']);
@@ -218,12 +218,17 @@ it('excludes unmirrored placeholder models while keeping code-only scan-split an
     provider: 'ProGpuMps',
     runtimeSourceRevision,
     hardwareProfile: {
-      os: 'macos',
-      arch: 'arm64',
-      ramBytes: 64 * 1024 ** 3,
+      schemaVersion: 1,
+      platform: 'macos',
+      architecture: 'aarch64',
+      cpuCores: 12,
+      systemMemoryBytes: 64 * 1024 ** 3,
+      unifiedMemoryBytes: 64 * 1024 ** 3,
       gpus: [],
+      installedEngines: ['pro-gpu'],
       hardwareEncoders: [],
-      proGpuPack: { available: true, installed: true, backend: 'mps' },
+      proGpuPack: { available: true, installed: true, backend: 'mps', version: null, error: null },
+      reportedAt: '2026-12-17T00:00:00.000Z',
     },
   });
   const byProWorkload = new Map(v3ProGpu.map((entry) => [entry.workload, entry]));
