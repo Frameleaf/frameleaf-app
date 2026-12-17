@@ -8,6 +8,18 @@ return {
     title = LOC '$$$/Frameleaf/ServiceTitle=Frameleaf',
     file = 'PublishServiceProvider.lua',
   },
+  LrMetadataProvider = 'MetadataDefinition.lua',
+  LrMetadataTagsetFactory = 'MetadataTagset.lua',
+  LrLibraryMenuItems = {
+    {
+      title = LOC '$$$/Frameleaf/Menu/Import=Import from Frameleaf…',
+      file = 'ImportFromFrameleaf.lua',
+    },
+    {
+      title = LOC '$$$/Frameleaf/Menu/OpenLibrary=Open Frameleaf Library',
+      file = 'OpenLibrary.lua',
+    },
+  },
   -- Receives lightroom://net.frameleaf.connect/oauth/callback after consent.
   URLHandler = 'URLHandler.lua',
   -- Stamped by scripts/package.sh from the repository version.

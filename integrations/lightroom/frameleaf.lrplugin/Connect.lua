@@ -114,6 +114,11 @@ local function save(conn)
     tokenEndpoint = conn.tokenEndpoint,
     revocationEndpoint = conn.revocationEndpoint,
   }))
+  prefs.lastLibraryUrl = conn.library
+end
+
+function Connect.lastLibrary()
+  return Util.normalizeLibraryUrl(prefs.lastLibraryUrl)
 end
 
 local function forget(library)
@@ -174,23 +179,25 @@ end
 -- Sign-in: open the consent page; URLHandler.lua finishes it.
 ---------------------------------------------------------------------------
 
-local function scopes(wantTags)
+local function scopes(wantTags, wantDownloads)
   local list = 'library:read albums:write photos:upload'
   if wantTags then list = list .. ' tags:write' end
+  if wantDownloads then list = list .. ' library:download' end
   return list
 end
 
-function Connect.beginSignIn(library, manualClientId, wantTags)
+function Connect.beginSignIn(library, manualClientId, wantTags, wantDownloads)
   local resource, server = discover(library)
   local clientId = (manualClientId and manualClientId:match('%S') and manualClientId:match('^%s*(.-)%s*$')) or register(library, server)
   -- Two v4 UUIDs: 64 characters of OS randomness, within PKCE's unreserved set.
   local verifier = (LrUUID.generateUUID() .. LrUUID.generateUUID()):gsub('-', '')
   local state = LrUUID.generateUUID()
+  local requestedScope = scopes(wantTags, wantDownloads)
   prefs.pendingSignIn = Util.encodeJson({
     library = library,
     clientId = clientId,
     resource = resource,
-    scope = scopes(wantTags),
+    scope = requestedScope,
     tokenEndpoint = server.token_endpoint,
     revocationEndpoint = server.revocation_endpoint,
     issuer = server.issuer,
@@ -203,7 +210,7 @@ function Connect.beginSignIn(library, manualClientId, wantTags)
     response_type = 'code',
     client_id = clientId,
     redirect_uri = Connect.CALLBACK,
-    scope = scopes(wantTags),
+    scope = requestedScope,
     resource = resource,
     state = state,
     code_challenge = Util.pkceChallenge(verifier),
@@ -366,6 +373,59 @@ function Connect.writableAlbums(conn)
   return out
 end
 
+function Connect.readableAlbums(conn)
+  local data = Connect.api(conn, 'GET', 'albums')
+  local out = {}
+  for _, album in ipairs(type(data) == 'table' and data.items or {}) do
+    if album.canRead then out[#out + 1] = album end
+  end
+  table.sort(out, function(a, b) return (a.name or ''):lower() < (b.name or ''):lower() end)
+  return out
+end
+
+function Connect.albumAssets(conn, albumId, page, size)
+  local query = Util.formEncode({
+    albumId = albumId,
+    page = tostring(page or 1),
+    size = tostring(size or 100),
+  })
+  return Connect.api(conn, 'GET', 'assets?' .. query)
+end
+
+-- Downloads a binary rendition (display, preview, thumbnail, or original) to destPath.
+-- Returns the Content-Type header.
+function Connect.downloadRendition(conn, assetId, variant, destPath)
+  if (conn.expiresAt or 0) - 30 < os.time() then refresh(conn) end
+  local path = 'assets/' .. assetId .. '/rendition?' .. Util.formEncode({ variant = variant or 'display' })
+  for attempt = 1, 4 do
+    local headers = { { field = 'Authorization', value = 'Bearer ' .. conn.accessToken } }
+    local resBody, resHeaders = LrHttp.get(conn.library .. '/api/connect/' .. path, headers, TIMEOUT)
+    if type(resHeaders) ~= 'table' or not resHeaders.status then
+      fail(LOC('$$$/Frameleaf/Error/Network=Frameleaf couldn’t reach your Library. Check the address and that this computer can reach it.'), 'network')
+    end
+    local status = resHeaders.status
+    if status == 401 and attempt == 1 then
+      refresh(conn)
+    elseif (status == 429 or status == 502 or status == 503 or status == 504) and attempt < 4 then
+      local wait = Util.retryAfterSeconds(header(resHeaders, 'Retry-After'), 15)
+      LrTasks.sleep(wait or (2 * attempt))
+    elseif status == 401 then
+      fail(LOC('$$$/Frameleaf/Error/Reconnect=Your connection to Frameleaf has ended. Open the publish service settings and connect again.'), 'reconnect')
+    elseif status == 403 then
+      fail(LOC('$$$/Frameleaf/Error/Forbidden=This connection isn’t allowed to do that: ^1', serverMessage(status, decode(resBody))), 'forbidden')
+    elseif status >= 400 then
+      fail(serverMessage(status, decode(resBody)), 'http')
+    else
+      local f = io.open(destPath, 'wb')
+      if not f then fail(LOC('$$$/Frameleaf/Error/WriteFile=Lightroom couldn’t save the downloaded file.')) end
+      f:write(resBody or '')
+      f:close()
+      return header(resHeaders, 'Content-Type') or 'image/jpeg'
+    end
+  end
+  fail(LOC('$$$/Frameleaf/Error/Busy=Frameleaf is busy. Try again in a moment.'), 'busy')
+end
+
 function Connect.createAlbum(conn, name, collectionId, folder)
   local album = Connect.api(conn, 'POST', 'albums', {
     requestId = Util.albumRequestId(collectionId, folder),
@@ -406,9 +466,13 @@ local function readChunk(path, offset, length)
   return data or ''
 end
 
--- Uploads one rendered JPEG into albumId. Returns the receipt { assetId, status }.
+-- Uploads one rendered photo (JPEG/PNG) or video (MP4) into albumId. Returns the receipt { assetId, status }.
 function Connect.upload(conn, opts)
   local path, limits = opts.path, opts.limits or {}
+  local contentType = Util.uploadContentType(path)
+  if not contentType then
+    fail(LOC('$$$/Frameleaf/Error/UnsupportedFormat=Frameleaf accepts JPEG, PNG, and MP4 (H.264) files. Check your export format and video settings.'))
+  end
   local attrs = LrFileUtils.fileAttributes(path)
   local size = attrs and attrs.fileSize
   if not size then
@@ -423,10 +487,10 @@ function Connect.upload(conn, opts)
     requestId = requestId,
     albumId = opts.albumId,
     workspace = 'photo',
-    filename = Util.uploadFilename(path),
+    filename = Util.uploadFilename(path, contentType),
     size = size,
     sha256 = sha,
-    contentType = 'image/jpeg',
+    contentType = contentType,
     fileCreatedAt = opts.capturedAt or Util.isoUtc(os.time()),
     fileModifiedAt = Util.isoUtc(os.time()),
   })

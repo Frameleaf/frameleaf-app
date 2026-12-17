@@ -387,12 +387,87 @@ function Util.isoFromCocoa(cocoaSeconds)
   return Util.isoUtc(cocoaSeconds + Util.COCOA_EPOCH_OFFSET)
 end
 
--- Rendered file name for the upload: keep the stem, force a .jpg extension, drop path separators/control chars.
-function Util.uploadFilename(path)
+-- Content type for a rendered Lightroom file path.
+-- Extensionless temp files default to JPEG; explicit unsupported extensions (e.g. .mov, .tif) return nil.
+function Util.uploadContentType(path)
+  local ext = tostring(path or ''):match('%.([^./\\]+)$')
+  if not ext then return 'image/jpeg' end
+  ext = ext:lower()
+  if ext == 'png' then return 'image/png' end
+  if ext == 'mp4' or ext == 'm4v' then return 'video/mp4' end
+  if ext == 'jpg' or ext == 'jpeg' then return 'image/jpeg' end
+  return nil
+end
+
+-- Rendered file name for the upload: keep the stem, force a Connect-valid extension, drop path separators/control chars.
+function Util.uploadFilename(path, contentType)
   local leaf = tostring(path):match('([^/\\]+)$') or 'photo.jpg'
   local stem = leaf:gsub('%.[^.]*$', ''):gsub('[%c/\\]', '')
   if stem == '' then stem = 'photo' end
-  return stem:sub(1, 240) .. '.jpg'
+  local ext = '.jpg'
+  if contentType == 'image/png' then
+    ext = '.png'
+  elseif contentType == 'video/mp4' then
+    ext = '.mp4'
+  end
+  return stem:sub(1, 240) .. ext
+end
+
+-- Build a folder album name from a photo's folder path and leaf name.
+-- mode 'leaf' (default): "Summer"; mode 'parent_leaf': "2026 - Summer" when a parent folder exists.
+function Util.folderAlbumName(folderPath, folderName, mode, fallback)
+  local leaf = type(folderName) == 'string' and folderName:match('^%s*(.-)%s*$') or ''
+  if leaf == '' and type(folderPath) == 'string' then
+    local trimmed = folderPath:gsub('[/\\]+$', '')
+    leaf = trimmed:match('([^/\\]+)$') or ''
+  end
+  if leaf == '' then return fallback or 'Frameleaf' end
+  if mode == 'parent_leaf' and type(folderPath) == 'string' then
+    local trimmed = folderPath:gsub('[/\\]+$', '')
+    local parent = trimmed:match('([^/\\]+)[/\\][^/\\]+$')
+    if parent and parent ~= '' and not parent:match('^%a:$') then
+      return parent .. ' - ' .. leaf
+    end
+  end
+  return leaf
+end
+
+-- Check whether a scope list (array of strings or space-separated string) contains `wanted`.
+function Util.hasScope(scopes, wanted)
+  if type(wanted) ~= 'string' or wanted == '' then return false end
+  if type(scopes) == 'table' then
+    for _, s in ipairs(scopes) do
+      if s == wanted then return true end
+    end
+    return false
+  end
+  if type(scopes) == 'string' then
+    for s in scopes:gmatch('%S+') do
+      if s == wanted then return true end
+    end
+  end
+  return false
+end
+
+-- Sanitize a filename for saving a downloaded Frameleaf asset to disk.
+function Util.downloadFilename(asset, contentType)
+  local base = type(asset) == 'table' and (asset.title or asset.id) or tostring(asset or 'photo')
+  base = tostring(base):gsub('[%c/\\:*?"<>|]', '_'):match('^%s*(.-)%s*$') or ''
+  if base == '' then base = 'photo' end
+  base = base:gsub('%.[^.]+$', '')
+  if base == '' then base = 'photo' end
+  local ext = '.jpg'
+  local ct = type(contentType) == 'string' and contentType:lower() or ''
+  if ct:find('png', 1, true) then
+    ext = '.png'
+  elseif ct:find('mp4', 1, true) or ct:find('video', 1, true) then
+    ext = '.mp4'
+  elseif ct:find('webp', 1, true) then
+    ext = '.webp'
+  elseif ct:find('heic', 1, true) or ct:find('heif', 1, true) then
+    ext = '.heic'
+  end
+  return base:sub(1, 180) .. ext
 end
 
 -- Only metadata Frameleaf receives marks a published photo for republishing. Lightroom's default (every
@@ -413,12 +488,20 @@ function Util.republishTriggers(settings)
 end
 
 -- Export settings for Lightroom Classic.
+-- Preserves user-chosen JPEG/PNG format and sRGB/DisplayP3 color space, and defaults video exports to H.264/MP4.
 -- When LR_removeFaceMetadata is true alongside keywords = true in metadataThatTriggersRepublish, Lightroom
 -- strips Person keywords during export and immediately flags those photos as "Modified Photos to Re-Publish".
 -- Keeping person metadata when addKeywordTags is enabled avoids that loop and matches keywordTagsForExport.
 function Util.applyExportSettings(settings)
-  settings.LR_format = 'JPEG'
-  settings.LR_export_colorSpace = 'sRGB'
+  if settings.LR_format ~= 'JPEG' and settings.LR_format ~= 'PNG' then
+    settings.LR_format = 'JPEG'
+  end
+  if settings.LR_export_colorSpace ~= 'sRGB' and settings.LR_export_colorSpace ~= 'DisplayP3' then
+    settings.LR_export_colorSpace = 'sRGB'
+  end
+  if not settings.LR_export_videoFormat or settings.LR_export_videoFormat == '' then
+    settings.LR_export_videoFormat = '4e49434b-4832-3634-fbfb-fbfbfbfbfbfb'
+  end
   settings.LR_embeddedMetadataOption = 'all'
   settings.LR_removeLocationMetadata = settings.includeLocation ~= true
   settings.LR_removeFaceMetadata = settings.addKeywordTags ~= true
