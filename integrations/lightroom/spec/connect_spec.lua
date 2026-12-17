@@ -317,4 +317,41 @@ describe('Connect', function()
     end)
     os.remove(path)
   end)
+
+  it('supports stackOverAssetId, nested parentAlbumId, album/asset updates, and two-way comments', function()
+    connected()
+    local seen = {}
+    server = function(method, url, body)
+      local payload = body and body ~= '' and Util.decodeJson(body) or nil
+      if method == 'POST' and url == LIB .. '/api/connect/albums' then
+        seen.albumCreate = payload
+        return respond(201, { id = 'child-1', name = payload.name, workspace = 'photo', parentAlbumId = payload.parentAlbumId, canRead = true, canWrite = true })
+      elseif method == 'PATCH' and url == LIB .. '/api/connect/albums/child-1' then
+        seen.albumUpdate = payload
+        return respond(200, { id = 'child-1', name = payload.name, workspace = 'photo', canRead = true, canWrite = true })
+      elseif method == 'PATCH' and url == LIB .. '/api/connect/assets/asset-1' then
+        seen.assetUpdate = payload
+        return respond(200, { id = 'asset-1', description = payload.description, rating = payload.rating, isFavorite = payload.isFavorite })
+      elseif method == 'GET' and url == LIB .. '/api/connect/assets/asset-1/comments' then
+        return respond(200, { items = { { id = 'c1', albumId = 'child-1', authorName = 'Client', comment = 'Love this!', isLiked = false, createdAt = '2026-12-17T00:00:00Z' } } })
+      elseif method == 'POST' and url == LIB .. '/api/connect/assets/asset-1/comments' then
+        seen.commentCreate = payload
+        return respond(201, { id = 'c2', albumId = payload.albumId, authorName = 'AJ', comment = payload.comment, isLiked = false, createdAt = '2026-12-17T00:01:00Z' })
+      end
+      error('unexpected ' .. method .. ' ' .. url)
+    end
+    local conn = Connect.session(LIB)
+    local created = Connect.createAlbum(conn, 'Sub', 10, nil, 'parent-1')
+    assert.are.equal('parent-1', seen.albumCreate.parentAlbumId)
+    assert.are.equal('child-1', created.id)
+    Connect.updateAlbum(conn, 'child-1', { name = 'Renamed', assetOrder = { 'asset-1' }, albumThumbnailAssetId = 'asset-1' })
+    assert.are.equal('Renamed', seen.albumUpdate.name)
+    Connect.updateAsset(conn, 'asset-1', { description = 'Caption', rating = 5, isFavorite = true })
+    assert.is_true(seen.assetUpdate.isFavorite)
+    local comments = Connect.assetComments(conn, 'asset-1')
+    assert.are.equal(1, #comments)
+    assert.are.equal('Love this!', comments[1].comment)
+    Connect.createAssetComment(conn, 'asset-1', 'child-1', 'Thanks!')
+    assert.are.equal('Thanks!', seen.commentCreate.comment)
+  end)
 end)

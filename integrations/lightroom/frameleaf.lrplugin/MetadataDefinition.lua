@@ -1,5 +1,5 @@
 return {
-  schemaVersion = 1,
+  schemaVersion = 2,
   metadataFieldsForPhotos = {
     {
       id = 'assetId',
@@ -43,6 +43,13 @@ return {
         { value = 'published', title = LOC '$$$/Frameleaf/Metadata/Status/Published=Published' },
         { value = 'imported', title = LOC '$$$/Frameleaf/Metadata/Status/Imported=Imported' },
       },
+    },
+    {
+      id = 'developHash',
+      dataType = 'string',
+      searchable = false,
+      browsable = false,
+      readOnly = true,
     },
   },
 }
