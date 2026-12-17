@@ -2,6 +2,7 @@ local LrApplication = import 'LrApplication'
 local LrBinding = import 'LrBinding'
 local LrDialogs = import 'LrDialogs'
 local LrFileUtils = import 'LrFileUtils'
+local LrHttp = import 'LrHttp'
 local LrPathUtils = import 'LrPathUtils'
 local LrTasks = import 'LrTasks'
 local LrView = import 'LrView'
@@ -28,9 +29,12 @@ provider.exportPresetFields = {
   { key = 'addKeywordTags', default = false },
   { key = 'includeLocation', default = false },
   { key = 'allowDownloads', default = false },
+  { key = 'allowReplace', default = false },
   { key = 'republishMode', default = 'stack' },
+  { key = 'virtualCopyMode', default = 'stack' },
   { key = 'metadataOnlyRepublish', default = true },
   { key = 'syncRatings', default = false },
+  { key = 'maxConcurrentUploads', default = 3 },
   { key = 'exportAlbumId', default = 'folders' },
   { key = 'exportFolderMode', default = 'leaf' },
 }
@@ -53,6 +57,8 @@ end
 local function updateScopeWarning(props)
   if props.connected and props.addKeywordTags and props.hasTagsScope == false then
     props.scopeWarning = LOC '$$$/Frameleaf/Warning/ReconnectTags=This connection doesn’t allow tags yet. Disconnect and connect again before publishing.'
+  elseif props.connected and props.republishMode == 'replace' and props.hasReplaceScope == false then
+    props.scopeWarning = LOC '$$$/Frameleaf/Warning/ReconnectReplace=This connection doesn’t allow in-place replacement yet. Enable “Allow replacing published photos in place”, disconnect, and connect again.'
   else
     props.scopeWarning = ''
   end
@@ -62,6 +68,7 @@ local function inspectConnection(props)
   local library = Util.normalizeLibraryUrl(props.libraryUrl)
   if not library or not Connect.isConnected(library) then
     props.hasTagsScope = nil
+    props.hasReplaceScope = nil
     props.connectionDetail = ''
     props.exportAlbumItems = {
       { title = LOC '$$$/Frameleaf/Album/Folders=Albums named after folders', value = FOLDERS },
@@ -88,11 +95,13 @@ local function inspectConnection(props)
       props.status = LOC('$$$/Frameleaf/Status/Connected=Connected to ^1', serverName)
     end
     props.hasTagsScope = Util.hasScope(caps.scopes, 'tags:write')
+    props.hasReplaceScope = Util.hasScope(caps.scopes, 'photos:replace')
     local perms = {}
     if Util.hasScope(caps.scopes, 'photos:upload') then perms[#perms + 1] = LOC '$$$/Frameleaf/Scope/Upload=Uploads' end
     if Util.hasScope(caps.scopes, 'albums:write') then perms[#perms + 1] = LOC '$$$/Frameleaf/Scope/Albums=Albums' end
     if props.hasTagsScope then perms[#perms + 1] = LOC '$$$/Frameleaf/Scope/Tags=Tags' end
     if Util.hasScope(caps.scopes, 'library:download') then perms[#perms + 1] = LOC '$$$/Frameleaf/Scope/Downloads=Originals' end
+    if props.hasReplaceScope then perms[#perms + 1] = LOC '$$$/Frameleaf/Scope/Replace=Replace' end
     props.connectionDetail = #perms > 0 and LOC('$$$/Frameleaf/Status/Permissions=Permissions: ^1', table.concat(perms, ', ')) or ''
     local items = {
       { title = LOC '$$$/Frameleaf/Album/Folders=Albums named after folders', value = FOLDERS },
@@ -111,6 +120,7 @@ local function refreshStatus(props)
     or LOC '$$$/Frameleaf/Status/NotConnected=Not connected'
   props.connectionDetail = ''
   props.hasTagsScope = nil
+  props.hasReplaceScope = nil
   updateScopeWarning(props)
   inspectConnection(props)
 end
@@ -125,7 +135,7 @@ local function connect(props)
     props.libraryUrl = library
     props.busy = true
     props.status = LOC '$$$/Frameleaf/Status/Waiting=Finish connecting in your browser…'
-    local ok, err = LrTasks.pcall(Connect.beginSignIn, library, props.clientId, props.addKeywordTags, props.allowDownloads)
+    local ok, err = LrTasks.pcall(Connect.beginSignIn, library, props.clientId, props.addKeywordTags, props.allowDownloads, props.allowReplace)
     if ok then Connect.waitForSignIn(library) end
     props.busy = false
     refreshStatus(props)
@@ -152,11 +162,22 @@ function provider.startDialog(props)
     { title = LOC '$$$/Frameleaf/Album/Folders=Albums named after folders', value = FOLDERS },
   }
   props.scopeWarning = ''
+  props.updateNotice = ''
+  props.updateUrl = ''
   refreshStatus(props)
   syncMetadataSettings(props)
   props:addObserver('libraryUrl', function() refreshStatus(props) end)
   props:addObserver('includeLocation', function() syncMetadataSettings(props) end)
   props:addObserver('addKeywordTags', function() syncMetadataSettings(props) end)
+  props:addObserver('republishMode', function() updateScopeWarning(props) end)
+  LrTasks.startAsyncTask(function()
+    local ver = _PLUGIN and _PLUGIN.VERSION and _PLUGIN.VERSION.display or nil
+    local update = Connect.checkPluginUpdate(ver, false)
+    if update then
+      props.updateNotice = LOC('$$$/Frameleaf/Update/Available=Frameleaf plugin ^1 is available.', update.version)
+      props.updateUrl = update.url
+    end
+  end)
 end
 
 function provider.sectionsForTopOfDialog(f, props)
@@ -194,6 +215,10 @@ function provider.sectionsForTopOfDialog(f, props)
     },
     f:row {
       f:spacer { width = LrView.share 'label' },
+      f:checkbox { title = LOC '$$$/Frameleaf/Replace/Checkbox=Allow replacing published photos in place', value = bind 'allowReplace', enabled = LrBinding.negativeOfKey 'connected' },
+    },
+    f:row {
+      f:spacer { width = LrView.share 'label' },
       f:static_text { title = bind 'status', fill_horizontal = 1 },
       f:push_button {
         title = LOC '$$$/Frameleaf/Connect/Button=Connect…',
@@ -225,6 +250,20 @@ function provider.sectionsForTopOfDialog(f, props)
       f:spacer { width = LrView.share 'label' },
       f:static_text { title = bind 'scopeWarning', width_in_chars = 48, height_in_lines = 2, size = 'small' },
     },
+    f:row {
+      f:spacer { width = LrView.share 'label' },
+      f:static_text { title = bind 'updateNotice', fill_horizontal = 1, size = 'small' },
+      f:push_button {
+        title = LOC '$$$/Frameleaf/Update/Download=Download Update',
+        enabled = LrView.bind {
+          key = 'updateUrl',
+          transform = function(v) return type(v) == 'string' and v ~= '' end,
+        },
+        action = function()
+          if props.updateUrl and props.updateUrl ~= '' then LrHttp.openUrlInBrowser(props.updateUrl) end
+        end,
+      },
+    },
   }
 
   if not isPublish then
@@ -243,6 +282,7 @@ function provider.sectionsForTopOfDialog(f, props)
         items = {
           { title = LOC '$$$/Frameleaf/FolderNaming/Leaf=Folder name', value = 'leaf' },
           { title = LOC '$$$/Frameleaf/FolderNaming/ParentLeaf=Parent folder – Folder name', value = 'parent_leaf' },
+          { title = LOC '$$$/Frameleaf/FolderNaming/Nested=Nested folder hierarchy (up to 3 levels)', value = 'nested' },
         },
         width_in_chars = 32,
       },
@@ -254,7 +294,32 @@ function provider.sectionsForTopOfDialog(f, props)
         value = bind 'republishMode',
         items = {
           { title = LOC '$$$/Frameleaf/Republish/Stack=Stack new version over previous photo', value = 'stack' },
+          { title = LOC '$$$/Frameleaf/Republish/Replace=Replace existing photo in place (keep links & comments)', value = 'replace' },
           { title = LOC '$$$/Frameleaf/Republish/Keep=Keep every copy separately', value = 'keep' },
+        },
+        width_in_chars = 32,
+      },
+    }
+    rows[#rows + 1] = f:row {
+      f:static_text { title = LOC '$$$/Frameleaf/VirtualCopy/Label=Virtual Copies:', alignment = 'right', width = LrView.share 'label' },
+      f:popup_menu {
+        value = bind 'virtualCopyMode',
+        items = {
+          { title = LOC '$$$/Frameleaf/VirtualCopy/Stack=Stack with master photo', value = 'stack' },
+          { title = LOC '$$$/Frameleaf/VirtualCopy/Separate=Publish as separate photos', value = 'separate' },
+        },
+        width_in_chars = 32,
+      },
+    }
+    rows[#rows + 1] = f:row {
+      f:static_text { title = LOC '$$$/Frameleaf/Concurrency/Label=Parallel uploads:', alignment = 'right', width = LrView.share 'label' },
+      f:popup_menu {
+        value = bind 'maxConcurrentUploads',
+        items = {
+          { title = LOC '$$$/Frameleaf/Concurrency/One=1 (sequential)', value = 1 },
+          { title = LOC '$$$/Frameleaf/Concurrency/Two=2', value = 2 },
+          { title = LOC '$$$/Frameleaf/Concurrency/Three=3 (recommended)', value = 3 },
+          { title = LOC '$$$/Frameleaf/Concurrency/Four=4', value = 4 },
         },
         width_in_chars = 32,
       },
@@ -270,7 +335,7 @@ function provider.sectionsForTopOfDialog(f, props)
     rows[#rows + 1] = f:row {
       f:spacer { width = LrView.share 'label' },
       f:static_text {
-        title = LOC '$$$/Frameleaf/Copies/Note=Frameleaf keeps every copy you publish. Republishing an edited photo adds a new copy, and removing a photo from a collection never removes it from Frameleaf.',
+        title = LOC '$$$/Frameleaf/Copies/Note=Frameleaf keeps every copy you publish unless you choose in-place replacement. Removing a photo from a collection never removes it from Frameleaf.',
         width_in_chars = 48,
         height_in_lines = 3,
         size = 'small',
@@ -333,6 +398,7 @@ function provider.viewForCollectionSettings(f, publishSettings, info)
         items = {
           { title = LOC '$$$/Frameleaf/FolderNaming/Leaf=Folder name', value = 'leaf' },
           { title = LOC '$$$/Frameleaf/FolderNaming/ParentLeaf=Parent folder – Folder name', value = 'parent_leaf' },
+          { title = LOC '$$$/Frameleaf/FolderNaming/Nested=Nested folder hierarchy (up to 3 levels)', value = 'nested' },
         },
         width_in_chars = 28,
       },
@@ -384,15 +450,34 @@ local function albumFor(conn, exportContext)
 end
 
 -- Folder albums: an allowed album with the folder's computed name, else one created for it.
+-- In 'nested' mode, mirrors up to 3 levels of folder hierarchy using parentAlbumId.
 local function folderAlbums(conn, collectionId, fallbackName, mode)
   local byName = {}
+  local byParentAndName = {}
   for _, album in ipairs(Connect.writableAlbums(conn)) do
     if byName[album.name] == nil then byName[album.name] = album.id end
+    local key = tostring(album.parentAlbumId or '') .. '|' .. tostring(album.name or '')
+    if byParentAndName[key] == nil then byParentAndName[key] = album.id end
   end
   return function(photo)
     local folderName = photo:getFormattedMetadata('folderName')
     local rawPath = photo:getRawMetadata('path')
     local folderPath = rawPath and LrPathUtils.parent(rawPath) or nil
+    if mode == 'nested' then
+      local segments = Util.folderPathSegments(folderPath, folderName, 3, fallbackName)
+      local parentId, pathSoFar = nil, ''
+      for _, seg in ipairs(segments) do
+        pathSoFar = pathSoFar == '' and seg or (pathSoFar .. '/' .. seg)
+        local key = tostring(parentId or '') .. '|' .. seg
+        local id = byParentAndName[key]
+        if not id then
+          id = createAlbum(conn, seg, collectionId, pathSoFar, parentId)
+          byParentAndName[key] = id
+        end
+        parentId = id
+      end
+      return parentId, table.concat(segments, ' / ')
+    end
     local name = Util.folderAlbumName(folderPath, folderName, mode, fallbackName)
     if not byName[name] then byName[name] = createAlbum(conn, name, collectionId, name) end
     return byName[name], name
@@ -439,15 +524,25 @@ function provider.processRenderedPhotos(functionContext, exportContext)
     end
 
     local hasTagsScope = Util.hasScope(caps and caps.scopes or conn.scope, 'tags:write')
+    local hasReplaceScope = Util.hasScope(caps and caps.scopes or conn.scope, 'photos:replace')
     local tagFailures, missingTagsScope = 0, false
     local syncedRecords = {}
     local syncedAt = Util.isoUtc(os.time())
+    local maxWorkers = math.max(1, math.min(4, tonumber(settings.maxConcurrentUploads) or 3))
+    local activeUploads, completedCount, fatalErr = 0, 0, nil
 
     local function metadataPatch(photo, captured)
       local patch = {}
       local caption = photo:getFormattedMetadata('caption')
       if type(caption) == 'string' then patch.description = caption end
       if captured then patch.dateTimeOriginal = Util.isoFromCocoa(captured) end
+      if settings.includeLocation then
+        local gps = photo:getRawMetadata('gps')
+        if type(gps) == 'table' and type(gps.latitude) == 'number' and type(gps.longitude) == 'number' then
+          patch.latitude = gps.latitude
+          patch.longitude = gps.longitude
+        end
+      end
       if settings.syncRatings then
         local rating = photo:getRawMetadata('rating')
         local pick = photo:getRawMetadata('pickStatus')
@@ -457,8 +552,86 @@ function provider.processRenderedPhotos(functionContext, exportContext)
       return patch
     end
 
+    local function syncPhotoTags(photo, assetId, exact)
+      if not settings.addKeywordTags then return end
+      local tags = Util.keywordTags(photo:getFormattedMetadata('keywordTagsForExport'))
+      if #tags == 0 and not exact then return end
+      if not hasTagsScope then
+        missingTagsScope = true
+        tagFailures = tagFailures + 1
+      elseif exact then
+        if not LrTasks.pcall(Connect.replaceTags, conn, assetId, tags) then
+          tagFailures = tagFailures + 1
+        end
+      else
+        if not LrTasks.pcall(Connect.addTags, conn, assetId, tags) then
+          tagFailures = tagFailures + 1
+        end
+      end
+    end
+
+    local function resolveStackTarget(photo, priorAssetId)
+      if priorAssetId and settings.republishMode == 'stack' then
+        return priorAssetId
+      end
+      if not priorAssetId and settings.virtualCopyMode ~= 'separate' and photo:getRawMetadata('isVirtualCopy') == true then
+        local master = photo:getRawMetadata('masterPhoto')
+        local masterAssetId = master and master:getPropertyForPlugin(_PLUGIN, 'assetId') or nil
+        if type(masterAssetId) == 'string' and masterAssetId ~= '' then
+          return masterAssetId
+        end
+      end
+      return nil
+    end
+
+    local function uploadOne(job)
+      local uploaded, result = LrTasks.pcall(Connect.upload, conn, {
+        path = job.path,
+        albumId = job.targetAlbumId,
+        limits = caps and caps.limits,
+        localIdentifier = job.photo.localIdentifier,
+        capturedAt = job.captured and Util.isoFromCocoa(job.captured) or nil,
+        replaceAssetId = job.replaceAssetId,
+        stackOverAssetId = job.stackOverAssetId,
+        isCanceled = function() return progress:isCanceled() or fatalErr ~= nil end,
+        progress = function(done)
+          if maxWorkers == 1 then
+            progress:setPortionComplete((completedCount + done) / count)
+          end
+        end,
+      })
+      LrFileUtils.delete(job.path)
+      if uploaded then
+        local photoUrl = library .. '/photos/' .. result.assetId
+        if isPublish then
+          job.rendition:recordPublishedPhotoId(result.assetId)
+          job.rendition:recordPublishedPhotoUrl(photoUrl)
+        end
+        syncedRecords[#syncedRecords + 1] = {
+          photo = job.photo,
+          assetId = result.assetId,
+          albumName = job.targetAlbumName or '',
+          photoUrl = photoUrl,
+          developHash = job.currentDevHash,
+        }
+        if settings.syncRatings or settings.includeLocation then
+          LrTasks.pcall(Connect.updateAsset, conn, result.assetId, metadataPatch(job.photo, job.captured))
+        end
+        syncPhotoTags(job.photo, result.assetId, job.replaceAssetId ~= nil)
+      else
+        local kind = Connect.kindOf(result)
+        if kind == 'reconnect' or kind == 'canceled' then
+          if not fatalErr then fatalErr = result end
+        else
+          job.rendition:uploadFailed(Connect.messageOf(result))
+        end
+      end
+      completedCount = completedCount + 1
+      progress:setPortionComplete(completedCount / count)
+    end
+
     for i, rendition in session:renditions { stopIfCanceled = true } do
-      progress:setPortionComplete((i - 1) / count)
+      if fatalErr then break end
       progress:setCaption(LOC('$$$/Frameleaf/Progress/Photo=Publishing ^1 of ^2…', tostring(i), tostring(count)))
       local photo = rendition.photo
       local captured = photo:getRawMetadata('dateTimeOriginal') or photo:getRawMetadata('dateTimeDigitized')
@@ -482,17 +655,9 @@ function provider.processRenderedPhotos(functionContext, exportContext)
             photoUrl = photoUrl,
             developHash = currentDevHash,
           }
-          if settings.addKeywordTags then
-            local tags = Util.keywordTags(photo:getFormattedMetadata('keywordTagsForExport'))
-            if #tags > 0 then
-              if not hasTagsScope then
-                missingTagsScope = true
-                tagFailures = tagFailures + 1
-              elseif not LrTasks.pcall(Connect.addTags, conn, priorAssetId, tags) then
-                tagFailures = tagFailures + 1
-              end
-            end
-          end
+          syncPhotoTags(photo, priorAssetId, true)
+          completedCount = completedCount + 1
+          progress:setPortionComplete(completedCount / count)
           metadataUpdated = true
         end
       end
@@ -501,53 +666,54 @@ function provider.processRenderedPhotos(functionContext, exportContext)
         local rendered, path = rendition:waitForRender()
         if not rendered then
           rendition:uploadFailed(path)
+          completedCount = completedCount + 1
+          progress:setPortionComplete(completedCount / count)
         else
-          local uploaded, result = LrTasks.pcall(Connect.upload, conn, {
+          local replaceAssetId = (priorAssetId and settings.republishMode == 'replace' and hasReplaceScope) and priorAssetId or nil
+          local stackOverAssetId = nil
+          if not replaceAssetId then
+            if priorAssetId and settings.republishMode == 'replace' then
+              stackOverAssetId = priorAssetId
+            else
+              stackOverAssetId = resolveStackTarget(photo, priorAssetId)
+            end
+          end
+          local job = {
+            rendition = rendition,
+            photo = photo,
             path = path,
-            albumId = targetAlbumId,
-            limits = caps and caps.limits,
-            localIdentifier = photo.localIdentifier,
-            capturedAt = captured and Util.isoFromCocoa(captured) or nil,
-            stackOverAssetId = (priorAssetId and settings.republishMode == 'stack') and priorAssetId or nil,
-            isCanceled = function() return progress:isCanceled() end,
-            progress = function(done) progress:setPortionComplete((i - 1 + done) / count) end,
-          })
-          LrFileUtils.delete(path)
-          if uploaded then
-            local photoUrl = library .. '/photos/' .. result.assetId
-            if isPublish then
-              rendition:recordPublishedPhotoId(result.assetId)
-              rendition:recordPublishedPhotoUrl(photoUrl)
-            end
-            syncedRecords[#syncedRecords + 1] = {
-              photo = photo,
-              assetId = result.assetId,
-              albumName = targetAlbumName or '',
-              photoUrl = photoUrl,
-              developHash = currentDevHash,
-            }
-            if settings.syncRatings then
-              LrTasks.pcall(Connect.updateAsset, conn, result.assetId, metadataPatch(photo, captured))
-            end
-            if settings.addKeywordTags then
-              local tags = Util.keywordTags(photo:getFormattedMetadata('keywordTagsForExport'))
-              if #tags > 0 then
-                if not hasTagsScope then
-                  missingTagsScope = true
-                  tagFailures = tagFailures + 1
-                elseif not LrTasks.pcall(Connect.addTags, conn, result.assetId, tags) then
-                  tagFailures = tagFailures + 1
-                end
-              end
-            end
+            captured = captured,
+            currentDevHash = currentDevHash,
+            targetAlbumId = targetAlbumId,
+            targetAlbumName = targetAlbumName,
+            replaceAssetId = replaceAssetId,
+            stackOverAssetId = stackOverAssetId,
+          }
+          if maxWorkers == 1 then
+            uploadOne(job)
           else
-            local kind = Connect.kindOf(result)
-            if kind == 'reconnect' or kind == 'canceled' then error(result, 0) end
-            rendition:uploadFailed(Connect.messageOf(result))
+            while activeUploads >= maxWorkers and not fatalErr do
+              LrTasks.sleep(0.05)
+            end
+            if fatalErr then
+              LrFileUtils.delete(path)
+              break
+            end
+            activeUploads = activeUploads + 1
+            LrTasks.startAsyncTask(function()
+              local uOk, uErr = LrTasks.pcall(uploadOne, job)
+              if not uOk and not fatalErr then fatalErr = uErr end
+              activeUploads = activeUploads - 1
+            end)
           end
         end
       end
     end
+
+    while activeUploads > 0 do
+      LrTasks.sleep(0.05)
+    end
+    if fatalErr then error(fatalErr, 0) end
 
     if #syncedRecords > 0 then
       local catalog = LrApplication.activeCatalog()
@@ -590,6 +756,24 @@ end
 
 function provider.renamePublishedCollectionSet(publishSettings, info)
   provider.renamePublishedCollection(publishSettings, info)
+end
+
+function provider.reparentPublishedCollection(publishSettings, info)
+  if not info or not info.remoteId or info.remoteId == '' then return end
+  local library = Util.normalizeLibraryUrl(publishSettings.libraryUrl)
+  if not library then return end
+  LrTasks.pcall(function()
+    local conn = Connect.session(library)
+    local target = info.publishedCollection
+    local parentAlbumId = target and ensureParentAlbumId(conn, target) or nil
+    Connect.updateAlbum(conn, info.remoteId, {
+      parentAlbumId = parentAlbumId or Util.null,
+    })
+  end)
+end
+
+function provider.reparentPublishedCollectionSet(publishSettings, info)
+  provider.reparentPublishedCollection(publishSettings, info)
 end
 
 function provider.imposeSortOrderOnPublishedCollection(publishSettings, info, remoteIdSequence)

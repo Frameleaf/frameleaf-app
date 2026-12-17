@@ -354,4 +354,55 @@ describe('Connect', function()
     Connect.createAssetComment(conn, 'asset-1', 'child-1', 'Thanks!')
     assert.are.equal('Thanks!', seen.commentCreate.comment)
   end)
+
+  it('replaces tags via PUT and falls back to POST on older servers', function()
+    connected()
+    local calls = {}
+    server = function(method, url, body)
+      calls[#calls + 1] = { method = method, url = url, body = body }
+      if method == 'PUT' and url == LIB .. '/api/connect/assets/asset-1/tags' then
+        return respond(200, { tagIds = { 't1' } })
+      elseif method == 'PUT' and url == LIB .. '/api/connect/assets/asset-old/tags' then
+        return respond(404, { message = 'Not Found' })
+      elseif method == 'POST' and url == LIB .. '/api/connect/assets/asset-old/tags' then
+        return respond(200, { tagIds = { 't2' } })
+      end
+      error('unexpected ' .. method .. ' ' .. url)
+    end
+    local conn = Connect.session(LIB)
+    Connect.replaceTags(conn, 'asset-1', {})
+    assert.are.equal('{"tags":[]}', calls[1].body)
+    Connect.replaceTags(conn, 'asset-old', { 'Kyoto' })
+    assert.are.equal('PUT', calls[2].method)
+    assert.are.equal('POST', calls[3].method)
+  end)
+
+  it('sends replaceAssetId when replacing in place and tracks last import time', function()
+    connected()
+    local path = os.tmpname() .. '.jpg'
+    local f = assert(io.open(path, 'wb'))
+    f:write('jpeg-bytes')
+    f:close()
+    local startBody
+    server = function(method, url, body)
+      if method == 'POST' and url == LIB .. '/api/connect/uploads' then
+        startBody = Util.decodeJson(body)
+        return respond(200, { id = 'u1', state = 'committed', receipt = { assetId = 'target-1', status = 'created' } })
+      end
+      error('unexpected ' .. method .. ' ' .. url)
+    end
+    local receipt = Connect.upload(Connect.session(LIB), {
+      path = path,
+      albumId = 'a1',
+      localIdentifier = 7,
+      replaceAssetId = 'target-1',
+      stackOverAssetId = 'ignored-stack',
+    })
+    os.remove(path)
+    assert.are.equal('target-1', receipt.assetId)
+    assert.are.equal('target-1', startBody.replaceAssetId)
+    assert.is_nil(startBody.stackOverAssetId)
+    Connect.setLastImportTime(LIB, 'a1', '2026-12-17T10:00:00Z')
+    assert.are.equal('2026-12-17T10:00:00Z', Connect.lastImportTime(LIB, 'a1'))
+  end)
 end)
