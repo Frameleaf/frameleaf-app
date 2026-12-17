@@ -1263,6 +1263,37 @@ function docker(...args) {
     stdio: "inherit",
   });
 }
+const TRANSIENT_REGISTRY_STATUSES = new Set([404, 429, 500, 502, 503, 504]);
+async function readTagAfterWrite(
+  registry,
+  image,
+  reference,
+  expectedDigest,
+  attempts = 6,
+  delayMs = 1500,
+) {
+  let lastError;
+  let lastDigest;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    try {
+      const actual = await registry.read(image, reference);
+      if (actual.digest === expectedDigest) return actual;
+      lastDigest = actual.digest;
+    } catch (error) {
+      if (
+        !TRANSIENT_REGISTRY_STATUSES.has(error?.status) ||
+        attempt === attempts
+      )
+        throw error;
+      lastError = error;
+    }
+    if (attempt < attempts)
+      await new Promise((resolve) => setTimeout(resolve, delayMs * attempt));
+  }
+  if (lastDigest !== undefined)
+    assert.equal(lastDigest, expectedDigest, "Promoted tag digest differs");
+  throw lastError;
+}
 async function tagImage(registry, spec, record, tag) {
   docker(
     "create",
@@ -1270,8 +1301,12 @@ async function tagImage(registry, spec, record, tag) {
     `${record.image}:${tag}${spec.suffix}`,
     `${record.image}@${record.digest}`,
   );
-  const actual = await registry.read(spec.image, `${tag}${spec.suffix}`);
-  assert.equal(actual.digest, record.digest, "Promoted tag digest differs");
+  await readTagAfterWrite(
+    registry,
+    spec.image,
+    `${tag}${spec.suffix}`,
+    record.digest,
+  );
 }
 async function mergeCandidate(env = process.env) {
   assert.equal(env.GITHUB_REPOSITORY, REPOSITORY);
