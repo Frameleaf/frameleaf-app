@@ -173,6 +173,7 @@ function provider.viewForCollectionSettings(f, publishSettings, info)
     local ok, albums = LrTasks.pcall(function() return Connect.writableAlbums(Connect.session(library)) end)
     if not ok then return end
     local items = baseItems()
+    if #albums > 0 then items[#items + 1] = { separator = true } end
     for _, album in ipairs(albums) do items[#items + 1] = { title = album.name, value = album.id } end
     settings.albumItems = items
   end)
@@ -247,12 +248,13 @@ function provider.processRenderedPhotos(functionContext, exportContext)
     local tagFailures = 0
     for i, rendition in session:renditions { stopIfCanceled = true } do
       progress:setPortionComplete((i - 1) / count)
+      progress:setCaption(LOC('$$$/Frameleaf/Progress/Photo=Publishing ^1 of ^2…', tostring(i), tostring(count)))
       local rendered, path = rendition:waitForRender()
       if not rendered then
         rendition:uploadFailed(path)
       else
         local photo = rendition.photo
-        local captured = photo:getRawMetadata('dateTimeOriginal')
+        local captured = photo:getRawMetadata('dateTimeOriginal') or photo:getRawMetadata('dateTimeDigitized')
         local uploaded, result = LrTasks.pcall(Connect.upload, conn, {
           path = path,
           albumId = albumOf(photo),

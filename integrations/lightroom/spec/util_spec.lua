@@ -80,12 +80,30 @@ describe('publish mapping', function()
     assert.is_nil(Util.parseDigest('not found'))
   end)
 
-  it('turns keywords into at most 20 unique tags', function()
-    assert.are.same({ 'Beach', 'Sunset' }, Util.keywordTags(' Beach, Sunset,beach, '))
+  it('turns keywords into unique Connect-safe tags', function()
+    assert.are.same({ 'Beach', 'Sunset', 'B-W' }, Util.keywordTags(' Beach, Sunset,beach, B/W, '))
+    local long = string.rep('x', 101)
+    assert.are.same({ 'ok' }, Util.keywordTags('ok,' .. long))
     local many = {}
     for i = 1, 30 do many[i] = 'k' .. i end
-    assert.are.equal(20, #Util.keywordTags(table.concat(many, ',')))
+    assert.are.equal(30, #Util.keywordTags(table.concat(many, ',')))
+    assert.are.equal(20, #Util.keywordTags(table.concat(many, ','), 20))
     assert.are.same({}, Util.keywordTags(nil))
+  end)
+
+  it('splits tag lists into batches and parses Retry-After', function()
+    local items = {}
+    for i = 1, 45 do items[i] = 't' .. i end
+    local batches = Util.chunk(items, 20)
+    assert.are.equal(3, #batches)
+    assert.are.equal(20, #batches[1])
+    assert.are.equal(20, #batches[2])
+    assert.are.equal(5, #batches[3])
+    assert.are.same({}, Util.chunk({}, 20))
+    assert.are.equal(5, Util.retryAfterSeconds(' 5 ', 15))
+    assert.are.equal(1, Util.retryAfterSeconds('0', 15))
+    assert.are.equal(15, Util.retryAfterSeconds('120', 15))
+    assert.is_nil(Util.retryAfterSeconds('Wed, 21 Oct 2026 07:28:00 GMT', 15))
   end)
 
   it('formats dates and filenames for upload', function()

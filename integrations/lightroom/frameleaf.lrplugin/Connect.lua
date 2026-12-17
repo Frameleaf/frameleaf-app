@@ -338,9 +338,10 @@ function Connect.api(conn, method, path, body, extraHeaders, rawBody)
     local status, data, resHeaders = exchange(method, conn.library .. '/api/connect/' .. path, payload, headers)
     if status == 401 and attempt == 1 then
       refresh(conn)
-    elseif status == 409 and attempt < 6 then
-      -- Album hierarchy or access is changing; retry the same request ID and payload.
-      LrTasks.sleep(2 * attempt)
+    elseif (status == 409 or status == 429 or status == 502 or status == 503 or status == 504) and attempt < 6 then
+      -- Album hierarchy/access is changing, rate-limited, or proxy blip; retry the same idempotent request.
+      local wait = (status == 429 or status == 503) and Util.retryAfterSeconds(header(resHeaders, 'Retry-After'), 15) or nil
+      LrTasks.sleep(wait or (2 * attempt))
     else
       if status == 401 then
         fail(LOC('$$$/Frameleaf/Error/Reconnect=Your connection to Frameleaf has ended. Open the publish service settings and connect again.'), 'reconnect')
@@ -359,7 +360,7 @@ function Connect.writableAlbums(conn)
   local data = Connect.api(conn, 'GET', 'albums')
   local out = {}
   for _, album in ipairs(type(data) == 'table' and data.items or {}) do
-    if album.canWrite and album.workspace == 'photo' then out[#out + 1] = album end
+    if album.canWrite and (album.workspace == 'photo' or album.workspace == 'both') then out[#out + 1] = album end
   end
   table.sort(out, function(a, b) return (a.name or ''):lower() < (b.name or ''):lower() end)
   return out
@@ -408,7 +409,11 @@ end
 -- Uploads one rendered JPEG into albumId. Returns the receipt { assetId, status }.
 function Connect.upload(conn, opts)
   local path, limits = opts.path, opts.limits or {}
-  local size = LrFileUtils.fileAttributes(path).fileSize
+  local attrs = LrFileUtils.fileAttributes(path)
+  local size = attrs and attrs.fileSize
+  if not size then
+    fail(LOC('$$$/Frameleaf/Error/Hash=Lightroom couldn’t check the exported file.'))
+  end
   if limits.maxUploadBytes and size > limits.maxUploadBytes then
     fail(LOC('$$$/Frameleaf/Error/TooLarge=This photo is larger than your Library accepts. Export it smaller and try again.'))
   end
@@ -463,8 +468,9 @@ function Connect.upload(conn, opts)
 end
 
 function Connect.addTags(conn, assetId, tags)
-  if #tags == 0 then return end
-  Connect.api(conn, 'POST', 'assets/' .. assetId .. '/tags', { tags = tags })
+  for _, batch in ipairs(Util.chunk(tags, 20)) do
+    Connect.api(conn, 'POST', 'assets/' .. assetId .. '/tags', { tags = batch })
+  end
 end
 
 function Connect.capabilities(conn)

@@ -333,20 +333,46 @@ function Util.parseDigest(output)
   return nil
 end
 
--- Lightroom's "keywordTagsForExport" is comma separated. Connect accepts 1-20 tags.
+-- Lightroom's "keywordTagsForExport" is comma separated.
+-- Connect's tag endpoint rejects '/' and tags over 100 characters, and accepts up to 20 tags per request.
 function Util.keywordTags(formatted, limit)
   local tags, seen = {}, {}
   if type(formatted) ~= 'string' then return tags end
   for raw in formatted:gmatch('[^,]+') do
-    local tag = raw:match('^%s*(.-)%s*$')
+    local tag = raw:gsub('/', '-'):match('^%s*(.-)%s*$')
     local key = tag:lower()
-    if tag ~= '' and #tag <= 255 and not seen[key] then
+    if tag ~= '' and #tag <= 100 and not seen[key] then
       seen[key] = true
       tags[#tags + 1] = tag
-      if #tags == (limit or 20) then break end
+      if limit and #tags == limit then break end
     end
   end
   return tags
+end
+
+-- Split a list into chunks of at most `size` elements (for Connect's 20-tag batch limit).
+function Util.chunk(list, size)
+  local batches = {}
+  if type(list) ~= 'table' or #list == 0 then return batches end
+  size = size or 20
+  for i = 1, #list, size do
+    local batch = {}
+    for j = i, math.min(i + size - 1, #list) do
+      batch[#batch + 1] = list[j]
+    end
+    batches[#batches + 1] = batch
+  end
+  return batches
+end
+
+-- Parse numeric Retry-After header seconds, clamped to [1, maxSeconds].
+function Util.retryAfterSeconds(value, maxSeconds)
+  local n = tonumber(tostring(value or ''):match('^%s*(%d+)%s*$'))
+  if not n then return nil end
+  if n < 1 then return 1 end
+  local cap = maxSeconds or 15
+  if n > cap then return cap end
+  return n
 end
 
 -- Seconds since the epoch (UTC) -> RFC 3339 with a Z offset.

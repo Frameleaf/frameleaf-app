@@ -29,6 +29,7 @@
 "$$$/Frameleaf/Location/Checkbox=Medtag placering"
 "$$$/Frameleaf/PluginName=Frameleaf"
 "$$$/Frameleaf/Progress=Udgiver til Frameleaf"
+"$$$/Frameleaf/Progress/Photo=Udgiver ^1 af ^2…"
 "$$$/Frameleaf/Removed/Info=Fotoene bliver i Frameleaf. Fjern dem dér, hvis du ikke vil have dem længere."
 "$$$/Frameleaf/Removed/Message=Kun fjernet fra denne samling"
 "$$$/Frameleaf/Section/Title=Frameleaf-bibliotek"
