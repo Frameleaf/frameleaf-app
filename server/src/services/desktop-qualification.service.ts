@@ -205,7 +205,8 @@ export class DesktopQualificationService {
           return item.state === 'eligible' && concurrency ? { ...item, concurrency } : item;
         });
         return {
-          protocolVersion: 3,
+          protocolVersion: 2,
+          v3ProtocolVersion: 3,
           provider: safeProvider,
           v3Provider: provider,
           runtimeSourceRevision,

@@ -248,16 +248,22 @@ const MlWorkloadProcessingOrderSchema = z
   .meta({ id: 'MlWorkloadProcessingOrderDto' });
 
 const MlWhenUnavailableSchema = z
+  .enum(['wait', 'stop'])
+  .describe("When a computer at home isn't answering, jobs can wait until it is back or stop and tell administrators.")
+  .meta({ id: 'MlWhenUnavailable' });
+
+export const MlUnavailableModeSchema = z
   .enum(['wait', 'fallback', 'stop'])
   .describe(
     "When a computer at home isn't answering: wait until it wakes up; fallback to let this server help meanwhile; or stop and tell administrators.",
   )
-  .meta({ id: 'MlWhenUnavailable' });
+  .meta({ id: 'MlUnavailableMode' });
 
 const MlProcessingOrderResponseSchema = z
   .object({
     order: sourceList('The places processing tries, first to last, for every workload without a list of its own'),
     whenUnavailable: MlWhenUnavailableSchema,
+    unavailableMode: MlUnavailableModeSchema.optional(),
     workloads: z.array(MlWorkloadProcessingOrderSchema).describe('Workloads with a list of their own'),
     sources: z.array(MlProcessingSourceStatusSchema).describe('Whether each place can take work now'),
     affinity: DesktopAffinityConfigSchema.optional().describe(
@@ -272,6 +278,7 @@ const MlProcessingOrderUpdateSchema = z
       'The places to try, first to last; each of this server, your computers and Frameleaf Cloud once',
     ).refine((sources) => sources.length === 3, 'Put all three places in order'),
     whenUnavailable: MlWhenUnavailableSchema.optional(),
+    unavailableMode: MlUnavailableModeSchema.optional(),
     affinity: DesktopAffinityConfigSchema.partial().optional(),
   })
   .meta({ id: 'MlProcessingOrderUpdateDto' });

@@ -718,9 +718,11 @@ export class MlDestinationService extends BaseService {
       this.systemMetadataRepository.get(DESKTOP_AFFINITY_METADATA_KEY as SystemMetadataKey),
     ]);
     const affinityParsed = DesktopAffinityConfigSchema.safeParse(rawAffinity ?? DEFAULT_DESKTOP_AFFINITY_CONFIG);
+    const storedBehaviour = behaviour?.whenUnavailable ?? 'wait';
     return {
       order: order.order,
-      whenUnavailable: behaviour?.whenUnavailable ?? 'wait',
+      whenUnavailable: storedBehaviour === 'fallback' ? 'wait' : storedBehaviour,
+      unavailableMode: storedBehaviour,
       workloads: Object.values(MlWorkload).flatMap((workload) => {
         const storedRoute = stored.find((route) => route.workload === workload);
         return followsMainOrder(order, workload, storedRoute)
@@ -735,8 +737,9 @@ export class MlDestinationService extends BaseService {
   /** FL-456: save the main processing order. Every workload without a list of its own follows it. */
   async setProcessingOrder(dto: MlProcessingOrderUpdateDto): Promise<MlProcessingOrderResponseDto> {
     await this.mlDestinationRepository.setProcessingOrder(ML_PROCESSING_ORDER_DEFAULT_SCOPE, dto.order);
-    if (dto.whenUnavailable) {
-      const whenUnavailable = dto.whenUnavailable;
+    const nextBehaviour = dto.unavailableMode ?? dto.whenUnavailable;
+    if (nextBehaviour) {
+      const whenUnavailable = nextBehaviour;
       // the same lock as the "computer isn't answering" notice, which writes this setting too
       await this.databaseRepository.withLock(DatabaseLock.SystemConfigUpdate, async () => {
         const stored = await this.systemMetadataRepository.get(SystemMetadataKey.MlUnavailableBehaviour);

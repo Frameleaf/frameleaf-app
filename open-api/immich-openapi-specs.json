@@ -123766,7 +123766,7 @@
         "additionalProperties": false,
         "properties": {
           "protocolVersion": {
-            "maximum": 3,
+            "maximum": 2,
             "minimum": 1,
             "type": "integer"
           },
@@ -123783,6 +123783,11 @@
           "runtimeSourceRevision": {
             "pattern": "^[a-f0-9]{40}$",
             "type": "string"
+          },
+          "v3ProtocolVersion": {
+            "maximum": 3,
+            "minimum": 3,
+            "type": "integer"
           },
           "v3Provider": {
             "type": "string"
@@ -153482,6 +153487,9 @@
             },
             "type": "array"
           },
+          "unavailableMode": {
+            "$ref": "#/components/schemas/MlUnavailableMode"
+          },
           "whenUnavailable": {
             "$ref": "#/components/schemas/MlWhenUnavailable"
           },
@@ -153532,6 +153540,9 @@
             },
             "maxItems": 3,
             "type": "array"
+          },
+          "unavailableMode": {
+            "$ref": "#/components/schemas/MlUnavailableMode"
           },
           "whenUnavailable": {
             "$ref": "#/components/schemas/MlWhenUnavailable"
@@ -153695,11 +153706,19 @@
         ],
         "type": "object"
       },
-      "MlWhenUnavailable": {
+      "MlUnavailableMode": {
         "description": "When a computer at home isn't answering: wait until it wakes up; fallback to let this server help meanwhile; or stop and tell administrators.",
         "enum": [
           "wait",
           "fallback",
+          "stop"
+        ],
+        "type": "string"
+      },
+      "MlWhenUnavailable": {
+        "description": "When a computer at home isn't answering, jobs can wait until it is back or stop and tell administrators.",
+        "enum": [
+          "wait",
           "stop"
         ],
         "type": "string"

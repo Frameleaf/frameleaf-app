@@ -11366,6 +11366,7 @@ export type DesktopModelInventoryDto = {
     protocolVersion: number;
     provider: Provider;
     runtimeSourceRevision: string;
+    v3ProtocolVersion?: number;
     v3Provider?: string;
     v3Workloads?: {
         affinityMode?: DesktopAffinityMode;
@@ -15763,6 +15764,7 @@ export type MlProcessingOrderResponseDto = {
     order: MlProcessingSource[];
     /** Whether each place can take work now */
     sources: MlProcessingSourceStatusDto[];
+    unavailableMode?: MlUnavailableMode;
     whenUnavailable: MlWhenUnavailable;
     /** Workloads with a list of their own */
     workloads: MlWorkloadProcessingOrderDto[];
@@ -15777,6 +15779,7 @@ export type MlProcessingOrderUpdateDto = {
     };
     /** The places to try, first to last; each of this server, your computers and Frameleaf Cloud once */
     order: MlProcessingSource[];
+    unavailableMode?: MlUnavailableMode;
     whenUnavailable?: MlWhenUnavailable;
 };
 export type MlWorkloadProcessingOrderUpdateDto = {
@@ -55397,9 +55400,13 @@ export enum MlProcessingSourceState {
     NeedsPermission = "needs-permission",
     NotSetUp = "not-set-up"
 }
-export enum MlWhenUnavailable {
+export enum MlUnavailableMode {
     Wait = "wait",
     Fallback = "fallback",
+    Stop = "stop"
+}
+export enum MlWhenUnavailable {
+    Wait = "wait",
     Stop = "stop"
 }
 export enum MlRouteOrigin {

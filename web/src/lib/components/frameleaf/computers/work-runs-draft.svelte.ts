@@ -6,7 +6,7 @@
 import type {
   DesktopAffinityMode as SdkDesktopAffinityMode,
   MlProcessingSource,
-  MlWhenUnavailable,
+  MlUnavailableMode,
   StartWith,
 } from '@frameleaf/sdk';
 import type { WorkKind } from '$lib/frameleaf/work-places';
@@ -24,7 +24,7 @@ export class WorkRunsDraft {
   followers = $state<Partial<Record<Follower, RouteChoice>>>({});
   suggest = $state<StartWith>();
   order = $state<MlProcessingSource[]>();
-  when = $state<MlWhenUnavailable>();
+  when = $state<MlUnavailableMode>();
   lockedAffinity = $state<SdkDesktopAffinityMode>();
 
   clear() {

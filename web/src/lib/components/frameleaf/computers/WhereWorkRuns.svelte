@@ -72,6 +72,7 @@
     MlProcessingSource,
     MlProcessingSourceState,
     setMlProcessingOrder,
+    MlUnavailableMode,
     MlWhenUnavailable,
     setMlWorkloadProcessingOrder,
     setMlWorkloadRoute,
@@ -102,7 +103,6 @@
 
   type Routed = Exclude<WorkKind, 'render'>;
   const ROUTED = WORK_KINDS.filter((kind): kind is Routed => kind !== 'render');
-  const FALLBACK_WHEN_UNAVAILABLE = MlWhenUnavailable.Fallback;
   const DESKTOP_PRO_PACK_ROWS = new Set<WorkKind>(['upscale', 'restoration', 'interpolation']);
 
   let destinations = $state<MlDestinationResponseDto[]>();
@@ -296,8 +296,12 @@
   const sourceName = (source: MlProcessingSource) => $t(SOURCE_NAME_KEY[source]);
 
   // Approved design (2026-11-04): what work set to run on a computer at home does while it isn't answering.
-  const whenUnavailable = $derived(work.when ?? processing?.whenUnavailable ?? MlWhenUnavailable.Wait);
-  const whenChanged = $derived(!!processing && work.when !== undefined && work.when !== processing.whenUnavailable);
+  const savedWhen = $derived<MlUnavailableMode>(
+    processing?.unavailableMode ??
+      (processing?.whenUnavailable === MlWhenUnavailable.Stop ? MlUnavailableMode.Stop : MlUnavailableMode.Wait),
+  );
+  const whenUnavailable = $derived<MlUnavailableMode>(work.when ?? savedWhen);
+  const whenChanged = $derived(!!processing && work.when !== undefined && work.when !== savedWhen);
 
   const dirty = $derived(hasWrites(writes) || suggestChanged || orderChanged || whenChanged || lockedAffinityChanged);
 
@@ -326,7 +330,13 @@
         processing = await setMlProcessingOrder({
           mlProcessingOrderUpdateDto: {
             order: work.order ?? processing!.order,
-            ...(whenChanged && { whenUnavailable }),
+            ...(whenChanged && {
+              whenUnavailable:
+                whenUnavailable === MlUnavailableMode.Fallback
+                  ? MlWhenUnavailable.Wait
+                  : (whenUnavailable as unknown as MlWhenUnavailable),
+              unavailableMode: whenUnavailable,
+            }),
             ...(nextAffinity && { affinity: nextAffinity }),
           },
         });
@@ -823,9 +833,9 @@
           <Row
             label={$t('frameleaf_workruns_away_label')}
             help={$t(
-              whenUnavailable === MlWhenUnavailable.Wait
+              whenUnavailable === MlUnavailableMode.Wait
                 ? 'frameleaf_workruns_away_wait_help'
-                : whenUnavailable === FALLBACK_WHEN_UNAVAILABLE
+                : whenUnavailable === MlUnavailableMode.Fallback
                   ? 'frameleaf_workruns_away_fallback_help'
                   : 'frameleaf_workruns_away_stop_help',
             )}
@@ -833,13 +843,13 @@
             <SegmentedControl
               label={$t('frameleaf_workruns_away_title')}
               options={[
-                { value: MlWhenUnavailable.Wait, label: $t('frameleaf_workruns_away_wait') },
-                { value: FALLBACK_WHEN_UNAVAILABLE, label: $t('frameleaf_workruns_away_fallback') },
-                { value: MlWhenUnavailable.Stop, label: $t('frameleaf_workruns_away_stop') },
+                { value: MlUnavailableMode.Wait, label: $t('frameleaf_workruns_away_wait') },
+                { value: MlUnavailableMode.Fallback, label: $t('frameleaf_workruns_away_fallback') },
+                { value: MlUnavailableMode.Stop, label: $t('frameleaf_workruns_away_stop') },
               ]}
               value={whenUnavailable}
               disabled={locked || saving}
-              onChange={(value) => (work.when = value as MlWhenUnavailable)}
+              onChange={(value) => (work.when = value as MlUnavailableMode)}
             />
           </Row>
         </Section>

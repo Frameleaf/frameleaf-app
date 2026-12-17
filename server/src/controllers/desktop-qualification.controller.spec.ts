@@ -527,7 +527,8 @@ it('accepts an explicit protocol 1 on the inventory and answers it as protocol 1
   expect(JSON.stringify(response.body)).not.toContain('profiles');
   const v3Response = await post('/desktop/worker/models', 'models', raw.replace(':1}', ':3}'));
   expect(v3Response.status).toBe(200);
-  expect(v3Response.body.protocolVersion).toBe(3);
+  expect(v3Response.body.protocolVersion).toBe(2);
+  expect(v3Response.body.v3ProtocolVersion).toBe(3);
   expect((await post('/desktop/worker/models', 'models', raw.replace(':1}', ':4}'))).status).toBe(400);
 });
 

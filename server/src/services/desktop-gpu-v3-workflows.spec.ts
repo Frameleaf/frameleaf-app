@@ -505,7 +505,7 @@ describe('Desktop GPU Expansion v3 server workflows', () => {
 
       const updated = await sut.setProcessingOrder({
         order: [MlProcessingSource.Desktops, MlProcessingSource.Local, MlProcessingSource.Cloud],
-        whenUnavailable: 'fallback',
+        unavailableMode: 'fallback',
         affinity: {
           liveClipTextFallbackMs: 1500,
           descriptionsAsleepMode: 'upgrade',
@@ -516,7 +516,8 @@ describe('Desktop GPU Expansion v3 server workflows', () => {
         },
       });
 
-      expect(updated.whenUnavailable).toBe('fallback');
+      expect(updated.whenUnavailable).toBe('wait');
+      expect(updated.unavailableMode).toBe('fallback');
       expect(updated.affinity?.descriptionsAsleepMode).toBe('upgrade');
       expect(updated.affinity?.liveClipTextFallbackMs).toBe(1500);
       expect(updated.affinity?.workloads.ocr).toBe('desktop-gpu-only-wait');

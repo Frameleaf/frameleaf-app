@@ -87,7 +87,8 @@ export type DesktopV3ModelAvailability = z.infer<typeof DesktopV3ModelAvailabili
 
 export class DesktopModelInventoryDto extends createZodDto(
   z.strictObject({
-    protocolVersion: z.number().int().min(1).max(3),
+    protocolVersion: z.number().int().min(1).max(2),
+    v3ProtocolVersion: z.number().int().min(3).max(3).optional(),
     provider: z.enum(V1_PROVIDERS),
     v3Provider: z.string().optional(),
     runtimeSourceRevision: DesktopModelInventoryRequestSchema.shape.runtimeSourceRevision,
