@@ -1,17 +1,26 @@
 import { createZodDto } from 'nestjs-zod';
 import z from 'zod';
+import { DESKTOP_V3_WORKLOAD_KEYS } from 'src/utils/desktop-gpu-policy.js';
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
+const qualificationModelKey = z.string().regex(new RegExp(`^(${DESKTOP_V3_WORKLOAD_KEYS.join('|')}):[a-f0-9]{64}$`));
 export const DesktopQualificationRequestSchema = z.strictObject({
   requestId: z.uuidv4().refine((value) => value === value.toLowerCase()),
-  modelKey: z.string().regex(/^(clip|ocr|face|description):[a-f0-9]{64}$/),
+  modelKey: qualificationModelKey,
   provider: z.enum([
     'CPUExecutionProvider',
     'CUDAExecutionProvider',
     'CoreMLExecutionProvider',
     'OpenVINOExecutionProvider',
     'MIGraphXExecutionProvider',
+    'DmlExecutionProvider',
+    'nv_tensorrt_rtx',
+    'MetalExecutionProvider',
+    'VulkanExecutionProvider',
+    'ProGpuCuda',
+    'ProGpuMps',
   ]),
+  protocolVersion: z.union([z.literal(1), z.literal(3)]).optional(),
   runtimeSourceRevision: z.string().regex(/^[a-f0-9]{40}$/),
   runtime: z.strictObject({
     manifestGzipBase64: z.string().min(1).max(2_796_204),
@@ -27,7 +36,7 @@ export const DesktopQualificationReportSchema = z.strictObject({ report: z.recor
 export class DesktopQualificationChallengeDto extends createZodDto(
   z.strictObject({
     id: z.uuidv4(),
-    modelKey: z.string().regex(/^(clip|ocr|face|description):[a-f0-9]{64}$/),
+    modelKey: qualificationModelKey,
     specJson: z
       .string()
       .min(1)
@@ -46,7 +55,7 @@ export class DesktopAcceptedQualificationDto extends createZodDto(
     deviceId: z.uuidv4(),
     sessionId: z.uuidv4(),
     authorizationEpoch: z.number().int().positive(),
-    modelKey: z.string().regex(/^(clip|ocr|face|description):[a-f0-9]{64}$/),
+    modelKey: qualificationModelKey,
     configSha256: digest,
     inputKind: z.enum(['text', 'image']).meta({ id: 'DesktopInputKind' }),
     bindingSha256: digest,

@@ -147,6 +147,22 @@ beforeEach(() => {
   sdkMock.getMachineLearningHardware.mockResolvedValue({
     preferredAcceleration: MachineLearningHardwareAcceleration.Cuda,
   } as never);
+  sdkMock.getHardwareCheck.mockResolvedValue({
+    ml: {
+      reachable: true,
+      backend: 'CUDA',
+      model: 'NVIDIA GeForce RTX 3060',
+      vramGb: 12,
+      gpu: { present: true, visible: true, usable: true },
+    },
+    server: { reachable: true, backend: 'CPU', model: null, vramGb: null },
+    desktopFleet: [],
+  } as never);
+  sdkMock.getDesktopAffinity.mockResolvedValue({
+    descriptionsAsleepMode: 'wait',
+    liveClipTextFallbackMs: 2000,
+    workloads: {},
+  } as never);
 });
 
 describe('Search & intelligence landing', () => {
@@ -206,7 +222,9 @@ describe('Visual search', () => {
     render(VisualSearch);
 
     expect(screen.getByText('Changing the search model reads your whole library again')).toBeInTheDocument();
-    await fireEvent.click(screen.getByRole('radio', { name: /^Best, SigLIP 2 SO400M 384/ }));
+    const stop = screen.getByRole('radio', { name: /SigLIP 2 SO400M-384/ });
+    await waitFor(() => expect(stop).toBeEnabled());
+    await fireEvent.click(stop);
     expect(store.draft.machineLearning.clip.modelName).toBe('ViT-SO400M-16-SigLIP2-384__webli');
     expect(screen.getByText('Saving this means reading all photos and videos again')).toBeInTheDocument();
 
@@ -225,7 +243,9 @@ describe('Visual search', () => {
     sdkMock.redoLibraryWork.mockResolvedValue({ tonight: [] });
     render(VisualSearch);
 
-    await fireEvent.click(screen.getByRole('radio', { name: /^Best, SigLIP 2 SO400M 384/ }));
+    const stop = screen.getByRole('radio', { name: /SigLIP 2 SO400M-384/ });
+    await waitFor(() => expect(stop).toBeEnabled());
+    await fireEvent.click(stop);
     expect(
       await screen.findByText('Saving this reads all 4,000 photos and videos again, about 2 hours'),
     ).toBeInTheDocument();

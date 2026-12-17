@@ -141,7 +141,7 @@ export class AssistantService {
     let answeredOn: string | undefined;
     let plan: ResolvedPlan | undefined;
     if (settings.planner) {
-      const planned = await this.planWithModel(query, dto.language || 'en', catalog);
+      const planned = await this.planWithModel(query, dto.language || 'en', catalog, auth.user.id);
       if (planned && 'clarify' in planned) {
         warnings.push(planned.clarify);
       } else if (planned && this.isRunnable(planned, smartSearch)) {
@@ -229,6 +229,7 @@ export class AssistantService {
     question: string,
     language: string,
     catalog: Catalog,
+    ownerId?: string,
   ): Promise<(ResolvedPlan & { computer?: string }) | { clarify: string } | undefined> {
     const request: AssistantPlanRequest = {
       question,
@@ -250,10 +251,19 @@ export class AssistantService {
     });
     const attempt = async () => {
       const destinationId = await clipTextDestinationId(this.mlDestinations);
-      const selection = await selectMlDestination(
+      let selection = await selectMlDestination(
         { mlDestinationRepository: this.mlDestinations, machineLearningRepository: this.machineLearning },
         { workload: MlWorkload.Clip, destinationId, homeOnly: true, jobName: 'library-assistant-plan' },
       );
+      if (typeof this.machineLearning.selectV3DesktopPool === 'function') {
+        selection = await this.machineLearning.selectV3DesktopPool(selection, {
+          workloadKey: 'assistant-plan',
+          modelName: 'Qwen3-8B',
+          ownerId,
+          priority: 10,
+          requireReady: true,
+        });
+      }
       const answer = await this.machineLearning.planAssistantSearch(selection, request, signal);
       return { answer, lanId: selection.kind === MlDestinationKind.Lan ? selection.destinationId : undefined };
     };

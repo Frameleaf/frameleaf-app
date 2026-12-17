@@ -34,8 +34,9 @@
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Pill from '$lib/components/frameleaf/settings/kit/Pill.svelte';
   import Row from '$lib/components/frameleaf/settings/kit/Row.svelte';
-  import { formatRatePerMinute, formatUsd } from '$lib/frameleaf/cloud-ml';
+  import { formatDateTime, formatRatePerMinute, formatUsd } from '$lib/frameleaf/cloud-ml';
   import { cloudModelChoice, takesCatalogDefault } from '$lib/frameleaf/cloud-models';
+  import type { RouteMode } from '$lib/frameleaf/gpu-model-catalog';
   import type { LocalBand, LocalReason, LocalSide, LocalStop } from '$lib/frameleaf/local-models';
   import { stopTiers, tierKey } from '$lib/frameleaf/model-tiers';
   import { handleError } from '$lib/utils/handle-error';
@@ -51,12 +52,13 @@
     mdiCancel,
     mdiChip,
     mdiCloudOutline,
+    mdiDesktopTowerMonitor,
     mdiExpansionCard,
     mdiInformationOutline,
     mdiStarOutline,
   } from '@mdi/js';
   import { onDestroy, tick } from 'svelte';
-  import { t, type Translations } from 'svelte-i18n';
+  import { locale, t, type Translations } from 'svelte-i18n';
 
   type Props = {
     group: CloudMlModelGroup;
@@ -80,6 +82,8 @@
     cloudSetUp?: boolean;
     /** A blue stop was picked while Frameleaf Cloud isn't set up: open whatever sets it up. */
     onNeedsCloud?: () => void;
+    /** Optional At home / Ask each time / Frameleaf Cloud route toggle shown in the slider header. */
+    routeToggle?: { route: RouteMode; onChange: (next: 'local' | 'both' | 'cloud') => void } | null;
     onSaved: (choices: CloudMlModelChoiceDto[], message: string) => void;
   };
 
@@ -95,6 +99,7 @@
     cloudPlaceholder = false,
     cloudSetUp = true,
     onNeedsCloud,
+    routeToggle = null,
     onSaved,
   }: Props = $props();
 
@@ -139,8 +144,24 @@
   const onlyCloud = $derived(stopCount === 1 && !onlyLocal && !hasPlaceholder ? cloudModels[0] : null);
 
   const BAND_ICONS: Record<LocalBand, string> = { cpu: mdiChip, gpu: mdiExpansionCard, none: mdiCancel };
+  const stopIcon = (stop: LocalStop) =>
+    stop.band === 'gpu' && stop.desktop ? mdiDesktopTowerMonitor : BAND_ICONS[stop.band];
 
   const localLabel = (stop: LocalStop) => {
+    if (stop.band === 'gpu' && stop.desktop) {
+      if (stop.desktop.sleeping) {
+        return $t('frameleaf_model_label_desktop_sleeping', {
+          values: { name: stop.desktop.computer.name, chip: stop.desktop.computer.chip },
+        });
+      }
+      return $t('admin.frameleaf_model_local_label_desktop_gpu', {
+        values: {
+          name: stop.desktop.computer.name,
+          chip: stop.desktop.computer.chip,
+          gb: stop.model.vramGb,
+        },
+      });
+    }
     switch (stop.band) {
       case 'gpu': {
         return local?.readOnly
@@ -326,6 +347,46 @@
   <div class="ms-row">
     <fieldset class="ms" data-group={group} aria-busy={saving} bind:this={fieldset}>
       <legend class="ms-legend">{legend}</legend>
+      {#if routeToggle && (cloudModels.length > 0 || hasPlaceholder)}
+        {@const preferHome = routeToggle.route === 'local'}
+        {@const preferAsk = routeToggle.route === 'both'}
+        {@const preferCloud = routeToggle.route === 'cloud'}
+        <div class="ms-head-row">
+          <div
+            class="ms-route-toggle"
+            role="group"
+            aria-label={$t('frameleaf_model_route_toggle_aria', { values: { name } })}
+          >
+            <button
+              type="button"
+              class:is-on={preferHome}
+              aria-pressed={preferHome}
+              onclick={() => routeToggle.onChange('local')}
+            >
+              <Icon icon={mdiDesktopTowerMonitor} size="13" aria-hidden={true} />
+              <span>{$t('frameleaf_model_route_at_home')}</span>
+            </button>
+            <button
+              type="button"
+              class:is-on={preferAsk}
+              aria-pressed={preferAsk}
+              onclick={() => routeToggle.onChange('both')}
+            >
+              <span>{$t('frameleaf_model_route_ask')}</span>
+            </button>
+            <button
+              type="button"
+              class:is-on={preferCloud}
+              class:is-cloud={preferCloud}
+              aria-pressed={preferCloud}
+              onclick={() => routeToggle.onChange('cloud')}
+            >
+              <Icon icon={mdiCloudOutline} size="13" aria-hidden={true} />
+              <span>{$t('frameleaf_model_route_cloud')}</span>
+            </button>
+          </div>
+        </div>
+      {/if}
       {#if stopCount > 0}
         <!-- FL-1870: with nothing to choose but "set up Frameleaf Cloud", the track is one short stop,
              not a full-width blue bar with a scale under it. -->
@@ -347,6 +408,8 @@
                   class:is-readonly={side.readOnly}
                   class:is-cpu={stop.band === 'cpu'}
                   class:is-gpu={stop.band === 'gpu'}
+                  class:is-desktop-gpu={!!stop.desktop}
+                  class:is-sleeping={!!stop.desktop?.sleeping}
                   class:is-none={stop.band === 'none'}
                   class:is-selected={checked}
                   class:is-disabled={off}
@@ -366,11 +429,13 @@
                       onchange={() => side.onChoose(stop.model.value)}
                     />
                   {/if}
-                  <span class="ms-band" aria-hidden="true"></span>
-                  <span class="ms-knob" aria-hidden="true"></span>
                   <span class="ms-tier" aria-hidden="true">{localTier(index)}</span>
+                  <span class="ms-rail" aria-hidden="true">
+                    <span class="ms-band"></span>
+                    <span class="ms-knob"></span>
+                  </span>
                   <span class="ms-stop-name" aria-hidden="true">
-                    <Icon icon={BAND_ICONS[stop.band]} size="14" />
+                    <Icon icon={stopIcon(stop)} size="14" />
                     <span>{stop.model.short}</span>
                   </span>
                   <span class="sr-only">
@@ -437,9 +502,11 @@
                     aria-describedby={cloudDisabled ? `${id}-reasons` : undefined}
                     onchange={() => choose(model.id)}
                   />
-                  <span class="ms-band" aria-hidden="true"></span>
-                  <span class="ms-knob" aria-hidden="true"></span>
                   <span class="ms-tier" aria-hidden="true">{cloudTier(index)}</span>
+                  <span class="ms-rail" aria-hidden="true">
+                    <span class="ms-band"></span>
+                    <span class="ms-knob"></span>
+                  </span>
                   <span class="ms-stop-name" aria-hidden="true">
                     <Icon icon={model.id === recommended?.id ? mdiStarOutline : mdiCloudOutline} size="14" />
                     <span>{model.modelName}</span>
@@ -471,15 +538,45 @@
             class:is-cpu={localSelected.band === 'cpu'}
             class:is-gpu={localSelected.band === 'gpu'}
             class:is-none={localSelected.band === 'none'}
+            class:is-asleep={!!localSelected.desktop?.sleeping}
             aria-live="polite"
           >
-            <Icon icon={BAND_ICONS[localSelected.band]} size="16" aria-hidden={true} />
-            <span>
-              {$t('admin.frameleaf_model_local_side')} ·
-              <strong>{localTier(localSelectedIndex)} · {localSelected.model.name}</strong>
-              · {localLabel(localSelected)}
+            <Icon icon={stopIcon(localSelected)} size="16" aria-hidden={true} />
+            <span class="ms-readout-body">
+              <span class="ms-readout-head">
+                <span>
+                  {$t('admin.frameleaf_model_local_side')} ·
+                  <strong>{localTier(localSelectedIndex)} · {localSelected.model.name}</strong>
+                </span>
+                {#if localSelected.desktop}
+                  <Pill tone={localSelected.desktop.sleeping ? 'warn' : 'good'}>
+                    {localSelected.desktop.sleeping
+                      ? $t('frameleaf_model_pill_desktop_asleep', {
+                          values: { name: localSelected.desktop.computer.name },
+                        })
+                      : $t('frameleaf_model_pill_desktop_gpu', {
+                          values: { name: localSelected.desktop.computer.name },
+                        })}
+                  </Pill>
+                {/if}
+              </span>
+              <span class="ms-readout-line">{localLabel(localSelected)}</span>
               <small>
                 {$t(localSelected.model.noteKey as Translations)}
+                {#if localSelected.desktop?.sleeping}
+                  {$t('frameleaf_model_detail_desktop_sleeping', {
+                    values: {
+                      name: localSelected.desktop.computer.name,
+                      lastSeen: localSelected.desktop.computer.lastSeenAt
+                        ? formatDateTime(localSelected.desktop.computer.lastSeenAt, $locale)
+                        : $t('frameleaf_workruns_recently'),
+                    },
+                  })}
+                {:else if localSelected.desktop}
+                  {$t('frameleaf_model_detail_desktop', {
+                    values: { backend: localSelected.desktop.computer.backend },
+                  })}
+                {/if}
                 {#if localSelected.reason && localSelected.reason.kind !== 'cloud-only'}
                   {reasonText(localSelected, localSelected.reason)}
                   {$t('admin.frameleaf_model_local_misfit')}
@@ -548,6 +645,8 @@
       {/if}
 
       {#if stopCount > 0}
+        {@const desktopInBand = localStops.find((entry) => entry.desktop)?.desktop ?? null}
+        {@const hasServerGpu = localStops.some((entry) => entry.band === 'gpu' && !entry.desktop)}
         <ul class="ms-key" aria-label={$t('frameleaf_model_key_label')}>
           {#if bandsPresent.has('cpu')}
             <li class="is-cpu">
@@ -555,7 +654,7 @@
               {$t('frameleaf_model_key_cpu')}
             </li>
           {/if}
-          {#if bandsPresent.has('gpu')}
+          {#if hasServerGpu}
             <li class="is-gpu">
               <Icon icon={mdiExpansionCard} size="14" aria-hidden={true} />
               {local?.hardware.gpu
@@ -563,6 +662,21 @@
                     values: { gpu: local.hardware.gpu.name, memory: local.hardware.gpu.vramGb },
                   })
                 : $t('frameleaf_model_key_gpu')}
+            </li>
+          {/if}
+          {#if desktopInBand}
+            <li class="is-gpu">
+              <Icon icon={mdiDesktopTowerMonitor} size="14" aria-hidden={true} />
+              {$t(
+                desktopInBand.sleeping ? 'frameleaf_model_key_desktop_gpu_asleep' : 'frameleaf_model_key_desktop_gpu',
+                {
+                  values: {
+                    name: desktopInBand.computer.name,
+                    chip: desktopInBand.computer.chip,
+                    memory: desktopInBand.computer.totalMemoryGb ?? desktopInBand.computer.vramGb,
+                  },
+                },
+              )}
             </li>
           {/if}
           {#if cloudModels.length > 0}

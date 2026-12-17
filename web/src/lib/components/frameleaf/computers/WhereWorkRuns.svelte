@@ -14,12 +14,13 @@
   import Skeleton from '$lib/components/frameleaf/Skeleton.svelte';
   import Hero from '$lib/components/frameleaf/settings/kit/Hero.svelte';
   import KitPage from '$lib/components/frameleaf/settings/kit/KitPage.svelte';
+  import Notice from '$lib/components/frameleaf/settings/kit/Notice.svelte';
   import Pill from '$lib/components/frameleaf/settings/kit/Pill.svelte';
   import Row from '$lib/components/frameleaf/settings/kit/Row.svelte';
   import SegmentedControl from '$lib/components/frameleaf/SegmentedControl.svelte';
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
   import { OpenQueryParam } from '$lib/constants';
-  import { isIndexWork } from '$lib/frameleaf/cloud-ml';
+  import { desktopFleetFromHardware, isIndexWork } from '$lib/frameleaf/cloud-ml';
   import { keptHome, loadCloudChoices, type PersonCloudChoice } from '$lib/frameleaf/cloud-processing-choice';
   import { aiState, canRunStudioWork, computersFrom, entryState } from '$lib/frameleaf/computers';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
@@ -59,6 +60,7 @@
   import { getServerErrorMessage } from '$lib/utils/handle-error';
   import {
     CloudMlConnection,
+    DesktopAffinityMode,
     getCloudMlStatus,
     getHardwareCheck,
     getMlProcessingOrder,
@@ -100,6 +102,8 @@
 
   type Routed = Exclude<WorkKind, 'render'>;
   const ROUTED = WORK_KINDS.filter((kind): kind is Routed => kind !== 'render');
+  const FALLBACK_WHEN_UNAVAILABLE = MlWhenUnavailable.Fallback;
+  const DESKTOP_PRO_PACK_ROWS = new Set<WorkKind>(['upscale', 'restoration', 'interpolation']);
 
   let destinations = $state<MlDestinationResponseDto[]>();
   let routes = $state<MlWorkloadRouteDto[]>([]);
@@ -244,7 +248,9 @@
   // so it is neither shown nor saved.
   const picked = $derived(
     Object.fromEntries(
-      Object.entries(work.picked).filter(([kind, id]) => choicesFor(kind as Routed, facts).includes(id)),
+      Object.entries(work.picked).filter(
+        ([kind, id]) => kind !== 'locked' && choicesFor(kind as Routed, facts).includes(id),
+      ),
     ) as typeof work.picked,
   );
   const followers = $derived(
@@ -252,23 +258,48 @@
       Object.entries(work.followers).filter(([id, value]) => followerChoices(id as Follower, facts).includes(value)),
     ) as typeof work.followers,
   );
-  const choice = (kind: Routed) => picked[kind] ?? currentChoice(kind, facts);
+  const savedLockedAffinity = $derived<DesktopAffinityMode>(
+    processing?.affinity?.workloads?.['nsfw-detection'] ?? DesktopAffinityMode.PreferDesktopWithServerFallback,
+  );
+  const lockedAffinity = $derived<DesktopAffinityMode>(work.lockedAffinity ?? savedLockedAffinity);
+  const lockedAffinityChanged = $derived(
+    !!processing && work.lockedAffinity !== undefined && work.lockedAffinity !== savedLockedAffinity,
+  );
+  const serverDestId = $derived(
+    destinations?.find((destination) => destination.kind === MlDestinationKind.Local && destination.enabled)?.id ??
+      null,
+  );
+  const lockedChoiceFromAffinity = (mode: DesktopAffinityMode): RouteChoice => {
+    if (mode === DesktopAffinityMode.DesktopGpuOnlyWait) {
+      return DESKTOPS;
+    }
+    if (mode === DesktopAffinityMode.ServerOnly) {
+      return serverDestId ?? NONE;
+    }
+    return FOLLOW;
+  };
+  const savedChoice = (kind: Routed) =>
+    kind === 'locked' ? lockedChoiceFromAffinity(savedLockedAffinity) : currentChoice(kind, facts);
+  const choice = (kind: Routed) =>
+    kind === 'locked' ? lockedChoiceFromAffinity(lockedAffinity) : (picked[kind] ?? currentChoice(kind, facts));
   const follower = (id: Follower) => followers[id] ?? followerChoice(id, facts);
   const writes = $derived(routeWrites(picked, followers, facts));
   const suggestChanged = $derived(work.suggest !== undefined && work.suggest !== savedCloudMl?.startWith);
-  const changedRows = $derived(ROUTED.filter((kind) => choice(kind) !== currentChoice(kind, facts)));
+  const changedRows = $derived(ROUTED.filter((kind) => choice(kind) !== savedChoice(kind)));
 
   // FL-456: the order is part of the same draft and the same Save.
   const order = $derived(work.order ?? processing?.order ?? []);
   const orderChanged = $derived(!!processing && !!work.order && !sameOrder(work.order, processing.order));
-  const move = (index: number, step: -1 | 1) => (work.order = moveSource(order, index, step));
+  const move = (index: number, step: -1 | 1) => {
+    work.order = moveSource(order, index, step);
+  };
   const sourceName = (source: MlProcessingSource) => $t(SOURCE_NAME_KEY[source]);
 
   // Approved design (2026-11-04): what work set to run on a computer at home does while it isn't answering.
   const whenUnavailable = $derived(work.when ?? processing?.whenUnavailable ?? MlWhenUnavailable.Wait);
   const whenChanged = $derived(!!processing && work.when !== undefined && work.when !== processing.whenUnavailable);
 
-  const dirty = $derived(hasWrites(writes) || suggestChanged || orderChanged || whenChanged);
+  const dirty = $derived(hasWrites(writes) || suggestChanged || orderChanged || whenChanged || lockedAffinityChanged);
 
   const undo = () => {
     work.clear();
@@ -282,11 +313,21 @@
     said = '';
     failed = '';
     try {
-      if ((orderChanged && work.order) || whenChanged) {
+      if ((orderChanged && work.order) || whenChanged || lockedAffinityChanged) {
+        const nextAffinity = lockedAffinityChanged
+          ? {
+              ...processing?.affinity,
+              workloads: {
+                ...processing?.affinity?.workloads,
+                'nsfw-detection': lockedAffinity,
+              },
+            }
+          : undefined;
         processing = await setMlProcessingOrder({
           mlProcessingOrderUpdateDto: {
             order: work.order ?? processing!.order,
             ...(whenChanged && { whenUnavailable }),
+            ...(nextAffinity && { affinity: nextAffinity }),
           },
         });
       }
@@ -357,9 +398,9 @@
     id === FOLLOW ? 0 : isServer(id) ? 1 : id === CLOUD ? 3 : id === ASK ? 4 : id === NONE ? 5 : 2;
   // Frameleaf Cloud is always a column, switched off until it is set up, so the choice is never hidden.
   const columns = $derived(
-    [...new Set([...ROUTED.flatMap((kind) => choicesFor(kind, facts)), CLOUD])].sort(
-      (a, b) => columnOrder(a) - columnOrder(b),
-    ),
+    [
+      ...new Set([...ROUTED.filter((kind) => kind !== 'locked').flatMap((kind) => choicesFor(kind, facts)), CLOUD]),
+    ].sort((a, b) => columnOrder(a) - columnOrder(b)),
   );
   const columnIcon = (id: RouteChoice) =>
     id === CLOUD
@@ -468,9 +509,19 @@
 
   const computers = $derived(computersFrom(inventory));
   const helpers = $derived(computers.filter((computer) => computer.place === 'home'));
+  const desktopFleet = $derived(desktopFleetFromHardware(hardware));
+  const sleepingDesktop = $derived(desktopFleet.find((item) => item.sleeping) ?? null);
+  const missingProPackDesktop = $derived(desktopFleet.find((item) => !item.proPack) ?? null);
   const solo = $derived(helpers.length === 0 && !cloudOn);
   /** Where a row's work goes now: for a row that follows the order, the place the server picked from it. */
   const where = (kind: Routed): RouteChoice => {
+    if (kind === 'locked') {
+      const lockedAt = lockedChoiceFromAffinity(savedLockedAffinity);
+      if (lockedAt !== FOLLOW) {
+        return lockedAt;
+      }
+      return serverDestId ?? NONE;
+    }
     const at = currentChoice(kind, facts);
     if (at !== FOLLOW) {
       return at;
@@ -627,12 +678,39 @@
         title={$t('frameleaf_workruns_who')}
         description={$t(solo ? 'frameleaf_workruns_table_description_solo' : 'frameleaf_workruns_table_description')}
       >
+        {#if sleepingDesktop}
+          <Notice
+            tone="warn"
+            title={$t('frameleaf_workruns_desktop_asleep_title', { values: { name: sleepingDesktop.name } })}
+          >
+            {$t('frameleaf_workruns_desktop_asleep_body', { values: { name: sleepingDesktop.name } })}
+          </Notice>
+        {/if}
+        {#if missingProPackDesktop}
+          <Notice
+            tone="info"
+            title={$t('frameleaf_editing_pro_pack_title', { values: { name: missingProPackDesktop.name } })}
+          >
+            {$t('frameleaf_workruns_pro_pack_body', {
+              values: { name: missingProPackDesktop.name, chip: missingProPackDesktop.chip },
+            })}
+          </Notice>
+        {/if}
         <ul class="grid">
           {#each ROUTED as kind (kind)}
-            {@const options = choicesFor(kind, facts)}
+            {@const options =
+              kind === 'locked'
+                ? [
+                    FOLLOW,
+                    ...(serverDestId ? [serverDestId] : []),
+                    ...((facts.desktopHelpers ?? 0) > 0 || desktopFleet.length > 0 ? [DESKTOPS] : []),
+                  ]
+                : choicesFor(kind, facts)}
             {@const current = choice(kind)}
             {@const fixed = options.length === 0}
-            {@const waiting = current !== ASK && current !== CLOUD && current !== NONE && silent(current)}
+            {@const waiting =
+              (current !== ASK && current !== CLOUD && current !== NONE && silent(current)) ||
+              (current === DESKTOPS && !!sleepingDesktop)}
             <li class="work" class:is-waiting={waiting}>
               <div class="work-name">
                 <strong>{workName(kind)}</strong>
@@ -640,6 +718,11 @@
                 <small class="work-note">
                   {[
                     waiting ? $t('frameleaf_workruns_waiting_note', { values: { name: placeName(current) } }) : '',
+                    DESKTOP_PRO_PACK_ROWS.has(kind) &&
+                    missingProPackDesktop &&
+                    desktopFleet.every((item) => !item.proPack)
+                      ? $t('frameleaf_workruns_row_needs_pro_pack', { values: { name: missingProPackDesktop.name } })
+                      : '',
                     reason(kind, current, fixed),
                     isIndexWork(kind) && current !== NONE ? $t('frameleaf_index_one_place') : '',
                     homeOnly.length > 0 && (current === CLOUD || current === ASK)
@@ -686,7 +769,18 @@
                         : option === CLOUD && !cloudOn
                           ? $t('frameleaf_workruns_cloud_not_set_up')
                           : $t('frameleaf_workruns_cannot_here')}
-                      onclick={() => (work.picked = { ...work.picked, [kind]: option })}
+                      onclick={() => {
+                        if (kind === 'locked') {
+                          work.lockedAffinity =
+                            option === DESKTOPS
+                              ? DesktopAffinityMode.DesktopGpuOnlyWait
+                              : isServer(option)
+                                ? DesktopAffinityMode.ServerOnly
+                                : DesktopAffinityMode.PreferDesktopWithServerFallback;
+                        } else {
+                          work.picked = { ...work.picked, [kind]: option };
+                        }
+                      }}
                     >
                       {#if icon}<Icon {icon} size="15" aria-hidden />{/if}
                       <span>{columnLabel(option)}</span>
@@ -731,13 +825,16 @@
             help={$t(
               whenUnavailable === MlWhenUnavailable.Wait
                 ? 'frameleaf_workruns_away_wait_help'
-                : 'frameleaf_workruns_away_stop_help',
+                : whenUnavailable === FALLBACK_WHEN_UNAVAILABLE
+                  ? 'frameleaf_workruns_away_fallback_help'
+                  : 'frameleaf_workruns_away_stop_help',
             )}
           >
             <SegmentedControl
               label={$t('frameleaf_workruns_away_title')}
               options={[
                 { value: MlWhenUnavailable.Wait, label: $t('frameleaf_workruns_away_wait') },
+                { value: FALLBACK_WHEN_UNAVAILABLE, label: $t('frameleaf_workruns_away_fallback') },
                 { value: MlWhenUnavailable.Stop, label: $t('frameleaf_workruns_away_stop') },
               ]}
               value={whenUnavailable}

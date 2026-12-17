@@ -35,6 +35,11 @@ const useDraft = (tonemap?: ToneMapping) => {
 beforeAll(() => addMessages('dev', en));
 beforeEach(() => {
   flags.configFile = false;
+  sdkMock.getHardwareCheck.mockResolvedValue({
+    ml: { reachable: true, backend: 'CPU', model: null, vramGb: null },
+    server: { reachable: true, backend: 'CPU', model: null, vramGb: null },
+    desktopFleet: [],
+  } as never);
 });
 
 describe('Edited masters (FL-422)', () => {

@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
@@ -20,6 +20,7 @@ import {
   MlWorkload,
   StorageFolder,
 } from 'src/enum.js';
+import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import {
   MachineLearningRepository,
@@ -32,11 +33,13 @@ import { MlDestinationRepository } from 'src/repositories/ml-destination.reposit
 import { StorageRepository } from 'src/repositories/storage.repository.js';
 import { StudioProjectRepository } from 'src/repositories/studio-project.repository.js';
 import { StudioTranscriptionRepository } from 'src/repositories/studio-transcription.repository.js';
+import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
 import { CloudMlJobService } from 'src/services/cloud-ml-job.service.js';
 import { StudioProjectService } from 'src/services/studio-project.service.js';
 import { StudioResourceService } from 'src/services/studio-resource.service.js';
 import { CloudMlJobSnapshotSchema, parseCloudMlJobResult } from 'src/utils/cloud-ml-job.js';
+import { readConfig } from 'src/utils/config.js';
 import { selectMlDestination } from 'src/utils/ml-destination.js';
 import { toApproximateNumber } from 'src/utils/rational-time.js';
 import { StudioDestination, isStudioUuid } from 'src/utils/studio-resources.js';
@@ -116,6 +119,8 @@ export class StudioTranscriptionService {
     private machineLearning: MachineLearningRepository,
     private mlDestinations: MlDestinationRepository,
     private cloudMlJobs: CloudMlJobService,
+    @Optional() private configRepository?: ConfigRepository,
+    @Optional() private systemMetadataRepository?: SystemMetadataRepository,
   ) {
     this.logger.setContext(StudioTranscriptionService.name);
   }
@@ -132,7 +137,7 @@ export class StudioTranscriptionService {
     if ((await this.mlDestinations.getById(dto.destinationId))?.kind === MlDestinationKind.FrameleafCloud) {
       throw new BadRequestException('Estimate this job first: Frameleaf Cloud shows its price before anything is sent');
     }
-    const selection = await this.admit(dto.destinationId, null);
+    const selection = await this.admit(dto.destinationId, null, auth.user.id);
     const resolved = await this.source(auth, { projectId, clipId: dto.clipId, destination: selection.kind });
     const window = transcriptionWindow(resolved.clip);
     const snapshot: TranscriptionSnapshot = {
@@ -381,7 +386,7 @@ export class StudioTranscriptionService {
       controller.signal.throwIfAborted();
       const snapshot = this.snapshot(operation);
       const auth = await this.owner(operation.ownerId);
-      const selection = await this.admit(snapshot.destinationId, operation.id);
+      const selection = await this.admit(snapshot.destinationId, operation.id, operation.ownerId);
       const resolved = await this.source(auth, {
         projectId: snapshot.projectId,
         clipId: snapshot.clipId,
@@ -409,7 +414,10 @@ export class StudioTranscriptionService {
       const transcript = await this.machineLearning.transcribe(
         selection,
         wavPath,
-        { language: snapshot.whisperLanguage },
+        {
+          language: snapshot.whisperLanguage,
+          ...(selection.desktopTask ? { modelName: await this.speechModelName() } : {}),
+        },
         controller.signal,
         (segment) => {
           processed = Math.min(total, Math.round(segment.end * 1000));
@@ -480,8 +488,24 @@ export class StudioTranscriptionService {
    * Admit Studio AI against exactly the named destination, for work this worker runs itself. Frameleaf
    * Cloud captions never reach it: they are estimated, confirmed and run as Cloud jobs (`estimateCloud`).
    */
-  private admit(destinationId: string, jobId: string | null): Promise<MlSelection> {
-    return selectMlDestination(
+  private async speechModelName(): Promise<string> {
+    if (this.configRepository && this.systemMetadataRepository) {
+      try {
+        const config = await readConfig({
+          configRepo: this.configRepository,
+          metadataRepo: this.systemMetadataRepository,
+          logger: this.logger,
+        });
+        return config.machineLearning.speech?.modelName || 'whisper-small';
+      } catch {
+        return 'whisper-small';
+      }
+    }
+    return 'whisper-small';
+  }
+
+  private async admit(destinationId: string, jobId: string | null, ownerId?: string): Promise<MlSelection> {
+    const selection = await selectMlDestination(
       { mlDestinationRepository: this.mlDestinations, machineLearningRepository: this.machineLearning },
       {
         workload: MlWorkload.StudioAi,
@@ -491,6 +515,16 @@ export class StudioTranscriptionService {
         studioFeature: 'captions',
       },
     );
+    if (typeof this.machineLearning.selectV3DesktopPool === 'function') {
+      return this.machineLearning.selectV3DesktopPool(selection, {
+        workloadKey: 'speech-transcribe',
+        modelName: await this.speechModelName(),
+        jobId,
+        ownerId,
+        requireReady: true,
+      });
+    }
+    return selection;
   }
 
   /** The clip on a stored revision (the head when none is named) and the file its source is read from. */

@@ -122,6 +122,7 @@ const ADMIN_ROUTES = new Set([
   'POST system-metadata/admin-onboarding',
   'POST system-metadata/frameleaf-setup/finish',
   'PUT desktop/accounts/:id/approval',
+  'PUT desktop/affinity',
   // FL-1484: an administrator lets a computer work on everyone's photos at home
   'PUT desktop/devices/:id/household',
   'PUT desktop/devices/:id/transcode',

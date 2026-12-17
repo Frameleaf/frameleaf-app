@@ -153,7 +153,14 @@ describe('ModelSlider (FL-159 §3.3)', () => {
     });
 
     const group = screen.getByRole('group', { name: 'Search quality' });
-    expect([...group.querySelectorAll('.ms-tier')].map((tier) => tier.textContent)).toEqual(['Good', 'Better', 'Best']);
+    expect([...group.querySelectorAll('.ms-tier')].map((tier) => tier.textContent)).toEqual([
+      'Good',
+      'Better',
+      'Great',
+      'Excellent',
+      'Excellent',
+      'Best',
+    ]);
     // FL-1870: the quality word is what is read; the model's own name is the tooltip, not the label.
     const readout = group.querySelector(':scope .ms-readout strong');
     expect(readout?.textContent).toBe('Better');

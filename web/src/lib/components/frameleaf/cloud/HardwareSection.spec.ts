@@ -401,4 +401,36 @@ describe('Graphics card check (FL-364)', () => {
     await fireEvent.click(screen.getByRole('button', { name: /try again|retry/i }));
     expect(await screen.findByRole('heading', { name: 'No graphics card found' })).toBeInTheDocument();
   });
+
+  it('attributes enrolled Desktop GPUs when the server container has no graphics card', async () => {
+    sdkMock.getHardwareCheck.mockResolvedValue(
+      check({
+        desktopFleet: [
+          {
+            deviceId: 'desk-mac',
+            name: 'Studio Mac',
+            platform: 'macos',
+            architecture: 'aarch64',
+            gpus: [
+              {
+                vendor: 'apple',
+                name: 'Apple M4 Max',
+                vramBytes: 48 * 1024 ** 3,
+                integrated: true,
+                driverVersion: null,
+                backend: 'metal',
+              },
+            ],
+            ready: true,
+            sleeping: false,
+            lastSeenAt: '2026-12-16T12:00:00.000Z',
+          },
+        ],
+      } as never),
+    );
+    render(HardwareSection);
+
+    expect(await screen.findByRole('heading', { name: 'Studio Mac graphics card is working' })).toBeInTheDocument();
+    expect(screen.getAllByText(/Studio Mac \(Apple M4 Max\)/).length).toBeGreaterThan(0);
+  });
 });

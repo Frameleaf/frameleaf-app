@@ -774,6 +774,7 @@ export class StudioMovieService {
       source = join(folder, 'music.wav');
       const made = await this.generate(
         operation.id,
+        operation.ownerId,
         { prompt: style.prompt, durationSeconds: snapshot.lengthSeconds, seed: snapshot.seed },
         // Through the years offers no song of your own, only a movie without music.
         snapshot.years ? 'Turn off the music and try again.' : 'Choose a song from your library instead.',
@@ -826,6 +827,7 @@ export class StudioMovieService {
    */
   private async generate(
     jobId: string,
+    ownerId: string,
     options: { prompt: string; durationSeconds: number; seed: number },
     instead: string,
     wavPath: string,
@@ -835,7 +837,7 @@ export class StudioMovieService {
     const candidates = await this.mlDestinations.resolveRoute(MlWorkload.StudioAi);
     let cloudOnly = false;
     for (const candidate of candidates) {
-      if (!candidate.available || candidate.desktopPool) {
+      if (!candidate.available) {
         continue;
       }
       if (candidate.source === MlProcessingSource.Cloud) {
@@ -851,9 +853,22 @@ export class StudioMovieService {
             destinationId: candidate.destinationId,
             jobId,
             jobName: 'studio-movie',
-            desktopPool: 'skip',
+            ...(candidate.desktopPool ? { desktopPool: 'only' as const } : { desktopPool: 'skip' as const }),
           },
         );
+        if (candidate.desktopPool && typeof this.machineLearning.selectV3DesktopPool === 'function') {
+          selection = await this.machineLearning.selectV3DesktopPool(selection, {
+            workloadKey: 'music-gen',
+            modelName: 'musicgen-small',
+            jobId,
+            ownerId,
+            priority: 10,
+            requireReady: true,
+          });
+          if (!selection.desktopTask) {
+            continue;
+          }
+        }
       } catch (error) {
         this.logger.warn(`Make a movie ${jobId}: ${candidate.destinationId} cannot take music now: ${error}`);
         continue;

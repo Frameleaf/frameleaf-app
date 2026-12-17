@@ -13,7 +13,9 @@ class FaceDetector(InferenceModel):
     identity = (ModelType.DETECTION, ModelTask.FACIAL_RECOGNITION)
     static_input_hw = DET_SIZE
 
-    def _predict(self, inputs: NDArray[np.uint8] | bytes, minScore: float) -> FaceDetectionOutput:
+    def _predict(
+        self, inputs: NDArray[np.uint8] | bytes, minScore: float, maxFaces: int | None = None
+    ) -> FaceDetectionOutput:
         canvas, scale = letterbox(decode_pil(inputs), DET_SIZE)
         blob = normalize(canvas.astype(np.float32), mean=127.5, std=128).transpose(2, 0, 1)[None]
 
@@ -24,6 +26,8 @@ class FaceDetector(InferenceModel):
         candidates = scores >= minScore
         scores, boxes = scores[candidates], boxes[candidates] / scale
         keep = nms(boxes, scores)
+        if maxFaces is not None and maxFaces > 0:
+            keep = keep[:maxFaces]
 
         return {
             "boxes": boxes[keep].round(),

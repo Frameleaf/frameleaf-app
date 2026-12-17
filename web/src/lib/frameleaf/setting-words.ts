@@ -399,6 +399,7 @@ export const SERVER_WORDS: Readonly<Record<string, Words>> = Object.freeze({
     label: 'frameleaf_editing_restore_style',
     values: { faithful: 'frameleaf_restoration_mode_faithful', creative: 'frameleaf_restoration_mode_creative' },
   },
+  'editing.restoration.smoothMotionEnabled': { label: 'frameleaf_editing_smooth_motion_toggle' },
 });
 
 const TOOLS: Record<string, string> = {
@@ -647,6 +648,10 @@ const SERVER_PAGES: Pages = {
   'machineLearning.enabled': { area: 'intelligence' },
   'machineLearning.urls': { area: 'intelligence' },
   'machineLearning.availabilityChecks': { area: 'intelligence' },
+  'machineLearning.eyeScores.enabled': { area: 'intelligence', section: 'faces' },
+  'machineLearning.petRecognition': { area: 'intelligence', section: 'faces' },
+  'machineLearning.speech': { area: 'editing', section: 'studio' },
+  'machineLearning.studioAudio': { area: 'editing', section: 'studio' },
   // Backup's pages (`backupPageFor`)
   backup: { area: 'backups', section: 'schedule' },
   'backup.database.enabled': { area: 'backups', section: 'local' },

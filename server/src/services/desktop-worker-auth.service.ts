@@ -1,4 +1,4 @@
-import { ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { ForbiddenException, Injectable, Optional, UnauthorizedException } from '@nestjs/common';
 import { createHash, createPublicKey, randomBytes, verify } from 'node:crypto';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import {
@@ -10,9 +10,13 @@ import {
   desktopSessionMessage,
   desktopWorkerMessage,
 } from 'src/dtos/desktop-worker.dto.js';
+import { SystemMetadataKey } from 'src/enum.js';
+import { DesktopMlRepository } from 'src/repositories/desktop-ml.repository.js';
 import { DesktopWorkerGrant, DesktopWorkerRepository } from 'src/repositories/desktop-worker.repository.js';
+import { JobRepository } from 'src/repositories/job.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
+import { DESKTOP_TELEMETRY_METADATA_KEY, type DesktopHardwareProfile } from 'src/utils/desktop-gpu-policy.js';
 import { logDesktopRefusals } from 'src/utils/desktop-refusal-log.js';
 import { stableServerId } from 'src/utils/frameleaf-server-identity.js';
 
@@ -63,6 +67,8 @@ export class DesktopWorkerAuthService {
   constructor(
     private repository: DesktopWorkerRepository,
     private systemMetadataRepository: SystemMetadataRepository,
+    @Optional() private desktopMlRepository?: DesktopMlRepository,
+    @Optional() private jobRepository?: JobRepository,
   ) {}
 
   private async serverId(): Promise<string> {
@@ -103,7 +109,12 @@ export class DesktopWorkerAuthService {
           modelKeys: [],
         });
         if (!session) throw invalid();
-        return this.response(session, token);
+        const protocolVersion = request.protocolVersion ?? 1;
+        await this.recordSessionTelemetry(device.id, protocolVersion, request.hardwareProfile);
+        if ((request.hardwareProfile?.sleepState ?? 'awake') === 'awake') {
+          this.wakeWorkQueue();
+        }
+        return this.response(session, token, protocolVersion);
       },
     );
   }
@@ -115,7 +126,7 @@ export class DesktopWorkerAuthService {
     payload: string,
   ): Promise<DesktopWorkerGrant> {
     const token = this.token(authorization);
-    if (typeof header !== 'string' || header.length > 2048 || Buffer.byteLength(payload) > 4 * 1024 * 1024)
+    if (typeof header !== 'string' || header.length > 2048 || Buffer.byteLength(payload) > 12 * 1024 * 1024)
       throw invalid();
     const bytes = Buffer.from(header, 'base64');
     if (bytes.toString('base64') !== header) throw invalid();
@@ -161,11 +172,94 @@ export class DesktopWorkerAuthService {
     header: string | undefined,
     payload: string,
   ): Promise<DesktopSessionDto> {
+    const { session, deviceId } = await this.renewWithGrant(authorization, header, payload);
+    void deviceId;
+    return session;
+  }
+
+  async renewWithGrant(
+    authorization: string | undefined,
+    header: string | undefined,
+    payload: string,
+  ): Promise<{ session: DesktopSessionDto; deviceId: string }> {
     const grant = await this.authenticate(authorization, header, 'renew', payload);
+    const parsedPayload = (() => {
+      try {
+        return payload
+          ? (JSON.parse(payload) as {
+              hardwareProfile?: DesktopHardwareProfile;
+              protocolVersion?: number;
+              sleepState?: 'awake' | 'paused' | 'sleeping' | 'offline';
+            })
+          : {};
+      } catch {
+        return {};
+      }
+    })();
     const token = randomBytes(32).toString('hex');
     const session = await this.repository.rotate(grant, hash(this.token(authorization)), hash(token));
     if (!session) throw invalid();
-    return this.response(session, token);
+    if (parsedPayload.hardwareProfile || parsedPayload.protocolVersion || parsedPayload.sleepState) {
+      await this.recordSessionTelemetry(
+        grant.deviceId,
+        parsedPayload.protocolVersion,
+        parsedPayload.hardwareProfile,
+        parsedPayload.sleepState,
+      );
+    }
+    if ((parsedPayload.sleepState ?? parsedPayload.hardwareProfile?.sleepState ?? 'awake') === 'awake') {
+      this.wakeWorkQueue();
+    }
+    return {
+      session: this.response(session, token, parsedPayload.protocolVersion),
+      deviceId: grant.deviceId,
+    };
+  }
+
+  private wakeWorkQueue(): void {
+    this.desktopMlRepository?.notifyWork?.();
+    void this.jobRepository?.wakeDestinationDeferrals?.().catch(() => {});
+  }
+
+  private async recordSessionTelemetry(
+    deviceId: string,
+    protocolVersion?: number,
+    hardwareProfile?: DesktopHardwareProfile,
+    sleepStateOverride?: 'awake' | 'paused' | 'sleeping' | 'offline',
+  ): Promise<void> {
+    const sleepState = sleepStateOverride ?? hardwareProfile?.sleepState ?? 'awake';
+    const sleepingSince = sleepState === 'sleeping' || sleepState === 'offline' ? new Date().toISOString() : null;
+    const patch = {
+      ...(protocolVersion !== undefined ? { protocolVersion } : {}),
+      ...(hardwareProfile ? { hardwareProfile } : {}),
+      sleepState,
+      sleepingSince,
+      updatedAt: new Date().toISOString(),
+    };
+    if (typeof this.systemMetadataRepository?.mergeEntry === 'function') {
+      const merged = await this.systemMetadataRepository
+        .mergeEntry(DESKTOP_TELEMETRY_METADATA_KEY as SystemMetadataKey, 'devices', deviceId, patch)
+        .catch(() => false);
+      if (merged) return;
+    }
+    const existing =
+      typeof this.systemMetadataRepository?.get === 'function'
+        ? ((
+            (await this.systemMetadataRepository
+              .get(DESKTOP_TELEMETRY_METADATA_KEY as SystemMetadataKey)
+              .catch(() => null)) as { devices?: Record<string, Record<string, unknown>> } | null
+          )?.devices?.[deviceId] ?? {})
+        : {};
+    await this.systemMetadataRepository?.setEntry?.(
+      DESKTOP_TELEMETRY_METADATA_KEY as SystemMetadataKey,
+      'devices',
+      deviceId,
+      {
+        protocolVersion: 1,
+        ...existing,
+        ...patch,
+      },
+    );
   }
 
   private token(authorization: string | undefined): string {
@@ -177,6 +271,7 @@ export class DesktopWorkerAuthService {
   private response(
     session: { id: string; authorizationEpoch: number; expiresAt: Date; modelKeys: string[] },
     token: string,
+    protocolVersion?: number,
   ): DesktopSessionDto {
     return {
       sessionId: session.id,
@@ -185,6 +280,7 @@ export class DesktopWorkerAuthService {
       expiresAt: new Date(session.expiresAt).toISOString(),
       scopes: ['library-inference'],
       modelKeys: session.modelKeys,
+      ...(protocolVersion ? { protocolVersion } : {}),
     };
   }
 }

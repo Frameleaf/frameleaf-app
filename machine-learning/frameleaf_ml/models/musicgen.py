@@ -151,7 +151,20 @@ class MusicGenModel(InferenceModel):
             from tokenizers import Tokenizer
         except ImportError as error:
             raise ModelUnavailableError("This worker has no ONNX Runtime for music") from error
-        log.info(f"Loading music model '{self.model_name}' on the CPU")
+        from frameleaf_ml.models.constants import SUPPORTED_PROVIDERS
+        from frameleaf_ml.native_ort import current_policy
+
+        policy = current_policy()
+        available = set(ort.get_available_providers())
+        if policy is not None:
+            providers = (
+                [policy.provider]
+                if policy.provider == "CPUExecutionProvider"
+                else [policy.provider, "CPUExecutionProvider"]
+            )
+        else:
+            providers = [p for p in SUPPORTED_PROVIDERS if p in available] or ["CPUExecutionProvider"]
+        log.info(f"Loading music model '{self.model_name}' with providers {providers}")
         options = ort.SessionOptions()
         if settings.model_intra_op_threads > 0:
             options.intra_op_num_threads = settings.model_intra_op_threads
@@ -159,7 +172,7 @@ class MusicGenModel(InferenceModel):
             options.inter_op_num_threads = settings.model_inter_op_threads
 
         def session(name: str) -> Any:
-            return ort.InferenceSession(str(self.model_dir / name), options, providers=["CPUExecutionProvider"])
+            return ort.InferenceSession(str(self.model_dir / name), options, providers=providers)
 
         return {
             "tokenizer": Tokenizer.from_file(str(self.model_dir / "tokenizer.json")),

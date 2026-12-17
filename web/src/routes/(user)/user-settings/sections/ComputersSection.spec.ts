@@ -250,4 +250,63 @@ describe('Computers (FL-364)', () => {
       screen.getByText('Addresses, connection codes and what each computer reported').closest('details'),
     ).toHaveProperty('open', false);
   });
+
+  it('shows v3 sleeping Desktop GPU telemetry, pack badge, and persists 5 category switches in detail view', async () => {
+    sdkMock.setDesktopCategorySwitches.mockResolvedValue({
+      ai: false,
+      descriptions: true,
+      speech: true,
+      studio: true,
+      restoration: true,
+    } as never);
+
+    render(ComputersSection, {
+      data: data([entry({})], true, [
+        {
+          id: 'desk-1',
+          name: 'Studio Mac',
+          platform: 'macos',
+          ready: true,
+          sleeping: true,
+          lastSeenAt: '2026-12-16T12:00:00.000Z',
+          proGpuPack: { available: true, installed: true, version: '3.2.0', backend: 'mps', error: null },
+          hardwareProfile: {
+            gpus: [
+              { name: 'Apple M4 Max', vendor: 'apple', vramBytes: 48 * 1024 ** 3, backend: 'metal', integrated: true },
+            ],
+            unifiedMemoryBytes: 64 * 1024 ** 3,
+            installedEngines: ['onnxruntime-coreml', 'llama-server'],
+            hardwareEncoders: ['h264_videotoolbox', 'hevc_videotoolbox'],
+            runtimeEpoch: 32,
+            catalogueEpoch: 32,
+          },
+          categorySwitches: { ai: true, descriptions: true, speech: true, studio: true, restoration: true },
+        },
+      ]),
+    });
+
+    const card = computer('Studio Mac');
+    expect(within(card).getByText('Asleep')).toBeInTheDocument();
+    expect(within(card).getByText(/64 GB/)).toBeInTheDocument();
+    expect(within(card).getByText(/Pro GPU pack/)).toBeInTheDocument();
+
+    await fireEvent.click(within(card).getByRole('button', { name: 'Manage Studio Mac' }));
+    expect(await screen.findByText('Work this computer helps with')).toBeInTheDocument();
+    expect(screen.getByText('Installed (3.2.0)')).toBeInTheDocument();
+
+    const aiSwitch = screen.getByRole('switch', { name: 'Visual search, faces, pets, text & privacy checks' });
+    await fireEvent.click(aiSwitch);
+    await waitFor(() =>
+      expect(sdkMock.setDesktopCategorySwitches).toHaveBeenCalledWith({
+        id: 'desk-1',
+        desktopCategorySwitchesDto: {
+          ai: false,
+          descriptions: true,
+          speech: true,
+          studio: true,
+          restoration: true,
+        },
+      }),
+    );
+  });
 });

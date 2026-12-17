@@ -7,8 +7,11 @@ import {
   MATCHED_WORKLOADS,
   PRICE_MULTIPLIER,
   bandFor,
+  bandIconFor,
   cloudPositions,
   composeFixes,
+  desktopFitsItem,
+  desktopUsableVramGb,
   estimateCost,
   fixStepKey,
   fixYaml,
@@ -27,6 +30,8 @@ import {
   modelLadders,
   modelLicenceNoteKey,
   modelNoteKey,
+  needsProGpuPack,
+  pickDesktopForItem,
   positionById,
   positionState,
   problemById,
@@ -35,6 +40,7 @@ import {
   resolvePosition,
   startFees,
   workloadUnitKey,
+  type DesktopGpuCandidate,
   type DetectedGpu,
   type LadderWorkload,
 } from './gpu-model-catalog';
@@ -341,7 +347,10 @@ describe('gpu model catalogue (FL-159, CLD-201)', () => {
       expect(ids('search')).toEqual([
         'ViT-B-32__openai',
         'ViT-B-16-SigLIP-384__webli',
+        'ViT-L-16-SigLIP2-384__webli',
         'ViT-SO400M-16-SigLIP2-384__webli',
+        'ViT-SO400M-16-SigLIP2-512__webli',
+        'ViT-gopt-16-SigLIP2-384__webli',
       ]);
       expect(ids('faces')).toEqual(['buffalo_s', 'buffalo_m', 'buffalo_l', 'antelopev2']);
       expect(
@@ -360,7 +369,10 @@ describe('gpu model catalogue (FL-159, CLD-201)', () => {
         'ViT-B-32__openai',
         'ViT-B-16-SigLIP-384__webli',
         'ViT-B-16-SigLIP-384__webli@cloud',
+        'ViT-L-16-SigLIP2-384__webli',
         'ViT-SO400M-16-SigLIP2-384__webli',
+        'ViT-SO400M-16-SigLIP2-512__webli',
+        'ViT-gopt-16-SigLIP2-384__webli',
       ]);
       expect(stops('faces', [twin('buffalo_l'), twin('antelopev2'), twin('a-model-this-server-has-not')])).toEqual([
         'buffalo_s',
@@ -399,6 +411,110 @@ describe('gpu model catalogue (FL-159, CLD-201)', () => {
       // what is searched for never goes to the cloud
       expect(messages.frameleaf_model_note_cloud_twin_search).toMatch(/search for is always read on this server/);
       expect(messages.frameleaf_model_note_cloud_twin_faces).toBeTruthy();
+    });
+  });
+
+  describe('Desktop GPU fleet banding, sleeping state, Pro GPU pack & Cloud preservation', () => {
+    const m4Max: DesktopGpuCandidate = {
+      id: 'desk-m4',
+      name: 'Taylor’s Mac',
+      chip: 'Apple M4 Max',
+      vramGb: 45,
+      totalMemoryGb: 64,
+      unifiedMemory: true,
+      backend: 'metal',
+      videoEngine: 'videotoolbox',
+      proPack: true,
+      sleeping: false,
+      lastSeenAt: '2026-12-16T19:00:00.000Z',
+    };
+    const rtx4070NoPro: DesktopGpuCandidate = {
+      id: 'desk-pc',
+      name: 'Office PC',
+      chip: 'GeForce RTX 4070',
+      vramGb: 12,
+      totalMemoryGb: 12,
+      unifiedMemory: false,
+      backend: 'cuda',
+      videoEngine: 'nvenc',
+      proPack: false,
+      sleeping: false,
+      lastSeenAt: '2026-12-16T19:00:00.000Z',
+    };
+
+    it('estimates usable VRAM from discrete VRAM or ~70% of unified memory', () => {
+      const gb = 1024 ** 3;
+      expect(desktopUsableVramGb({ unifiedMemoryBytes: 64 * gb, gpus: [{ integrated: true, vramBytes: null }] })).toBe(
+        45,
+      );
+      expect(desktopUsableVramGb({ unifiedMemoryBytes: null, gpus: [{ integrated: false, vramBytes: 24 * gb }] })).toBe(
+        24,
+      );
+      expect(desktopUsableVramGb({ unifiedMemoryBytes: null, gpus: [] })).toBe(0);
+    });
+
+    it('turns heavy search and description stops green when an awake Desktop GPU fits on a CPU-only NAS', () => {
+      const states = matchedStopStates('search', [], { gpu: null, route: 'both', desktopFleet: [m4Max] });
+      const giant = states.find((entry) => entry.item.id === 'ViT-gopt-16-SigLIP2-384__webli')!;
+      expect(giant.band).toBe('gpu');
+      expect(giant.disabled).toBe(false);
+      expect(giant.desktop).toEqual({ computer: m4Max, sleeping: false });
+      expect(bandIconFor(giant.band, giant.desktop)).toBe('mdiDesktopTowerMonitor');
+    });
+
+    it('keeps Desktop GPU stops green and selectable with sleeping metadata while the Desktop sleeps', () => {
+      const sleepingMac: DesktopGpuCandidate = { ...m4Max, sleeping: true };
+      const states = matchedStopStates('search', [], { gpu: null, route: 'both', desktopFleet: [sleepingMac] });
+      const giant = states.find((entry) => entry.item.id === 'ViT-gopt-16-SigLIP2-384__webli')!;
+      expect(giant.band).toBe('gpu');
+      expect(giant.disabled).toBe(false);
+      expect(giant.desktop).toEqual({ computer: sleepingMac, sleeping: true });
+    });
+
+    it('prefers an awake Desktop GPU over a sleeping one when both qualify', () => {
+      const sleepingBig: DesktopGpuCandidate = { ...m4Max, sleeping: true };
+      const awakeSmaller: DesktopGpuCandidate = { ...rtx4070NoPro, vramGb: 16, proPack: true, sleeping: false };
+      const giant = matchedLadders.search.find((item) => item.id === 'ViT-gopt-16-SigLIP2-384__webli')!;
+      expect(pickDesktopForItem(giant, [sleepingBig, awakeSmaller])?.id).toBe(awakeSmaller.id);
+    });
+
+    it('flags eligible Pro GPU pack workloads when the Desktop GPU lacks the optional Pro GPU pack', () => {
+      const restore = positionById('seedvr2-3b@1')!;
+      expect(needsProGpuPack(restore)).toBe(true);
+      expect(desktopFitsItem(restore, rtx4070NoPro)).toBe(false);
+      expect(desktopFitsItem(restore, rtx4070NoPro, { ignoreProPack: true })).toBe(true);
+
+      const withoutPack = positionState(restore, { gpu: null, route: 'both', desktopFleet: [rtx4070NoPro] });
+      expect(withoutPack.band).toBe('cloud');
+      expect(withoutPack.needsProPack?.id).toBe(rtx4070NoPro.id);
+
+      const withPack = positionState(restore, { gpu: null, route: 'both', desktopFleet: [m4Max] });
+      expect(withPack.band).toBe('gpu');
+      expect(withPack.desktop?.computer.id).toBe(m4Max.id);
+      expect(withPack.needsProPack).toBeNull();
+    });
+
+    it('preserves Frameleaf Cloud routing even when a capable Desktop GPU is connected', () => {
+      const restore = positionById('seedvr2-3b@1')!;
+      const cloudForced = positionState(restore, { gpu: null, route: 'cloud', desktopFleet: [m4Max] });
+      expect(cloudForced.band).toBe('cloud');
+      expect(cloudForced.runsOn).toBe('cloud');
+      expect(cloudForced.desktop).toBeNull();
+
+      const searchStops = matchedStopStates(
+        'search',
+        [
+          {
+            localModel: 'ViT-B-16-SigLIP-384__webli',
+            modelName: 'SigLIP 384 Cloud',
+            label: 'Cloud',
+            priceUsd: 0.001,
+            pricingUnit: 'second',
+          },
+        ],
+        { gpu: null, route: 'both', desktopFleet: [m4Max] },
+      );
+      expect(searchStops.find((entry) => entry.item.id === 'ViT-B-16-SigLIP-384__webli@cloud')?.band).toBe('cloud');
     });
   });
 });

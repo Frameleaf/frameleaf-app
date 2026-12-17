@@ -264,6 +264,32 @@ type ResolvedManifest =
   | { complete: true; manifest: AuthorizedManifest; studio: StudioAuthorizedManifest | null; graph?: unknown }
   | { complete: false; refused: Array<{ key: string; reason: string }> };
 
+const ARTIFACT_UPLOAD_KINDS = new Set<MediaOperationKind>([
+  MediaOperationKind.StudioExport,
+  MediaOperationKind.StudioPreview,
+  MediaOperationKind.Restoration,
+  MediaOperationKind.RestorationPreview,
+  MediaOperationKind.QuickEdit,
+]);
+
+const nonStudioArtifactInputDigestOf = (operation: MediaOperation, inputs: AuthorizedManifest['inputs']): string =>
+  createHash('sha256')
+    .update(
+      JSON.stringify({
+        id: operation.id,
+        kind: operation.kind,
+        revisionId: operation.revisionId ?? null,
+        assetId: operation.assetId ?? null,
+        inputs: inputs.map(({ inputId, kind, resourceId, checksum }) => ({
+          inputId,
+          kind,
+          resourceId,
+          checksum,
+        })),
+      }),
+    )
+    .digest('hex');
+
 const artifactInputDigestOf = (operation: MediaOperation, manifest: StudioAuthorizedManifest): string => {
   const sources = manifest.entries
     .map(({ key, kind, id, ownerId, sourceAccess, checksum, files }) => ({
@@ -860,8 +886,11 @@ export class RenderWorkerService {
             : asObject(operation.snapshot),
           settings: asObject(operation.settings),
           attempt: operation.attempt,
-          ...(operation.kind === MediaOperationKind.StudioExport &&
-            resolved.studio && { artifactInputDigest: artifactInputDigestOf(operation, resolved.studio) }),
+          ...(ARTIFACT_UPLOAD_KINDS.has(operation.kind) && {
+            artifactInputDigest: resolved.studio
+              ? artifactInputDigestOf(operation, resolved.studio)
+              : nonStudioArtifactInputDigestOf(operation, resolved.manifest.inputs),
+          }),
           checkpoints: checkpoints.map((checkpoint) => ({
             id: checkpoint.id,
             sequence: checkpoint.sequence,
@@ -1237,7 +1266,7 @@ export class RenderWorkerService {
     const { worker, session } = await this.authenticate(sessionToken, touch);
     const operation = await this.requireClaimed(worker.id, operationId, claimToken);
     if (
-      operation.kind !== MediaOperationKind.StudioExport ||
+      !ARTIFACT_UPLOAD_KINDS.has(operation.kind) ||
       !operation.claimExpiresAt ||
       new Date(operation.claimExpiresAt).getTime() <= Date.now() ||
       operation.cancelRequestedAt ||
@@ -1249,11 +1278,18 @@ export class RenderWorkerService {
       throw new NotFoundException('Media operation not found');
     }
     const resolved = await this.resolveManifest(operation, session.id);
-    if (!resolved.complete || !resolved.studio) {
+    if (!resolved.complete) {
+      throw new ForbiddenException('Render sources are no longer authorized');
+    }
+    if (operation.kind === MediaOperationKind.StudioExport && !resolved.studio) {
       throw new ForbiddenException('Export sources are no longer authorized');
     }
-    await this.studioExports.verifyRenderSources(operation, resolved.studio.entries);
-    const inputDigest = artifactInputDigestOf(operation, resolved.studio);
+    if (resolved.studio) {
+      await this.studioExports.verifyRenderSources(operation, resolved.studio.entries);
+    }
+    const inputDigest = resolved.studio
+      ? artifactInputDigestOf(operation, resolved.studio)
+      : nonStudioArtifactInputDigestOf(operation, resolved.manifest.inputs);
     return { operation, worker, session, inputDigest };
   }
 
@@ -1353,7 +1389,8 @@ export class RenderWorkerService {
     const { worker } = await this.authenticate(sessionToken);
     const operation = await this.requireClaimed(worker.id, operationId, dto.claimToken);
 
-    if (operation.kind === MediaOperationKind.StudioExport) {
+    const usesUploadedArtifact = operation.kind === MediaOperationKind.StudioExport || dto.artifactSequence === 0;
+    if (usesUploadedArtifact) {
       await this.artifactContext(sessionToken, operation.id, dto.claimToken);
       await this.verifyCompletedArtifact(sessionToken, operation);
     }
@@ -1364,11 +1401,7 @@ export class RenderWorkerService {
       return { accepted: false, refusal: null };
     }
 
-    const accepted = await this.operations.beginValidation(
-      operation.id,
-      dto.claimToken,
-      operation.kind === MediaOperationKind.StudioExport,
-    );
+    const accepted = await this.operations.beginValidation(operation.id, dto.claimToken, usesUploadedArtifact);
     return { accepted, refusal: null };
   }
 
@@ -1450,6 +1483,32 @@ export class RenderWorkerService {
       if (dto.resultAssetId !== null) {
         throw new BadRequestException('A preview frame is published by the server; a worker cannot name its result');
       }
+      if (dto.artifactSequence === 0 && !dto.output) {
+        if (operation.status !== MediaOperationStatus.Validating) {
+          return { accepted: false, refusal: null };
+        }
+        await this.artifactContext(sessionToken, operation.id, dto.claimToken);
+        const artifact = await this.verifyCompletedArtifact(sessionToken, operation);
+        const accepted = await this.operations.complete(
+          operation.id,
+          dto.claimToken,
+          {
+            resultAssetId: null,
+            result: {
+              artifactSequence: 0,
+              outputPath: artifact.outputPath,
+              checksum: artifact.outputChecksum.toString('hex'),
+              sizeInBytes: String(artifact.sizeInBytes),
+            },
+          },
+          undefined,
+          true,
+        );
+        if (accepted) {
+          this.logger.log(`Render worker ${worker.id} completed uploaded preview artifact ${operation.id}`);
+        }
+        return { accepted, refusal: null };
+      }
       if (!dto.output) {
         throw new BadRequestException('A preview render must report the frame it produced');
       }
@@ -1478,6 +1537,33 @@ export class RenderWorkerService {
         errorCode: RENDER_RESULT_NOT_OWNED,
       });
       return { accepted: false, refusal: null };
+    }
+
+    if (dto.artifactSequence === 0 && dto.resultAssetId === null) {
+      if (operation.status !== MediaOperationStatus.Validating) {
+        return { accepted: false, refusal: null };
+      }
+      await this.artifactContext(sessionToken, operation.id, dto.claimToken);
+      const artifact = await this.verifyCompletedArtifact(sessionToken, operation);
+      const accepted = await this.operations.complete(
+        operation.id,
+        dto.claimToken,
+        {
+          resultAssetId: null,
+          result: {
+            artifactSequence: 0,
+            outputPath: artifact.outputPath,
+            checksum: artifact.outputChecksum.toString('hex'),
+            sizeInBytes: String(artifact.sizeInBytes),
+          },
+        },
+        undefined,
+        true,
+      );
+      if (accepted) {
+        this.logger.log(`Render worker ${worker.id} completed uploaded artifact operation ${operation.id}`);
+      }
+      return { accepted, refusal: null };
     }
 
     const accepted = await this.operations.complete(operation.id, dto.claimToken, { resultAssetId: dto.resultAssetId });

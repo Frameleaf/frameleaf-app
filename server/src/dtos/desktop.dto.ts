@@ -1,5 +1,11 @@
 import { createZodDto } from 'nestjs-zod';
 import z from 'zod';
+import {
+  DesktopAffinityConfigSchema,
+  DesktopCategorySwitchesSchema,
+  DesktopHardwareProfileSchema,
+  DesktopV3WorkloadKeySchema,
+} from 'src/utils/desktop-gpu-policy.js';
 
 export const DesktopModeSchema = z.enum(['local-server', 'client-worker']).meta({ id: 'DesktopMode' });
 export const DesktopPlatformSchema = z.enum(['macos', 'windows', 'linux']).meta({ id: 'DesktopPlatform' });
@@ -13,8 +19,12 @@ const base64Bytes = (bytes: number) =>
     return decoded.length === bytes && decoded.toString('base64') === value;
   }, 'Invalid canonical base64');
 
+export const DesktopDeviceCapabilitySchema = z
+  .enum(['ml', 'transcode', 'render'])
+  .meta({ id: 'DesktopDeviceCapability' });
+
 export const DesktopEnrollmentSchema = z.strictObject({
-  protocolVersion: z.number().int().min(1).max(1),
+  protocolVersion: z.number().int().min(1).max(3),
   installationId: z.uuidv4(),
   requestId: z.uuidv4(),
   publicKey: base64Bytes(32),
@@ -29,6 +39,8 @@ export const DesktopEnrollmentSchema = z.strictObject({
   mode: DesktopModeSchema,
   timestamp: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   signature: base64Bytes(64),
+  hardwareProfile: DesktopHardwareProfileSchema.optional(),
+  capabilities: z.array(DesktopDeviceCapabilitySchema).max(8).optional(),
 });
 export class DesktopEnrollmentDto extends createZodDto(DesktopEnrollmentSchema) {}
 export class DesktopDeviceDto extends createZodDto(
@@ -61,9 +73,25 @@ export class DesktopCapabilitiesDto extends createZodDto(
       workerConcurrentLeases: z.literal(true),
       sources: z.literal(false),
       nativeHost: z.literal(false),
+      workerProtocolV3: z.boolean().optional(),
+      renderAdmission: z.boolean().optional(),
+      hardwareTranscode: z.boolean().optional(),
+      supportedWorkloads: z.array(DesktopV3WorkloadKeySchema).optional(),
     }),
     enrollmentPolicy: z.enum(['administrators', 'account-approved']).meta({ id: 'DesktopEnrollmentPolicy' }),
   }),
+) {}
+
+export class DesktopCategorySwitchesDto extends createZodDto(
+  DesktopCategorySwitchesSchema.meta({ id: 'DesktopCategorySwitchesDto' }),
+) {}
+
+export class DesktopAffinityConfigDto extends createZodDto(
+  DesktopAffinityConfigSchema.meta({ id: 'DesktopAffinityConfigDto' }),
+) {}
+
+export class DesktopAffinityUpdateDto extends createZodDto(
+  DesktopAffinityConfigSchema.partial().meta({ id: 'DesktopAffinityUpdateDto' }),
 ) {}
 
 export class DesktopMemberApprovalDto extends createZodDto(z.strictObject({ enabled: z.boolean() })) {}

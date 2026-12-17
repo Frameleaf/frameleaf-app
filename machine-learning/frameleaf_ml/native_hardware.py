@@ -8,6 +8,7 @@ import json
 import platform
 import shutil
 import subprocess
+from pathlib import Path
 from typing import Any
 
 import onnxruntime as ort
@@ -116,6 +117,16 @@ def snapshot(device_facts: dict[str, Any] | None = None) -> dict[str, Any]:
         stable["openvinoDevices"] = devices
     if "DmlExecutionProvider" in providers:
         stable["directxAdapters"] = directx_adapters()
+    if platform.system() == "Darwin" and platform.machine() == "arm64":
+        stable["appleSilicon"] = True
+    if "MIGraphXExecutionProvider" in providers or Path("/dev/kfd").exists():
+        rocm_nodes = (
+            sorted(path.name for path in Path("/sys/class/kfd/kfd/topology/nodes").glob("[0-9]*"))
+            if Path("/sys/class/kfd/kfd/topology/nodes").is_dir()
+            else []
+        )
+        if rocm_nodes:
+            stable["rocmDevices"] = rocm_nodes
     if device_facts is not None:
         stable["deviceEvidence"] = device_facts
     return {

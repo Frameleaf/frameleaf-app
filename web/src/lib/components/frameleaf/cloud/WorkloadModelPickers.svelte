@@ -17,11 +17,19 @@
   import { workloadNameKey, type RoutedWorkload } from '$lib/frameleaf/cloud-ml';
   import { catalogModelsFor, cloudModelGroupsFor, type CloudModelChoices } from '$lib/frameleaf/cloud-models';
   import type { RouteMode } from '$lib/frameleaf/gpu-model-catalog';
-  import { homeStops, localHardware, localModelsFor, localStops, type LocalSide } from '$lib/frameleaf/local-models';
+  import {
+    descriptionModelsForHardware,
+    homeStops,
+    localHardware,
+    localModelsFor,
+    localStops,
+    type LocalSide,
+  } from '$lib/frameleaf/local-models';
   import { getSystemConfigDraft } from '$lib/frameleaf/system-config-draft.svelte';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import {
     CloudMlModelGroup,
+    CloudRouteMode,
     type CloudMlModelChoiceDto,
     type CloudMlModelDto,
     type HardwareCheckResponseDto,
@@ -48,6 +56,8 @@
     cloudSetUp?: boolean;
     /** A blue stop was picked while Frameleaf Cloud isn't set up: open whatever sets it up. */
     onNeedsCloud?: () => void;
+    /** Show an At home / Frameleaf Cloud route toggle on the slider header. */
+    allowRouteToggle?: boolean;
     onSaved: (choices: CloudMlModelChoiceDto[], message: string) => void;
   };
 
@@ -63,15 +73,50 @@
     cloudPlaceholder = false,
     cloudSetUp,
     onNeedsCloud,
+    allowRouteToggle = false,
     onSaved,
   }: Props = $props();
 
   const groups = $derived(cloudModelGroupsFor(row));
-  const localModels = $derived(localModelsFor(row));
+  const localModels = $derived(row === 'descriptions' ? descriptionModelsForHardware(hardware) : localModelsFor(row));
 
   const settingsDraft = getSystemConfigDraft();
   const imageDescription = $derived(settingsDraft?.draft.machineLearning?.imageDescription);
   const savedImageDescription = $derived(settingsDraft?.baseline.machineLearning?.imageDescription);
+  const cloudRouting = $derived(settingsDraft?.draft.frameleafCloud?.cloudMl?.routing);
+  const effectiveRoute = $derived.by((): RouteMode => {
+    if (!allowRouteToggle || !cloudRouting) {
+      return route;
+    }
+    const mode = cloudRouting[row];
+    if (mode === CloudRouteMode.Cloud) {
+      return 'cloud';
+    }
+    if (mode === CloudRouteMode.Local) {
+      return 'local';
+    }
+    if (mode === CloudRouteMode.Both) {
+      return 'both';
+    }
+    return route;
+  });
+  const routeToggle = $derived(
+    allowRouteToggle && cloudRouting
+      ? {
+          route: effectiveRoute,
+          onChange: (next: 'local' | 'both' | 'cloud') => {
+            if (!cloudRouting) {
+              return;
+            }
+            cloudRouting[row] =
+              next === 'cloud' ? CloudRouteMode.Cloud : next === 'local' ? CloudRouteMode.Local : CloudRouteMode.Both;
+            if (next === 'cloud' && !cloudSetUp) {
+              onNeedsCloud?.();
+            }
+          },
+        }
+      : null,
+  );
 
   /** This server's side: descriptions only, while the settings draft holds its model setting. */
   const local = $derived.by((): LocalSide | null => {
@@ -81,7 +126,7 @@
     }
     const localHw = localHardware(hardware);
     return {
-      stops: localStops(localModels, localHw, route),
+      stops: localStops(localModels, localHw, effectiveRoute),
       value: draft.modelName,
       saved: savedImageDescription?.modelName ?? draft.modelName,
       hardware: localHw,
@@ -92,7 +137,7 @@
     };
   });
 
-  const cloudReason = $derived(route === 'local' ? $t('frameleaf_model_reason_local_only') : '');
+  const cloudReason = $derived(effectiveRoute === 'local' ? $t('frameleaf_model_reason_local_only') : '');
 
   /** A group with no local model setting shows what connected computers report, read-only. */
   const homeSide = (group: CloudMlModelGroup): LocalSide | null => {
@@ -148,6 +193,7 @@
       {cloudPlaceholder}
       {cloudSetUp}
       {onNeedsCloud}
+      routeToggle={index === 0 ? routeToggle : null}
       {onSaved}
     />
   {/if}

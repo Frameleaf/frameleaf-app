@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DESKTOP_TRANSCODE_HARDWARE_ENCODERS,
+  DESKTOP_TRANSCODE_HW_FAILURE_CODE,
   DESKTOP_TRANSCODE_MIN_OUTPUT_BYTES,
   DESKTOP_TRANSCODE_PRESENCE_MS,
   desktopMayTranscode,
@@ -7,6 +9,9 @@ import {
   desktopTranscodeOutputProblem,
   desktopTranscodeRefusal,
   hasDesktopForTranscode,
+  selectDesktopHardwareVideoEncoder,
+  stripDesktopHardwareTranscodeArgsToSoftware,
+  validateDesktopHardwareTranscodeArgs,
 } from 'src/utils/desktop-transcode.js';
 
 const ownerId = '11111111-1111-4111-8111-111111111111';
@@ -148,5 +153,209 @@ describe('desktopTranscodeOutputProblem', () => {
         expected,
       ),
     ).toBe('no-video');
+  });
+});
+
+describe('desktop-transcode hardware encoder whitelist & selection', () => {
+  it('lists all 14 supported hardware encoders across VideoToolbox, NVENC, QSV, VA-API, and AMF', () => {
+    expect([...DESKTOP_TRANSCODE_HARDWARE_ENCODERS]).toEqual([
+      'h264_videotoolbox',
+      'hevc_videotoolbox',
+      'h264_nvenc',
+      'hevc_nvenc',
+      'av1_nvenc',
+      'h264_qsv',
+      'hevc_qsv',
+      'av1_qsv',
+      'h264_vaapi',
+      'hevc_vaapi',
+      'av1_vaapi',
+      'h264_amf',
+      'hevc_amf',
+      'av1_amf',
+    ]);
+    expect(DESKTOP_TRANSCODE_HW_FAILURE_CODE).toBe('hardware_encode_failed');
+  });
+
+  it('selects the best matching hardware encoder reported by the desktop for H.264, HEVC, and AV1', () => {
+    expect(selectDesktopHardwareVideoEncoder('h264', ['h264_videotoolbox', 'hevc_videotoolbox'])).toBe(
+      'h264_videotoolbox',
+    );
+    expect(selectDesktopHardwareVideoEncoder('h265', ['h264_nvenc', 'hevc_nvenc'])).toBe('hevc_nvenc');
+    expect(selectDesktopHardwareVideoEncoder('av1', ['h264_qsv', 'av1_qsv'])).toBe('av1_qsv');
+    expect(selectDesktopHardwareVideoEncoder('av1', ['h264_videotoolbox', 'hevc_videotoolbox'])).toBeNull();
+    expect(selectDesktopHardwareVideoEncoder('h264', [])).toBeNull();
+  });
+
+  it('accepts valid hardware transcode args matching reported desktop encoders', () => {
+    expect(
+      validateDesktopHardwareTranscodeArgs(['-c:v', 'hevc_videotoolbox', '-q:v', '65'], ['hevc_videotoolbox']),
+    ).toEqual({ ok: true, encoder: 'hevc_videotoolbox' });
+
+    expect(
+      validateDesktopHardwareTranscodeArgs(
+        [
+          '-vaapi_device',
+          '/dev/dri/renderD128',
+          '-c:v',
+          'h264_vaapi',
+          '-vf',
+          'format=nv12,hwupload,scale_vaapi=w=1280:h=-2',
+        ],
+        ['h264_vaapi'],
+      ),
+    ).toEqual({ ok: true, encoder: 'h264_vaapi' });
+  });
+
+  it('rejects unreported hardware encoders, arbitrary filters, network protocols, and unsafe container formats', () => {
+    expect(validateDesktopHardwareTranscodeArgs(['-c:v', 'h264_nvenc'], ['h264_videotoolbox'])).toEqual({
+      ok: false,
+      reason: 'encoder_not_available_on_desktop',
+    });
+    expect(validateDesktopHardwareTranscodeArgs(['-c:v', 'libx264_custom'])).toEqual({
+      ok: false,
+      reason: 'unsupported_video_encoder',
+    });
+    expect(validateDesktopHardwareTranscodeArgs(['-c:v', 'libx264', '-vf', 'movie=/etc/passwd'])).toEqual({
+      ok: false,
+      reason: 'disallowed_video_filter',
+    });
+    expect(validateDesktopHardwareTranscodeArgs(['-c:v', 'libx264', '-vf', 'subtitles=/tmp/evil.srt'])).toEqual({
+      ok: false,
+      reason: 'disallowed_video_filter',
+    });
+    expect(
+      validateDesktopHardwareTranscodeArgs(['-c:v', 'h264_vaapi', '-vf', 'scale=1280:-2'], ['h264_vaapi']),
+    ).toEqual({
+      ok: false,
+      reason: 'unsafe_vaapi_filter',
+    });
+    expect(validateDesktopHardwareTranscodeArgs(['-vaapi_device', '/etc/passwd'])).toEqual({
+      ok: false,
+      reason: 'invalid_vaapi_device',
+    });
+    expect(validateDesktopHardwareTranscodeArgs(['-c:v', 'libx264', '-f', 'hls'])).toEqual({
+      ok: false,
+      reason: 'disallowed_container_format',
+    });
+    expect(validateDesktopHardwareTranscodeArgs(['-i', 'https://evil.invalid/video.mp4'])).toEqual({
+      ok: false,
+      reason: 'disallowed_network_protocol',
+    });
+  });
+
+  it('blocks all 6 security bypasses: reordered VAAPI filters, inline = flags, -lavfi/-filter:v:0, non-whitelisted filters, file:/lavfi: protocols, and non-whitelisted containers', () => {
+    // 1. Filter flag BEFORE -c:v h264_vaapi cannot bypass VAAPI filter check
+    expect(
+      validateDesktopHardwareTranscodeArgs(['-vf', 'scale=1280:-2', '-c:v', 'h264_vaapi'], ['h264_vaapi']),
+    ).toEqual({ ok: false, reason: 'unsafe_vaapi_filter' });
+
+    // 2. Inline `=` form & codec/filter aliases (-c:v:0=, -codec:v, -filter:v:0, -lavfi, -filter_complex)
+    expect(validateDesktopHardwareTranscodeArgs(['-c:v:0=libx264_custom'])).toEqual({
+      ok: false,
+      reason: 'unsupported_video_encoder',
+    });
+    expect(validateDesktopHardwareTranscodeArgs(['-codec:v', 'h264_nvenc'], ['h264_videotoolbox'])).toEqual({
+      ok: false,
+      reason: 'encoder_not_available_on_desktop',
+    });
+    expect(validateDesktopHardwareTranscodeArgs(['-filter:v:0', 'movie=/etc/passwd'])).toEqual({
+      ok: false,
+      reason: 'disallowed_video_filter',
+    });
+    expect(validateDesktopHardwareTranscodeArgs(['-lavfi', 'drawtext=textfile=/etc/passwd'])).toEqual({
+      ok: false,
+      reason: 'disallowed_video_filter',
+    });
+    expect(validateDesktopHardwareTranscodeArgs(['-filter_complex', '"[0:v]geq=lum=0[out]"'])).toEqual({
+      ok: false,
+      reason: 'disallowed_video_filter',
+    });
+
+    // 3. Disallowed protocols (file:, lavfi:, data:, pipe:, ftp:, gopher:)
+    for (const proto of ['file:/etc/passwd', 'lavfi:testsrc', 'data:text/plain,abc', 'pipe:0']) {
+      expect(validateDesktopHardwareTranscodeArgs(['-i', proto])).toEqual({
+        ok: false,
+        reason: 'disallowed_network_protocol',
+      });
+    }
+
+    // 4. Container whitelist rejects tee / nut / avi / arbitrary muxers as well as hls / concat
+    expect(validateDesktopHardwareTranscodeArgs(['-f', 'tee'])).toEqual({
+      ok: false,
+      reason: 'disallowed_container_format',
+    });
+    expect(validateDesktopHardwareTranscodeArgs(['-f=nut'])).toEqual({
+      ok: false,
+      reason: 'disallowed_container_format',
+    });
+    expect(validateDesktopHardwareTranscodeArgs(['-c:v', 'libx264', '-f', 'mp4'])).toEqual({
+      ok: true,
+      encoder: 'libx264',
+    });
+
+    // 5. VAAPI device inline = validation
+    expect(validateDesktopHardwareTranscodeArgs(['-vaapi_device=/dev/sda1'])).toEqual({
+      ok: false,
+      reason: 'invalid_vaapi_device',
+    });
+  });
+
+  it('strips hardware encoder, hwaccel, and VAAPI filter flags down to safe software fallback', () => {
+    const stripped = stripDesktopHardwareTranscodeArgsToSoftware(
+      {
+        inputOptions: ['-hwaccel', 'vaapi', '-hwaccel_output_format', 'vaapi', '-vaapi_device', '/dev/dri/renderD128'],
+        outputOptions: ['-c:v', 'h264_vaapi', '-vf', 'format=nv12,hwupload,scale_vaapi=w=1280:h=-2', '-c:a', 'aac'],
+        twoPass: false,
+        frameCount: 120,
+      },
+      'hevc',
+    );
+    expect(stripped.inputOptions).toEqual([]);
+    expect(stripped.outputOptions).toEqual(['-c:v', 'libx265', '-c:a', 'aac']);
+
+    const withSwScale = stripDesktopHardwareTranscodeArgsToSoftware(
+      {
+        inputOptions: [],
+        outputOptions: ['-c:v', 'h264_nvenc', '-vf', 'scale=w=1280:h=-2', '-c:a', 'aac'],
+        twoPass: false,
+        frameCount: 120,
+      },
+      'av1',
+    );
+    expect(withSwScale.outputOptions).toEqual(['-c:v', 'libsvtav1', '-vf', 'scale=w=1280:h=-2', '-c:a', 'aac']);
+
+    const withNvencAndVideotoolboxFlags = stripDesktopHardwareTranscodeArgsToSoftware(
+      {
+        inputOptions: ['-hwaccel', 'cuda'],
+        outputOptions: [
+          '-c:v',
+          'hevc_nvenc',
+          '-rc_mode',
+          'vbr',
+          '-preset',
+          'p4',
+          '-tune',
+          'hq',
+          '-cq',
+          '21',
+          '-spatial-aq',
+          '1',
+          '-temporal-aq',
+          '1',
+          '-allow_sw',
+          '1',
+          '-realtime',
+          '0',
+          '-c:a',
+          'aac',
+        ],
+        twoPass: false,
+        frameCount: 120,
+      },
+      'hevc',
+    );
+    expect(withNvencAndVideotoolboxFlags.inputOptions).toEqual([]);
+    expect(withNvencAndVideotoolboxFlags.outputOptions).toEqual(['-c:v', 'libx265', '-c:a', 'aac']);
   });
 });

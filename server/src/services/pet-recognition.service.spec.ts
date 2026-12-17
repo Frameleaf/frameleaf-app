@@ -98,6 +98,7 @@ describe(PetRecognitionService.name, () => {
       probedAt: new Date(),
       error: null,
     });
+    mocks.machineLearning.selectV3DesktopPool.mockImplementation((selection) => Promise.resolve(selection));
     mocks.machineLearning.encodeText.mockImplementation((_selection, text: string) =>
       Promise.resolve(asText(axis(promptAxis(text)))),
     );

@@ -797,6 +797,30 @@ export class SqlQueueStore {
     return rows.length;
   }
 
+  /** Wakes bounded batches of pending jobs deferred for `reason`, optionally scoped to `queues`. */
+  async wakeDeferredByReason(
+    reason: JobDependencyReason,
+    queues?: readonly QueueName[],
+    limit = 5000,
+  ): Promise<number> {
+    const queueList = queues && queues.length > 0 ? [...queues] : null;
+    const { rows } = await sql<{ id: string }>`
+      SELECT id FROM job
+      WHERE state = 'pending'
+        AND "dependencyReason" = ${reason}
+        AND "availableAt" > now()
+        AND "availableAt" <> ${HELD}
+        AND (${queueList}::text[] IS NULL OR queue = ANY(${queueList}::text[]))
+      ORDER BY "availableAt" ASC
+      LIMIT ${limit}
+    `.execute(this.db);
+    if (rows.length === 0) return 0;
+    return this.wakeDeferred(
+      rows.map((row) => row.id),
+      reason,
+    );
+  }
+
   /** A dependency refusal is not an execution failure. Keep the item and audit, refund its retry credit. */
   async defer(claim: QueueClaim, reason: JobDependencyReason) {
     return this.db.transaction().execute(async (tx) => {

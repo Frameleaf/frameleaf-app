@@ -20,6 +20,7 @@ import { DB } from 'src/schema/index.js';
 export type { DesktopWorkerGrant } from 'src/repositories/desktop-worker.repository.js';
 import { DesktopMlAttemptTable, DesktopMlTaskTable } from 'src/schema/tables/desktop-ml-task.table.js';
 import { type DesktopQualificationTables } from 'src/schema/tables/desktop-worker-qualification.table.js';
+import { DESKTOP_V3_WORKLOAD_KEYS, stripDesktopV3ConfigEnvelope } from 'src/utils/desktop-gpu-policy.js';
 import { type DesktopMlDisclosure, desktopMlDisclosureSchema } from 'src/utils/desktop-ml-disclosure.js';
 import { equivalentDesktopModelKeys } from 'src/utils/desktop-model-equivalents.js';
 import {
@@ -79,9 +80,11 @@ export type DesktopMlClaimOptions = {
   slots?: number;
   maxTasks?: number;
   inlineInputMaxBytes?: number;
+  protocolVersion?: number;
   authorizeInput?: (task: TaskMetadata, tx: Transaction<DB>) => Promise<void>;
 };
-export type DesktopFailureCode = 'inference-failed' | 'input-invalid' | 'model-unavailable' | 'cancelled';
+export type DesktopFailureCode =
+  'inference-failed' | 'input-invalid' | 'model-unavailable' | 'cancelled' | 'invalid-runtime-options';
 export type DesktopMlRequest = Pick<Task, 'ownerId' | 'modelKey' | 'authorityKey' | 'config' | 'inputKind'> & {
   input: Buffer;
   deadlineAt: Date;
@@ -128,6 +131,32 @@ const WORKLOAD_QUEUES: Record<string, string> = {
   face: 'faceDetection',
   ocr: 'ocr',
   description: 'imageDescription',
+  'face-eye-score': 'faceDetection',
+  'animal-detect': 'smartSearch',
+  'animal-embed': 'smartSearch',
+  'nsfw-detection': 'nsfwDetection',
+  'video-moment-captions': 'videoUnderstanding',
+  'speech-transcribe': 'library',
+  'speech-translate': 'library',
+  'voice-cleanup': 'library',
+  'music-gen': 'library',
+  inpaint: 'library',
+  'scan-split': 'library',
+  'subject-matte': 'library',
+  'assistant-plan': 'library',
+  'restoration-faithful': 'library',
+  'restoration-creative': 'library',
+  'photo-repair': 'library',
+  colourise: 'library',
+  interpolation: 'library',
+  'generative-edit': 'library',
+  'semantic-mask': 'library',
+};
+const LEGACY_V1_V2_WORKLOADS = new Set(['clip', 'ocr', 'face', 'description']);
+const ALLOWED_V3_WORKLOADS = new Set<string>(DESKTOP_V3_WORKLOAD_KEYS);
+const hasV3TaskEnvelope = (config: unknown): boolean => {
+  if (!config || typeof config !== 'object' || Array.isArray(config)) return false;
+  return 'priority' in config || 'runtimeOptions' in config || 'inputGrant' in config;
 };
 /** The Jobs concurrency setting of each kind of work's queue; 1 where the queue has no row yet. */
 // Either executor, named exactly: checking a Transaction against Kysely<DesktopMlDatabase> walks the whole
@@ -214,7 +243,7 @@ export class DesktopMlRepository implements OnModuleDestroy {
     void sql`select pg_notify(${DESKTOP_ML_CHANNEL}, ${event})`.execute(this.db).catch(() => {});
   }
 
-  private notifyWork(modelKey?: string): void {
+  notifyWork(modelKey?: string): void {
     this.notify(modelKey ? `work:${workloadOf(modelKey)}` : 'work');
   }
 
@@ -291,6 +320,8 @@ export class DesktopMlRepository implements OnModuleDestroy {
     const config = jsonObject.parse(request.config);
     const encoded = canonicalJson(config);
     if (Buffer.byteLength(encoded) > 64 * 1024) throw new Error('desktop_config_too_large');
+    const identityConfig = stripDesktopV3ConfigEnvelope(config);
+    const identityConfigSha256 = sha256(canonicalJson(identityConfig));
     const created = await this.db.transaction().execute(async (db) => {
       // Bound durable transient inputs across API processes, including expired rows awaiting cleanup.
       await sql`select pg_advisory_xact_lock(912740, 1)`.execute(db);
@@ -332,7 +363,7 @@ export class DesktopMlRepository implements OnModuleDestroy {
           ...request,
           disclosure,
           config,
-          configSha256: sha256(encoded),
+          configSha256: identityConfigSha256,
           inputSha256: sha256(request.input),
           attemptId: null,
           result: null,
@@ -363,8 +394,9 @@ export class DesktopMlRepository implements OnModuleDestroy {
     modelKeys: string[],
     options: DesktopMlClaimOptions = {},
   ): Promise<DesktopMlClaim[]> {
-    if (modelKeys.length === 0 || modelKeys.length > 64) return [];
-    const { slots, inlineInputMaxBytes = 0, authorizeInput } = options;
+    if (modelKeys.length === 0 || modelKeys.length > 128) return [];
+    const { slots, inlineInputMaxBytes = 0, authorizeInput, protocolVersion = 1 } = options;
+    const supportsV3 = protocolVersion >= 3;
     const requestedMax = options.maxTasks ?? 1;
     if (slots !== undefined && (!Number.isSafeInteger(slots) || slots < 1)) return [];
     if (!Number.isSafeInteger(requestedMax) || requestedMax < 1 || requestedMax > 16) return [];
@@ -372,7 +404,11 @@ export class DesktopMlRepository implements OnModuleDestroy {
     const claimed = await this.db.transaction().execute(async (db) => {
       const worker = await this.device(db, grant, true);
       if (!worker) return { claims: [] as DesktopMlClaim[], workerOwnerId: undefined as string | undefined };
-      const readyKeys = modelKeys.filter((key) => worker.modelKeys.includes(key));
+      const readyKeys = modelKeys.filter((key) => {
+        if (!worker.modelKeys.includes(key)) return false;
+        const workload = workloadOf(key);
+        return supportsV3 ? ALLOWED_V3_WORKLOADS.has(workload) : LEGACY_V1_V2_WORKLOADS.has(workload);
+      });
       if (readyKeys.length === 0) return { claims: [] as DesktopMlClaim[], workerOwnerId: worker.ownerId };
       // Preserve real qualification identity for qualification-based workers while allowing direct-mode sessions.
       const liveQualifications = await db
@@ -387,8 +423,12 @@ export class DesktopMlRepository implements OnModuleDestroy {
       const qualificationFor = (key: string) =>
         liveQualifications.find((row) => row.modelKey === key) ??
         liveQualifications.find((row) => sameModel(key, row.modelKey));
-      const matchesKey = (task: Pick<TaskMetadata, 'modelKey' | 'configSha256' | 'inputKind'>, key: string) => {
+      const matchesKey = (
+        task: Pick<TaskMetadata, 'modelKey' | 'configSha256' | 'inputKind' | 'config'>,
+        key: string,
+      ) => {
         if (!sameModel(task.modelKey, key)) return false;
+        if (!supportsV3 && hasV3TaskEnvelope(task.config)) return false;
         const qual = qualificationFor(key);
         return !qual || (qual.configSha256 === task.configSha256 && qual.inputKind === task.inputKind);
       };
@@ -523,6 +563,12 @@ export class DesktopMlRepository implements OnModuleDestroy {
               ]),
             ]),
           )
+          .$if(!supportsV3, (query) =>
+            query.where(
+              sql<boolean>`NOT (desktop_ml_task.config ?| ARRAY['runtimeOptions', 'inputGrant', 'priority'])`,
+            ),
+          )
+          .orderBy(sql`COALESCE((desktop_ml_task.config ->> 'priority')::int, 0)`, 'desc')
           .orderBy('createdAt', 'asc')
           .limit(remainingBatch)
           .forUpdate()
@@ -737,6 +783,53 @@ export class DesktopMlRepository implements OnModuleDestroy {
     });
   }
 
+  async readAttemptInput(
+    grant: DesktopWorkerGrant,
+    attemptId: string,
+    authorize: (task: TaskMetadata, tx: Transaction<DB>) => Promise<void>,
+  ): Promise<{ task: TaskMetadata; input: Buffer | undefined } | undefined> {
+    return this.db.transaction().execute(async (db) => {
+      const household = await desktopHouseholdDevices(db);
+      const pending = await db
+        .selectFrom('desktop_ml_task as task')
+        .innerJoin('desktop_ml_attempt as attempt', 'task.attemptId', 'attempt.id')
+        .innerJoin('desktop_device as device', 'device.id', 'attempt.deviceId')
+        .select(taskColumns.map((column) => `task.${column}` as const))
+        .where('attempt.id', '=', attemptId)
+        .where('attempt.deviceId', '=', grant.deviceId)
+        .where('attempt.workerSessionId', '=', grant.sessionId)
+        .where('attempt.authorizationEpoch', '=', grant.authorizationEpoch)
+        .where((eb) =>
+          household.length > 0
+            ? eb.or([eb('device.userId', '=', eb.ref('task.ownerId')), eb('device.id', 'in', household)])
+            : eb('device.userId', '=', eb.ref('task.ownerId')),
+        )
+        .whereRef('attempt.generation', '=', 'task.generation')
+        .where('attempt.outcome', 'is', null)
+        .where('attempt.expiresAt', '>', sql<Date>`clock_timestamp()`)
+        .where('task.state', '=', 'running')
+        .where('task.deadlineAt', '>', sql<Date>`clock_timestamp()`)
+        .executeTakeFirst();
+      if (!pending) return;
+      await authorize(pending, db);
+      return this.withAttempt(
+        grant,
+        attemptId,
+        async (tx, task) => {
+          await authorize(task, tx);
+          const row = await tx
+            .selectFrom('desktop_ml_task')
+            .select('input')
+            .where('id', '=', task.id)
+            .executeTakeFirst();
+          return { task, input: row?.input ?? undefined };
+        },
+        'running',
+        db,
+      );
+    });
+  }
+
   /** Stages a result only. The NAS dispatcher must revalidate asset/route authority before adopting it. */
   async complete(
     grant: DesktopWorkerGrant,
@@ -744,10 +837,11 @@ export class DesktopMlRepository implements OnModuleDestroy {
     value: Record<string, unknown>,
     /** Throws when the result is not what this task's model returns; nothing is staged then. */
     validate?: (task: Pick<Task, 'modelKey' | 'inputKind'>, result: Record<string, unknown>) => void,
+    maxResultBytes = 4 * 1024 * 1024,
   ): Promise<boolean> {
     const result = jsonObject.parse(value);
     const encoded = canonicalJson(result);
-    if (Buffer.byteLength(encoded) > 4 * 1024 * 1024) throw new Error('desktop_result_too_large');
+    if (Buffer.byteLength(encoded) > maxResultBytes) throw new Error('desktop_result_too_large');
     const resultSha256 = sha256(encoded);
     let completedTaskId: string | undefined;
     const accepted = await this.withAttempt(grant, attemptId, async (db, task) => {
@@ -832,14 +926,22 @@ export class DesktopMlRepository implements OnModuleDestroy {
 
   /** The model key of the task behind one of this desktop's attempts, for the log line of a refusal. */
   async attemptModelKey(grant: Pick<DesktopWorkerGrant, 'deviceId'>, attemptId: string): Promise<string | undefined> {
+    const info = await this.attemptTaskInfo(grant, attemptId);
+    return info?.modelKey;
+  }
+
+  async attemptTaskInfo(
+    grant: Pick<DesktopWorkerGrant, 'deviceId'>,
+    attemptId: string,
+  ): Promise<{ taskId: string; modelKey: string } | undefined> {
     const row = await this.db
       .selectFrom('desktop_ml_attempt as attempt')
       .innerJoin('desktop_ml_task as task', 'task.id', 'attempt.taskId')
-      .select('task.modelKey')
+      .select(['attempt.taskId', 'task.modelKey'])
       .where('attempt.id', '=', attemptId)
       .where('attempt.deviceId', '=', grant.deviceId)
       .executeTakeFirst();
-    return row?.modelKey;
+    return row ? { taskId: row.taskId, modelKey: row.modelKey } : undefined;
   }
 
   /**

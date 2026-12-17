@@ -1038,3 +1038,31 @@ describe('RestorationPanel Repair & colourise (FL-955)', () => {
     expect(screen.queryByTestId('repair-colourise')).not.toBeInTheDocument();
   });
 });
+
+describe('RestorationPanel smoothMotionEnabled toggle', () => {
+  it('hides Smooth motion controls on videos when editing.restoration.smoothMotionEnabled is false', async () => {
+    sdkMock.getUserConfig.mockResolvedValue({
+      editing: { restoration: { smoothMotionEnabled: false } },
+    } as never);
+    sdkMock.getAssetRestorations.mockResolvedValue({ assetId: asset.id, currentRestorationId: null, items: [] });
+    sdkMock.getAssetRestorationOptions.mockResolvedValue({
+      assetId: asset.id,
+      sourceType: AssetRestorationSourceType.Video,
+      sourceWidth: 1920,
+      sourceHeight: 1080,
+      durationSeconds: 20,
+      mode: AssetRestorationMode.Faithful,
+      workload: 'restoration-faithful',
+      upscale: 2,
+      outputWidth: 3840,
+      outputHeight: 2160,
+      previewSeconds: 5,
+      adapterInstalled: true,
+      destinations: [],
+    } as never);
+
+    render(RestorationPanel, { asset, onCompare: vi.fn() });
+    await waitFor(() => expect(sdkMock.getUserConfig).toHaveBeenCalled());
+    expect(screen.queryByText('frameleaf_restoration_mode_smooth_motion')).not.toBeInTheDocument();
+  });
+});

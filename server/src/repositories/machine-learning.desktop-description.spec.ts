@@ -59,9 +59,20 @@ describe('FD-31 desktop descriptions', () => {
     const chosen = selection(desktop);
     const sut = new MachineLearningRepository(LoggingRepository.create());
     const run = await sut.describeImageRun(chosen, image, options, undefined, 'the server prompt');
-    expect(desktop).toHaveBeenCalledWith({ imagePath: image }, fixture.spec.entries);
+    expect(desktop).toHaveBeenCalledWith({ imagePath: image }, fixture.spec.entries, undefined);
     expect(run).toEqual({ result: output['image-description-tagging'], model: options.modelName, device: null });
     expect(chosen.record).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'success', bytesSent: 4 }));
+
+    desktop.mockClear();
+    await sut.describeImageRun(chosen, image, options, undefined, 'the server prompt', {
+      length: 'detailed',
+      names: ['Ada'],
+    });
+    expect(desktop).toHaveBeenCalledWith(
+      { imagePath: image },
+      fixture.spec.entries,
+      expect.objectContaining({ promptKind: 'photo', length: 'detailed', names: ['Ada'] }),
+    );
   });
 
   it('refuses anything but one bounded sentence, and never falls back to this server', async () => {

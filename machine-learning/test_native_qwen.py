@@ -3,6 +3,7 @@ import json
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -187,3 +188,176 @@ with socketserver.UnixStreamServer(args[args.index("--host") + 1], Handler) as s
         with binary.open("a") as stream:
             stream.write("# changed after qualification\n")
         assert client.post("/predict", data=body, files=image, headers=headers).status_code == 409
+
+
+def test_qwen_gpu_providers_set_gpu_offload_flags_and_cpu_keeps_zero_layers(tmp_path: Path) -> None:
+    model = tmp_path / "model.gguf"
+    mmproj = tmp_path / "mmproj.gguf"
+    key = tmp_path / "key"
+    for provider in ("MetalExecutionProvider", "CUDAExecutionProvider", "VulkanExecutionProvider"):
+        flags = native_qwen._server_flags(
+            listen=["--host", "/tmp/test.sock"],
+            key_file=key,
+            model=model,
+            projector=mmproj,
+            provider=provider,
+        )
+        assert flags[flags.index("--n-gpu-layers") + 1] == "99"
+        assert "--no-mmproj-offload" not in flags
+        assert flags[flags.index("--batch-size") + 1] == "512"
+
+    cpu_flags = native_qwen._server_flags(
+        listen=["--host", "/tmp/test.sock"],
+        key_file=key,
+        model=model,
+        projector=mmproj,
+        provider="CPUExecutionProvider",
+    )
+    assert cpu_flags[cpu_flags.index("--n-gpu-layers") + 1] == "0"
+    assert "--no-mmproj-offload" in cpu_flags
+
+
+def test_qwen35_4b_newline_padding_and_markdown_fences_are_handled_cleanly() -> None:
+    image = b"\x89PNG\r\n\x1a\nfixture"
+    compact_body = native_qwen.request_body(image)
+    compact_pattern = compact_body["response_format"]["json_schema"]["schema"]["properties"]["description"]["pattern"]
+    assert "\\n" in compact_pattern
+
+    fenced_with_newlines = (
+        b'{"choices":[{"finish_reason":"stop","message":{"content":"```json\\n'
+        b'{\\"description\\":\\"A red square.\\"}\\n\\n\\n\\n\\n```"}}]}'
+    )
+    parsed = native_qwen.worker_output(fenced_with_newlines)
+    assert parsed[native_qwen.TASK]["description"] == "A red square."
+
+
+def test_qwen_structured_prompt_injects_names_constraints_tags_and_video_moments() -> None:
+    image = b"\x89PNG\r\n\x1a\nfixture"
+    opts = {
+        "length": "detailed",
+        "names": ["Ada Lovelace", "Grace Hopper"],
+        "never": ["diagnoses", "medication names"],
+        "maxTags": 6,
+        "tags": True,
+        "extra": "Be literal.",
+        "nsfwContext": {"isNsfw": False},
+    }
+    body = native_qwen.request_body(image, runtime_options=opts)
+    prompt_text = body["messages"][0]["content"][-1]["text"]
+    assert "Ada Lovelace, Grace Hopper" in prompt_text
+    assert "diagnoses, medication names" in prompt_text
+    assert "Be literal." in prompt_text
+    assert "Emit at most 6 lowercase search tags." in prompt_text
+
+    structured_raw = json.dumps(
+        {
+            "choices": [
+                {
+                    "finish_reason": "stop",
+                    "message": {
+                        "content": json.dumps(
+                            {
+                                "description": "Ada Lovelace and Grace Hopper stand beside a chalkboard.",
+                                "people": [{"count": 2, "apparent_age_group": "adult", "activity": "talking", "confidence": "high"}],
+                                "environment": "university hall",
+                                "objects": ["chalkboard"],
+                                "visible_text": ["DIFF ENGINE"],
+                                "context": "lecture",
+                                "tags": ["Lecture", "University Hall", "Chalkboard", "Extra1", "Extra2", "Extra3", "Extra4"],
+                            }
+                        )
+                    },
+                }
+            ]
+        }
+    ).encode()
+    parsed = native_qwen.worker_output(structured_raw, runtime_options=opts)
+    assert parsed[native_qwen.TASK]["tags"] == ["lecture", "university-hall", "chalkboard", "extra1", "extra2", "extra3"]
+
+    no_tags_parsed = native_qwen.worker_output(structured_raw, runtime_options={**opts, "tags": False})
+    assert no_tags_parsed[native_qwen.TASK]["tags"] == []
+
+    moment_opts = {"promptKind": native_qwen.VIDEO_MOMENT_TASK, "timestampsMs": [0, 3000]}
+    moment_body = native_qwen.request_body([image, image], runtime_options=moment_opts)
+    assert len(moment_body["messages"][0]["content"]) == 3  # 2 keyframes + 1 prompt
+    moment_raw = json.dumps(
+        {
+            "choices": [
+                {
+                    "finish_reason": "stop",
+                    "message": {
+                        "content": json.dumps(
+                            {
+                                "summary": "Two clips of a red square.",
+                                "moments": [
+                                    {"timestampMs": 0, "description": "Start frame.", "tags": ["start"]},
+                                    {"timestampMs": 3000, "description": "Second frame.", "tags": ["second"]},
+                                ],
+                            }
+                        )
+                    },
+                }
+            ]
+        }
+    ).encode()
+    moment_parsed = native_qwen.worker_output(moment_raw, runtime_options=moment_opts)
+    assert moment_parsed[native_qwen.VIDEO_MOMENT_TASK]["summary"] == "Two clips of a red square."
+    assert len(moment_parsed[native_qwen.VIDEO_MOMENT_TASK]["moments"]) == 2
+
+
+@pytest.mark.skipif(os.name != "posix", reason="Resident Qwen server uses a private Unix socket")
+@pytest.mark.asyncio
+async def test_resident_qwen_server_reuses_warm_process_and_shuts_down(tmp_path: Path, monkeypatch) -> None:
+    cache = tmp_path / "cache"
+    model_dir = native_qwen.model_directory(cache, "Qwen3.5-4B")
+    (model_dir / "visual").mkdir(parents=True)
+    for name in native_qwen.ARTIFACTS:
+        (model_dir / name).write_bytes(b"GGUF" + name.encode())
+
+    spawn_counter = tmp_path / "spawns.txt"
+    binary = tmp_path / "llama-server"
+    binary.write_text(
+        f"#!{sys.executable}\n"
+        + f"SPAWN_LOG = {str(spawn_counter)!r}\n"
+        + """import json, os, socketserver, sys
+from http.server import BaseHTTPRequestHandler
+from pathlib import Path
+with open(SPAWN_LOG, "a") as f:
+    f.write(str(os.getpid()) + "\\n")
+args = sys.argv
+token = Path(args[args.index("--api-key-file") + 1]).read_text().strip()
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *_args):
+        pass
+    def reply(self, body):
+        assert self.headers["Authorization"] == "Bearer " + token
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(json.dumps(body).encode())
+    def do_GET(self):
+        self.reply({"build_info": "b1-7fe450e19"})
+    def do_POST(self):
+        self.rfile.read(int(self.headers["Content-Length"]))
+        self.reply({"choices": [{"finish_reason": "stop", "message": {"content": '{"description":"Warm answer."}'}}]})
+with socketserver.UnixStreamServer(args[args.index("--host") + 1], Handler) as server:
+    server.serve_forever()
+"""
+    )
+    binary.chmod(0o700)
+    monkeypatch.setattr(native_qwen, "BINARY", binary)
+
+    image = b"\x89PNG\r\n\x1a\nfixture"
+    try:
+        out1, _ = await native_qwen.predict_qwen(
+            cache, "Qwen3.5-4B", image, provider="MetalExecutionProvider", resident=True
+        )
+        out2, _ = await native_qwen.predict_qwen(
+            cache, "Qwen3.5-4B", image, provider="MetalExecutionProvider", resident=True
+        )
+        assert out1[native_qwen.TASK]["description"] == "Warm answer."
+        assert out2[native_qwen.TASK]["description"] == "Warm answer."
+        pids = [line.strip() for line in spawn_counter.read_text().splitlines() if line.strip()]
+        assert len(pids) == 1, f"Expected warm resident reuse (1 spawn), got {pids}"
+    finally:
+        await native_qwen.shutdown_qwen_servers()
+    assert len(native_qwen._RESIDENT_SERVERS) == 0

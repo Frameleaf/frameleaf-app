@@ -27,12 +27,27 @@
   "connectedApps.allowRegistration": {
     "type": "boolean"
   },
+  "editing.restoration.interpolationModel": {
+    "type": "string",
+    "nullable": true
+  },
+  "editing.restoration.restorationModel": {
+    "type": "string",
+    "nullable": true
+  },
+  "editing.restoration.smoothMotionEnabled": {
+    "type": "boolean"
+  },
   "editing.restoration.style": {
     "type": "string",
     "enum": [
       "faithful",
       "creative"
     ]
+  },
+  "editing.restoration.upscaleModel": {
+    "type": "string",
+    "nullable": true
   },
   "editing.trimMode": {
     "type": "string",
@@ -967,6 +982,21 @@
   },
   "machineLearning.ocr.modelName": {
     "type": "string"
+  },
+  "machineLearning.petRecognition.enabled": {
+    "type": "boolean"
+  },
+  "machineLearning.speech.modelName": {
+    "type": "string"
+  },
+  "machineLearning.studioAudio.movieMusic": {
+    "type": "boolean"
+  },
+  "machineLearning.studioAudio.translateCaptions": {
+    "type": "boolean"
+  },
+  "machineLearning.studioAudio.voiceCleanup": {
+    "type": "boolean"
   },
   "machineLearning.urls": {
     "type": "array"

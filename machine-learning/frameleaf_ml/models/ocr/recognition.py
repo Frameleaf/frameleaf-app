@@ -52,7 +52,13 @@ class TextRecognizer(InferenceModel):
     def raw_input(self) -> bool:
         return self.session.get_inputs()[0].shape[-1] == 3  # NHWC models handle normalization and transpose internally
 
-    def _predict(self, img: Image.Image, texts: TextDetectionOutput, minScore: float = 0.9) -> TextRecognitionOutput:
+    def _predict(
+        self,
+        img: Image.Image,
+        texts: TextDetectionOutput,
+        minScore: float = 0.9,
+        languageVariant: str | None = None,
+    ) -> TextRecognitionOutput:
         boxes, box_scores = texts["boxes"], texts["scores"]
         if boxes.shape[0] == 0:
             return self._empty

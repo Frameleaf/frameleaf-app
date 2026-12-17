@@ -69,6 +69,32 @@
   const savedImportTags = $derived(settingsDraft.baseline.metadata.faces.import);
 
   const on = $derived(ml.enabled && faces.enabled);
+  const eyeScoresEnabled = $derived(
+    (ml as typeof ml & { eyeScores?: { enabled: boolean } }).eyeScores?.enabled ?? true,
+  );
+  const petRecognitionEnabled = $derived(
+    (ml as typeof ml & { petRecognition?: { enabled: boolean } }).petRecognition?.enabled ?? true,
+  );
+  const setEyeScoresEnabled = (enabled: boolean) => {
+    const draftMl = settingsDraft.draft.machineLearning as typeof ml & {
+      eyeScores?: { enabled: boolean; closedBelow: number; softBelow: number };
+    };
+    if (!draftMl.eyeScores) {
+      draftMl.eyeScores = { enabled, closedBelow: 0.35, softBelow: 0.3 };
+    } else {
+      draftMl.eyeScores.enabled = enabled;
+    }
+  };
+  const setPetRecognitionEnabled = (enabled: boolean) => {
+    const draftMl = settingsDraft.draft.machineLearning as typeof ml & {
+      petRecognition?: { enabled: boolean };
+    };
+    if (!draftMl.petRecognition) {
+      draftMl.petRecognition = { enabled };
+    } else {
+      draftMl.petRecognition.enabled = enabled;
+    }
+  };
   const waiting = $derived(workWaiting(queueManager.queues, FEATURE_WORK.faces));
   const grouping = $derived<FaceGrouping | 'custom'>(choiceOf(FACE_GROUPING, faces) ?? 'custom');
   const groupingChanged = $derived(
@@ -302,6 +328,22 @@
         checked={settingsDraft.draft.machineLearning.videoUnderstanding?.enabled ?? false}
         held={disabled}
         onChange={(value) => (settingsDraft.draft.machineLearning.videoUnderstanding = { enabled: value })}
+      />
+    </Row>
+    <Row label={$t('frameleaf_intel_faces_eyes')} help={$t('frameleaf_intel_faces_eyes_help')}>
+      <Switch
+        label={$t('frameleaf_intel_faces_eyes')}
+        checked={eyeScoresEnabled}
+        held={disabled || !faces.enabled}
+        onChange={setEyeScoresEnabled}
+      />
+    </Row>
+    <Row label={$t('frameleaf_intel_faces_pets')} help={$t('frameleaf_intel_faces_pets_help')}>
+      <Switch
+        label={$t('frameleaf_intel_faces_pets')}
+        checked={petRecognitionEnabled}
+        held={disabled}
+        onChange={setPetRecognitionEnabled}
       />
     </Row>
     <Notice icon={mdiShieldCheckOutline} title={$t('frameleaf_intel_faces_pledge')}>

@@ -23,8 +23,13 @@ import {
   type HardwareCheckResponseDto,
   type MlRestorationModelsResponseDto,
 } from '@frameleaf/sdk';
-import { workerFromHardware, type RoutedWorkload } from '$lib/frameleaf/cloud-ml';
-import type { DetectedGpu, RouteMode } from '$lib/frameleaf/gpu-model-catalog';
+import { desktopFleetFromHardware, workerFromHardware, type RoutedWorkload } from '$lib/frameleaf/cloud-ml';
+import {
+  type DesktopGpuCandidate,
+  type DesktopStopInfo,
+  type DetectedGpu,
+  type RouteMode,
+} from '$lib/frameleaf/gpu-model-catalog';
 
 export type LocalModel = {
   /** The name the setting takes; the ML container downloads it the first time a job uses it. */
@@ -111,9 +116,102 @@ export const LOCAL_DESCRIPTION_MODELS: readonly LocalModel[] = Object.freeze([
   },
 ]);
 
+/**
+ * Expanded description models offered when an enrolled Frameleaf Desktop GPU is connected
+ * (Desktop GPU expansion §3.1: Qwen3.5 4B..35B-A3B, Gemma 4 E4B/12B alongside Florence-2 & Qwen2.5-VL).
+ */
+export const DESKTOP_DESCRIPTION_MODELS: readonly LocalModel[] = Object.freeze([
+  {
+    value: 'microsoft/Florence-2-large-ft',
+    name: 'Florence-2 large',
+    short: 'Florence-2',
+    vramGb: 2,
+    images: FLORENCE,
+    noteKey: 'admin.frameleaf_model_local_note_florence',
+  },
+  {
+    value: 'Qwen/Qwen2.5-VL-3B-Instruct',
+    name: 'Qwen2.5-VL 3B',
+    short: 'Qwen2.5 3B',
+    vramGb: 6,
+    images: QWEN_CONVERTED,
+    noteKey: 'admin.frameleaf_model_local_note_qwen2_5_vl_3b',
+  },
+  {
+    value: 'Qwen/Qwen3.5-4B',
+    name: 'Qwen3.5 4B',
+    short: 'Qwen3.5 4B',
+    vramGb: 6,
+    images: CUDA_ONLY,
+    noteKey: 'frameleaf_model_note_qwen3_5_4b',
+  },
+  {
+    value: 'google/gemma-4-E4B',
+    name: 'Gemma 4 E4B',
+    short: 'Gemma 4 E4B',
+    vramGb: 8,
+    images: CUDA_ONLY,
+    noteKey: 'frameleaf_model_note_gemma4_e4b',
+  },
+  {
+    value: 'Qwen/Qwen2.5-VL-7B-Instruct',
+    name: 'Qwen2.5-VL 7B',
+    short: 'Qwen2.5 7B',
+    vramGb: 10,
+    images: QWEN_CONVERTED,
+    noteKey: 'admin.frameleaf_model_local_note_qwen2_5_vl_7b',
+  },
+  {
+    value: 'Qwen/Qwen3.5-9B',
+    name: 'Qwen3.5 9B',
+    short: 'Qwen3.5 9B',
+    vramGb: 12,
+    images: CUDA_ONLY,
+    noteKey: 'frameleaf_model_note_qwen3_5_9b',
+  },
+  {
+    value: 'google/gemma-4-12B',
+    name: 'Gemma 4 12B',
+    short: 'Gemma 4 12B',
+    vramGb: 16,
+    images: CUDA_ONLY,
+    noteKey: 'frameleaf_model_note_gemma4_12b',
+  },
+  {
+    value: 'Qwen/Qwen3.5-27B',
+    name: 'Qwen3.5 27B',
+    short: 'Qwen3.5 27B',
+    vramGb: 20,
+    images: CUDA_ONLY,
+    noteKey: 'frameleaf_model_note_qwen3_5_27b',
+  },
+  {
+    value: 'Qwen/Qwen2.5-VL-32B-Instruct',
+    name: 'Qwen2.5-VL 32B',
+    short: 'Qwen2.5 32B',
+    vramGb: 24,
+    images: CUDA_ONLY,
+    noteKey: 'admin.frameleaf_model_local_note_qwen2_5_vl_32b',
+  },
+  {
+    value: 'Qwen/Qwen3.5-35B-A3B',
+    name: 'Qwen3.5 35B-A3B',
+    short: 'Qwen3.5 35B',
+    vramGb: 24,
+    images: CUDA_ONLY,
+    noteKey: 'frameleaf_model_note_qwen3_5_35b_a3b',
+  },
+]);
+
 /** The local models a routed kind of work offers; empty where this server has no model setting for it. */
 export const localModelsFor = (row: RoutedWorkload): readonly LocalModel[] =>
   row === 'descriptions' ? LOCAL_DESCRIPTION_MODELS : [];
+
+/** Description models for the detected hardware (includes Frameleaf Desktop GPU models when enrolled). */
+export const descriptionModelsForHardware = (
+  check: HardwareCheckResponseDto | null | undefined,
+): readonly LocalModel[] =>
+  desktopFleetFromHardware(check).length > 0 ? DESKTOP_DESCRIPTION_MODELS : LOCAL_DESCRIPTION_MODELS;
 
 /** What the stored Hardware & GPU check says about the ML container. */
 export type LocalHardware = {
@@ -122,13 +220,18 @@ export type LocalHardware = {
   gpu: DetectedGpu | null;
   /** The ML image flavour (cpu, cuda, openvino, rocm, …). */
   image: string | null;
+  desktopFleet?: readonly DesktopGpuCandidate[];
 };
 
-export const localHardware = (check: HardwareCheckResponseDto | null | undefined): LocalHardware => ({
-  known: !!check?.ml.reachable && !!check.mlImage,
-  gpu: workerFromHardware(check).gpu,
-  image: check?.mlImage ?? null,
-});
+export const localHardware = (check: HardwareCheckResponseDto | null | undefined): LocalHardware => {
+  const desktopFleet = desktopFleetFromHardware(check);
+  return {
+    known: !!check?.ml.reachable && !!check.mlImage,
+    gpu: workerFromHardware(check).gpu,
+    image: check?.mlImage ?? null,
+    ...(desktopFleet.length > 0 && { desktopFleet }),
+  };
+};
 
 export type LocalBand = 'cpu' | 'gpu' | 'none';
 
@@ -143,19 +246,41 @@ export type LocalStop = {
   band: LocalBand;
   /** Why the stop cannot be chosen; null when it can. */
   reason: LocalReason | null;
+  desktop?: DesktopStopInfo | null;
 };
 
-const bandOf = (model: LocalModel, hardware: LocalHardware): { band: LocalBand; reason: LocalReason | null } => {
+const pickDesktopForLocal = (
+  model: LocalModel,
+  desktopFleet: readonly DesktopGpuCandidate[] = [],
+): DesktopGpuCandidate | null => {
+  if (desktopFleet.length === 0) {
+    return null;
+  }
+  const sorted = [...desktopFleet].sort((a, b) => Number(a.sleeping) - Number(b.sleeping) || b.vramGb - a.vramGb);
+  return sorted.find((desktop) => desktop.vramGb >= model.vramGb) ?? null;
+};
+
+const bandOf = (
+  model: LocalModel,
+  hardware: LocalHardware,
+): { band: LocalBand; reason: LocalReason | null; desktop?: DesktopStopInfo | null } => {
+  const desktopMatch = pickDesktopForLocal(model, hardware.desktopFleet);
   if (!hardware.known || !hardware.image) {
+    if (desktopMatch) {
+      return { band: 'gpu', reason: null, desktop: { computer: desktopMatch, sleeping: desktopMatch.sleeping } };
+    }
     return { band: 'cpu', reason: null };
   }
   const { gpu, image } = hardware;
   const where = model.images[image];
+  if (where && where !== 'cpu' && gpu && gpu.vramGb >= model.vramGb) {
+    return { band: 'gpu', reason: null };
+  }
+  if (desktopMatch) {
+    return { band: 'gpu', reason: null, desktop: { computer: desktopMatch, sleeping: desktopMatch.sleeping } };
+  }
   if (!where) {
     return { band: 'none', reason: { kind: 'image', image } };
-  }
-  if (where !== 'cpu' && gpu && gpu.vramGb >= model.vramGb) {
-    return { band: 'gpu', reason: null };
   }
   if (where !== 'gpu') {
     return { band: 'cpu', reason: null };
@@ -189,8 +314,13 @@ export type LocalSide = {
  */
 export const localStops = (models: readonly LocalModel[], hardware: LocalHardware, route: RouteMode): LocalStop[] =>
   models.map((model) => {
-    const { band, reason } = bandOf(model, hardware);
-    return { model, band, reason: reason ?? (route === 'cloud' ? { kind: 'cloud-only' } : null) };
+    const { band, reason, desktop } = bandOf(model, hardware);
+    return {
+      model,
+      band,
+      reason: reason ?? (route === 'cloud' ? { kind: 'cloud-only' } : null),
+      ...(desktop && { desktop }),
+    };
   });
 
 /** Which reported kind of model a model group is. Upscaling has none: computers report only these. */

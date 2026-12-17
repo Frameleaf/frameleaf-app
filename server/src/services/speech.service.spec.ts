@@ -66,6 +66,7 @@ const setup = async (audio = true, duration = 10) => {
   const ml = {
     transcriptionIdentity: vi.fn().mockResolvedValue(identity),
     transcribe: vi.fn().mockResolvedValue({ info: { ...identity, language: 'en' }, segments: [] }),
+    selectV3DesktopPool: vi.fn((selection) => Promise.resolve(selection)),
   };
   const destinations = { getById: vi.fn().mockResolvedValue({ kind: MlDestinationKind.Local }) };
   const websocket = { clientSend: vi.fn() };

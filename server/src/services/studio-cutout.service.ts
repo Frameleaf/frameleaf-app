@@ -177,7 +177,7 @@ export class StudioCutoutService {
       subject = person.subject;
       seed = { faceId: person.faceId, box: person.box };
     }
-    const selection = await this.destination();
+    const selection = await this.destination(auth.user.id);
     const info = await this.media.probe(resolved.path, { countFrames: false });
     const stream = info.videoStreams[0];
     if (!stream) {
@@ -393,17 +393,27 @@ export class StudioCutoutService {
   }
 
   /** This server's machine learning or a computer on the home network, in the person's priority order. */
-  private async destination() {
+  private async destination(ownerId?: string) {
     try {
       const destinationId = await homeMlDestinationId(this.mlDestinations, MlWorkload.StudioAi);
       const destination = await this.mlDestinations.getById(destinationId);
       if (destination?.kind === MlDestinationKind.FrameleafCloud) {
         throw new BadRequestException('Cut-outs run on this server or a computer at home, not on Frameleaf Cloud');
       }
-      return await selectMlDestination(
+      const selection = await selectMlDestination(
         { mlDestinationRepository: this.mlDestinations, machineLearningRepository: this.machineLearning },
         { workload: MlWorkload.StudioAi, destinationId, jobId: null, jobName: 'studio-cutout', homeOnly: true },
       );
+      if (typeof this.machineLearning.selectV3DesktopPool === 'function') {
+        return await this.machineLearning.selectV3DesktopPool(selection, {
+          workloadKey: 'subject-matte',
+          modelName: 'frameleaf-florence2-sam2.1',
+          ownerId,
+          priority: 10,
+          requireReady: true,
+        });
+      }
+      return selection;
     } catch (error) {
       if (error instanceof BadRequestException) {
         throw error;

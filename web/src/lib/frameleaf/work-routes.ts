@@ -41,6 +41,7 @@ export const ROW_WORKLOAD: Record<Exclude<WorkKind, 'render'>, MlWorkload> = {
   faces: MlWorkload.Face,
   ocr: MlWorkload.Ocr,
   descriptions: MlWorkload.Enrichment,
+  locked: MlWorkload.Enrichment,
   upscale: MlWorkload.Upscale,
   restoration: MlWorkload.RestorationFaithful,
   studio: MlWorkload.StudioAi,
@@ -65,8 +66,19 @@ export const DESKTOPS = 'desktops';
 /** A row's choice: the id of a computer at home, or one of the words above. */
 export type RouteChoice = string;
 
-/** The work a Frameleaf Desktop helper can take (the server's `DESKTOP_POOL_WORKLOADS`). */
-const DESKTOP_WORKLOADS: ReadonlySet<MlWorkload> = new Set([MlWorkload.Clip, MlWorkload.Face, MlWorkload.Ocr]);
+/** The work a Frameleaf Desktop helper can take under Desktop GPU Expansion (`v3` + fallback `v2`). */
+const DESKTOP_WORKLOADS: ReadonlySet<MlWorkload> = new Set([
+  MlWorkload.Clip,
+  MlWorkload.Face,
+  MlWorkload.Ocr,
+  MlWorkload.Enrichment,
+  MlWorkload.PetRecognition,
+  MlWorkload.Upscale,
+  MlWorkload.RestorationFaithful,
+  MlWorkload.RestorationCreative,
+  MlWorkload.Interpolation,
+  MlWorkload.StudioAi,
+]);
 
 export type RouteFacts = {
   destinations: readonly MlDestinationResponseDto[];
@@ -142,15 +154,27 @@ const onDesktops = (workload: MlWorkload, { ownOrders, routes }: Pick<RouteFacts
 };
 
 /**
- * Desktops take work through this server's own route, so they need this server allowed to do it. A row
- * already set to them keeps the choice after its last helper is removed, so the page stays true.
+ * Desktops take work through this server's own route. Pro GPU workloads (Upscale, Restoration,
+ * Interpolation) run on an enrolled Pro GPU Desktop even when this server is a CPU-only NAS whose
+ * local ML container does not list those workloads. A row already set to desktops keeps the choice
+ * after its last helper is removed, so the page stays true.
  */
+const PRO_GPU_WORKLOADS: ReadonlySet<MlWorkload> = new Set([
+  MlWorkload.Upscale,
+  MlWorkload.RestorationFaithful,
+  MlWorkload.RestorationCreative,
+  MlWorkload.Interpolation,
+]);
+const hasServerDestination = ({ destinations }: Pick<RouteFacts, 'destinations'>) =>
+  destinations.some((destination) => destination.kind === MlDestinationKind.Local && destination.enabled);
 const canUseDesktops = (workload: MlWorkload, facts: RouteFacts) =>
   facts.ownOrders !== undefined &&
   DESKTOP_WORKLOADS.has(workload) &&
   (onDesktops(workload, facts) ||
     (!!facts.desktopHelpers &&
-      homePlaces(workload, facts).some((destination) => destination.kind === MlDestinationKind.Local)));
+      (PRO_GPU_WORKLOADS.has(workload)
+        ? hasServerDestination(facts)
+        : homePlaces(workload, facts).some((destination) => destination.kind === MlDestinationKind.Local))));
 
 /** What a row is set to now, from both records. */
 export const currentChoice = (kind: Exclude<WorkKind, 'render'>, facts: RouteFacts): RouteChoice => {

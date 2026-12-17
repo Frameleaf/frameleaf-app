@@ -174,8 +174,10 @@ export class StudioVoiceCleanupService {
     try {
       this.storage.mkdirSync(folder);
       await this.audio.extractAudio(resolved.path, wavPath, voiceAnalysisWindow(resolved.clip), signal, 48_000);
-      const found = await this.onFirstWorker(null, (selection) =>
-        this.machineLearning.analyzeVoice(selection, wavPath, signal),
+      const found = await this.onFirstWorker(
+        null,
+        (selection) => this.machineLearning.analyzeVoice(selection, wavPath, signal),
+        auth.user.id,
       );
       return { clipId, noises: voiceNoisesOf(found.noises), humHz: found.humHz };
     } finally {
@@ -413,18 +415,21 @@ export class StudioVoiceCleanupService {
         progress = EXTRACTED_PROGRESS;
         await monitor();
         controller.signal.throwIfAborted();
-        const cleaned = await this.onFirstWorker(operation.id, (selection) =>
-          this.machineLearning.cleanVoice(
-            selection,
-            wavPath,
-            { strength: snapshot.strength, noises: snapshot.noises, humHz: snapshot.humHz },
-            cleanedPath,
-            controller.signal,
-            (done, frames) => {
-              processed = Math.round((done / frames) * total);
-              progress = EXTRACTED_PROGRESS + (done / frames) * (CLEANED_PROGRESS - EXTRACTED_PROGRESS);
-            },
-          ),
+        const cleaned = await this.onFirstWorker(
+          operation.id,
+          (selection) =>
+            this.machineLearning.cleanVoice(
+              selection,
+              wavPath,
+              { strength: snapshot.strength, noises: snapshot.noises, humHz: snapshot.humHz },
+              cleanedPath,
+              controller.signal,
+              (done, frames) => {
+                processed = Math.round((done / frames) * total);
+                progress = EXTRACTED_PROGRESS + (done / frames) * (CLEANED_PROGRESS - EXTRACTED_PROGRESS);
+              },
+            ),
+          operation.ownerId,
         );
         controller.signal.throwIfAborted();
         seconds = cleaned.seconds;
@@ -572,11 +577,15 @@ export class StudioVoiceCleanupService {
    * for the next. Frameleaf Cloud is not offered in v1 (owner decision 2026-10-29), so the sound is never
    * sent there.
    */
-  private async onFirstWorker<T>(jobId: string | null, work: (selection: MlSelection) => Promise<T>): Promise<T> {
+  private async onFirstWorker<T>(
+    jobId: string | null,
+    work: (selection: MlSelection) => Promise<T>,
+    ownerId?: string,
+  ): Promise<T> {
     const candidates = await this.mlDestinations.resolveRoute(MlWorkload.StudioAi);
     let cloudOnly = false;
     for (const candidate of candidates) {
-      if (!candidate.available || candidate.desktopPool) {
+      if (!candidate.available) {
         continue;
       }
       if (candidate.source === MlProcessingSource.Cloud) {
@@ -592,9 +601,26 @@ export class StudioVoiceCleanupService {
             destinationId: candidate.destinationId,
             jobId,
             jobName: 'studio-voice-cleanup',
-            desktopPool: 'skip',
+            desktopPool: candidate.desktopPool ? 'only' : 'skip',
+            ...(ownerId ? { ownerId } : {}),
           },
         );
+        if (candidate.desktopPool) {
+          if (typeof this.machineLearning.selectV3DesktopPool !== 'function') {
+            continue;
+          }
+          selection = await this.machineLearning.selectV3DesktopPool(selection, {
+            workloadKey: 'voice-cleanup',
+            modelName: 'deepfilternet3',
+            jobId,
+            ownerId,
+            priority: 10,
+            requireReady: true,
+          });
+          if (!selection.desktopTask) {
+            continue;
+          }
+        }
       } catch (error) {
         this.logger.warn(`Voice clean-up: ${candidate.destinationId} cannot take it now: ${error}`);
         continue;

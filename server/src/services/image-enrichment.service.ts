@@ -63,6 +63,13 @@ import { SmartAlbumService } from 'src/services/smart-album.service.js';
 import { requireElevatedPermission } from 'src/utils/access.js';
 import { CloudDescriptionQueueWriter, cloudDescriptionDestination } from 'src/utils/cloud-description-batch.js';
 import { updateLockedColumns } from 'src/utils/database.js';
+import {
+  DEFAULT_DESKTOP_AFFINITY_CONFIG,
+  DESKTOP_AFFINITY_METADATA_KEY,
+  DESKTOP_DRAFT_UPGRADE_METADATA_KEY,
+  DesktopAffinityConfigSchema,
+  registerDesktopWakeListener,
+} from 'src/utils/desktop-gpu-policy.js';
 import { enrichmentStaleReason, identityHash } from 'src/utils/enrichment-plan.js';
 import { lockedKeys } from 'src/utils/locked-key-holder.js';
 import { isLockedPath, makeWorkDir, withPlainCopies } from 'src/utils/locked-read.js';
@@ -308,6 +315,79 @@ export class ImageEnrichmentService extends BaseService {
   private readonly promptAssembler = new ImageDescriptionPromptAssembler();
   private readonly identityPostValidator = new IdentityPostValidator();
   /** FL-163: new photos for automatic Frameleaf Cloud batches, written to the queue in batches. */
+  private unregisterWakeListener?: () => void;
+
+  @OnEvent({ name: 'AppBootstrap', workers: [FrameleafWorker.Microservices] })
+  onDesktopEnrichmentBootstrap() {
+    this.unregisterWakeListener ??= registerDesktopWakeListener(() => {
+      void this.queuePendingDraftUpgrades();
+    });
+  }
+
+  @OnEvent({ name: 'AppShutdown' })
+  onDesktopEnrichmentShutdown() {
+    this.unregisterWakeListener?.();
+    this.unregisterWakeListener = undefined;
+  }
+
+  async queuePendingDraftUpgrades(): Promise<number> {
+    const raw = (await this.systemMetadataRepository.get(DESKTOP_DRAFT_UPGRADE_METADATA_KEY as SystemMetadataKey)) as {
+      pending?: Record<string, { assetId: string; targetModelName: string; draftedAt: string }>;
+    } | null;
+    const entries = Object.values(raw?.pending ?? {});
+    if (entries.length === 0) return 0;
+    let queued = 0;
+    for (const entry of entries) {
+      await this.jobRepository.queue({ name: JobName.ImageDescription, data: { id: entry.assetId } });
+      queued += 1;
+    }
+    return queued;
+  }
+
+  private async getDescriptionsAsleepMode(): Promise<'wait' | 'upgrade'> {
+    const raw = await this.systemMetadataRepository.get(DESKTOP_AFFINITY_METADATA_KEY as SystemMetadataKey);
+    const parsed = DesktopAffinityConfigSchema.safeParse(raw ?? DEFAULT_DESKTOP_AFFINITY_CONFIG);
+    return parsed.success ? parsed.data.descriptionsAsleepMode : 'wait';
+  }
+
+  private desktopPromptParamsFor(
+    promptConfig: SystemConfig['machineLearning']['imageDescription']['prompt'],
+    knownPersons: KnownPerson[],
+    nsfw?: NsfwDetectionResult,
+  ): Record<string, unknown> {
+    const length = promptConfig.style === 'terse' ? 'short' : promptConfig.style === 'rich' ? 'detailed' : 'medium';
+    const maxTokens = length === 'short' ? 128 : length === 'detailed' ? 512 : 256;
+    return {
+      length,
+      maxTokens,
+      names: knownPersons.map((person) => person.name).slice(0, 24),
+      look: promptConfig.lookFor.slice(0, 24),
+      never: promptConfig.forbiddenInferences.slice(0, 32),
+      tags: true,
+      ...(promptConfig.advanced.enabled && promptConfig.advanced.rawPromptTemplate
+        ? { template: promptConfig.advanced.rawPromptTemplate }
+        : {}),
+      ...(promptConfig.customInstructions.trim()
+        ? { extra: promptConfig.customInstructions.trim().slice(0, 500) }
+        : {}),
+      ...(nsfw ? { nsfwContext: { isNsfw: nsfw.isNsfw } } : {}),
+      promptKind: 'photo',
+    };
+  }
+
+  private async isAssetUserEditedDescription(asset: { id: string; description?: string | null }): Promise<boolean> {
+    const meta = await this.getEnrichmentMetadata(asset.id);
+    const generated =
+      meta.description?.status === 'success' && meta.description.appliedDescriptionHash
+        ? meta.description.result.description
+        : undefined;
+    const existing = (asset.description ?? '').trim();
+    if (!existing) return false;
+    if (!generated) return true;
+    const remaining = withoutGeneratedDescriptionBlocks(existing, [generated]);
+    return remaining.length > 0;
+  }
+
   private readonly cloudQueue = new CloudDescriptionQueueWriter(
     () => ({ databaseRepository: this.databaseRepository, systemMetadataRepository: this.systemMetadataRepository }),
     (message) => this.logger.warn(message),
@@ -857,12 +937,15 @@ export class ImageEnrichmentService extends BaseService {
     let result: NsfwDetectionResult;
     let destinationId: string;
     try {
-      const selection = await this.selectEnrichmentDestination(
-        MlWorkload.Enrichment,
-        JobName.NsfwDetection,
-        id,
-        options,
-      );
+      let selection = await this.selectEnrichmentDestination(MlWorkload.Enrichment, JobName.NsfwDetection, id, options);
+      if (typeof this.machineLearningRepository.selectV3DesktopPool === 'function') {
+        selection = await this.machineLearningRepository.selectV3DesktopPool(selection, {
+          workloadKey: 'nsfw-detection',
+          modelName: machineLearning.nsfwDetection.modelName,
+          jobId: options.jobId ?? id,
+          requireReady: true,
+        });
+      }
       destinationId = selection.destinationId;
       result = await this.machineLearningRepository.detectNsfw(
         selection,
@@ -992,6 +1075,15 @@ export class ImageEnrichmentService extends BaseService {
     const metadata = await this.getEnrichmentMetadata(id);
     if (metadata.description?.status !== 'success') {
       return true;
+    }
+    const storedDrafts = (await this.systemMetadataRepository?.get?.(
+      DESKTOP_DRAFT_UPGRADE_METADATA_KEY as SystemMetadataKey,
+    )) as { pending?: Record<string, unknown> } | null;
+    if (storedDrafts?.pending && Object.hasOwn(storedDrafts.pending, id)) {
+      const current = await this.assetJobRepository.getForImageEnrichment(id);
+      if (current && !(await this.isAssetUserEditedDescription(current))) {
+        return true;
+      }
     }
     return (await this.getDescriptionStaleReason(id, metadata)) !== null;
   }
@@ -1140,6 +1232,31 @@ export class ImageEnrichmentService extends BaseService {
     if (cloud) {
       return this.leaveForCloudBatch(asset, config, machineLearning.imageDescription.modelName);
     }
+    const clearPendingDraft = async () => {
+      const storedDrafts = (await this.systemMetadataRepository?.get?.(
+        DESKTOP_DRAFT_UPGRADE_METADATA_KEY as SystemMetadataKey,
+      )) as { pending?: Record<string, unknown> } | null;
+      if (storedDrafts?.pending && Object.hasOwn(storedDrafts.pending, id)) {
+        const nextPending = { ...storedDrafts.pending };
+        delete nextPending[id];
+        await this.systemMetadataRepository?.set?.(
+          DESKTOP_DRAFT_UPGRADE_METADATA_KEY as SystemMetadataKey,
+          { pending: nextPending } as never,
+        );
+        return true;
+      }
+      return false;
+    };
+    const isPendingDraft = await (async () => {
+      const storedDrafts = (await this.systemMetadataRepository?.get?.(
+        DESKTOP_DRAFT_UPGRADE_METADATA_KEY as SystemMetadataKey,
+      )) as { pending?: Record<string, unknown> } | null;
+      return !!(storedDrafts?.pending && Object.hasOwn(storedDrafts.pending, id));
+    })();
+    if (isPendingDraft && (await this.isAssetUserEditedDescription(asset))) {
+      await clearPendingDraft();
+      return { status: JobStatus.Skipped, reasonKey: 'user-edited' };
+    }
     const fingerprintBefore = await this.getSourceFingerprint(id);
     const publicationChecksum = queueExecution.getStore()
       ? (await this.assetRepository.getById(id))?.checksum
@@ -1192,12 +1309,20 @@ export class ImageEnrichmentService extends BaseService {
         try {
           // NSFW always runs against the preview thumbnail, not the composite
           // grid — the classifier is calibrated for single-image input.
-          const selection = await this.selectEnrichmentDestination(
+          let selection = await this.selectEnrichmentDestination(
             MlWorkload.Enrichment,
             JobName.ImageDescription,
             id,
             options,
           );
+          if (typeof this.machineLearningRepository.selectV3DesktopPool === 'function') {
+            selection = await this.machineLearningRepository.selectV3DesktopPool(selection, {
+              workloadKey: 'nsfw-detection',
+              modelName: machineLearning.nsfwDetection.modelName,
+              jobId: options.jobId ?? id,
+              requireReady: true,
+            });
+          }
           nsfw = await this.machineLearningRepository.detectNsfw(
             selection,
             asset.previewFile!,
@@ -1227,6 +1352,13 @@ export class ImageEnrichmentService extends BaseService {
       const knownPersons = await this.getKnownPersonsForAsset(asset.id, asset.ownerId);
       let result: ImageDescriptionResult;
       let destinationId: string;
+      let describedModelName = machineLearning.imageDescription.modelName;
+      let isFlorenceDraft = false;
+      const desktopPromptParams = this.desktopPromptParamsFor(
+        machineLearning.imageDescription.prompt,
+        knownPersons,
+        nsfw,
+      );
       try {
         const { prompt } = this.promptAssembler.build({
           config: machineLearning.imageDescription.prompt,
@@ -1234,21 +1366,74 @@ export class ImageEnrichmentService extends BaseService {
           nsfw: nsfw ? { isNsfw: nsfw.isNsfw } : null,
           videoContext: videoGrid?.videoContext,
         });
-        const selection = await this.selectEnrichmentDestination(
-          MlWorkload.Enrichment,
-          JobName.ImageDescription,
-          id,
-          options,
-          true,
-        );
-        destinationId = selection.destinationId;
-        result = await this.machineLearningRepository.describeImage(
-          selection,
-          descriptionInputPath,
-          machineLearning.imageDescription,
-          nsfw,
-          prompt,
-        );
+        try {
+          const selection = await this.selectEnrichmentDestination(
+            MlWorkload.Enrichment,
+            JobName.ImageDescription,
+            id,
+            options,
+            true,
+          );
+          destinationId = selection.destinationId;
+          result = await this.machineLearningRepository.describeImage(
+            selection,
+            descriptionInputPath,
+            machineLearning.imageDescription,
+            nsfw,
+            prompt,
+            desktopPromptParams,
+          );
+        } catch (primaryError) {
+          const asleepMode = !options.planRun ? await this.getDescriptionsAsleepMode() : 'wait';
+          const context = queueExecution.getStore();
+          const waitingForDesktop =
+            asleepMode === 'upgrade' &&
+            (context?.dependencyReason === 'destination-unavailable' ||
+              (primaryError instanceof Error &&
+                (primaryError.message.includes('desktop') || primaryError.message.includes('not answering'))));
+          if (!waitingForDesktop) {
+            throw primaryError;
+          }
+          // Asleep policy `'upgrade'`: draft immediately using Florence-2 on this server and mark for
+          // automatic Desktop VLM upgrade on reconnect (unless manually edited by owner).
+          const florenceModel = 'microsoft/Florence-2-base-ft';
+          const localSelection = await this.selectMlDestination({
+            workload: MlWorkload.Enrichment,
+            destinationId: await routedMlDestinationId(this.mlDestinationRepository, MlWorkload.Enrichment),
+            jobId: options.jobId ?? id,
+            jobName: JobName.ImageDescription,
+            ownerId: asset.ownerId,
+            desktopPool: 'skip',
+            requiredKind: MlDestinationKind.Local,
+          });
+          if (context && context.dependencyReason === 'destination-unavailable') {
+            context.dependencyReason = undefined;
+          }
+          destinationId = localSelection.destinationId;
+          describedModelName = florenceModel;
+          isFlorenceDraft = true;
+          result = await this.machineLearningRepository.describeImage(
+            localSelection,
+            descriptionInputPath,
+            { ...machineLearning.imageDescription, modelName: florenceModel, fallbackModelName: '' },
+            nsfw,
+            prompt,
+          );
+          const userEdited = await this.isAssetUserEditedDescription(asset);
+          if (!userEdited) {
+            await this.systemMetadataRepository?.setEntry?.(
+              DESKTOP_DRAFT_UPGRADE_METADATA_KEY as SystemMetadataKey,
+              'pending',
+              id,
+              {
+                assetId: id,
+                ownerId: asset.ownerId,
+                targetModelName: machineLearning.imageDescription.modelName,
+                draftedAt: new Date().toISOString(),
+              },
+            );
+          }
+        }
       } catch (error) {
         await publishJobDiagnostic(() =>
           this.databaseRepository.withAssetMetadataLock(id, async (trx) => {
@@ -1256,7 +1441,7 @@ export class ImageEnrichmentService extends BaseService {
             const m = await this.getEnrichmentMetadata(id, trx);
             m.description = {
               status: 'failed',
-              modelName: machineLearning.imageDescription.modelName,
+              modelName: describedModelName,
               updatedAt: new Date().toISOString(),
               error: getErrorMessage(error),
             };
@@ -1270,6 +1455,16 @@ export class ImageEnrichmentService extends BaseService {
           await this.storageRepository.unlink(videoGrid.path).catch(() => {});
         }
       }
+      if (!isFlorenceDraft) {
+        if (isPendingDraft) {
+          const freshAsset = await this.assetJobRepository.getForImageEnrichment(id);
+          if (freshAsset && (await this.isAssetUserEditedDescription(freshAsset))) {
+            await clearPendingDraft();
+            return { status: JobStatus.Skipped, reasonKey: 'user-edited' };
+          }
+        }
+        await clearPendingDraft();
+      }
       return this.publishDescription({
         asset,
         config,
@@ -1282,7 +1477,7 @@ export class ImageEnrichmentService extends BaseService {
         publicationChecksum,
         knownPersons,
         destinationId,
-        modelName: machineLearning.imageDescription.modelName,
+        modelName: describedModelName,
       });
     } finally {
       if (gridFolder) {

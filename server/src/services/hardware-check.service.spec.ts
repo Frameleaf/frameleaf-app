@@ -48,6 +48,7 @@ describe(HardwareCheckService.name, () => {
       devices: { renderNodes: [], kfd: false, kfdAccessible: false, nvidia: true, nvidiaRequested: true },
     });
     mocks.mlDestination.getRoute.mockResolvedValue(undefined);
+    mocks.mlDestination.getDesktopHelpers.mockResolvedValue([]);
   });
 
   describe('enableVideoCard', () => {
@@ -686,5 +687,65 @@ describe(HardwareCheckService.name, () => {
       error: 'does not serve enrichment',
     });
     expect(benchmark!.workloads[2]).toMatchObject({ workload: 'restoration', unavailable: 'no-local-worker' });
+  });
+
+  it('includes paired desktopFleet GPUs, unified memory, encoders, and Pro GPU pack status', async () => {
+    mocks.mlDestination.getDesktopHelpers.mockResolvedValue([
+      {
+        id: 'desk-1',
+        name: 'Taylor’s Mac',
+        platform: 'macos',
+        architecture: 'arm64',
+        ready: false,
+        sleeping: true,
+        sleepState: 'sleeping',
+        lastSeenAt: new Date('2026-12-16T18:00:00.000Z'),
+        ownerName: 'Taylor',
+        household: true,
+        withdrawn: [],
+        proGpuPack: { available: true, installed: true, backend: 'mps', version: '23', error: null },
+        hardwareProfile: {
+          schemaVersion: 1,
+          platform: 'macos',
+          architecture: 'aarch64',
+          cpuModel: 'Apple M4 Max',
+          cpuCores: 16,
+          systemMemoryBytes: 64 * 1024 ** 3,
+          unifiedMemoryBytes: 48 * 1024 ** 3,
+          gpus: [
+            {
+              vendor: 'apple',
+              name: 'Apple M4 Max',
+              vramBytes: null,
+              integrated: true,
+              driverVersion: null,
+              backend: 'metal',
+            },
+          ],
+          installedEngines: ['onnxruntime-coreml', 'llama-metal', 'pro-gpu-mps'],
+          proGpuPack: { available: true, installed: true, backend: 'mps', version: '23', error: null },
+          hardwareEncoders: ['h264_videotoolbox', 'hevc_videotoolbox'],
+          runtimeEpoch: 21,
+          catalogueEpoch: 32,
+          reportedAt: '2026-12-16T18:00:00.000Z',
+        },
+      } as never,
+    ]);
+
+    const result = await sut.runCheck();
+    expect(result.desktopFleet).toEqual([
+      expect.objectContaining({
+        deviceId: 'desk-1',
+        name: 'Taylor’s Mac',
+        platform: 'macos',
+        architecture: 'aarch64',
+        sleeping: true,
+        sleepState: 'sleeping',
+        unifiedMemoryBytes: 48 * 1024 ** 3,
+        backends: ['metal'],
+        hardwareEncoders: ['h264_videotoolbox', 'hevc_videotoolbox'],
+        proGpuPack: { available: true, installed: true, backend: 'mps', version: '23', error: null },
+      }),
+    ]);
   });
 });

@@ -51,8 +51,9 @@
     type TagAmount,
   } from '$lib/components/frameleaf/settings/intelligence/presets';
   import { QueryParameter } from '$lib/constants';
+  import { desktopFleetFromHardware } from '$lib/frameleaf/cloud-ml';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
-  import { LOCAL_DESCRIPTION_MODELS } from '$lib/frameleaf/local-models';
+  import { DESKTOP_DESCRIPTION_MODELS, LOCAL_DESCRIPTION_MODELS } from '$lib/frameleaf/local-models';
   import { requireSystemConfigDraft } from '$lib/frameleaf/system-config-draft.svelte';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { queueManager } from '$lib/managers/queue-manager.svelte';
@@ -60,13 +61,18 @@
   import ImageDescriptionRequeueModal from '$lib/modals/ImageDescriptionRequeueModal.svelte';
   import { locale } from '$lib/stores/preferences.store';
   import {
+    DesktopDescriptionsAsleepMode,
+    getDesktopAffinity,
     getEnrichmentOptions,
+    getHardwareCheck,
     getImageDescriptionRequeueEstimate,
     getMachineLearningHardware,
     MachineLearningHardwareAcceleration,
     PlaceholderValidation,
+    setDesktopAffinity,
     Style,
     type AdminConfigImageDescriptionPromptDto,
+    type HardwareCheckResponseDto,
     type ImageDescriptionRequeueEstimateDto,
   } from '@frameleaf/sdk';
   import { Icon, modalManager, toastManager } from '@frameleaf/ui';
@@ -122,6 +128,20 @@
 
   onMount(() => {
     void loadStats();
+    void Promise.resolve(getHardwareCheck())
+      .then((answer) => {
+        if (answer) {
+          hardware = answer;
+        }
+      })
+      .catch(() => {});
+    void Promise.resolve(getDesktopAffinity())
+      .then((affinity) => {
+        if (affinity?.descriptionsAsleepMode) {
+          asleepPolicy = affinity.descriptionsAsleepMode;
+        }
+      })
+      .catch(() => {});
     void getEnrichmentOptions()
       .then((options) => (framesPerVideo = options.framesPerVideo))
       .catch(() => {
@@ -210,11 +230,32 @@
   // Caption model and hardware ──────────────────────────────────────────────────────────────
 
   // The box under Advanced holds only a model of the person's own; emptying it goes back to a published one.
-  const isPublished = (name: string) => LOCAL_DESCRIPTION_MODELS.some((model) => model.value === name);
+  const isPublished = (name: string) =>
+    LOCAL_DESCRIPTION_MODELS.some((model) => model.value === name) ||
+    DESKTOP_DESCRIPTION_MODELS.some((model) => model.value === name);
   const ownModel = $derived(isPublished(imageDescription.modelName) ? '' : imageDescription.modelName);
   const setOwnModel = (value: string) => {
     imageDescription.modelName =
       value.trim() || (isPublished(saved.modelName) ? saved.modelName : LOCAL_DESCRIPTION_MODELS[0].value);
+  };
+
+  let hardware = $state<HardwareCheckResponseDto | null>(null);
+  const desktopFleet = $derived(desktopFleetFromHardware(hardware));
+  const primaryDesktop = $derived(desktopFleet[0] ?? null);
+  let asleepPolicy = $state<DesktopDescriptionsAsleepMode>(DesktopDescriptionsAsleepMode.Wait);
+  const setAsleepPolicy = async (next: DesktopDescriptionsAsleepMode) => {
+    const previous = asleepPolicy;
+    asleepPolicy = next;
+    try {
+      const updated = await setDesktopAffinity({
+        desktopAffinityUpdateDto: { descriptionsAsleepMode: next },
+      });
+      if (updated.descriptionsAsleepMode) {
+        asleepPolicy = updated.descriptionsAsleepMode;
+      }
+    } catch {
+      asleepPolicy = previous;
+    }
   };
   const fallbackChoice = $derived(
     FALLBACK_MODEL_PROFILES.some((profile) => profile.value === imageDescription.fallbackModelName)
@@ -451,8 +492,37 @@
     {#if imageDescription.enabled}
       <FeatureModelPickers
         rows={[{ row: 'descriptions', legend: $t('frameleaf_intel_captions_model') }]}
+        allowRouteToggle
         onNeedsCloud={() => getCloudManager.open('processing')}
       />
+      {#if primaryDesktop}
+        <Row
+          label={$t('frameleaf_intel_captions_asleep_label', { values: { name: primaryDesktop.name } })}
+          help={$t(
+            asleepPolicy === DesktopDescriptionsAsleepMode.Wait
+              ? 'frameleaf_intel_captions_asleep_wait_help'
+              : 'frameleaf_intel_captions_asleep_upgrade_help',
+            { values: { name: primaryDesktop.name } },
+          )}
+        >
+          <SegmentedControl
+            label={$t('frameleaf_intel_captions_asleep_label', { values: { name: primaryDesktop.name } })}
+            value={asleepPolicy}
+            {disabled}
+            options={[
+              {
+                value: DesktopDescriptionsAsleepMode.Wait,
+                label: $t('frameleaf_intel_captions_asleep_wait', { values: { name: primaryDesktop.name } }),
+              },
+              {
+                value: DesktopDescriptionsAsleepMode.Upgrade,
+                label: $t('frameleaf_intel_captions_asleep_upgrade'),
+              },
+            ]}
+            onChange={(value) => void setAsleepPolicy(value as DesktopDescriptionsAsleepMode)}
+          />
+        </Row>
+      {/if}
     {/if}
     <Row label={$t('frameleaf_intel_overnight')} help={$t('frameleaf_intel_captions_overnight_help')}>
       <Button onclick={() => goto(commandCenterUrl('processing', 'nightly-tasks'))}>

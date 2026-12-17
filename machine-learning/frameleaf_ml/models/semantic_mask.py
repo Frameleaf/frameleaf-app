@@ -47,12 +47,24 @@ def pinned_snapshot_paths(cache_dir: Path) -> list[Path]:
     return paths
 
 
+def _mps_available(torch: Any) -> bool:
+    mps = getattr(getattr(torch, "backends", None), "mps", None)
+    return bool(mps is not None and mps.is_available())
+
+
 def resolve_device(torch: Any, device_name: str) -> str:
-    """`auto` picks CUDA when Torch reports it; an explicit `cuda` without it is a visible error."""
+    """`auto` picks CUDA, then Apple Silicon MPS, then CPU; explicit GPU without support fails visibly."""
     if device_name == "auto":
-        device_name = "cuda" if torch.cuda.is_available() else "cpu"
+        if torch.cuda.is_available():
+            device_name = "cuda"
+        elif _mps_available(torch):
+            device_name = "mps"
+        else:
+            device_name = "cpu"
     if device_name == "cuda" and not torch.cuda.is_available():
         raise ModelUnavailableError("CUDA was requested but is unavailable")
+    if device_name == "mps" and not _mps_available(torch):
+        raise ModelUnavailableError("MPS was requested but is unavailable")
     return device_name
 
 
@@ -67,8 +79,8 @@ class SemanticMaskModel(InferenceModel):
         if model_name != MODEL_NAME:
             raise ModelUnavailableError("Only the pinned semantic-mask model is supported")
         self.device_name = kwargs.get("device") or settings.semantic_mask_device
-        if self.device_name not in {"cpu", "cuda", "auto"}:
-            raise ValueError("Semantic masks require cpu, cuda or auto")
+        if self.device_name not in {"cpu", "cuda", "mps", "auto"}:
+            raise ValueError("Semantic masks require cpu, cuda or auto (or mps)")
         self._inference_lock = threading.Lock()
         super().__init__(model_name, **kwargs)
 
@@ -100,10 +112,14 @@ class SemanticMaskModel(InferenceModel):
                     "Pinned semantic model snapshots are absent or unverified; preload them locally"
                 ) from error
             paths.append(path)
+        mps_backend = getattr(getattr(torch, "backends", None), "mps", None)
+        mps_available = bool(mps_backend is not None and mps_backend.is_available())
         if self.device_name == "auto":
-            self.device_name = "cuda" if torch.cuda.is_available() else "cpu"
+            self.device_name = "cuda" if torch.cuda.is_available() else ("mps" if mps_available else "cpu")
         if self.device_name == "cuda" and not torch.cuda.is_available():
             raise ModelUnavailableError("CUDA was requested but is unavailable")
+        if self.device_name == "mps" and not mps_available:
+            raise ModelUnavailableError("MPS was requested but is unavailable")
         self.florence_processor = Florence2Processor.from_pretrained(
             paths[0], local_files_only=True, trust_remote_code=False
         )

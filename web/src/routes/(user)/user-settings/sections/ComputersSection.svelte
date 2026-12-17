@@ -25,24 +25,44 @@
   import MlDestinationsPanel from '$lib/components/frameleaf/MlDestinationsPanel.svelte';
   import Figure from '$lib/components/frameleaf/settings/intelligence/Figure.svelte';
   import Advanced from '$lib/components/frameleaf/settings/kit/Advanced.svelte';
+  import Facts from '$lib/components/frameleaf/settings/kit/Facts.svelte';
   import KitPage from '$lib/components/frameleaf/settings/kit/KitPage.svelte';
   import Notice from '$lib/components/frameleaf/settings/kit/Notice.svelte';
   import Pill, { type KitTone } from '$lib/components/frameleaf/settings/kit/Pill.svelte';
   import Row from '$lib/components/frameleaf/settings/kit/Row.svelte';
+  import Said from '$lib/components/frameleaf/settings/kit/Said.svelte';
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
   import Switch from '$lib/components/frameleaf/settings/kit/Switch.svelte';
   import WorkerInventoryPanel from '$lib/components/frameleaf/WorkerInventoryPanel.svelte';
-  import { aiState, computersFrom, notAnswering, whereOf, type Computer } from '$lib/frameleaf/computers';
+  import {
+    aiState,
+    computersFrom,
+    desktopHardwareProfile,
+    desktopIsSleeping,
+    desktopProPackStatus,
+    desktopTelemetry,
+    notAnswering,
+    whereOf,
+    type Computer,
+    type DesktopCategorySwitchesView,
+  } from '$lib/frameleaf/computers';
+  import { formatDateTime } from '$lib/frameleaf/date-format';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { getSystemConfigDraft } from '$lib/frameleaf/system-config-draft.svelte';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { Route } from '$lib/route';
   import { OpenQueryParam } from '$lib/constants';
   import { locale } from '$lib/stores/preferences.store';
-  import { getWorkerInventory, WorkerInventorySource, type WorkerDesktopHelperDto } from '@frameleaf/sdk';
+  import {
+    getWorkerInventory,
+    setDesktopCategorySwitches,
+    WorkerInventorySource,
+    type WorkerDesktopHelperDto,
+  } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import {
     mdiAlertCircleOutline,
+    mdiArrowLeft,
     mdiCheckCircleOutline,
     mdiChevronRight,
     mdiCloudOutline,
@@ -156,6 +176,13 @@
           ? { tone: 'warn' as KitTone, words: $t('frameleaf_computers_state_ai_silent') }
           : { tone: 'good' as KitTone, words: $t('frameleaf_computers_state_ready') };
     }
+    if (computer.desktops.some((d) => desktopTelemetry(d).sleeping === true)) {
+      return {
+        tone: 'warn' as KitTone,
+        words: $t('frameleaf_computers_state_asleep'),
+        note: $t('frameleaf_computers_state_asleep_note'),
+      };
+    }
     return {
       tone: TONES[computer.state],
       words: $t(`frameleaf_computers_state_${computer.state.replaceAll('-', '_')}` as Translations),
@@ -167,22 +194,60 @@
             : undefined,
     };
   };
-  /** A computer known only through its Frameleaf Desktop app (no AI address or Studio helper record). */
+  /** A computer known only through its Frameleaf Desktop app: the app is managed on the computer itself unless v3 telemetry is present. */
   const desktopOnly = (computer: Computer) => computer.entries.length === 0 && computer.desktops.length > 0;
+  const hasDesktopDetails = (computer: Computer) =>
+    computer.desktops.some((desktop) => {
+      const info = desktopTelemetry(desktop);
+      return (
+        info.hardwareProfile !== undefined ||
+        info.categorySwitches !== undefined ||
+        info.proGpuPack !== undefined ||
+        info.sleeping !== undefined
+      );
+    });
+  const BYTES_PER_GB = 1024 ** 3;
+  const desktopMemorySummary = (computer: Computer) => {
+    const profile = desktopHardwareProfile(computer);
+    if (!profile) {
+      return undefined;
+    }
+    const bytes = profile.unifiedMemoryBytes ?? profile.gpus?.[0]?.vramBytes ?? profile.systemMemoryBytes;
+    if (!bytes || bytes <= 0) {
+      return undefined;
+    }
+    return $t('frameleaf_hardware_memory_value', { values: { gb: Math.round(bytes / BYTES_PER_GB) } });
+  };
+  const desktopPackSummary = (computer: Computer) => {
+    const pack = desktopProPackStatus(computer);
+    if (!pack) {
+      return undefined;
+    }
+    return $t(pack.installed ? 'frameleaf_computers_pack_pro' : 'frameleaf_computers_pack_standard');
+  };
   /** The platform a Frameleaf Desktop helper runs on, as people call it. */
   const platform = (computer: Computer) => {
     const desktop = computer.desktops[0];
     return desktop ? $t(`frameleaf_computers_platform_${desktop.platform}` as Translations) : undefined;
   };
   /** The note under a computer's status. */
-  const note = (computer: Computer) =>
-    desktopOnly(computer)
+  const note = (computer: Computer) => {
+    if (desktopIsSleeping(computer)) {
+      const lastSeen = computer.desktops[0]?.lastSeenAt;
+      return lastSeen
+        ? $t('frameleaf_computers_desktop_asleep_seen', {
+            values: { when: formatDateTime(new Date(lastSeen), {}, $locale) },
+          })
+        : $t('frameleaf_computers_desktop_asleep_note');
+    }
+    return desktopOnly(computer)
       ? $t(
           computer.state === 'ready'
             ? 'frameleaf_computers_desktop_ready_note'
             : 'frameleaf_computers_desktop_closed_note',
         )
       : (status(computer).note ?? $t('frameleaf_computers_doing', { values: { count: doing(computer) } }));
+  };
   /** What a computer helps with, and how many kinds of work are set to run on it. */
   const helps = (computer: Computer) => {
     const sources = new Set(computer.entries.map((entry) => entry.source));
@@ -267,13 +332,72 @@
     await open(() => studioDetails);
     enrolRequest += 1;
   };
-  const manage = (computer: Computer) =>
-    open(() =>
+  const manage = (computer: Computer) => {
+    if (computer.desktops.length > 0 && hasDesktopDetails(computer)) {
+      return void openDesktopDetails(computer.key);
+    }
+    return open(() =>
       computer.entries.some((entry) => entry.source === WorkerInventorySource.MlDestination) ||
       computer.place === 'server'
         ? aiDetails
         : studioDetails,
     );
+  };
+
+  let detailKey = $state<string | null>(page.url.searchParams.get('computer'));
+  const detailComputer = $derived(
+    detailKey ? (computers.find((item) => item.key === detailKey && item.desktops.length > 0) ?? null) : null,
+  );
+  let desktopNotice = $state('');
+  let categorySaving = $state(false);
+  const DESKTOP_CATEGORIES: readonly (keyof DesktopCategorySwitchesView)[] = [
+    'ai',
+    'descriptions',
+    'speech',
+    'studio',
+    'restoration',
+  ];
+  const categoryValues = (computer: Computer): DesktopCategorySwitchesView => ({
+    ai: true,
+    descriptions: true,
+    speech: true,
+    studio: true,
+    restoration: true,
+    ...desktopTelemetry(computer.desktops[0]).categorySwitches,
+  });
+  const setCategorySwitch = async (computer: Computer, key: keyof DesktopCategorySwitchesView, enabled: boolean) => {
+    const device = computer.desktops[0];
+    if (!device || categorySaving) {
+      return;
+    }
+    categorySaving = true;
+    desktopNotice = '';
+    const body = { ...categoryValues(computer), [key]: enabled };
+    try {
+      await setDesktopCategorySwitches({ id: device.id, desktopCategorySwitchesDto: body });
+      await refresh();
+      desktopNotice = $t('frameleaf_computers_categories_saved');
+    } catch {
+      desktopNotice = $t('frameleaf_computers_categories_failed');
+    } finally {
+      categorySaving = false;
+    }
+  };
+
+  const openDesktopDetails = async (next: string | null) => {
+    detailKey = next;
+    const url = new URL(page.url.href);
+    if (next) {
+      url.searchParams.set('computer', next);
+    } else {
+      url.searchParams.delete('computer');
+    }
+    try {
+      await replaceState(url, page.state);
+    } catch {
+      // ignore before router hydration
+    }
+  };
   /** Who does what's "Add a computer" opens the two ways here; its link to this page would not (FL-1245). */
   const addComputer = async () => {
     addOpen = true;
@@ -310,189 +434,292 @@
 </script>
 
 <KitPage>
-  <div class="views" bind:this={viewsBar}>
-    <SegmentedControl
-      label={$t('frameleaf_computers_view_label')}
-      options={[
-        { value: 'everyday', label: $t('frameleaf_bgwork_view_everyday') },
-        { value: 'advanced', label: $t('frameleaf_bgwork_view_advanced') },
-      ]}
-      value={view}
-      onChange={(next) => void showView(next as 'everyday' | 'advanced')}
-    />
-    <span
-      >{view === 'advanced'
-        ? $t('frameleaf_computers_view_advanced_hint')
-        : $t('frameleaf_computers_view_everyday_hint')}</span
+  {#if detailComputer}
+    {@const device = detailComputer.desktops[0]}
+    {@const profile = desktopHardwareProfile(detailComputer)}
+    {@const pack = desktopProPackStatus(detailComputer)}
+    {@const switches = categoryValues(detailComputer)}
+    {@const detailState = status(detailComputer)}
+    <div class="detail-back">
+      <Button onclick={() => void openDesktopDetails(null)}>
+        <Icon icon={mdiArrowLeft} size="16" aria-hidden />
+        {$t('frameleaf_computers_back_to_list')}
+      </Button>
+    </div>
+    <Said message={desktopNotice} onDismiss={() => (desktopNotice = '')} />
+    <Section
+      title={detailComputer.name}
+      description={[
+        $t(`frameleaf_computers_where_${whereOf(detailComputer)}` as Translations),
+        platform(detailComputer),
+        detailComputer.card,
+        desktopMemorySummary(detailComputer),
+      ]
+        .filter(Boolean)
+        .join(' · ')}
     >
-  </div>
-  {#if inventory === null}
-    <InlineError compact message={$t('admin.frameleaf_workers_load_failed')} onRetry={refresh} {retrying} />
-  {/if}
+      {#snippet action()}
+        <Pill tone={detailState.tone}>{detailState.words}</Pill>
+      {/snippet}
+      {#if desktopIsSleeping(detailComputer)}
+        <Notice tone="warn" title={$t('frameleaf_computers_state_asleep')}>
+          {$t('frameleaf_computers_desktop_asleep_note')}
+        </Notice>
+      {/if}
+    </Section>
 
-  {#if view === 'everyday'}
-    {#if ai === 'off'}
-      <Notice tone="info" title={$t('frameleaf_computers_ai_off_title')}>
-        {$t('frameleaf_computers_ai_off_body')}
-        {#snippet action()}
-          <a class="button" href={commandCenterUrl('intelligence', 'machine-learning')}>
-            {$t('frameleaf_computers_ai_turn_on')}
-          </a>
-        {/snippet}
-      </Notice>
+    <Section
+      title={$t('frameleaf_computers_detail_categories')}
+      description={$t('frameleaf_computers_detail_categories_description', {
+        values: { name: detailComputer.name },
+      })}
+    >
+      {#each DESKTOP_CATEGORIES as category (category)}
+        <Row
+          label={$t(`frameleaf_computers_category_${category}` as Translations)}
+          help={$t(`frameleaf_computers_category_${category}_help` as Translations)}
+        >
+          <Switch
+            label={$t(`frameleaf_computers_category_${category}` as Translations)}
+            checked={switches[category]}
+            held={categorySaving || (category === 'restoration' && pack !== null && !pack.installed)}
+            onChange={(value) => void setCategorySwitch(detailComputer, category, value)}
+          />
+        </Row>
+      {/each}
+    </Section>
+
+    <Section title={$t('frameleaf_computers_detail_hardware')}>
+      <Facts
+        rows={[
+          {
+            label: $t('frameleaf_computers_fact_gpu'),
+            value:
+              [detailComputer.card, desktopMemorySummary(detailComputer)].filter(Boolean).join(' · ') ||
+              $t('frameleaf_computers_fact_unknown'),
+          },
+          {
+            label: $t('frameleaf_computers_fact_engines'),
+            value:
+              profile?.installedEngines && profile.installedEngines.length > 0
+                ? profile.installedEngines.join(', ')
+                : $t('frameleaf_computers_fact_standard_engines'),
+          },
+          {
+            label: $t('frameleaf_computers_fact_video_encoders'),
+            value:
+              profile?.hardwareEncoders && profile.hardwareEncoders.length > 0
+                ? profile.hardwareEncoders.join(', ')
+                : $t('frameleaf_computers_fact_none'),
+          },
+          {
+            label: $t('frameleaf_computers_fact_pro_pack'),
+            value: pack
+              ? pack.installed
+                ? $t('frameleaf_computers_pack_pro_installed', {
+                    values: { version: pack.version ?? '' },
+                  })
+                : pack.available
+                  ? $t('frameleaf_computers_pack_pro_optional')
+                  : $t('frameleaf_computers_pack_pro_unavailable')
+              : $t('frameleaf_computers_pack_standard'),
+          },
+          ...(profile?.runtimeEpoch !== undefined && profile?.runtimeEpoch !== null
+            ? [
+                {
+                  label: $t('frameleaf_computers_fact_epochs'),
+                  value: $t('frameleaf_computers_fact_epochs_value', {
+                    values: { runtime: profile.runtimeEpoch, catalogue: profile.catalogueEpoch ?? '—' },
+                  }),
+                },
+              ]
+            : []),
+          ...(device?.lastSeenAt
+            ? [
+                {
+                  label: $t('frameleaf_computers_fact_last_seen'),
+                  value: formatDateTime(new Date(device.lastSeenAt), {}, $locale),
+                },
+              ]
+            : []),
+        ]}
+      />
+    </Section>
+  {:else}
+    <div class="views" bind:this={viewsBar}>
+      <SegmentedControl
+        label={$t('frameleaf_computers_view_label')}
+        options={[
+          { value: 'everyday', label: $t('frameleaf_bgwork_view_everyday') },
+          { value: 'advanced', label: $t('frameleaf_bgwork_view_advanced') },
+        ]}
+        value={view}
+        onChange={(next) => void showView(next as 'everyday' | 'advanced')}
+      />
+      <span
+        >{view === 'advanced'
+          ? $t('frameleaf_computers_view_advanced_hint')
+          : $t('frameleaf_computers_view_everyday_hint')}</span
+      >
+    </div>
+    {#if inventory === null}
+      <InlineError compact message={$t('admin.frameleaf_workers_load_failed')} onRetry={refresh} {retrying} />
     {/if}
-    {#if silent.length > 0}
-      <Notice tone="warn" title={hero.title}>{hero.body}</Notice>
-    {/if}
-    <!-- The approved cards (2026-11-04): each computer with its state, what it does and one way in. -->
-    <ul class="computers" aria-label={$t('frameleaf_computers_list_title')}>
-      {#each cards as computer (computer.key)}
-        {@const state = status(computer)}
-        <li class="computer" class:is-warn={state.tone === 'warn'} class:is-off={computer.state === 'off'}>
-          <span class="computer-icon"><Icon icon={ICONS[whereOf(computer)]} size="22" aria-hidden /></span>
-          <div class="computer-name">
-            <strong>{name(computer)}</strong>
-            <small>
-              {[$t(`frameleaf_computers_where_${whereOf(computer)}` as Translations), platform(computer), computer.card]
-                .filter(Boolean)
-                .join(' · ')}
-            </small>
-          </div>
-          <div class="computer-status">
-            <Pill tone={state.tone}>{state.words}</Pill>
-            <small>{note(computer)}</small>
-          </div>
-          {#if computer.place === 'server'}
-            <a class="button" href={commandCenterUrl('processing', 'hardware')}>
-              {$t('frameleaf_computers_page_hardware')}<Icon icon={mdiChevronRight} size="16" aria-hidden />
+
+    {#if view === 'everyday'}
+      {#if ai === 'off'}
+        <Notice tone="info" title={$t('frameleaf_computers_ai_off_title')}>
+          {$t('frameleaf_computers_ai_off_body')}
+          {#snippet action()}
+            <a class="button" href={commandCenterUrl('intelligence', 'machine-learning')}>
+              {$t('frameleaf_computers_ai_turn_on')}
             </a>
-          {:else if computer.place === 'cloud'}
-            <a class="button" href={commandCenterUrl('cloud', 'cloud-account')}>
-              {$t('frameleaf_computers_cloud_credit')}<Icon icon={mdiChevronRight} size="16" aria-hidden />
-            </a>
-          {:else if desktopOnly(computer)}
-            <Button
-              variant="danger"
-              label={$t('frameleaf_computers_remove_named', { values: { name: name(computer) } })}
-              onclick={() => askRemove(computer)}
-            >
-              {$t('frameleaf_computers_remove')}
-            </Button>
-          {:else if computer.desktops.length > 0}
-            <div class="computer-actions">
+          {/snippet}
+        </Notice>
+      {/if}
+      {#if silent.length > 0}
+        <Notice tone="warn" title={hero.title}>{hero.body}</Notice>
+      {/if}
+      <!-- The approved cards (2026-11-04): each computer with its state, what it does and one way in. -->
+      <ul class="computers" aria-label={$t('frameleaf_computers_list_title')}>
+        {#each cards as computer (computer.key)}
+          {@const state = status(computer)}
+          <li class="computer" class:is-warn={state.tone === 'warn'} class:is-off={computer.state === 'off'}>
+            <span class="computer-icon"><Icon icon={ICONS[whereOf(computer)]} size="22" aria-hidden /></span>
+            <div class="computer-name">
+              <strong>{name(computer)}</strong>
+              <small>
+                {[
+                  $t(`frameleaf_computers_where_${whereOf(computer)}` as Translations),
+                  platform(computer),
+                  computer.card,
+                  desktopMemorySummary(computer),
+                  desktopPackSummary(computer),
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </small>
+            </div>
+            <div class="computer-status">
+              <Pill tone={state.tone}>{state.words}</Pill>
+              <small>{note(computer)}</small>
+            </div>
+            {#if computer.place === 'server'}
+              <a class="button" href={commandCenterUrl('processing', 'hardware')}>
+                {$t('frameleaf_computers_page_hardware')}<Icon icon={mdiChevronRight} size="16" aria-hidden />
+              </a>
+            {:else if computer.place === 'cloud'}
+              <a class="button" href={commandCenterUrl('cloud', 'cloud-account')}>
+                {$t('frameleaf_computers_cloud_credit')}<Icon icon={mdiChevronRight} size="16" aria-hidden />
+              </a>
+            {:else if desktopOnly(computer) && !hasDesktopDetails(computer)}
+              <Button
+                variant="danger"
+                label={$t('frameleaf_computers_remove_named', { values: { name: name(computer) } })}
+                onclick={() => askRemove(computer)}
+              >
+                {$t('frameleaf_computers_remove')}
+              </Button>
+            {:else if computer.desktops.length > 0}
+              <div class="computer-actions">
+                <Button
+                  label={$t('frameleaf_computers_manage_named', { values: { name: name(computer) } })}
+                  onclick={() => void manage(computer)}
+                >
+                  {$t('frameleaf_computers_details')}<Icon icon={mdiChevronRight} size="16" aria-hidden />
+                </Button>
+                <Button
+                  variant="danger"
+                  label={$t('frameleaf_computers_remove_named', { values: { name: name(computer) } })}
+                  onclick={() => askRemove(computer)}
+                >
+                  {$t('frameleaf_computers_remove')}
+                </Button>
+              </div>
+            {:else}
               <Button
                 label={$t('frameleaf_computers_manage_named', { values: { name: name(computer) } })}
                 onclick={() => void manage(computer)}
               >
                 {$t('frameleaf_computers_details')}<Icon icon={mdiChevronRight} size="16" aria-hidden />
               </Button>
-              <Button
-                variant="danger"
-                label={$t('frameleaf_computers_remove_named', { values: { name: name(computer) } })}
-                onclick={() => askRemove(computer)}
-              >
-                {$t('frameleaf_computers_remove')}
-              </Button>
+            {/if}
+          </li>
+        {/each}
+        {#if offerCloud}
+          <li class="computer is-off">
+            <span class="computer-icon"><Icon icon={mdiCloudOutline} size="22" aria-hidden /></span>
+            <div class="computer-name">
+              <strong>{$t('frameleaf_computers_cloud')}</strong>
+              <small>{$t('frameleaf_computers_cloud_offer')}</small>
             </div>
-          {:else}
-            <Button
-              label={$t('frameleaf_computers_manage_named', { values: { name: name(computer) } })}
-              onclick={() => void manage(computer)}
-            >
-              {$t('frameleaf_computers_details')}<Icon icon={mdiChevronRight} size="16" aria-hidden />
-            </Button>
-          {/if}
+            <div class="computer-status">
+              <Pill tone="off">{$t('frameleaf_computers_cloud_not_set_up')}</Pill>
+            </div>
+            <a class="button" href={commandCenterUrl('cloud', 'cloud-processing')}>
+              {$t('frameleaf_computers_cloud_set_up')}<Icon icon={mdiChevronRight} size="16" aria-hidden />
+            </a>
+          </li>
+        {/if}
+        <li class="add-tile">
+          <button
+            bind:this={addButton}
+            type="button"
+            class="add"
+            aria-expanded={addOpen}
+            aria-controls="add-a-computer"
+            onclick={() => (addOpen = !addOpen)}
+          >
+            <Icon icon={mdiPlus} size="20" aria-hidden />
+            <span>
+              <strong>{$t('frameleaf_computers_add')}</strong>
+              <small>{$t('frameleaf_computers_add_tile')}</small>
+            </span>
+          </button>
         </li>
-      {/each}
-      {#if offerCloud}
-        <li class="computer is-off">
-          <span class="computer-icon"><Icon icon={mdiCloudOutline} size="22" aria-hidden /></span>
-          <div class="computer-name">
-            <strong>{$t('frameleaf_computers_cloud')}</strong>
-            <small>{$t('frameleaf_computers_cloud_offer')}</small>
-          </div>
-          <div class="computer-status">
-            <Pill tone="off">{$t('frameleaf_computers_cloud_not_set_up')}</Pill>
-          </div>
-          <a class="button" href={commandCenterUrl('cloud', 'cloud-processing')}>
-            {$t('frameleaf_computers_cloud_set_up')}<Icon icon={mdiChevronRight} size="16" aria-hidden />
-          </a>
-        </li>
+      </ul>
+      {#if addOpen}
+        <div bind:this={addSection} id="add-a-computer" class="anchor">
+          <Section title={$t('frameleaf_computers_add')} description={$t('frameleaf_computers_add_description')}>
+            <Row label={$t('frameleaf_computers_add_address')} help={$t('frameleaf_computers_add_address_help')}>
+              <Button onclick={() => void connectByAddress()}>{$t('frameleaf_computers_add_address_button')}</Button>
+            </Row>
+            <Row label={$t('frameleaf_computers_add_studio')} help={$t('frameleaf_computers_add_studio_help')}>
+              <Button onclick={() => void connectStudio()}>{$t('frameleaf_computers_add_studio_button')}</Button>
+            </Row>
+          </Section>
+        </div>
       {/if}
-      <li class="add-tile">
-        <button
-          bind:this={addButton}
-          type="button"
-          class="add"
-          aria-expanded={addOpen}
-          aria-controls="add-a-computer"
-          onclick={() => (addOpen = !addOpen)}
-        >
-          <Icon icon={mdiPlus} size="20" aria-hidden />
-          <span>
-            <strong>{$t('frameleaf_computers_add')}</strong>
-            <small>{$t('frameleaf_computers_add_tile')}</small>
-          </span>
-        </button>
-      </li>
-    </ul>
-    {#if addOpen}
-      <div bind:this={addSection} id="add-a-computer" class="anchor">
-        <Section title={$t('frameleaf_computers_add')} description={$t('frameleaf_computers_add_description')}>
-          <Row label={$t('frameleaf_computers_add_address')} help={$t('frameleaf_computers_add_address_help')}>
-            <Button onclick={() => void connectByAddress()}>{$t('frameleaf_computers_add_address_button')}</Button>
-          </Row>
-          <Row label={$t('frameleaf_computers_add_studio')} help={$t('frameleaf_computers_add_studio_help')}>
-            <Button onclick={() => void connectStudio()}>{$t('frameleaf_computers_add_studio_button')}</Button>
-          </Row>
-        </Section>
-      </div>
-    {/if}
-    {#if (inventory?.desktopHelpers ?? []).length > 0}
-      <!-- FL-1484: whose photos each Frameleaf Desktop helper works on. -->
-      <DesktopHousehold desktops={inventory?.desktopHelpers ?? []} onChanged={refresh} />
-    {/if}
-    <WhereWorkRuns part="everyday" draft={everydayDraft} refreshKey={inventoryKey} onAdd={() => void addComputer()} />
-  {:else}
-    <!-- Advanced (prototype `WorkV3.jsx` ComputersAdvanced): Each computer, Finer choices, Limits for each
+      {#if (inventory?.desktopHelpers ?? []).length > 0}
+        <!-- FL-1484: whose photos each Frameleaf Desktop helper works on. -->
+        <DesktopHousehold desktops={inventory?.desktopHelpers ?? []} onChanged={refresh} />
+      {/if}
+      <WhereWorkRuns part="everyday" draft={everydayDraft} refreshKey={inventoryKey} onAdd={() => void addComputer()} />
+    {:else}
+      <!-- Advanced (prototype `WorkV3.jsx` ComputersAdvanced): Each computer, Finer choices, Limits for each
          person, Connections, History, then what is set somewhere else. The operator managers (addresses,
          access keys, connection codes, what each computer reported) stay reachable, closed under Each
          computer, since the app has no page for one computer yet. -->
-    <Section title={$t('frameleaf_computers_each')} description={$t('frameleaf_computers_each_description')}>
-      {#each computers as computer (computer.key)}
-        {@const state = status(computer)}
-        <Row
-          label={name(computer)}
-          help={[
-            $t(`frameleaf_computers_where_${whereOf(computer)}` as Translations),
-            platform(computer),
-            computer.card,
-            state.words,
-            helps(computer).length > 0 ? list(helps(computer)) : '',
-          ]
-            .filter(Boolean)
-            .join(' · ')}
-        >
-          {#if computer.place === 'cloud'}
-            <a class="button" href={commandCenterUrl('cloud', 'cloud-processing')}>
-              {$t('frameleaf_computers_manage')}<Icon icon={mdiChevronRight} size="16" aria-hidden />
-            </a>
-          {:else if desktopOnly(computer)}
-            <Button
-              variant="danger"
-              label={$t('frameleaf_computers_remove_named', { values: { name: name(computer) } })}
-              onclick={() => askRemove(computer)}
-            >
-              {$t('frameleaf_computers_remove')}
-            </Button>
-          {:else}
-            <Button
-              label={$t('frameleaf_computers_manage_named', { values: { name: name(computer) } })}
-              onclick={() => void manage(computer)}
-            >
-              {$t('frameleaf_computers_manage')}<Icon icon={mdiChevronRight} size="16" aria-hidden />
-            </Button>
-            {#if computer.desktops.length > 0}
+      <Section title={$t('frameleaf_computers_each')} description={$t('frameleaf_computers_each_description')}>
+        {#each computers as computer (computer.key)}
+          {@const state = status(computer)}
+          <Row
+            label={name(computer)}
+            help={[
+              $t(`frameleaf_computers_where_${whereOf(computer)}` as Translations),
+              platform(computer),
+              computer.card,
+              state.words,
+              helps(computer).length > 0 ? list(helps(computer)) : '',
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          >
+            {#if computer.place === 'cloud'}
+              <a class="button" href={commandCenterUrl('cloud', 'cloud-processing')}>
+                {$t('frameleaf_computers_manage')}<Icon icon={mdiChevronRight} size="16" aria-hidden />
+              </a>
+            {:else if desktopOnly(computer) && !hasDesktopDetails(computer)}
               <Button
                 variant="danger"
                 label={$t('frameleaf_computers_remove_named', { values: { name: name(computer) } })}
@@ -500,117 +727,133 @@
               >
                 {$t('frameleaf_computers_remove')}
               </Button>
+            {:else}
+              <Button
+                label={$t('frameleaf_computers_manage_named', { values: { name: name(computer) } })}
+                onclick={() => void manage(computer)}
+              >
+                {$t('frameleaf_computers_manage')}<Icon icon={mdiChevronRight} size="16" aria-hidden />
+              </Button>
+              {#if computer.desktops.length > 0}
+                <Button
+                  variant="danger"
+                  label={$t('frameleaf_computers_remove_named', { values: { name: name(computer) } })}
+                  onclick={() => askRemove(computer)}
+                >
+                  {$t('frameleaf_computers_remove')}
+                </Button>
+              {/if}
             {/if}
-          {/if}
-        </Row>
-      {/each}
-      <div bind:this={technical}>
-        <Advanced summary={$t('frameleaf_computers_technical')}>
-          <div class="operators">
-            <section
-              id="studio-helpers"
-              class="anchor operator"
-              bind:this={studioDetails}
-              aria-labelledby="studio-helpers-title"
-            >
-              <h3 id="studio-helpers-title">{$t('frameleaf_computers_details_studio')}</h3>
-              <RenderWorkersSection
-                data={data.render}
-                store={renderState}
-                part="helpers"
-                {enrolRequest}
-                onChanged={() => void refresh()}
-              />
-            </section>
-            <section
-              id="ml-destinations"
-              class="anchor operator"
-              bind:this={aiDetails}
-              aria-labelledby="ml-destinations-title"
-            >
-              <h3 id="ml-destinations-title">{$t('frameleaf_computers_details_ai')}</h3>
-              <p>{$t('frameleaf_computers_details_ai_help')}</p>
-              <MlDestinationsPanel
-                destinations={data.processing.destinations}
-                routes={data.processing.routes}
-                {addRequest}
-                showRoutes={false}
-                onChanged={() => void refresh()}
-              />
-            </section>
-            {#if inventory}
-              <section class="operator" aria-labelledby="checks-title">
-                <h3 id="checks-title">{$t('frameleaf_computers_details_checks')}</h3>
-                <p>{$t('frameleaf_computers_checks_description')}</p>
-                <WorkerInventoryPanel
-                  {inventory}
-                  destinations={data.processing.destinations}
-                  refreshKey={inventoryKey}
-                  onInventory={(next) => (inventory = next)}
+          </Row>
+        {/each}
+        <div bind:this={technical}>
+          <Advanced summary={$t('frameleaf_computers_technical')}>
+            <div class="operators">
+              <section
+                id="studio-helpers"
+                class="anchor operator"
+                bind:this={studioDetails}
+                aria-labelledby="studio-helpers-title"
+              >
+                <h3 id="studio-helpers-title">{$t('frameleaf_computers_details_studio')}</h3>
+                <RenderWorkersSection
+                  data={data.render}
+                  store={renderState}
+                  part="helpers"
+                  {enrolRequest}
+                  onChanged={() => void refresh()}
                 />
               </section>
-            {/if}
-          </div>
-        </Advanced>
-      </div>
-    </Section>
-    <WhereWorkRuns part="advanced" draft={advancedDraft} refreshKey={inventoryKey}>
-      {#snippet between()}
-        <RenderWorkersSection data={data.render} store={renderState} part="limits" />
-      {/snippet}
-      {#snippet connections()}
-        {#if settingsDraft}
-          {@const checks = settingsDraft.draft.machineLearning.availabilityChecks}
-          <Row label={$t('frameleaf_computers_checks_keep')} help={$t('frameleaf_computers_checks_keep_help')}>
-            <Switch
-              label={$t('frameleaf_computers_checks_keep')}
-              checked={checks.enabled}
-              held={configFile}
-              onChange={(value) => (checks.enabled = value)}
-            />
-          </Row>
-          <Row label={$t('frameleaf_computers_checks_every')} help={$t('frameleaf_computers_checks_every_help')}>
-            <Figure
-              label={$t('frameleaf_computers_checks_every_label')}
-              unit={$t('frameleaf_intel_unit_seconds')}
-              min={1}
-              max={3600}
-              step={1}
-              value={seconds(checks.interval)}
-              disabled={configFile || !checks.enabled}
-              onChange={(value) => (checks.interval = Math.round(value * 1000))}
-            />
-          </Row>
-          <Row label={$t('frameleaf_computers_checks_wait')} help={$t('frameleaf_computers_checks_wait_help')}>
-            <Figure
-              label={$t('frameleaf_computers_checks_wait_label')}
-              unit={$t('frameleaf_intel_unit_seconds')}
-              min={0.1}
-              max={600}
-              step={0.5}
-              value={seconds(checks.timeout)}
-              disabled={configFile || !checks.enabled}
-              onChange={(value) => (checks.timeout = Math.round(value * 1000))}
-            />
-          </Row>
-          <ModelDownloadKey />
-        {/if}
-      {/snippet}
-    </WhereWorkRuns>
-    <RenderWorkersSection data={data.render} store={renderState} part="history" />
-    <Section title={$t('frameleaf_workruns_elsewhere')} description={$t('frameleaf_workruns_elsewhere_description')}>
-      <Row label={$t('frameleaf_workruns_quality')} help={$t('frameleaf_workruns_quality_help')}>
-        <a class="button" href={Route.systemSettings({ isOpen: OpenQueryParam.IMAGE_DESCRIPTION })}>
-          {$t('frameleaf_workruns_quality_open')}
-        </a>
-      </Row>
-      <Row label={$t('frameleaf_workruns_cloud_row')} help={$t('frameleaf_workruns_cloud_help')}>
-        <a class="button" href={commandCenterUrl('cloud')}>{$t('frameleaf_workruns_cloud_open')}</a>
-      </Row>
-      <Row label={$t('frameleaf_workruns_speed')} help={$t('frameleaf_workruns_speed_help')}>
-        <a class="button" href={Route.hardware()}>{$t('frameleaf_computers_page_hardware')}</a>
-      </Row>
-    </Section>
+              <section
+                id="ml-destinations"
+                class="anchor operator"
+                bind:this={aiDetails}
+                aria-labelledby="ml-destinations-title"
+              >
+                <h3 id="ml-destinations-title">{$t('frameleaf_computers_details_ai')}</h3>
+                <p>{$t('frameleaf_computers_details_ai_help')}</p>
+                <MlDestinationsPanel
+                  destinations={data.processing.destinations}
+                  routes={data.processing.routes}
+                  {addRequest}
+                  showRoutes={false}
+                  onChanged={() => void refresh()}
+                />
+              </section>
+              {#if inventory}
+                <section class="operator" aria-labelledby="checks-title">
+                  <h3 id="checks-title">{$t('frameleaf_computers_details_checks')}</h3>
+                  <p>{$t('frameleaf_computers_checks_description')}</p>
+                  <WorkerInventoryPanel
+                    {inventory}
+                    destinations={data.processing.destinations}
+                    refreshKey={inventoryKey}
+                    onInventory={(next) => (inventory = next)}
+                  />
+                </section>
+              {/if}
+            </div>
+          </Advanced>
+        </div>
+      </Section>
+      <WhereWorkRuns part="advanced" draft={advancedDraft} refreshKey={inventoryKey}>
+        {#snippet between()}
+          <RenderWorkersSection data={data.render} store={renderState} part="limits" />
+        {/snippet}
+        {#snippet connections()}
+          {#if settingsDraft}
+            {@const checks = settingsDraft.draft.machineLearning.availabilityChecks}
+            <Row label={$t('frameleaf_computers_checks_keep')} help={$t('frameleaf_computers_checks_keep_help')}>
+              <Switch
+                label={$t('frameleaf_computers_checks_keep')}
+                checked={checks.enabled}
+                held={configFile}
+                onChange={(value) => (checks.enabled = value)}
+              />
+            </Row>
+            <Row label={$t('frameleaf_computers_checks_every')} help={$t('frameleaf_computers_checks_every_help')}>
+              <Figure
+                label={$t('frameleaf_computers_checks_every_label')}
+                unit={$t('frameleaf_intel_unit_seconds')}
+                min={1}
+                max={3600}
+                step={1}
+                value={seconds(checks.interval)}
+                disabled={configFile || !checks.enabled}
+                onChange={(value) => (checks.interval = Math.round(value * 1000))}
+              />
+            </Row>
+            <Row label={$t('frameleaf_computers_checks_wait')} help={$t('frameleaf_computers_checks_wait_help')}>
+              <Figure
+                label={$t('frameleaf_computers_checks_wait_label')}
+                unit={$t('frameleaf_intel_unit_seconds')}
+                min={0.1}
+                max={600}
+                step={0.5}
+                value={seconds(checks.timeout)}
+                disabled={configFile || !checks.enabled}
+                onChange={(value) => (checks.timeout = Math.round(value * 1000))}
+              />
+            </Row>
+            <ModelDownloadKey />
+          {/if}
+        {/snippet}
+      </WhereWorkRuns>
+      <RenderWorkersSection data={data.render} store={renderState} part="history" />
+      <Section title={$t('frameleaf_workruns_elsewhere')} description={$t('frameleaf_workruns_elsewhere_description')}>
+        <Row label={$t('frameleaf_workruns_quality')} help={$t('frameleaf_workruns_quality_help')}>
+          <a class="button" href={Route.systemSettings({ isOpen: OpenQueryParam.IMAGE_DESCRIPTION })}>
+            {$t('frameleaf_workruns_quality_open')}
+          </a>
+        </Row>
+        <Row label={$t('frameleaf_workruns_cloud_row')} help={$t('frameleaf_workruns_cloud_help')}>
+          <a class="button" href={commandCenterUrl('cloud')}>{$t('frameleaf_workruns_cloud_open')}</a>
+        </Row>
+        <Row label={$t('frameleaf_workruns_speed')} help={$t('frameleaf_workruns_speed_help')}>
+          <a class="button" href={Route.hardware()}>{$t('frameleaf_computers_page_hardware')}</a>
+        </Row>
+      </Section>
+    {/if}
   {/if}
   {#if removeTarget}
     <RemoveDesktopHelperDialog
@@ -664,6 +907,9 @@
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
     line-height: 1.5;
+  }
+  .detail-back {
+    margin-block-end: var(--fl-space-4);
   }
   .views {
     display: flex;

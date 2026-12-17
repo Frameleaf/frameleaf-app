@@ -9,7 +9,7 @@ from .config import settings
 from .models.base import ModelUnavailableError
 from .native_hardware import snapshot
 from .native_qualification import QualificationSpec, preprocessing_identity, verify_models
-from .schemas import InferenceEntries
+from .schemas import InferenceEntries, InferenceEntry
 
 
 def _read_spec_bytes(path: Path) -> bytes:
@@ -20,6 +20,333 @@ def _read_spec_bytes(path: Path) -> bytes:
     if len(value) > 4 * 1024 * 1024:
         raise ValueError("native_binding_path_invalid")
     return value
+
+
+def _expected_qwen_states(provider: str) -> set[str]:
+    if provider == "CPUExecutionProvider":
+        return {"ready-cpu"}
+    return {"ready-cpu", "ready-accelerator"}
+
+
+_QWEN_RUNTIME_OPTION_KEYS = frozenset(
+    {
+        "structured",
+        "external_prompt",
+        "externalPrompt",
+        "customPrompt",
+        "custom_prompt",
+        "template",
+        "look",
+        "never",
+        "extra",
+        "names",
+        "peopleNames",
+        "people_names",
+        "length",
+        "tags",
+        "includeTags",
+        "maxTags",
+        "max_tags",
+        "maxTokens",
+        "max_tokens",
+        "nsfw",
+        "nsfwContext",
+        "promptKind",
+        "task",
+        "keyframes",
+        "timestampsMs",
+        "language",
+        "temperature",
+    }
+)
+
+
+def _check_score(score: Any) -> float:
+    if isinstance(score, bool) or not isinstance(score, (int, float)) or not 0.1 <= float(score) <= 1.0:
+        raise ValueError("invalid_runtime_options")
+    return float(score)
+
+
+def _check_resolution(res: Any) -> int:
+    if isinstance(res, bool) or not isinstance(res, int) or not 512 <= res <= 8192:
+        raise ValueError("invalid_runtime_options")
+    return res
+
+
+def _check_str_list(value: Any, *, max_items: int = 32, max_len: int = 80) -> list[str]:
+    if not isinstance(value, list) or len(value) > max_items:
+        raise ValueError("invalid_runtime_options")
+    out: list[str] = []
+    for item in value:
+        if not isinstance(item, str) or not 1 <= len(item) <= max_len:
+            raise ValueError("invalid_runtime_options")
+        out.append(item)
+    return out
+
+
+def _validate_qwen_options(runtime_options: dict[str, Any]) -> dict[str, Any]:
+    unknown = set(runtime_options) - _QWEN_RUNTIME_OPTION_KEYS
+    if unknown:
+        raise ValueError("invalid_runtime_options")
+    for key in ("length",):
+        if key in runtime_options and runtime_options[key] not in {"short", "medium", "detailed"}:
+            if not (
+                isinstance(runtime_options[key], int)
+                and not isinstance(runtime_options[key], bool)
+                and runtime_options[key] > 0
+            ):
+                raise ValueError("invalid_runtime_options")
+    for key in ("maxTokens", "max_tokens"):
+        if key in runtime_options:
+            val = runtime_options[key]
+            if isinstance(val, bool) or not isinstance(val, int) or not 64 <= val <= 1536:
+                raise ValueError("invalid_runtime_options")
+    for key in ("maxTags", "max_tags"):
+        if key in runtime_options:
+            val = runtime_options[key]
+            if isinstance(val, bool) or not isinstance(val, int) or not 1 <= val <= 32:
+                raise ValueError("invalid_runtime_options")
+    for key in ("tags", "includeTags", "structured", "nsfw"):
+        if key in runtime_options and not isinstance(runtime_options[key], bool):
+            raise ValueError("invalid_runtime_options")
+    for key in ("names", "peopleNames", "people_names"):
+        if key in runtime_options:
+            _check_str_list(runtime_options[key], max_items=24)
+    for key in ("look", "never"):
+        if key in runtime_options:
+            val = runtime_options[key]
+            if isinstance(val, list):
+                _check_str_list(val, max_items=32)
+            elif not (isinstance(val, str) and len(val) <= 500):
+                raise ValueError("invalid_runtime_options")
+    for key in ("extra", "template", "customPrompt", "custom_prompt", "external_prompt", "externalPrompt"):
+        if key in runtime_options:
+            val = runtime_options[key]
+            max_l = 65536 if key in {"external_prompt", "externalPrompt"} else 1000
+            if not isinstance(val, str) or len(val) > max_l:
+                raise ValueError("invalid_runtime_options")
+    if "temperature" in runtime_options:
+        temp = runtime_options["temperature"]
+        if isinstance(temp, bool) or not isinstance(temp, (int, float)) or not 0.0 <= float(temp) <= 1.0:
+            raise ValueError("invalid_runtime_options")
+    if "keyframes" in runtime_options:
+        kf = runtime_options["keyframes"]
+        if isinstance(kf, bool) or not isinstance(kf, int) or not 1 <= kf <= 12:
+            raise ValueError("invalid_runtime_options")
+    if "promptKind" in runtime_options and runtime_options["promptKind"] not in {
+        "photo",
+        "video-moment",
+        "video-moment-captions",
+    }:
+        raise ValueError("invalid_runtime_options")
+    if "nsfwContext" in runtime_options:
+        ctx = runtime_options["nsfwContext"]
+        if not isinstance(ctx, dict) or not isinstance(ctx.get("isNsfw"), bool):
+            raise ValueError("invalid_runtime_options")
+    if "language" in runtime_options and (
+        not isinstance(runtime_options["language"], str) or not 2 <= len(runtime_options["language"]) <= 16
+    ):
+        raise ValueError("invalid_runtime_options")
+    return dict(runtime_options)
+
+
+def validate_runtime_options(spec: QualificationSpec, runtime_options: dict[str, Any] | None) -> dict[str, Any]:
+    if not runtime_options:
+        return {}
+    if not isinstance(runtime_options, dict):
+        raise ValueError("invalid_runtime_options")
+    tasks = set(spec.entries.keys())
+    if spec.engine == "qwen-gguf" or "image-description-tagging" in tasks or "video-moment-captions" in tasks:
+        return _validate_qwen_options(runtime_options)
+    if "ocr" in tasks:
+        allowed = {"detection", "recognition", "minScore", "maxResolution", "scoreMode", "languageVariant"}
+        if set(runtime_options) - allowed:
+            raise ValueError("invalid_runtime_options")
+        out: dict[str, Any] = {}
+        det_opts: dict[str, Any] = {}
+        rec_opts: dict[str, Any] = {}
+        if "detection" in runtime_options:
+            det = runtime_options["detection"]
+            if not isinstance(det, dict) or set(det) - {"minScore", "maxResolution", "scoreMode"}:
+                raise ValueError("invalid_runtime_options")
+            if "minScore" in det:
+                det_opts["minScore"] = _check_score(det["minScore"])
+            if "maxResolution" in det:
+                det_opts["maxResolution"] = _check_resolution(det["maxResolution"])
+            if "scoreMode" in det:
+                if det["scoreMode"] not in {"fast", "slow"}:
+                    raise ValueError("invalid_runtime_options")
+                det_opts["scoreMode"] = det["scoreMode"]
+        if "recognition" in runtime_options:
+            rec = runtime_options["recognition"]
+            if not isinstance(rec, dict) or set(rec) - {"minScore"}:
+                raise ValueError("invalid_runtime_options")
+            if "minScore" in rec:
+                rec_opts["minScore"] = _check_score(rec["minScore"])
+        if "minScore" in runtime_options:
+            score = _check_score(runtime_options["minScore"])
+            det_opts.setdefault("minScore", score)
+            rec_opts.setdefault("minScore", score)
+        if "maxResolution" in runtime_options:
+            det_opts.setdefault("maxResolution", _check_resolution(runtime_options["maxResolution"]))
+        if "scoreMode" in runtime_options:
+            mode = runtime_options["scoreMode"]
+            if mode not in {"fast", "slow"}:
+                raise ValueError("invalid_runtime_options")
+            det_opts.setdefault("scoreMode", mode)
+        if "languageVariant" in runtime_options:
+            variant = runtime_options["languageVariant"]
+            if not isinstance(variant, str) or not 2 <= len(variant) <= 24:
+                raise ValueError("invalid_runtime_options")
+            out["languageVariant"] = variant
+        if det_opts:
+            out["detection"] = det_opts
+        if rec_opts:
+            out["recognition"] = rec_opts
+        return out
+    if "facial-recognition" in tasks or "face-eye-score" in tasks:
+        allowed = {"detection", "recognition", "minScore", "eyeScores", "maxFaces", "computeEyeScore"}
+        if set(runtime_options) - allowed:
+            raise ValueError("invalid_runtime_options")
+        out = {}
+        det_opts = {}
+        rec_opts = {}
+        if "detection" in runtime_options:
+            det = runtime_options["detection"]
+            if not isinstance(det, dict) or set(det) - {"minScore"}:
+                raise ValueError("invalid_runtime_options")
+            if "minScore" in det:
+                det_opts["minScore"] = _check_score(det["minScore"])
+        if "recognition" in runtime_options:
+            rec = runtime_options["recognition"]
+            if not isinstance(rec, dict) or set(rec) - {"eyeScores"}:
+                raise ValueError("invalid_runtime_options")
+            if "eyeScores" in rec:
+                if not isinstance(rec["eyeScores"], bool):
+                    raise ValueError("invalid_runtime_options")
+                rec_opts["eyeScores"] = rec["eyeScores"]
+        if "minScore" in runtime_options:
+            det_opts.setdefault("minScore", _check_score(runtime_options["minScore"]))
+        if "eyeScores" in runtime_options:
+            if not isinstance(runtime_options["eyeScores"], bool):
+                raise ValueError("invalid_runtime_options")
+            rec_opts.setdefault("eyeScores", runtime_options["eyeScores"])
+        if "computeEyeScore" in runtime_options:
+            if not isinstance(runtime_options["computeEyeScore"], bool):
+                raise ValueError("invalid_runtime_options")
+            rec_opts.setdefault("eyeScores", runtime_options["computeEyeScore"])
+        if "maxFaces" in runtime_options:
+            mf = runtime_options["maxFaces"]
+            if isinstance(mf, bool) or not isinstance(mf, int) or not 1 <= mf <= 256:
+                raise ValueError("invalid_runtime_options")
+            out["maxFaces"] = mf
+        if det_opts:
+            out["detection"] = det_opts
+        if rec_opts:
+            out["recognition"] = rec_opts
+        return out
+    if "clip" in tasks:
+        if set(runtime_options) - {"language"}:
+            raise ValueError("invalid_runtime_options")
+        if "language" in runtime_options and (
+            not isinstance(runtime_options["language"], str) or len(runtime_options["language"]) > 64
+        ):
+            raise ValueError("invalid_runtime_options")
+        return dict(runtime_options)
+    if "transcribe" in tasks or "speech-transcribe" in tasks or "translate" in tasks or "speech-translate" in tasks:
+        allowed_speech = {"language", "targetLanguage", "timestamps", "wordTimestamps", "diarize"}
+        if set(runtime_options) - allowed_speech:
+            raise ValueError("invalid_runtime_options")
+        for key in ("language", "targetLanguage"):
+            if key in runtime_options:
+                val = runtime_options[key]
+                if not isinstance(val, str) or not 2 <= len(val) <= 16:
+                    raise ValueError("invalid_runtime_options")
+        for key in ("timestamps", "wordTimestamps", "diarize"):
+            if key in runtime_options and not isinstance(runtime_options[key], bool):
+                raise ValueError("invalid_runtime_options")
+        return dict(runtime_options)
+    if tasks & {
+        "restoration-faithful",
+        "restoration-creative",
+        "photo-repair",
+        "colourise",
+        "interpolation",
+        "generative-edit",
+        "semantic-mask",
+        "inpaint",
+    }:
+        allowed_pro = {"prompt", "negativePrompt", "strength", "scale", "targetFps", "seed"}
+        if set(runtime_options) - allowed_pro:
+            raise ValueError("invalid_runtime_options")
+        if "prompt" in runtime_options and (
+            not isinstance(runtime_options["prompt"], str) or len(runtime_options["prompt"]) > 1000
+        ):
+            raise ValueError("invalid_runtime_options")
+        if "negativePrompt" in runtime_options and (
+            not isinstance(runtime_options["negativePrompt"], str) or len(runtime_options["negativePrompt"]) > 500
+        ):
+            raise ValueError("invalid_runtime_options")
+        if "strength" in runtime_options:
+            s = runtime_options["strength"]
+            if isinstance(s, bool) or not isinstance(s, (int, float)) or not 0.0 <= float(s) <= 1.0:
+                raise ValueError("invalid_runtime_options")
+        if "scale" in runtime_options:
+            sc = runtime_options["scale"]
+            if isinstance(sc, bool) or not isinstance(sc, (int, float)) or not 1.0 <= float(sc) <= 8.0:
+                raise ValueError("invalid_runtime_options")
+        if "targetFps" in runtime_options:
+            fps = runtime_options["targetFps"]
+            if isinstance(fps, bool) or not isinstance(fps, (int, float)) or not 12.0 <= float(fps) <= 240.0:
+                raise ValueError("invalid_runtime_options")
+        if "seed" in runtime_options:
+            sd = runtime_options["seed"]
+            if isinstance(sd, bool) or not isinstance(sd, int) or not 0 <= sd <= 2_147_483_647:
+                raise ValueError("invalid_runtime_options")
+        return dict(runtime_options)
+    raise ValueError("invalid_runtime_options")
+
+
+def _apply_runtime_options(resolved: InferenceEntries, runtime_options: dict[str, Any]) -> InferenceEntries:
+    if not runtime_options:
+        return resolved
+
+    def patch_group(group: list[InferenceEntry]) -> list[InferenceEntry]:
+        updated: list[InferenceEntry] = []
+        for entry in group:
+            opts = dict(entry["options"])
+            task = entry["task"]
+            entry_type = entry["type"]
+            if task == "ocr":
+                if entry_type == "detection" and isinstance(runtime_options.get("detection"), dict):
+                    opts.update(runtime_options["detection"])
+                elif entry_type == "recognition":
+                    if isinstance(runtime_options.get("recognition"), dict):
+                        opts.update(runtime_options["recognition"])
+                    if "languageVariant" in runtime_options:
+                        opts["languageVariant"] = runtime_options["languageVariant"]
+            elif task == "facial-recognition":
+                if entry_type == "detection":
+                    if isinstance(runtime_options.get("detection"), dict):
+                        opts.update(runtime_options["detection"])
+                    if "maxFaces" in runtime_options:
+                        opts["maxFaces"] = runtime_options["maxFaces"]
+                elif entry_type == "recognition" and isinstance(runtime_options.get("recognition"), dict):
+                    opts.update(runtime_options["recognition"])
+            else:
+                opts.update(runtime_options)
+            updated.append(
+                InferenceEntry(
+                    name=entry["name"],
+                    task=entry["task"],
+                    type=entry["type"],
+                    options=opts,
+                )
+            )
+        return updated
+
+    without_deps, with_deps = resolved
+    return patch_group(without_deps), patch_group(with_deps)
 
 
 def _entries_for_spec(spec: QualificationSpec) -> InferenceEntries:
@@ -117,7 +444,7 @@ class NativeBinding:
             execution = report.get("qwenExecution")
             if (
                 report.get("protocolVersion") != spec.protocol_version
-                or report.get("state") != "ready-cpu"
+                or report.get("state") not in _expected_qwen_states(provider)
                 or report.get("fixtureSha256") != spec.fixture_sha256
                 or report.get("preprocessingSha256") != spec.preprocessing_sha256
                 or not isinstance(execution, dict)
@@ -147,11 +474,21 @@ class NativeBinding:
     def qwen(self, entries: Any, kind: str) -> "NativeBinding | None":
         return self if getattr(self.spec, "engine", "onnx") == "qwen-gguf" and self.matches(entries, kind) else None
 
+    def matched_binding(self, entries: Any, kind: str) -> "NativeBinding | None":
+        return self if self.matches(entries, kind) else None
+
     def resolve(self, entries: Any, kind: str) -> InferenceEntries:
         """Fast O(1) request matching without per-request hashing, hardware snapshots, or re-verification."""
         if not self.matches(entries, kind):
             raise ValueError("native_request_binding_mismatch")
         return self._get_entries()
+
+    def resolve_with_options(
+        self, entries: Any, kind: str, runtime_options: dict[str, Any] | None = None
+    ) -> InferenceEntries:
+        resolved = self.resolve(entries, kind)
+        validated = validate_runtime_options(self.spec, runtime_options)
+        return _apply_runtime_options(resolved, validated)
 
     def check(self, entries: Any, kind: str) -> InferenceEntries:
         """Legacy full verification check (not called on the production `/predict` hot path)."""
@@ -237,11 +574,22 @@ class NativeBindingSet:
             return binding
         return None
 
+    def matched_binding(self, entries: Any, kind: str) -> NativeBinding | None:
+        return self._lookup(entries, kind)
+
     def resolve(self, entries: Any, kind: str) -> InferenceEntries:
         binding = self._lookup(entries, kind)
         if binding is None:
             raise ValueError("native_request_binding_mismatch")
         return binding._get_entries()
+
+    def resolve_with_options(
+        self, entries: Any, kind: str, runtime_options: dict[str, Any] | None = None
+    ) -> InferenceEntries:
+        binding = self._lookup(entries, kind)
+        if binding is None:
+            raise ValueError("native_request_binding_mismatch")
+        return binding.resolve_with_options(entries, kind, runtime_options)
 
     def check(self, entries: Any, kind: str) -> InferenceEntries:
         binding = self._lookup(entries, kind)

@@ -119,7 +119,12 @@ def create_native_app(binding: "NativeBinding | NativeBindingSet | None") -> Fas
         async with main.lifespan(app):
             if binding is not None:
                 await binding.preload()
-            yield
+            try:
+                yield
+            finally:
+                from .native_qwen import shutdown_qwen_servers
+
+                await shutdown_qwen_servers()
 
     app = FastAPI(lifespan=lifespan)
     from .inference_executor import InferenceBusy
@@ -132,7 +137,10 @@ def create_native_app(binding: "NativeBinding | NativeBindingSet | None") -> Fas
 
     @app.post("/predict", dependencies=[Depends(main.update_state)])
     async def predict(
-        entries: str = Form(), image: bytes | None = File(default=None), text: str | None = Form(default=None)
+        entries: str = Form(),
+        image: bytes | None = File(default=None),
+        text: str | None = Form(default=None),
+        runtimeOptions: str | None = Form(default=None),
     ) -> JSONResponse:
         if binding is None:
             raise HTTPException(503, "Native model qualification required")
@@ -145,27 +153,62 @@ def create_native_app(binding: "NativeBinding | NativeBindingSet | None") -> Fas
             data = text.encode("utf-8")
         if not data or len(data) > 16 * 1024 * 1024 or len(entries.encode()) > 65536:
             raise HTTPException(413, "Native inference input too large")
+        parsed_runtime_options: dict[str, object] | None = None
+        if runtimeOptions is not None:
+            if len(runtimeOptions.encode("utf-8")) > 128 * 1024:
+                raise HTTPException(413, "Native runtimeOptions too large")
+            try:
+                loaded_opts = orjson.loads(runtimeOptions)
+            except orjson.JSONDecodeError as error:
+                raise HTTPException(422, "Invalid runtimeOptions") from error
+            if not isinstance(loaded_opts, dict):
+                raise HTTPException(422, "Invalid runtimeOptions")
+            parsed_runtime_options = loaded_opts
         try:
             value = orjson.loads(entries)
             kind = "image" if image is not None else "text"
-            resolver = getattr(binding, "resolve", None) or binding.check
-            selected = resolver(value, kind)
-            from .native_binding import NativeBinding, NativeBindingSet
+            from .native_binding import NativeBinding, NativeBindingSet, validate_runtime_options
+
+            if parsed_runtime_options is not None and hasattr(binding, "resolve_with_options"):
+                selected = binding.resolve_with_options(value, kind, parsed_runtime_options)
+            else:
+                resolver = getattr(binding, "resolve", None) or binding.check
+                selected = resolver(value, kind)
 
             qwen = binding.qwen(value, kind) if isinstance(binding, (NativeBinding, NativeBindingSet)) else None
             if qwen is not None:
                 from .native_qwen import predict_qwen
 
-                assert image is not None
+                validated_qwen_options = validate_runtime_options(qwen.spec, parsed_runtime_options)
+                qwen_input: bytes | str = image if image is not None else (text or "")
+                resident = qwen.spec.provider != "CPUExecutionProvider" or qwen.spec.protocol_version >= 3
                 async with qwen_lock:
-                    output, _ = await predict_qwen(qwen.cache, qwen.spec.models[0].name, image, qwen.qwen_binary)
+                    output, _ = await predict_qwen(
+                        qwen.cache,
+                        qwen.spec.models[0].name,
+                        qwen_input,
+                        qwen.qwen_binary,
+                        provider=qwen.spec.provider,
+                        runtime_options=validated_qwen_options,
+                        resident=resident,
+                    )
                 response = JSONResponse(output)
+                max_output_bytes = 12 * 1024 * 1024 if qwen.spec.protocol_version >= 3 else 4 * 1024 * 1024
             else:
                 response = await main.predict(entries=selected, image=image, text=text, mask=None)
-            if len(response.body) > 4 * 1024 * 1024:
+                matched = binding.matched_binding(value, kind) if hasattr(binding, "matched_binding") else None
+                protocol_version = getattr(
+                    getattr(matched, "spec", None),
+                    "protocol_version",
+                    getattr(getattr(binding, "spec", None), "protocol_version", 1),
+                )
+                max_output_bytes = 12 * 1024 * 1024 if protocol_version >= 3 else 4 * 1024 * 1024
+            if len(response.body) > max_output_bytes:
                 raise HTTPException(413, "Native inference output too large")
             return response
         except ValueError as error:
+            if str(error) == "invalid_runtime_options":
+                raise HTTPException(422, "Invalid runtimeOptions") from error
             raise HTTPException(409, "Native model binding mismatch") from error
 
     return app
@@ -178,9 +221,9 @@ def main(observer: DeviceObserver | None = None) -> None:
     parser.add_argument("--spec", type=Path, action="append", default=[])
     parser.add_argument("--qualification-report", type=Path, action="append", default=[])
     parser.add_argument("--binding-set", action="store_true")
-    from .native_ort import PROVIDERS
+    from .native_ort import DESKTOP_PROVIDERS, PROVIDERS
 
-    parser.add_argument("--provider", choices=PROVIDERS, default="CPUExecutionProvider")
+    parser.add_argument("--provider", choices=DESKTOP_PROVIDERS, default="CPUExecutionProvider")
     options = parser.parse_args()
     if options.qualification_report and len(options.spec) != len(options.qualification_report):
         parser.error("native_binding_pair_required")
@@ -200,7 +243,8 @@ def main(observer: DeviceObserver | None = None) -> None:
     from .native_ort import configure
 
     # Production sidecar runs without per-inference device observers for maximum throughput.
-    configure(options.provider, observer=None)
+    if options.provider in PROVIDERS:
+        configure(options.provider, observer=None)
     from .native_binding import NativeBindingSet
 
     if options.spec:

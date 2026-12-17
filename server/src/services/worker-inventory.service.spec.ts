@@ -403,4 +403,57 @@ describe(WorkerInventoryService.name, () => {
       },
     ]);
   });
+
+  it('exposes additive v3 desktop telemetry, dynamic withdrawnWorkloads, categorySwitches, and render link', async () => {
+    const seen = new Date('2026-12-16T18:30:00.000Z');
+    mocks.mlDestination.getDesktopHelpers.mockResolvedValue([
+      {
+        id: 'desk-v3',
+        name: 'Office PC',
+        platform: 'windows',
+        ready: true,
+        lastSeenAt: seen,
+        ownerName: 'Ada',
+        household: true,
+        withdrawn: [{ workload: 'face', until: seen }],
+        withdrawnWorkloads: [{ workload: 'inpaint', until: seen }],
+        sleeping: false,
+        sleepingSince: null,
+        sleepState: 'awake',
+        categorySwitches: { ai: true, descriptions: true, speech: true, studio: false, restoration: true },
+        proGpuPack: { available: true, installed: false, backend: 'cuda', version: null, error: null },
+        linkedRenderWorkerId: '0199a000-0000-7000-8000-000000000001',
+        protocolVersion: 3,
+        hardwareProfile: {
+          schemaVersion: 1,
+          platform: 'windows',
+          architecture: 'x86_64',
+          cpuModel: 'AMD Ryzen 9',
+          cpuCores: 16,
+          systemMemoryBytes: 32 * 1024 ** 3,
+          unifiedMemoryBytes: null,
+          gpus: [],
+          installedEngines: ['onnxruntime-cuda'],
+          proGpuPack: { available: true, installed: false, backend: 'cuda', version: null, error: null },
+          hardwareEncoders: ['h264_nvenc'],
+          reportedAt: seen.toISOString(),
+        },
+      } as never,
+    ]);
+
+    const { desktopHelpers } = await sut.getInventory();
+    expect(desktopHelpers).toEqual([
+      expect.objectContaining({
+        id: 'desk-v3',
+        withdrawn: [{ workload: 'face', until: seen.toISOString() }],
+        withdrawnWorkloads: [{ workload: 'inpaint', until: seen.toISOString() }],
+        sleeping: false,
+        sleepState: 'awake',
+        categorySwitches: { ai: true, descriptions: true, speech: true, studio: false, restoration: true },
+        proGpuPack: { available: true, installed: false, backend: 'cuda', version: null, error: null },
+        linkedRenderWorkerId: '0199a000-0000-7000-8000-000000000001',
+        protocolVersion: 3,
+      }),
+    ]);
+  });
 });

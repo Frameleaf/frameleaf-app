@@ -15,8 +15,9 @@
    * every stop, which stays when the names are hidden on a phone.
    */
   import './gpu-models.css';
-  import { formatDuration, formatRatePerMinute, formatUsd } from '$lib/frameleaf/cloud-ml';
+  import { formatDateTime, formatDuration, formatRatePerMinute, formatUsd } from '$lib/frameleaf/cloud-ml';
   import {
+    bandIconFor,
     GENERIC_CLOUD_STOP,
     isMatchedWorkload,
     ladderStates,
@@ -27,8 +28,8 @@
     withLiveCloudStops,
     workloadUnitKey,
     workloadUnits,
-    type Band,
     type Benchmark,
+    type DesktopGpuCandidate,
     type DetectedGpu,
     type GpuProfileId,
     type LiveCloudTwin,
@@ -37,8 +38,16 @@
     type SliderWorkload,
   } from '$lib/frameleaf/gpu-model-catalog';
   import { stopTiers, tierKey } from '$lib/frameleaf/model-tiers';
+  import Pill from '$lib/components/frameleaf/settings/kit/Pill.svelte';
   import { Icon } from '@frameleaf/ui';
-  import { mdiCancel, mdiChip, mdiCloudOutline, mdiExpansionCard, mdiInformationOutline } from '@mdi/js';
+  import {
+    mdiCancel,
+    mdiChip,
+    mdiCloudOutline,
+    mdiDesktopTowerMonitor,
+    mdiExpansionCard,
+    mdiInformationOutline,
+  } from '@mdi/js';
   import { tick } from 'svelte';
   import { locale, t, type Translations } from 'svelte-i18n';
 
@@ -46,6 +55,7 @@
     workload: SliderWorkload;
     value: string | null | undefined;
     gpu: DetectedGpu | null;
+    desktopFleet?: readonly DesktopGpuCandidate[];
     route: RouteMode;
     benchmark?: Benchmark | null;
     cpuProfile?: GpuProfileId;
@@ -62,6 +72,8 @@
     tiered?: boolean;
     /** Said in place of "nothing can run this" when the saved model is simply not one of the stops. */
     customNote?: string;
+    /** Optional At home / Ask each time / Frameleaf Cloud route toggle shown in the slider header. */
+    routeToggle?: { onChange: (next: 'local' | 'both' | 'cloud') => void } | null;
     onChange?: (id: string, state: PositionState) => void;
   };
 
@@ -69,6 +81,7 @@
     workload,
     value,
     gpu,
+    desktopFleet = [],
     route,
     benchmark = null,
     cpuProfile = 'cpu8',
@@ -80,11 +93,11 @@
     cloudStops,
     tiered = false,
     customNote,
+    routeToggle = null,
     onChange,
   }: Props = $props();
 
   const id = $props.id();
-  const ICONS: Record<Band, string> = { cpu: mdiChip, gpu: mdiExpansionCard, cloud: mdiCloudOutline, none: mdiCancel };
 
   const modelName = (entry: PositionState, short = false) => {
     if (entry.item.id === 'render-software@1') {
@@ -101,6 +114,7 @@
 
   const options = $derived({
     gpu,
+    desktopFleet,
     // live blue stops replace the ladder's, so Cloud only doesn't move the home models to blue
     route: cloudStops && route === 'cloud' ? ('both' as const) : route,
     benchmark,
@@ -136,6 +150,23 @@
 
   /** "Your GPU · ~5 min per 100 photos", "Processor · slow · ~33 min per 100 photos", "Cloud · 122B · about $0.013 per 100 photos". */
   const stopLabel = (entry: PositionState) => {
+    if (entry.desktop) {
+      if (entry.desktop.sleeping) {
+        return $t('frameleaf_model_label_desktop_sleeping', {
+          values: { name: entry.desktop.computer.name, chip: entry.desktop.computer.chip },
+        });
+      }
+      const { per } = workloadUnits[workload];
+      return $t('frameleaf_model_label_desktop_gpu', {
+        values: {
+          name: entry.desktop.computer.name,
+          chip: entry.desktop.computer.chip,
+          memory: entry.desktop.computer.totalMemoryGb ?? entry.desktop.computer.vramGb,
+          time: formatDuration(entry.seconds === null ? null : entry.seconds * per, $locale),
+          unit: unit(per),
+        },
+      });
+    }
     if (entry.band === 'gpu' || entry.band === 'cpu') {
       // FL-2125: every stop of a slider is quoted for the same number of photos, so they can be compared
       // (and a tenth of a second a photo doesn't read as "0 sec"). A Cloud run of a search or faces model
@@ -157,10 +188,30 @@
         values: { params: entry.item.params ?? '', price: formatUsd(entry.quote.usd), unit: unit(entry.quote.per) },
       });
     }
+    if (entry.needsProPack) {
+      return $t('frameleaf_model_label_needs_pro_pack', {
+        values: { name: entry.needsProPack.name },
+      });
+    }
     return $t('frameleaf_model_label_none');
   };
 
   const detail = (entry: PositionState) => {
+    if (entry.desktop) {
+      if (entry.desktop.sleeping) {
+        return $t('frameleaf_model_detail_desktop_sleeping', {
+          values: {
+            name: entry.desktop.computer.name,
+            lastSeen: entry.desktop.computer.lastSeenAt
+              ? formatDateTime(entry.desktop.computer.lastSeenAt, $locale)
+              : $t('frameleaf_workruns_recently'),
+          },
+        });
+      }
+      return $t('frameleaf_model_detail_desktop', {
+        values: { backend: entry.desktop.computer.backend },
+      });
+    }
     if (entry.band === 'gpu' || entry.band === 'cpu') {
       return $t(entry.measured ? 'frameleaf_model_detail_measured' : 'frameleaf_model_detail_estimated');
     }
@@ -210,13 +261,56 @@
 
 <fieldset class="ms" data-workload={workload} {disabled}>
   <legend class="ms-legend">{label}</legend>
+  {#if routeToggle && !isMatchedWorkload(workload) && (cloudStops?.length || ladder.some((entry) => entry.item.cloud !== null))}
+    {@const preferHome = route === 'local'}
+    {@const preferAsk = route === 'both'}
+    {@const preferCloud = route === 'cloud'}
+    <div class="ms-head-row">
+      <div
+        class="ms-route-toggle"
+        role="group"
+        aria-label={$t('frameleaf_model_route_toggle_aria', { values: { name: label } })}
+      >
+        <button
+          type="button"
+          class:is-on={preferHome}
+          aria-pressed={preferHome}
+          onclick={() => routeToggle.onChange('local')}
+        >
+          <Icon icon={mdiDesktopTowerMonitor} size="13" aria-hidden={true} />
+          <span>{$t('frameleaf_model_route_at_home')}</span>
+        </button>
+        <button
+          type="button"
+          class:is-on={preferAsk}
+          aria-pressed={preferAsk}
+          onclick={() => routeToggle.onChange('both')}
+        >
+          <span>{$t('frameleaf_model_route_ask')}</span>
+        </button>
+        <button
+          type="button"
+          class:is-on={preferCloud}
+          class:is-cloud={preferCloud}
+          aria-pressed={preferCloud}
+          onclick={() => routeToggle.onChange('cloud')}
+        >
+          <Icon icon={mdiCloudOutline} size="13" aria-hidden={true} />
+          <span>{$t('frameleaf_model_route_cloud')}</span>
+        </button>
+      </div>
+    </div>
+  {/if}
   <div class="ms-track" style:--ms-count={stops.length}>
     {#each stops as entry, index (entry.item.id)}
       {@const checked = entry.item.id === value}
+      {@const stopIcon = bandIconFor(entry.band, entry.desktop)}
       <label
         class="ms-stop"
         class:is-cpu={entry.band === 'cpu'}
         class:is-gpu={entry.band === 'gpu'}
+        class:is-desktop-gpu={!!entry.desktop}
+        class:is-sleeping={!!entry.desktop?.sleeping}
         class:is-cloud={entry.band === 'cloud'}
         class:is-none={entry.band === 'none'}
         class:is-placeholder={entry.item.id === GENERIC_CLOUD_STOP}
@@ -236,16 +330,18 @@
           aria-describedby={entry.disabled ? `${id}-reasons` : undefined}
           onchange={(event) => choose(event, entry)}
         />
-        <span class="ms-band" aria-hidden="true"></span>
-        <span class="ms-knob" aria-hidden="true"></span>
         {#if tiered}
           <span class="ms-tier" aria-hidden="true">{tierOf(index)}</span>
         {/if}
+        <span class="ms-rail" aria-hidden="true">
+          <span class="ms-band"></span>
+          <span class="ms-knob"></span>
+        </span>
         <!-- FL-1870: a tiered slider (Visual search, Faces) is read by its quality word. The model's own
              name is for whoever looks after the server: it stays in the stop's tooltip and its spoken
              label, and the Frameleaf Cloud stop keeps its name. -->
         <span class="ms-stop-name" aria-hidden="true">
-          <Icon icon={ICONS[entry.band]} size="14" />
+          <Icon icon={stopIcon} size="14" />
           {#if !tiered || entry.item.id === GENERIC_CLOUD_STOP}
             <span>{modelName(entry, true)}</span>
           {/if}
@@ -269,14 +365,30 @@
       class:is-gpu={selected.band === 'gpu'}
       class:is-cloud={selected.band === 'cloud'}
       class:is-none={selected.band === 'none'}
+      class:is-asleep={!!selected.desktop?.sleeping}
       aria-live="polite"
     >
-      <Icon icon={ICONS[selected.band]} size="16" aria-hidden={true} />
-      <span>
-        <strong title={tiered ? modelName(selected) : undefined}
-          >{tiered ? tierOf(selectedIndex) || modelName(selected) : modelName(selected)}</strong
-        >
-        · {stopLabel(selected)}
+      <Icon icon={bandIconFor(selected.band, selected.desktop)} size="16" aria-hidden={true} />
+      <span class="ms-readout-body">
+        <span class="ms-readout-head">
+          <strong title={tiered ? modelName(selected) : undefined}
+            >{tiered ? tierOf(selectedIndex) || modelName(selected) : modelName(selected)}</strong
+          >
+          {#if selected.item.params}
+            <span class="ms-params">{selected.item.params}</span>
+          {/if}
+          {#if selected.desktop}
+            <Pill tone={selected.desktop.sleeping ? 'warn' : 'good'}>
+              {selected.desktop.sleeping
+                ? $t('frameleaf_model_pill_desktop_asleep', { values: { name: selected.desktop.computer.name } })
+                : $t('frameleaf_model_pill_desktop_gpu', { values: { name: selected.desktop.computer.name } })}
+            </Pill>
+          {/if}
+          {#if selected.needsProPack}
+            <Pill tone="off">{$t('frameleaf_model_pill_needs_pro_pack')}</Pill>
+          {/if}
+        </span>
+        <span class="ms-readout-line">{stopLabel(selected)}</span>
         <small>
           {noteOf(selected)}
           {detail(selected)}
@@ -297,11 +409,13 @@
     </p>
   {/if}
   {#if !hideLegend}
+    {@const desktopInBand = stops.find((entry) => entry.desktop)?.desktop ?? null}
+    {@const hasServerGpu = stops.some((entry) => entry.band === 'gpu' && !entry.desktop)}
     <ul class="ms-key" aria-label={$t('frameleaf_model_key_label')}>
       {#if bandsPresent.has('cpu')}
         <li class="is-cpu"><Icon icon={mdiChip} size="14" aria-hidden={true} /> {$t('frameleaf_model_key_cpu')}</li>
       {/if}
-      {#if bandsPresent.has('gpu')}
+      {#if hasServerGpu}
         <li class="is-gpu">
           <Icon icon={mdiExpansionCard} size="14" aria-hidden={true} />
           {gpu?.integrated
@@ -309,6 +423,18 @@
             : gpu
               ? $t('frameleaf_model_key_gpu_named', { values: { gpu: gpu.name, memory: gpu.vramGb } })
               : $t('frameleaf_model_key_gpu')}
+        </li>
+      {/if}
+      {#if desktopInBand}
+        <li class="is-gpu">
+          <Icon icon={mdiDesktopTowerMonitor} size="14" aria-hidden={true} />
+          {$t(desktopInBand.sleeping ? 'frameleaf_model_key_desktop_gpu_asleep' : 'frameleaf_model_key_desktop_gpu', {
+            values: {
+              name: desktopInBand.computer.name,
+              chip: desktopInBand.computer.chip,
+              memory: desktopInBand.computer.totalMemoryGb ?? desktopInBand.computer.vramGb,
+            },
+          })}
         </li>
       {/if}
       {#if bandsPresent.has('cloud')}

@@ -10,7 +10,15 @@
   import '$lib/components/frameleaf/cloud/gpu-models.css';
   import { restorationModeHelpKey, type EnhanceStop } from '$lib/frameleaf/restoration';
   import { Icon } from '@frameleaf/ui';
-  import { mdiCancel, mdiChip, mdiCloudOutline, mdiExpansionCard, mdiInformationOutline } from '@mdi/js';
+  import {
+    mdiCancel,
+    mdiChip,
+    mdiCloudOutline,
+    mdiDesktopTowerMonitor,
+    mdiExpansionCard,
+    mdiInformationOutline,
+  } from '@mdi/js';
+  import Pill from '$lib/components/frameleaf/settings/kit/Pill.svelte';
   import { t } from 'svelte-i18n';
 
   type Props = {
@@ -23,14 +31,31 @@
     gpu: { name: string; vramGb: number } | null;
     /** Said in place of the local stops when no computer at home can take the work. */
     noLocalReason?: string;
+    /** When the home Desktop computer is currently asleep. */
+    desktopSleeping?: boolean;
+    /** When an enrolled Desktop GPU could run this once the Pro GPU pack is installed. */
+    proPackNeeded?: boolean;
     disabled?: boolean;
     onChange?: (stop: EnhanceStop) => void;
   };
 
-  let { stops, value, label, computer, gpu, noLocalReason = '', disabled = false, onChange }: Props = $props();
+  let {
+    stops,
+    value,
+    label,
+    computer,
+    gpu,
+    noLocalReason = '',
+    desktopSleeping = false,
+    proPackNeeded = false,
+    disabled = false,
+    onChange,
+  }: Props = $props();
 
   const id = $props.id();
   const ICONS = { cpu: mdiChip, gpu: mdiExpansionCard, cloud: mdiCloudOutline } as const;
+  const iconForStop = (stop: EnhanceStop) =>
+    stop.band === 'gpu' && computer ? mdiDesktopTowerMonitor : ICONS[stop.band];
 
   const selected = $derived(stops.find((stop) => stop.id === value) ?? null);
   const where = $derived(
@@ -62,6 +87,8 @@
         class="ms-stop"
         class:is-cpu={stop.band === 'cpu'}
         class:is-gpu={stop.band === 'gpu'}
+        class:is-desktop-gpu={stop.band === 'gpu' && !!computer}
+        class:is-sleeping={stop.band === 'gpu' && desktopSleeping}
         class:is-cloud={stop.band === 'cloud'}
         class:is-selected={checked}
         class:is-disabled={stop.disabled}
@@ -79,10 +106,12 @@
           aria-describedby={stop.disabled ? `${id}-reasons` : undefined}
           onchange={() => onChange?.(stop)}
         />
-        <span class="ms-band" aria-hidden="true"></span>
-        <span class="ms-knob" aria-hidden="true"></span>
+        <span class="ms-rail" aria-hidden="true">
+          <span class="ms-band"></span>
+          <span class="ms-knob"></span>
+        </span>
         <span class="ms-stop-name" aria-hidden="true">
-          <Icon icon={ICONS[stop.band]} size="14" />
+          <Icon icon={iconForStop(stop)} size="14" />
           <span>{nameOf(stop)}</span>
         </span>
         <span class="sr-only">
@@ -103,11 +132,20 @@
       class:is-cpu={selected.band === 'cpu'}
       class:is-gpu={selected.band === 'gpu'}
       class:is-cloud={selected.band === 'cloud'}
+      class:is-asleep={selected.runsOn === 'local' && desktopSleeping}
       aria-live="polite"
     >
-      <Icon icon={ICONS[selected.band]} size="16" aria-hidden={true} />
-      <span>
-        <strong>{nameOf(selected)}</strong>{#if selected.runsOn === 'local'}&nbsp;· {where}{/if}
+      <Icon icon={iconForStop(selected)} size="16" aria-hidden={true} />
+      <span class="ms-readout-body">
+        <span class="ms-readout-head">
+          <strong>{nameOf(selected)}</strong>{#if selected.runsOn === 'local'}&nbsp;· {where}{/if}
+          {#if selected.runsOn === 'local' && desktopSleeping}
+            <Pill tone="warn">{$t('frameleaf_model_pill_desktop_asleep', { values: { name: computer ?? '' } })}</Pill>
+          {/if}
+          {#if proPackNeeded && selected.runsOn !== 'local'}
+            <Pill tone="off">{$t('frameleaf_model_pill_needs_pro_pack')}</Pill>
+          {/if}
+        </span>
         <small>
           {selected.runsOn === 'cloud'
             ? $t('frameleaf_enhance_model_cloud_help')

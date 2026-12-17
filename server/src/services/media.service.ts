@@ -86,6 +86,7 @@ import { BaseService } from 'src/services/base.service.js';
 import { getAssetFile, getDimensions } from 'src/utils/asset.util.js';
 import { DesignPreviewUnavailableError } from 'src/utils/design-preview.js';
 import { desktopAssistancePolicySchema } from 'src/utils/desktop-assistance-policy.js';
+import { DESKTOP_TELEMETRY_METADATA_KEY, DesktopHardwareProfileSchema } from 'src/utils/desktop-gpu-policy.js';
 import {
   DESKTOP_TRANSCODE_FALLBACK_MS,
   DESKTOP_TRANSCODE_PRESENCE_KEY,
@@ -96,6 +97,8 @@ import {
   desktopTranscodeRefusal,
   desktopTranscodeStagingFolder,
   hasDesktopForTranscode,
+  selectDesktopHardwareVideoEncoder,
+  validateDesktopHardwareTranscodeArgs,
 } from 'src/utils/desktop-transcode.js';
 import { straightenScale } from 'src/utils/develop-recipe.js';
 import { EditOperationRun, EditOperationTracker } from 'src/utils/edit-operation-tracker.js';
@@ -2259,6 +2262,38 @@ export class MediaService extends BaseService {
       command: { inputOptions, outputOptions, twoPass, progress },
       expected,
     } = plan();
+    let plannedInputOptions = [...inputOptions];
+    let plannedOutputOptions = [...outputOptions];
+    const rawTelemetry = (await this.systemMetadataRepository
+      .get(DESKTOP_TELEMETRY_METADATA_KEY as SystemMetadataKey)
+      .catch(() => null)) as { devices?: Record<string, { hardwareProfile?: unknown }> } | null;
+    const reportedEncoders = new Set<string>();
+    for (const entry of Object.values(rawTelemetry?.devices ?? {})) {
+      const parsed = entry?.hardwareProfile ? DesktopHardwareProfileSchema.safeParse(entry.hardwareProfile) : null;
+      if (parsed?.success) {
+        for (const enc of parsed.data.hardwareEncoders) reportedEncoders.add(enc);
+      }
+    }
+    const preferredHwEncoder = selectDesktopHardwareVideoEncoder(expected.videoCodec, [...reportedEncoders]);
+    if (preferredHwEncoder) {
+      const hwOutputOptions = [...plannedOutputOptions];
+      const codecFlagIdx = hwOutputOptions.findIndex((token) => token === '-c:v' || token === '-vcodec');
+      if (codecFlagIdx !== -1 && codecFlagIdx + 1 < hwOutputOptions.length) {
+        hwOutputOptions[codecFlagIdx + 1] = preferredHwEncoder;
+        const validation = validateDesktopHardwareTranscodeArgs(
+          [...plannedInputOptions, ...hwOutputOptions],
+          [...reportedEncoders],
+        );
+        if (validation.ok) {
+          plannedOutputOptions = hwOutputOptions;
+        }
+      }
+    }
+    const baseValidation = validateDesktopHardwareTranscodeArgs([...plannedInputOptions, ...plannedOutputOptions]);
+    if (!baseValidation.ok) {
+      plannedInputOptions = [...inputOptions];
+      plannedOutputOptions = [...outputOptions];
+    }
     const { size } = await this.storageRepository.stat(asset.originalPath);
     await this.mediaOperationRepository.createUnlessActive(
       {
@@ -2271,7 +2306,12 @@ export class MediaService extends BaseService {
           assetId: asset.id,
           checksum: asset.checksum.toString('hex'),
           sourceBytes: size,
-          command: { inputOptions, outputOptions, twoPass, frameCount: progress.frameCount },
+          command: {
+            inputOptions: plannedInputOptions,
+            outputOptions: plannedOutputOptions,
+            twoPass,
+            frameCount: progress.frameCount,
+          },
           expected,
         },
         settings: {},

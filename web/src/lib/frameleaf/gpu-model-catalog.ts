@@ -617,15 +617,51 @@ export const matchedLadders: Readonly<Record<MatchedWorkload, readonly ModelPosi
       cloud: null,
     }),
     position('search', {
+      id: 'ViT-L-16-SigLIP2-384__webli',
+      name: 'SigLIP 2 ViT-L-384',
+      short: 'SigLIP 2 L',
+      params: '600M',
+      sizeClass: 'small',
+      licence: 'Apache-2.0',
+      cpuFeasible: false,
+      vramGb: { fp16: 4 },
+      speed: speeds('NFFFFFFN'),
+      cloud: null,
+    }),
+    position('search', {
       id: 'ViT-SO400M-16-SigLIP2-384__webli',
-      name: 'SigLIP 2 SO400M 384',
-      short: 'SigLIP 2',
+      name: 'SigLIP 2 SO400M-384',
+      short: 'SO400M 384',
       params: '1.1B',
       sizeClass: 'medium',
       licence: 'Apache-2.0',
       cpuFeasible: true,
-      vramGb: { fp16: 3 },
-      speed: speeds('SOFFFFFS'),
+      vramGb: { fp16: 6 },
+      speed: speeds('NSFFFFFS'),
+      cloud: null,
+    }),
+    position('search', {
+      id: 'ViT-SO400M-16-SigLIP2-512__webli',
+      name: 'SigLIP 2 SO400M-512',
+      short: 'SO400M 512',
+      params: '1.1B',
+      sizeClass: 'large',
+      licence: 'Apache-2.0',
+      cpuFeasible: false,
+      vramGb: { fp16: 8 },
+      speed: speeds('NNNFFFFN'),
+      cloud: null,
+    }),
+    position('search', {
+      id: 'ViT-gopt-16-SigLIP2-384__webli',
+      name: 'SigLIP 2 ViT-gopt-384',
+      short: 'SigLIP 2 Giant',
+      params: '2.0B',
+      sizeClass: 'xl',
+      licence: 'Apache-2.0',
+      cpuFeasible: false,
+      vramGb: { fp16: 12 },
+      speed: speeds('NNSSFNFS'),
       cloud: null,
     }),
   ]),
@@ -755,6 +791,76 @@ export type DetectedGpu = {
   integrated?: boolean;
 };
 
+/**
+ * A Frameleaf Desktop GPU enrolled on the home network (from `HardwareCheckResponseDto.desktopFleet`),
+ * normalised to GB and ready/asleep status for slider band resolution.
+ */
+export type DesktopGpuCandidate = {
+  id: string;
+  name: string;
+  chip: string;
+  vramGb: number;
+  totalMemoryGb: number | null;
+  unifiedMemory: boolean;
+  backend: string;
+  videoEngine: string | null;
+  proPack: boolean;
+  sleeping: boolean;
+  lastSeenAt: string | null;
+  qualifiedWorkloads?: readonly string[];
+};
+
+const BYTES_PER_GB = 1024 ** 3;
+const bytesToGb = (bytes: number | null | undefined): number =>
+  typeof bytes === 'number' && Number.isFinite(bytes) && bytes > 0 ? Math.round((bytes / BYTES_PER_GB) * 10) / 10 : 0;
+
+/** Usable GPU memory estimate in GB: ~70% of Apple/unified memory or discrete VRAM. */
+export const desktopUsableVramGb = (device: {
+  unifiedMemoryBytes?: number | null;
+  gpus?: ReadonlyArray<{ vramBytes?: number | null; integrated?: boolean; name?: string }>;
+}): number => {
+  const discrete = (device.gpus ?? []).find((gpu) => !gpu.integrated && (gpu.vramBytes ?? 0) > 0);
+  if (discrete?.vramBytes) {
+    return bytesToGb(discrete.vramBytes);
+  }
+  if (device.unifiedMemoryBytes && device.unifiedMemoryBytes > 0) {
+    return Math.round(bytesToGb(device.unifiedMemoryBytes) * 0.7);
+  }
+  const firstWithVram = (device.gpus ?? []).find((gpu) => (gpu.vramBytes ?? 0) > 0);
+  return firstWithVram ? bytesToGb(firstWithVram.vramBytes) : 0;
+};
+
+const DESKTOP_PRO_PACK_WORKLOADS = new Set<SliderWorkload>(['upscale', 'restoration', 'interpolation']);
+export const needsProGpuPack = (item: Pick<ModelPosition, 'workload'>): boolean =>
+  DESKTOP_PRO_PACK_WORKLOADS.has(item.workload);
+
+export const desktopFitsItem = (
+  item: ModelPosition,
+  desktop: DesktopGpuCandidate,
+  { ignoreProPack = false }: { ignoreProPack?: boolean } = {},
+): boolean => {
+  if (needsProGpuPack(item) && !ignoreProPack && !desktop.proPack) {
+    return false;
+  }
+  const need = minVramGb(item);
+  return need !== null && desktop.vramGb >= need;
+};
+
+export const pickDesktopForItem = (
+  item: ModelPosition,
+  desktopFleet: readonly DesktopGpuCandidate[] = [],
+  options: { ignoreProPack?: boolean } = {},
+): DesktopGpuCandidate | null => {
+  if (desktopFleet.length === 0) {
+    return null;
+  }
+  const sorted = [...desktopFleet].sort((a, b) => Number(a.sleeping) - Number(b.sleeping) || b.vramGb - a.vramGb);
+  return sorted.find((desktop) => desktopFitsItem(item, desktop, options)) ?? null;
+};
+
+export const bandIconFor = (band: Band, desktop: { computer: DesktopGpuCandidate } | null | undefined): string =>
+  band === 'gpu' && desktop ? 'mdiDesktopTowerMonitor' : BANDS[band].icon;
+
 /** Speed class of a model on a GPU; falls back to a memory check for profiles the research does not rate. */
 export const speedOn = (item: ModelPosition, gpu: DetectedGpu | null): SpeedClass => {
   if (!gpu) {
@@ -784,11 +890,15 @@ export const bandFor = (
   item: ModelPosition | null,
   gpu: DetectedGpu | null,
   cpuProfile: GpuProfileId = 'cpu8',
+  desktopFleet: readonly DesktopGpuCandidate[] = [],
 ): Band => {
   if (!item) {
     return 'none';
   }
   if (speedOn(item, gpu) !== 'no') {
+    return 'gpu';
+  }
+  if (pickDesktopForItem(item, desktopFleet)) {
     return 'gpu';
   }
   if (cpuSpeed(item, cpuProfile) !== 'no') {
@@ -912,9 +1022,15 @@ export type RouteMode = 'local' | 'both' | 'cloud';
 export type StopReason =
   | { key: 'frameleaf_model_reason_needs_memory'; values: { name: string; needs: number; gpu: string; has: number } }
   | { key: 'frameleaf_model_reason_needs_memory_no_gpu'; values: { name: string; needs: number } }
+  | { key: 'frameleaf_model_reason_needs_pro_pack'; values: { name: string; desktop: string } }
   | { key: 'frameleaf_model_reason_not_hosted'; values: { name: string } }
   | { key: 'frameleaf_model_reason_local_only'; values: Record<string, never> }
   | { key: 'frameleaf_model_reason_cloud_only'; values: Record<string, never> };
+
+export type DesktopStopInfo = {
+  computer: DesktopGpuCandidate;
+  sleeping: boolean;
+};
 
 export type PositionState = {
   item: ModelPosition;
@@ -931,6 +1047,10 @@ export type PositionState = {
   disabled: boolean;
   /** A search or faces stop run on Frameleaf Cloud: the live catalogue's entry for it. */
   twin?: LiveCloudTwin;
+  /** Present when this local GPU stop runs on an enrolled Frameleaf Desktop GPU instead of this server. */
+  desktop?: DesktopStopInfo | null;
+  /** Present when a Desktop GPU has enough VRAM for the stop but still needs the optional Pro GPU pack. */
+  needsProPack?: DesktopGpuCandidate | null;
 };
 
 /**
@@ -946,47 +1066,73 @@ export const positionState = (
     route = 'both',
     benchmark = null,
     cpuProfile = 'cpu8',
+    desktopFleet = [],
   }: {
     gpu?: DetectedGpu | null;
     route?: RouteMode;
     benchmark?: Benchmark | null;
     cpuProfile?: GpuProfileId;
+    desktopFleet?: readonly DesktopGpuCandidate[];
   } = {},
 ): PositionState => {
-  const natural = bandFor(item, gpu, cpuProfile);
+  const serverSpeed = speedOn(item, gpu);
+  const desktopMatch = serverSpeed === 'no' ? pickDesktopForItem(item, desktopFleet) : null;
+  const packDesktop =
+    serverSpeed === 'no' && !desktopMatch && needsProGpuPack(item)
+      ? pickDesktopForItem(item, desktopFleet, { ignoreProPack: true })
+      : null;
+  const natural = bandFor(item, gpu, cpuProfile, desktopFleet);
   const band: Band =
     route === 'cloud' && natural !== 'cloud' && natural !== 'none' && isCloudOffered(item) ? 'cloud' : natural;
   const local = band === 'gpu' || band === 'cpu';
-  const speedClass = band === 'gpu' ? speedOn(item, gpu) : band === 'cpu' ? cpuSpeed(item, cpuProfile) : 'no';
+  const activeDesktop = band === 'gpu' && serverSpeed === 'no' ? desktopMatch : null;
+  const speedClass =
+    band === 'gpu' ? (activeDesktop ? 'ok' : speedOn(item, gpu)) : band === 'cpu' ? cpuSpeed(item, cpuProfile) : 'no';
   const reasons: StopReason[] = [];
   if (band === 'none') {
-    const needs = minVramGb(item);
-    if (needs !== null) {
-      reasons.push(
-        gpu
-          ? {
-              key: 'frameleaf_model_reason_needs_memory',
-              values: { name: item.name, needs, gpu: gpu.name, has: gpu.vramGb },
-            }
-          : { key: 'frameleaf_model_reason_needs_memory_no_gpu', values: { name: item.name, needs } },
-      );
+    if (packDesktop) {
+      reasons.push({
+        key: 'frameleaf_model_reason_needs_pro_pack',
+        values: { name: item.name, desktop: packDesktop.name },
+      });
+    } else {
+      const needs = minVramGb(item);
+      if (needs !== null) {
+        reasons.push(
+          gpu
+            ? {
+                key: 'frameleaf_model_reason_needs_memory',
+                values: { name: item.name, needs, gpu: gpu.name, has: gpu.vramGb },
+              }
+            : { key: 'frameleaf_model_reason_needs_memory_no_gpu', values: { name: item.name, needs } },
+        );
+      }
+      reasons.push({ key: 'frameleaf_model_reason_not_hosted', values: { name: item.name } });
     }
-    reasons.push({ key: 'frameleaf_model_reason_not_hosted', values: { name: item.name } });
   } else if (band === 'cloud' && route === 'local') {
     reasons.push({ key: 'frameleaf_model_reason_local_only', values: {} });
   } else if (band !== 'cloud' && route === 'cloud') {
     reasons.push({ key: 'frameleaf_model_reason_cloud_only', values: {} });
   }
+  const desktopSeconds = activeDesktop
+    ? round(classSeconds[item.workload].fast * (sizeFactor[item.sizeClass] ?? 1), 2)
+    : null;
   return {
     item,
     band,
     runsOn: band === 'cloud' ? 'cloud' : band === 'none' ? null : 'local',
     speedClass,
-    seconds: local ? localSecondsPerUnit(item, gpu, { benchmark, cpuProfile }) : null,
-    measured: local && benchmark?.factors[item.id] !== undefined,
+    seconds: local
+      ? activeDesktop
+        ? desktopSeconds
+        : localSecondsPerUnit(item, gpu, { benchmark, cpuProfile })
+      : null,
+    measured: local && !activeDesktop && benchmark?.factors[item.id] !== undefined,
     quote: band === 'cloud' ? quotedUnitCost(item) : null,
     reasons,
     disabled: reasons.length > 0,
+    desktop: activeDesktop ? { computer: activeDesktop, sleeping: activeDesktop.sleeping } : null,
+    needsProPack: packDesktop,
   };
 };
 
@@ -1109,7 +1255,15 @@ export const withLiveCloudStops = (
           }
         : entry,
     ),
-  ...cloudStops,
+  ...cloudStops.map((entry) =>
+    route === 'local'
+      ? {
+          ...entry,
+          disabled: true,
+          reasons: [{ key: 'frameleaf_model_reason_local_only', values: {} } as StopReason],
+        }
+      : entry,
+  ),
 ];
 
 /**

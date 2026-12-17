@@ -68,7 +68,10 @@ const setup = (assistant: Partial<typeof defaults.localFeatures.assistant> = {})
   const pets = { getAll: vi.fn().mockResolvedValue([biscuit]) };
   const albums = { getAll: vi.fn().mockResolvedValue([trip]) };
   const tags = { getAll: vi.fn().mockResolvedValue([]) };
-  const machineLearning = { planAssistantSearch: vi.fn() };
+  const machineLearning = {
+    planAssistantSearch: vi.fn(),
+    selectV3DesktopPool: vi.fn((selection) => Promise.resolve(selection)),
+  };
   const mlDestinations = { getById: vi.fn() };
   const logger = { setContext: vi.fn(), debug: vi.fn(), log: vi.fn(), warn: vi.fn(), error: vi.fn() };
   vi.mocked(selectMlDestination).mockResolvedValue({ destinationId: 'local' } as never);

@@ -283,6 +283,7 @@
     cloudStops={placeholderStops}
     tiered
     gpu={workerGpu(worker, workload)}
+    desktopFleet={worker.desktopFleet ?? []}
     cpuProfile={worker.cpuProfile}
     route="both"
     onChange={(id, stop) => void pick(id, stop)}

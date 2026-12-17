@@ -1,4 +1,10 @@
-import { BadRequestException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+  Optional,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { readdir } from 'node:fs/promises';
@@ -15,6 +21,7 @@ import {
   MlWorkload,
   StorageFolder,
 } from 'src/enum.js';
+import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import {
   MachineLearningRepository,
@@ -26,7 +33,9 @@ import { MlDestinationRepository } from 'src/repositories/ml-destination.reposit
 import { SpeechRepository, speechDefaults } from 'src/repositories/speech.repository.js';
 import { StorageRepository } from 'src/repositories/storage.repository.js';
 import { StudioTranscriptionRepository } from 'src/repositories/studio-transcription.repository.js';
+import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { WebsocketRepository } from 'src/repositories/websocket.repository.js';
+import { readConfig } from 'src/utils/config.js';
 import { selectMlDestination } from 'src/utils/ml-destination.js';
 import { speechChunks, speechQuery, speechWords } from 'src/utils/speech.js';
 
@@ -56,6 +65,8 @@ export class SpeechService {
     private mlDestinations: MlDestinationRepository,
     private logger: LoggingRepository,
     private websocket: WebsocketRepository,
+    @Optional() private configRepository?: ConfigRepository,
+    @Optional() private systemMetadataRepository?: SystemMetadataRepository,
   ) {
     this.logger.setContext(SpeechService.name);
   }
@@ -195,12 +206,28 @@ export class SpeechService {
     return auth.user.id;
   }
 
-  private async admit(destinationId: string, jobId: string | null = null) {
+  private async speechModelName(): Promise<string> {
+    if (this.configRepository && this.systemMetadataRepository) {
+      try {
+        const config = await readConfig({
+          configRepo: this.configRepository,
+          metadataRepo: this.systemMetadataRepository,
+          logger: this.logger,
+        });
+        return config.machineLearning.speech?.modelName || 'whisper-small';
+      } catch {
+        return 'whisper-small';
+      }
+    }
+    return 'whisper-small';
+  }
+
+  private async admit(destinationId: string, jobId: string | null = null, ownerId?: string) {
     const destination = await this.mlDestinations.getById(destinationId);
     if (!destination || ![MlDestinationKind.Local, MlDestinationKind.Lan].includes(destination.kind)) {
       throw new TranscriptionUnavailableError('Speech requires this server or a home-network worker');
     }
-    return selectMlDestination(
+    const selection = await selectMlDestination(
       { mlDestinationRepository: this.mlDestinations, machineLearningRepository: this.machineLearning },
       {
         workload: MlWorkload.StudioAi,
@@ -210,6 +237,17 @@ export class SpeechService {
         studioFeature: 'captions',
       },
     );
+    if (typeof this.machineLearning.selectV3DesktopPool === 'function') {
+      const modelName = await this.speechModelName();
+      return this.machineLearning.selectV3DesktopPool(selection, {
+        workloadKey: 'speech-transcribe',
+        modelName,
+        jobId,
+        ownerId,
+        requireReady: true,
+      });
+    }
+    return selection;
   }
 
   /**
@@ -222,7 +260,10 @@ export class SpeechService {
     }
     let identity: Awaited<ReturnType<MachineLearningRepository['transcriptionIdentity']>>;
     try {
-      identity = await this.machineLearning.transcriptionIdentity(await this.admit(settings.destinationId));
+      identity = await this.machineLearning.transcriptionIdentity(
+        await this.admit(settings.destinationId, null, ownerId),
+        await this.speechModelName(),
+      );
     } catch {
       /* A missing worker is an explicit state; existing transcripts remain private and readable. */
       return null;
@@ -392,8 +433,9 @@ export class SpeechService {
     try {
       await check();
       const source = (await this.repository.source(operation, claimToken))!;
-      const selection = await this.admit(String(operation.snapshot.destinationId), operation.id);
-      const identity = await this.machineLearning.transcriptionIdentity(selection);
+      const speechModel = await this.speechModelName();
+      const selection = await this.admit(String(operation.snapshot.destinationId), operation.id, operation.ownerId);
+      const identity = await this.machineLearning.transcriptionIdentity(selection, speechModel);
       if (identity.fingerprint !== operation.snapshot.modelFingerprint) throw new Error('Speech model changed');
       const info = await this.media.probe(source.originalPath, { signal: controller.signal, countFrames: false });
       const durationMs = Math.ceil(info.format.duration * 1000);
@@ -425,7 +467,7 @@ export class SpeechService {
         const transcript = await this.machineLearning.transcribe(
           selection,
           wav,
-          { language: null },
+          { language: null, modelName: speechModel },
           controller.signal,
           (segment) => {
             const processed = Math.min(durationMs, chunk.startMs + segment.end * 1000);
@@ -458,7 +500,8 @@ export class SpeechService {
         hash.update(bytes);
       if (!hash.digest().equals(source.checksum)) throw new Error('Speech source checksum changed');
       const finalIdentity = await this.machineLearning.transcriptionIdentity(
-        await this.admit(String(operation.snapshot.destinationId), operation.id),
+        await this.admit(String(operation.snapshot.destinationId), operation.id, operation.ownerId),
+        speechModel,
       );
       if (finalIdentity.fingerprint !== identity.fingerprint)
         throw new Error('Speech model changed before publication');

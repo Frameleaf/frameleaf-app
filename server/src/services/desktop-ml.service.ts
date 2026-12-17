@@ -1,13 +1,15 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { type Transaction, sql } from 'kysely';
 import { createHash, randomUUID } from 'node:crypto';
-import { open } from 'node:fs/promises';
+import { open, readFile, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import z from 'zod';
 import type { DB } from 'src/schema/index.js';
 import type { DesktopModelProfile } from 'src/utils/desktop-model-catalogue.js';
 import { OnEvent } from 'src/decorators.js';
-import { MlDestinationKind, MlWorkload } from 'src/enum.js';
+import { MlDestinationKind, MlWorkload, SystemMetadataKey } from 'src/enum.js';
 import { afterJobCommit, deferJobAdoption, jobSignal, queueExecution } from 'src/queue/context.js';
 import { deferJobUntilDependency } from 'src/queue/dependency.js';
 import { QUEUE_TIMING } from 'src/queue/types.js';
@@ -22,12 +24,14 @@ import {
 } from 'src/repositories/desktop-ml.repository.js';
 import {
   type DesktopPoolOptions,
+  type DesktopTaskRunner,
   MachineLearningRepository,
   type MlSelection,
   type ModelPayload,
 } from 'src/repositories/machine-learning.repository.js';
 import { workerMetrics } from 'src/repositories/metrics.repository.js';
 import { MlDestinationRepository } from 'src/repositories/ml-destination.repository.js';
+import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { DesktopAssistancePolicyService } from 'src/services/desktop-assistance-policy.service.js';
 import { assertAssetSource } from 'src/utils/asset-source-authority.js';
 import { parseBoundClipResult } from 'src/utils/clip-embedding.js';
@@ -36,10 +40,22 @@ import { desktopAuthorityFor, householdDevices } from 'src/utils/desktop-assista
 import { descriptionEntries, desktopDescriptionProfile } from 'src/utils/desktop-description.js';
 import { desktopFaceProfile, faceEntries } from 'src/utils/desktop-face.js';
 import {
+  DEFAULT_DESKTOP_AFFINITY_CONFIG,
+  DESKTOP_AFFINITY_METADATA_KEY,
+  DESKTOP_ARTIFACT_METADATA_KEY,
+  DesktopAffinityConfigSchema,
+  type DesktopV3WorkloadKey,
+  HIGH_PRIORITY_DESKTOP_LANE,
+  normalizeDesktopWorkloadKey,
+  stripDesktopV3ConfigEnvelope,
+  validateDesktopRuntimeOptions,
+} from 'src/utils/desktop-gpu-policy.js';
+import {
   type DesktopMlDisclosure,
   desktopEndpointDigest,
   desktopMlDisclosureSchema,
 } from 'src/utils/desktop-ml-disclosure.js';
+import { loadDesktopV3ModelCatalogue } from 'src/utils/desktop-model-catalogue.js';
 import { desktopOcrProfile, ocrEntries } from 'src/utils/desktop-ocr.js';
 import { DATABASE_ACQUIRE_TIMEOUT_MS } from 'src/utils/execution-database.js';
 import { parseBoundFaceResult } from 'src/utils/face-result.js';
@@ -47,6 +63,13 @@ import { isLockedPath, readPlainFile } from 'src/utils/locked-read.js';
 import { resolveEndpoint } from 'src/utils/ml-destination.js';
 import { canonicalJson } from 'src/utils/object.js';
 import { parseBoundOcrResult } from 'src/utils/ocr-result.js';
+
+export type DesktopTaskInputPayload = {
+  buffer?: Buffer;
+  streamPath?: string;
+  mimeType?: string;
+  bytes?: number;
+};
 
 @Injectable()
 export class DesktopMlService {
@@ -56,6 +79,7 @@ export class DesktopMlService {
     private policies?: DesktopAssistancePolicyService,
     private routes?: MlDestinationRepository,
     private machineLearning?: MachineLearningRepository,
+    @Optional() private systemMetadataRepository?: SystemMetadataRepository,
   ) {}
 
   @OnEvent({ name: 'AppBootstrap' })
@@ -70,16 +94,70 @@ export class DesktopMlService {
   }
 
   async selectBackgroundPool(selection: MlSelection, options: DesktopPoolOptions): Promise<MlSelection> {
+    if (
+      options.workloadKey &&
+      [MlDestinationKind.Local, MlDestinationKind.Lan].includes(selection.kind) &&
+      !selection.endpoint.cloud
+    ) {
+      return this.selectV3BackgroundPool(selection, options);
+    }
     if (options.guestOwnerId !== undefined) return this.selectGuestFacePool(selection, options);
     const context = queueExecution.getStore();
+    if (![MlDestinationKind.Local, MlDestinationKind.Lan].includes(selection.kind) || selection.endpoint.cloud) {
+      return selection;
+    }
+    if (!context && !options.jobId && selection.workload === MlWorkload.Clip) {
+      if (!this.policies || !this.routes) throw new Error('desktop_pool_authority_unavailable');
+      const policy = await this.policies.snapshot();
+      const clipModelName = options.modelName || this.machineLearning?.getClipModelName?.();
+      if (!clipModelName) return selection;
+      const selected = await this.index.selectProfile(clipModelName, 'text');
+      if (!selected) return selection;
+      const textModelKey = selected.binding.space.textModelKeys[0] ?? selected.binding.space.visualModelKey;
+      const candidateOwners = options.ownerId ? [options.ownerId] : Object.keys(policy.accounts);
+      let resolvedOwnerId: string | undefined;
+      for (const candidateOwner of candidateOwners) {
+        if (!desktopAuthorityFor(policy, candidateOwner)) continue;
+        if (
+          !options.requireReady ||
+          (await this.repository.hasReadyWorker(candidateOwner, textModelKey, { household: true }))
+        ) {
+          resolvedOwnerId = candidateOwner;
+          break;
+        }
+      }
+      if (!resolvedOwnerId) return selection;
+      const account = desktopAuthorityFor(policy, resolvedOwnerId);
+      if (!account) return selection;
+      const assertAuthority = async (tx?: Transaction<DB>) => {
+        await this.policies!.assertCurrent(resolvedOwnerId, account.revisionId, tx);
+        await this.routes!.assertDesktopDestination(selection, tx, selection.workload);
+        await options.assertConfig(tx);
+      };
+      await assertAuthority();
+      return this.selectClipPool(selection, {
+        ownerId: resolvedOwnerId,
+        authorityKey: account.revisionId,
+        binding: selected.binding,
+        disclosure: {
+          version: 6,
+          workload: 'clip',
+          policyRevision: account.revisionId,
+          destinationId: selection.destinationId,
+          kind: selection.kind as MlDestinationKind.Local | MlDestinationKind.Lan,
+          endpointSha256: desktopEndpointDigest(selection.endpoint),
+          modelName: clipModelName,
+          modelKey: textModelKey,
+        },
+        assertAuthority,
+      });
+    }
     if (
       !context ||
       !(
         [MlWorkload.Clip, MlWorkload.Ocr, MlWorkload.Face].includes(selection.workload) ||
         (selection.workload === MlWorkload.Enrichment && options.description)
-      ) ||
-      ![MlDestinationKind.Local, MlDestinationKind.Lan].includes(selection.kind) ||
-      selection.endpoint.cloud
+      )
     )
       return selection;
     if (!this.policies || !this.routes) throw new Error('desktop_pool_authority_unavailable');
@@ -122,7 +200,19 @@ export class DesktopMlService {
         // so the destination itself does. It must not wait for settings no desktop will ever be offered.
         return selection;
       }
-      if (!(await ready(profile.modelKey))) return selection;
+      if (!(await ready(profile.modelKey))) {
+        const v3Fallback = (() => {
+          try {
+            return desktopFaceProfile(options.face!, undefined, { preferV3: true });
+          } catch {
+            return;
+          }
+        })();
+        if (!v3Fallback || v3Fallback.modelKey === profile.modelKey || !(await ready(v3Fallback.modelKey))) {
+          return selection;
+        }
+        profile = v3Fallback;
+      }
       return this.selectImagePool(selection, {
         ownerId,
         profile,
@@ -150,7 +240,19 @@ export class DesktopMlService {
         // The configured model has no desktop build: the destination itself describes the photo.
         return selection;
       }
-      if (!(await ready(profile.modelKey))) return selection;
+      if (!(await ready(profile.modelKey))) {
+        const v3Fallback = (() => {
+          try {
+            return desktopDescriptionProfile(options.description!.modelName, undefined, { preferV3: true });
+          } catch {
+            return;
+          }
+        })();
+        if (!v3Fallback || v3Fallback.modelKey === profile.modelKey || !(await ready(v3Fallback.modelKey))) {
+          return selection;
+        }
+        profile = v3Fallback;
+      }
       return this.selectImagePool(selection, {
         ownerId,
         profile,
@@ -179,7 +281,19 @@ export class DesktopMlService {
         // so the destination itself does. It must not wait for settings no desktop will ever be offered.
         return selection;
       }
-      if (!(await ready(profile.modelKey))) return selection;
+      if (!(await ready(profile.modelKey))) {
+        const v3Fallback = (() => {
+          try {
+            return desktopOcrProfile(options.ocr!, undefined, { preferV3: true });
+          } catch {
+            return;
+          }
+        })();
+        if (!v3Fallback || v3Fallback.modelKey === profile.modelKey || !(await ready(v3Fallback.modelKey))) {
+          return selection;
+        }
+        profile = v3Fallback;
+      }
       return this.selectOcrPool(selection, {
         ownerId,
         profile,
@@ -308,7 +422,7 @@ export class DesktopMlService {
     },
   ): MlSelection {
     const context = queueExecution.getStore();
-    if (!context) throw new Error('desktop_pool_queue_required');
+    if (!context && options.disclosure?.version !== 6) throw new Error('desktop_pool_queue_required');
     if (
       selection.workload !== MlWorkload.Clip ||
       ![MlDestinationKind.Local, MlDestinationKind.Lan].includes(selection.kind) ||
@@ -323,28 +437,33 @@ export class DesktopMlService {
     const disclosure = options.disclosure ? structuredClone(options.disclosure) : undefined;
     const authorize = options.assertAuthority;
     const endpoint = Object.freeze({ ...selection.endpoint });
-    const claim = {
-      id: context.claim.id,
-      token: context.claim.token,
-      deadlineAt: context.claim.startedAt.getTime() + context.claim.deadlineMs,
-    };
+    const claim = context
+      ? {
+          id: context.claim.id,
+          token: context.claim.token,
+          deadlineAt: context.claim.startedAt.getTime() + context.claim.deadlineMs,
+        }
+      : undefined;
     const assertClaim = () => {
+      if (!context || !claim) return;
       context.signal.throwIfAborted();
       if (context.claim.id !== claim.id || context.claim.token !== claim.token)
         throw new Error('desktop_pool_queue_changed');
     };
-    const authorityKey = createHash('sha256')
-      .update(
-        canonicalJson({
-          policy,
-          ownerId,
-          destinationId: selection.destinationId,
-          binding,
-          claim,
-          disclosure: disclosure ?? null,
-        }),
-      )
-      .digest('hex');
+    const authorityKey = claim
+      ? createHash('sha256')
+          .update(
+            canonicalJson({
+              policy,
+              ownerId,
+              destinationId: selection.destinationId,
+              binding,
+              claim,
+              disclosure: disclosure ?? null,
+            }),
+          )
+          .digest('hex')
+      : randomUUID();
     const assertAuthority = async (tx?: Transaction<DB>) => {
       assertClaim();
       await authorize(tx);
@@ -356,7 +475,7 @@ export class DesktopMlService {
       ...selection,
       endpoint,
       desktopClip: async (payload, profile) => {
-        if (queueExecution.getStore() !== context) throw new Error('desktop_pool_queue_changed');
+        if (context && queueExecution.getStore() !== context) throw new Error('desktop_pool_queue_changed');
         if (![binding.space.visualModelKey, ...binding.space.textModelKeys].includes(profile.modelKey))
           throw new Error('desktop_pool_profile_changed');
         await assertAuthority();
@@ -367,11 +486,17 @@ export class DesktopMlService {
             authorityKey,
             disclosure,
             modelKey: profile.modelKey,
-            config: profile.spec.entries,
+            config: {
+              ...profile.spec.entries,
+              ...(!context ? { priority: HIGH_PRIORITY_DESKTOP_LANE } : {}),
+            },
             input,
-            inputKind: profile.spec.fixtureKind,
+            inputKind: profile.spec.fixtureKind === 'image' ? 'image' : 'text',
             deadlineAt: new Date(
-              Math.min(claim.deadlineAt, Date.now() + Math.min(600, profile.spec.deadlineSeconds) * 1000),
+              Math.min(
+                claim?.deadlineAt ?? Number.MAX_SAFE_INTEGER,
+                Date.now() + Math.min(600, profile.spec.deadlineSeconds) * 1000,
+              ),
             ),
           },
           assertAuthority,
@@ -379,7 +504,8 @@ export class DesktopMlService {
             parseBoundClipResult(value, profile);
             return structuredClone(value);
           },
-          signal: context.signal,
+          signal: context?.signal,
+          forget: !context,
         });
       },
     });
@@ -445,22 +571,32 @@ export class DesktopMlService {
     return Object.freeze({
       ...selection,
       endpoint,
-      [hook]: async (payload: ModelPayload, entries: unknown) => {
-        if (
-          queueExecution.getStore() !== context ||
-          !('imagePath' in payload) ||
-          canonicalJson(entries) !== canonicalJson(profile.spec.entries)
-        )
+      [hook]: async (payload: ModelPayload, entries: unknown, runtimeOptions?: Record<string, unknown>) => {
+        if (queueExecution.getStore() !== context || !('imagePath' in payload)) {
           throw new Error('desktop_pool_profile_changed');
+        }
+        const matchesDefaultEntries = canonicalJson(entries) === canonicalJson(profile.spec.entries);
+        const matchesIdentity =
+          profile.spec.protocolVersion === 3 || runtimeOptions !== undefined ? true : matchesDefaultEntries;
+        if (!matchesIdentity) throw new Error('desktop_pool_profile_changed');
         await assertAuthority();
         const input = await readClipInput(payload);
+        const includeRuntimeOptions =
+          profile.spec.protocolVersion === 3 && runtimeOptions !== undefined && Object.keys(runtimeOptions).length > 0;
+        const validatedRuntimeOptions = includeRuntimeOptions
+          ? validateDesktopRuntimeOptions(profile.workload, runtimeOptions)
+          : undefined;
+        const taskConfig: Record<string, unknown> = {
+          ...profile.spec.entries,
+          ...(validatedRuntimeOptions ? { runtimeOptions: validatedRuntimeOptions } : {}),
+        };
         return this.dispatch({
           request: {
             ownerId,
             authorityKey,
             disclosure,
             modelKey: profile.modelKey,
-            config: profile.spec.entries,
+            config: taskConfig,
             input,
             inputKind: 'image',
             deadlineAt: new Date(
@@ -480,6 +616,172 @@ export class DesktopMlService {
     });
   }
 
+  private async selectV3BackgroundPool(selection: MlSelection, options: DesktopPoolOptions): Promise<MlSelection> {
+    if (!this.policies || !this.routes) return selection;
+    const workloadKey = normalizeDesktopWorkloadKey(options.workloadKey ?? '') as DesktopV3WorkloadKey | null;
+    if (!workloadKey) return selection;
+    if (this.systemMetadataRepository) {
+      const rawAffinity = await this.systemMetadataRepository.get(DESKTOP_AFFINITY_METADATA_KEY as SystemMetadataKey);
+      const affinity = DesktopAffinityConfigSchema.safeParse(rawAffinity ?? DEFAULT_DESKTOP_AFFINITY_CONFIG);
+      const mode = affinity.success ? affinity.data.workloads?.[workloadKey] : undefined;
+      if (mode === 'server-only' || mode === 'cloud') return selection;
+    }
+    const requestedProfileModelName =
+      workloadKey === 'assistant-plan' && options.modelName === 'Qwen3-8B' ? 'qwen3-8b-q4' : options.modelName;
+    const catalogue = loadDesktopV3ModelCatalogue();
+    const profile =
+      catalogue.profiles.find(
+        (item) =>
+          item.workload === workloadKey &&
+          item.spec.protocolVersion === 3 &&
+          (!requestedProfileModelName || item.modelName === requestedProfileModelName),
+      ) ?? catalogue.profiles.find((item) => item.workload === workloadKey && item.spec.protocolVersion === 3);
+    if (!profile) return selection;
+
+    const context = queueExecution.getStore();
+    const sources = context?.sourceAuthorities;
+    const source =
+      options.jobId && sources
+        ? sources.get(options.jobId)
+        : sources?.size === 1
+          ? sources.values().next().value
+          : undefined;
+    const ownerId = options.ownerId ?? options.guestOwnerId ?? source?.ownerId;
+    if (!ownerId) return selection;
+    const policy = await this.policies.snapshot();
+    const account = desktopAuthorityFor(policy, ownerId);
+    if (!account) return selection;
+    const locked =
+      source && householdDevices(policy).size > 0 && (await this.repository.isLockedAsset(source.snapshot.assetId));
+    if (locked && !policy.accounts[ownerId]) return selection;
+    if (
+      options.requireReady &&
+      !(await this.repository.hasReadyWorker(ownerId, profile.modelKey, { household: !locked }))
+    ) {
+      return selection;
+    }
+
+    const endpoint = Object.freeze({ ...selection.endpoint });
+    const desktopTask: DesktopTaskRunner = async ({
+      workload,
+      modelName,
+      input,
+      config,
+      runtimeOptions,
+      priority,
+      timeoutMs,
+    }) => {
+      const resolvedWorkload = normalizeDesktopWorkloadKey(workload) ?? workloadKey;
+      const rawModelName = modelName ?? options.modelName;
+      const requestedModelName =
+        resolvedWorkload === 'assistant-plan' && rawModelName === 'Qwen3-8B' ? 'qwen3-8b-q4' : rawModelName;
+      const resolvedProfile =
+        catalogue.profiles.find(
+          (item) =>
+            item.workload === resolvedWorkload &&
+            item.spec.protocolVersion === 3 &&
+            (!requestedModelName || item.modelName === requestedModelName),
+        ) ??
+        catalogue.profiles.find((item) => item.workload === resolvedWorkload && item.spec.protocolVersion === 3) ??
+        profile;
+      const grantLimit = 16 * 1024 * 1024;
+      let inputBytes: Buffer;
+      let inputGrantForDisclosure:
+        | {
+            kind: 'media-grant';
+            fileSha256: string;
+            bytes: number;
+            mimeType: string;
+            path: string;
+            expiresAt: string;
+          }
+        | undefined;
+      let inputGrantForConfig:
+        | {
+            kind: 'media-grant';
+            fileSha256: string;
+            bytes: number;
+            mimeType: string;
+            expiresAt: string;
+          }
+        | undefined;
+      if (Buffer.isBuffer(input)) {
+        inputBytes = input;
+      } else if ('text' in input) {
+        inputBytes = Buffer.from(input.text, 'utf8');
+      } else if ('imagePath' in input) {
+        inputBytes = await readClipInput({ imagePath: input.imagePath });
+      } else {
+        const fileStat = await stat(input.filePath);
+        if (fileStat.size <= grantLimit) {
+          inputBytes = await readPlainFile(input.filePath, { maxBytes: grantLimit });
+        } else {
+          const fileSha256 = await hashFileSha256(input.filePath);
+          const expiresAt = new Date(Date.now() + Math.min(600_000, timeoutMs ?? 300_000)).toISOString();
+          const mimeType = input.mimeType ?? 'application/octet-stream';
+          inputGrantForConfig = { kind: 'media-grant', fileSha256, bytes: fileStat.size, mimeType, expiresAt };
+          inputGrantForDisclosure = { ...inputGrantForConfig, path: input.filePath };
+          inputBytes = Buffer.from(canonicalJson(inputGrantForConfig), 'utf8');
+        }
+      }
+      const rawRuntimeOptions = runtimeOptions ?? options.runtimeOptions;
+      const validatedRuntimeOptions = rawRuntimeOptions
+        ? validateDesktopRuntimeOptions(resolvedWorkload, rawRuntimeOptions)
+        : undefined;
+      const effectivePriority = priority ?? options.priority ?? (context ? 0 : HIGH_PRIORITY_DESKTOP_LANE);
+      const taskConfig: Record<string, unknown> = {
+        ...(resolvedProfile.spec.entries ?? config),
+        ...(effectivePriority > 0 ? { priority: effectivePriority } : {}),
+        ...(validatedRuntimeOptions ? { runtimeOptions: validatedRuntimeOptions } : {}),
+        ...(inputGrantForConfig ? { inputGrant: inputGrantForConfig } : {}),
+      };
+      const disclosure: DesktopMlDisclosure = {
+        version: 6,
+        workload: resolvedProfile.workload,
+        policyRevision: account.revisionId,
+        destinationId: selection.destinationId,
+        kind: selection.kind as MlDestinationKind.Local | MlDestinationKind.Lan,
+        endpointSha256: desktopEndpointDigest(endpoint),
+        modelName: resolvedProfile.modelName,
+        modelKey: resolvedProfile.modelKey,
+        ...(source ? { source: source.snapshot } : {}),
+        ...(context ? { job: { id: context.claim.id, token: context.claim.token } } : {}),
+        ...(inputGrantForDisclosure ? { inputGrant: inputGrantForDisclosure } : {}),
+      };
+      const assertAuthority = async (tx?: Transaction<DB>) => {
+        await this.policies!.assertCurrent(ownerId, account.revisionId, tx);
+        await options.assertConfig(tx);
+        if (source) await source.assertCurrent(tx);
+        await endpoint.assertAuthority?.();
+      };
+      return this.dispatch({
+        request: {
+          ownerId,
+          authorityKey: randomUUID(),
+          disclosure,
+          modelKey: resolvedProfile.modelKey,
+          config: taskConfig,
+          input: inputBytes,
+          inputKind: inputGrantForConfig || 'text' in (input as object) ? 'text' : 'image',
+          deadlineAt: new Date(
+            Math.min(
+              Date.now() + 600_000,
+              Date.now() + Math.min(600_000, timeoutMs ?? resolvedProfile.spec.deadlineSeconds * 1000),
+            ),
+          ),
+        },
+        assertAuthority,
+        decodeResult: (value) => value,
+        forget: !context,
+      });
+    };
+    return Object.freeze({
+      ...selection,
+      endpoint,
+      desktopTask,
+    });
+  }
+
   async authorizeTask(
     task: {
       ownerId: string;
@@ -492,7 +794,9 @@ export class DesktopMlService {
     const parsed = desktopMlDisclosureSchema.safeParse(task.disclosure);
     if (!parsed.success) throw new Error('desktop_input_authority_invalid');
     const authority = parsed.data;
-    if (authority.version !== 4 && task.ownerId !== authority.source.ownerId)
+    if (authority.version !== 4 && authority.version !== 6 && task.ownerId !== authority.source.ownerId)
+      throw new Error('desktop_input_owner_changed');
+    if (authority.version === 6 && authority.source && task.ownerId !== authority.source.ownerId)
       throw new Error('desktop_input_owner_changed');
     if (!this.policies || !this.machineLearning) throw new Error('desktop_input_authority_unavailable');
     await this.policies.assertCurrent(task.ownerId, authority.policyRevision, tx);
@@ -508,6 +812,7 @@ export class DesktopMlService {
       throw new Error('desktop_pool_destination_changed');
     const selection = { destinationId: destination.id, kind: destination.kind, endpoint };
     await routes.assertRecoveryAuthority(destination);
+    const baseTaskConfig = stripDesktopV3ConfigEnvelope(task.config);
     switch (authority.version) {
       case 3:
       case 4: {
@@ -517,10 +822,12 @@ export class DesktopMlService {
           task.modelKey !== authority.modelKey ||
           profile.modelKey !== task.modelKey ||
           authority.modelName !== authority.face.modelName ||
-          canonicalJson(task.config) !== canonicalJson(faceEntries(authority.face))
+          (profile.spec.protocolVersion !== 3 &&
+            canonicalJson(baseTaskConfig) !== canonicalJson(faceEntries(authority.face))) ||
+          (profile.spec.protocolVersion === 3 && canonicalJson(baseTaskConfig) !== canonicalJson(profile.spec.entries))
         )
           throw new Error('desktop_pool_profile_changed');
-        await this.machineLearning.assertDesktopFaceConfig(selection, profile.spec.entries, tx, authority.face);
+        await this.machineLearning.assertDesktopFaceConfig(selection, baseTaskConfig, tx, authority.face);
         // FL-1058: a guest selfie has no library photo or queued job; its request discards the task when done.
         if (authority.version === 4) return;
         break;
@@ -531,7 +838,7 @@ export class DesktopMlService {
         if (
           task.modelKey !== authority.modelKey ||
           profile.modelKey !== task.modelKey ||
-          canonicalJson(task.config) !== canonicalJson(descriptionEntries(profile.modelName))
+          canonicalJson(baseTaskConfig) !== canonicalJson(descriptionEntries(profile.modelName))
         )
           throw new Error('desktop_pool_profile_changed');
         await this.machineLearning.assertDesktopDescriptionConfig(selection, authority.modelName, tx);
@@ -544,11 +851,31 @@ export class DesktopMlService {
           task.modelKey !== authority.modelKey ||
           profile.modelKey !== task.modelKey ||
           authority.modelName !== authority.ocr.modelName ||
-          canonicalJson(task.config) !== canonicalJson(ocrEntries(authority.ocr))
+          (profile.spec.protocolVersion !== 3 &&
+            canonicalJson(baseTaskConfig) !== canonicalJson(ocrEntries(authority.ocr))) ||
+          (profile.spec.protocolVersion === 3 && canonicalJson(baseTaskConfig) !== canonicalJson(profile.spec.entries))
         )
           throw new Error('desktop_pool_profile_changed');
-        await this.machineLearning.assertDesktopOcrConfig(selection, profile.spec.entries, tx, authority.ocr);
+        await this.machineLearning.assertDesktopOcrConfig(selection, baseTaskConfig, tx, authority.ocr);
         break;
+      }
+      case 6: {
+        if (task.modelKey !== authority.modelKey) {
+          throw new Error('desktop_pool_profile_changed');
+        }
+        if (authority.inputGrant && new Date(authority.inputGrant.expiresAt).getTime() <= Date.now()) {
+          throw new Error('desktop_input_grant_expired');
+        }
+        if (authority.source) {
+          await assertAssetSource(tx, authority.source);
+        }
+        if (authority.job) {
+          const { rows } = await sql`SELECT id FROM job WHERE id=${authority.job.id}::uuid
+            AND token=${authority.job.token}::uuid AND state='active' AND "cancelRequestedAt" IS NULL
+            AND "leaseExpiresAt">clock_timestamp()`.execute(tx);
+          if (rows.length !== 1) throw new Error('desktop_pool_queue_changed');
+        }
+        return;
       }
       default: {
         await routes.assertDesktopDestination(selection, tx);
@@ -572,6 +899,35 @@ export class DesktopMlService {
 
   input(grant: DesktopWorkerGrant, attemptId: string): Promise<Buffer | undefined> {
     return this.repository.input(grant, attemptId, (task, tx) => this.authorizeTask(task, tx));
+  }
+
+  async readInput(grant: DesktopWorkerGrant, attemptId: string): Promise<DesktopTaskInputPayload | undefined> {
+    const attempt = await this.repository.readAttemptInput(grant, attemptId, (task, tx) =>
+      this.authorizeTask(task, tx),
+    );
+    if (!attempt) return undefined;
+    const disclosure = desktopMlDisclosureSchema.safeParse(attempt.task.disclosure);
+    if (disclosure.success && disclosure.data.version === 6 && disclosure.data.inputGrant) {
+      const mediaGrant = disclosure.data.inputGrant;
+      if (new Date(mediaGrant.expiresAt).getTime() <= Date.now()) {
+        throw new Error('desktop_input_grant_expired');
+      }
+      const fileStat = await stat(mediaGrant.path);
+      if (!fileStat.isFile() || fileStat.size !== mediaGrant.bytes) {
+        throw new Error('desktop_input_changed');
+      }
+      return {
+        streamPath: mediaGrant.path,
+        mimeType: mediaGrant.mimeType,
+        bytes: mediaGrant.bytes,
+      };
+    }
+    if (!attempt.input) return undefined;
+    return {
+      buffer: attempt.input,
+      mimeType: attempt.task.inputKind === 'image' ? 'application/octet-stream' : 'text/plain; charset=utf-8',
+      bytes: attempt.input.length,
+    };
   }
 
   async dispatch<T>(options: {
@@ -648,7 +1004,17 @@ export class DesktopMlService {
         if (row.state === 'completed') {
           if (row.authorityKey !== options.request.authorityKey || row.modelKey !== options.request.modelKey)
             throw new Error('desktop_result_identity_changed');
-          const result = options.decodeResult(row.result);
+          let stagedAttemptId: string | undefined;
+          let result: unknown;
+          try {
+            const hydrated = await this.hydrateArtifactResultIfNeeded(row.result);
+            stagedAttemptId = hydrated.stagedAttemptId;
+            result = options.decodeResult(hydrated.result);
+          } finally {
+            if (stagedAttemptId) {
+              await this.cleanupStagedArtifact(stagedAttemptId);
+            }
+          }
           await options.assertAuthority();
           signal.throwIfAborted();
           deferred = deferJobAdoption(async (tx) => {
@@ -666,7 +1032,7 @@ export class DesktopMlService {
             await this.repository.assertAdoption(task.id, task);
           }
           signal.throwIfAborted();
-          return result;
+          return result as T;
         }
         if (typeof this.repository.waitForResult === 'function') {
           await this.repository.waitForResult(task.id, 1000, signal);
@@ -681,6 +1047,129 @@ export class DesktopMlService {
         await (options.forget ? this.repository.discard(task.id, true) : this.repository.discard(task.id));
       }
     }
+  }
+
+  private async hydrateArtifactResultIfNeeded(raw: unknown): Promise<{ result: unknown; stagedAttemptId?: string }> {
+    if (
+      !raw ||
+      typeof raw !== 'object' ||
+      Array.isArray(raw) ||
+      !('artifactId' in raw) ||
+      typeof (raw as { artifactId?: unknown }).artifactId !== 'string' ||
+      ('base64' in raw && typeof (raw as { base64?: unknown }).base64 === 'string')
+    ) {
+      return { result: raw };
+    }
+    const envelope = raw as { artifactId: string; sha256?: string; bytes?: number };
+    if (!this.systemMetadataRepository?.get) {
+      throw new Error('desktop_artifact_unavailable');
+    }
+    const stored = (await this.systemMetadataRepository.get(
+      DESKTOP_ARTIFACT_METADATA_KEY as SystemMetadataKey,
+    )) as Record<
+      string,
+      Record<
+        string,
+        {
+          artifactId?: string;
+          sequence?: number;
+          sha256?: string;
+          bytes?: number;
+          path?: string;
+        }
+      >
+    > | null;
+    if (!stored) {
+      throw new Error('desktop_artifact_unavailable');
+    }
+    let stagedAttemptId: string | undefined;
+    let chunks: Array<{
+      artifactId?: string;
+      sequence?: number;
+      sha256?: string;
+      bytes?: number;
+      path?: string;
+    }> = [];
+    for (const [attemptId, attemptEntries] of Object.entries(stored)) {
+      const matched = Object.values(attemptEntries ?? {})
+        .filter((entry) => entry && entry.artifactId === envelope.artifactId)
+        .sort((a, b) => (a.sequence ?? -1) - (b.sequence ?? -1));
+      if (matched.length > 0) {
+        stagedAttemptId = attemptId;
+        chunks = matched;
+        break;
+      }
+    }
+    if (!stagedAttemptId || chunks.length === 0) {
+      throw new Error('desktop_artifact_unavailable');
+    }
+    const buffers: Buffer[] = [];
+    const hash = createHash('sha256');
+    let totalBytes = 0;
+    for (let index = 0; index < chunks.length; index += 1) {
+      const chunk = chunks[index];
+      if (chunk.sequence !== index || !chunk.path) {
+        throw new Error('desktop_artifact_unavailable');
+      }
+      const bytes = await readFile(chunk.path);
+      if (chunk.bytes !== undefined && bytes.length !== chunk.bytes) {
+        throw new Error('desktop_artifact_unavailable');
+      }
+      if (chunk.sha256 && createHash('sha256').update(bytes).digest('hex') !== chunk.sha256) {
+        throw new Error('desktop_artifact_unavailable');
+      }
+      totalBytes += bytes.length;
+      hash.update(bytes);
+      buffers.push(bytes);
+    }
+    if (envelope.bytes !== undefined && totalBytes !== envelope.bytes) {
+      throw new Error('desktop_artifact_unavailable');
+    }
+    if (envelope.sha256 && hash.digest('hex') !== envelope.sha256) {
+      throw new Error('desktop_artifact_unavailable');
+    }
+    return {
+      stagedAttemptId,
+      result: {
+        ...raw,
+        base64: Buffer.concat(buffers).toString('base64'),
+      },
+    };
+  }
+
+  private async cleanupStagedArtifact(attemptId: string): Promise<void> {
+    const folder = join(tmpdir(), 'frameleaf-desktop-artifacts', attemptId);
+    await rm(folder, { recursive: true, force: true }).catch(() => {});
+    if (this.systemMetadataRepository?.get && this.systemMetadataRepository.set) {
+      const stored = (await this.systemMetadataRepository
+        .get(DESKTOP_ARTIFACT_METADATA_KEY as SystemMetadataKey)
+        .catch(() => null)) as Record<string, unknown> | null;
+      if (stored && Object.hasOwn(stored, attemptId)) {
+        const next = { ...stored };
+        delete next[attemptId];
+        await this.systemMetadataRepository
+          .set(DESKTOP_ARTIFACT_METADATA_KEY as SystemMetadataKey, next as never)
+          .catch(() => {});
+      }
+    }
+  }
+}
+
+async function hashFileSha256(filePath: string): Promise<string> {
+  const hash = createHash('sha256');
+  const file = await open(filePath, 'r');
+  try {
+    const buffer = Buffer.alloc(1024 * 1024);
+    let offset = 0;
+    while (true) {
+      const { bytesRead } = await file.read(buffer, 0, buffer.length, offset);
+      if (!bytesRead) break;
+      hash.update(buffer.subarray(0, bytesRead));
+      offset += bytesRead;
+    }
+    return hash.digest('hex');
+  } finally {
+    await file.close();
   }
 }
 

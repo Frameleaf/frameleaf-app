@@ -58,6 +58,7 @@ export const newJobRepositoryMock = (): Mocked<RepositoryInterface<JobRepository
     queueAll: vitest.fn().mockImplementation(() => Promise.resolve()),
     queueOutsideRun: vitest.fn().mockImplementation(() => Promise.resolve()),
     wakeLockedDeferrals: vitest.fn().mockResolvedValue(0),
+    wakeDestinationDeferrals: vitest.fn().mockResolvedValue(0),
     isActive: vitest.fn(),
     isPaused: vitest.fn(),
     nightHasLiveWork: vitest.fn(),

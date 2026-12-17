@@ -235,7 +235,7 @@ describe('setting words (FL-368)', () => {
     }).toMatchInlineSnapshot(`
       {
         "preference": 6,
-        "server": 138,
+        "server": 147,
       }
     `);
   });

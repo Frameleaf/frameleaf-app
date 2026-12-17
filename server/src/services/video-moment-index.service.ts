@@ -409,6 +409,19 @@ export class VideoMomentIndexService {
     let selection: MlSelection;
     try {
       selection = await this.select(MlWorkload.Enrichment, options.destinationId, options.jobId ?? assetId);
+      if (typeof this.machineLearning.selectV3DesktopPool === 'function') {
+        selection = await this.machineLearning.selectV3DesktopPool(selection, {
+          workloadKey: 'video-moment-captions',
+          modelName: captionConfig.modelName,
+          jobId: options.jobId ?? assetId,
+          requireReady: true,
+          runtimeOptions: {
+            promptKind: 'video-moment',
+            length: 'short',
+            names: knownPersons.map(({ name }) => name).slice(0, 24),
+          },
+        });
+      }
     } catch (error) {
       return { state: EnrichmentItemState.Failed, reasonKey: 'model-error', message: errorMessage(error) };
     }
@@ -429,6 +442,11 @@ export class VideoMomentIndexService {
           captionConfig,
           undefined,
           prompt,
+          {
+            promptKind: 'video-moment',
+            length: 'short',
+            names: knownPersons.map(({ name }) => name).slice(0, 24),
+          },
         );
         let caption = result.description?.trim() ?? '';
         if (caption && knownPersons.length > 0) {

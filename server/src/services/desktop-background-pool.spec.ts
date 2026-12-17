@@ -204,22 +204,44 @@ it('selects a qualified face workload without changing the CLIP index', async ()
   });
 });
 it.each([MlWorkload.Face, MlWorkload.Ocr])(
-  'leaves %s on the destination itself when its settings have no desktop profile',
+  'leaves %s on the destination itself when its model has no desktop profile, and accepts custom thresholds via v3 runtimeOptions',
   async (workload) => {
     selection.workload = workload;
     await queueExecution.run(context, async () => {
-      const chosen = await service.selectBackgroundPool(selection, {
+      const unknownChosen = await service.selectBackgroundPool(selection, {
         jobId: 'asset',
-        modelName: 'model',
+        modelName: 'unlisted-custom-model',
         assertConfig,
-        // a slider moved off the value the release has a profile for
+        ...(workload === MlWorkload.Face
+          ? {
+              face: {
+                ...defaults.machineLearning.facialRecognition,
+                modelName: 'unlisted-custom-model',
+                minScore: 0.123,
+              },
+            }
+          : { ocr: { ...defaults.machineLearning.ocr, modelName: 'unlisted-custom-model', minDetectionScore: 0.123 } }),
+      });
+      expect(unknownChosen).toBe(selection);
+      expect(context.dependencyReason).toBeUndefined();
+
+      // Custom sensitivity thresholds for known models route to desktop via v3 runtimeOptions decoupling.
+      const decoupledChosen = await service.selectBackgroundPool(selection, {
+        jobId: 'asset',
+        modelName:
+          workload === MlWorkload.Face
+            ? defaults.machineLearning.facialRecognition.modelName
+            : defaults.machineLearning.ocr.modelName,
+        assertConfig,
         ...(workload === MlWorkload.Face
           ? { face: { ...defaults.machineLearning.facialRecognition, minScore: 0.123 } }
           : { ocr: { ...defaults.machineLearning.ocr, minDetectionScore: 0.123 } }),
       });
-      expect(chosen).toBe(selection);
-      // nothing to wait for: the job runs where it was admitted
-      expect(context.dependencyReason).toBeUndefined();
+      if (workload === MlWorkload.Face) {
+        expect(decoupledChosen.desktopFace).toBeTypeOf('function');
+      } else {
+        expect(decoupledChosen.desktopOcr).toBeTypeOf('function');
+      }
     });
   },
 );

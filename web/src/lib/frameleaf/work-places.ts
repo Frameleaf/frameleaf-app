@@ -40,7 +40,7 @@ export type HereFacts = {
 };
 
 /** Work the AI service does quickly enough on a processor that a graphics card is not needed. */
-const LIGHT: ReadonlySet<WorkKind> = new Set(['search', 'faces', 'ocr']);
+const LIGHT: ReadonlySet<WorkKind> = new Set(['search', 'faces', 'ocr', 'locked']);
 export const isLightWork = (kind: WorkKind) => LIGHT.has(kind);
 
 /** Whether this server, with whatever is connected to it now, can do a kind of work. */

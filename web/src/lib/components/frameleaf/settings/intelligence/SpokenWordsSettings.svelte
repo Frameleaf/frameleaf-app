@@ -10,19 +10,23 @@
     retrySpeechIndexing,
     deleteSpeechIndex,
     getAllAlbums,
+    getHardwareCheck,
     getMlCapabilities,
     MlWorkload,
     MlDestinationKind,
     type SpeechStatusDto,
     type AlbumResponseDto,
+    type HardwareCheckResponseDto,
     type MlCapabilityDestinationDto,
   } from '@frameleaf/sdk';
+  import Notice from '$lib/components/frameleaf/settings/kit/Notice.svelte';
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
   import Row from '$lib/components/frameleaf/settings/kit/Row.svelte';
   import Switch from '$lib/components/frameleaf/settings/kit/Switch.svelte';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import OnEvents from '$lib/components/OnEvents.svelte';
+  import { desktopFleetFromHardware } from '$lib/frameleaf/cloud-ml';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
 
@@ -37,7 +41,9 @@
     albumIds = $state<string[]>([]),
     destinationId = $state('');
   let albums = $state<AlbumResponseDto[]>([]),
-    workers = $state<MlCapabilityDestinationDto[]>([]);
+    workers = $state<MlCapabilityDestinationDto[]>([]),
+    hardware = $state<HardwareCheckResponseDto | null>(null);
+  const desktopFleet = $derived(desktopFleetFromHardware(hardware));
   let epoch = 0;
   let progressRequest = 0,
     refreshQueued = false;
@@ -76,14 +82,18 @@
         return;
       }
       supported = true;
-      const [value, choices, capabilities] = await Promise.all([
+      const [value, choices, capabilities, nextHardware] = await Promise.all([
         getSpeechStatus({ signal }),
         getAllAlbums({ isOwned: true }, { signal }),
         getMlCapabilities({ signal }),
+        Promise.resolve(getHardwareCheck({ signal }))
+          .then((answer) => answer ?? null)
+          .catch(() => null),
       ]);
       if (own !== epoch || !valid()) {
         return;
       }
+      hardware = nextHardware;
       // The server's owner-filtered endpoint is authoritative; editor access never qualifies.
       albums = choices.filter((album) =>
         album.albumUsers.some(
@@ -234,6 +244,19 @@
               ><input type="checkbox" value={album.id} bind:group={albumIds} />{album.albumName}</label
             >{/each}
         </fieldset>
+      {/if}
+      {#if desktopFleet.length > 0}
+        {@const desktop = desktopFleet[0]}
+        <Notice
+          tone={desktop.sleeping ? 'warn' : 'info'}
+          title={$t(desktop.sleeping ? 'frameleaf_intel_desktop_asleep_title' : 'frameleaf_speech_desktop_title', {
+            values: { name: desktop.name, chip: desktop.chip },
+          })}
+        >
+          {$t(desktop.sleeping ? 'frameleaf_speech_desktop_asleep_body' : 'frameleaf_speech_desktop_body', {
+            values: { name: desktop.name, chip: desktop.chip },
+          })}
+        </Notice>
       {/if}
       <p role="status">
         {$t('frameleaf_speech_progress', {

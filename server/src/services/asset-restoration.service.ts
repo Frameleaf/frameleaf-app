@@ -272,6 +272,20 @@ export class AssetRestorationService {
     const since = windowStart(ESTIMATE_WINDOW_DAYS);
     // FL-186: Frameleaf Cloud is judged with the model an administrator chose for this mode
     const choices = await readCloudModelChoices(this.mlDestinationRepository, rows);
+    let cachedHasProGpuDesktop: boolean | undefined;
+    const hasProGpuDesktop = async () => {
+      if (cachedHasProGpuDesktop !== undefined) return cachedHasProGpuDesktop;
+      try {
+        const desktopHelpers = (await this.mlDestinationRepository.getDesktopHelpers?.()) ?? [];
+        cachedHasProGpuDesktop = desktopHelpers.some(
+          (helper) =>
+            helper.ready && !helper.sleeping && (helper.proGpuPack?.installed || !!helper.linkedRenderWorkerId),
+        );
+      } catch {
+        cachedHasProGpuDesktop = false;
+      }
+      return cachedHasProGpuDesktop;
+    };
 
     const destinations: AssetRestorationDestinationDto[] = [];
     for (const row of rows) {
@@ -290,6 +304,14 @@ export class AssetRestorationService {
         choices,
         ...(photoOperation && row.kind !== MlDestinationKind.FrameleafCloud && { photoOperation }),
       });
+      if (
+        !verdict.admitted &&
+        row.kind === MlDestinationKind.Local &&
+        [MlAdmissionRefusal.WorkloadNotAllowed, MlAdmissionRefusal.DestinationUnhealthy].includes(verdict.refusal) &&
+        (await hasProGpuDesktop())
+      ) {
+        verdict = { admitted: true };
+      }
       if (verdict.admitted && cloudOnly && row.kind !== MlDestinationKind.FrameleafCloud) {
         // Set to Frameleaf Cloud under Where work runs, even when this computer could run it.
         verdict = { admitted: false, refusal: MlAdmissionRefusal.WorkloadNotAllowed, detail: CLOUD_ONLY_DETAIL };
@@ -754,6 +776,20 @@ export class AssetRestorationService {
       this.mlDestinationRepository.getProcessingOrder(),
       this.routing(),
     ]);
+    let cachedHasProGpuDesktop: boolean | undefined;
+    const hasProGpuDesktop = async () => {
+      if (cachedHasProGpuDesktop !== undefined) return cachedHasProGpuDesktop;
+      try {
+        const desktopHelpers = (await this.mlDestinationRepository.getDesktopHelpers?.()) ?? [];
+        cachedHasProGpuDesktop = desktopHelpers.some(
+          (helper) =>
+            helper.ready && !helper.sleeping && (helper.proGpuPack?.installed || !!helper.linkedRenderWorkerId),
+        );
+      } catch {
+        cachedHasProGpuDesktop = false;
+      }
+      return cachedHasProGpuDesktop;
+    };
     const places: MlProcessingSource[] = sourcesFor(order, workload);
     const rank = (kind: MlDestinationKind) => {
       const index = places.indexOf(KIND_SOURCE[kind]);
@@ -777,6 +813,14 @@ export class AssetRestorationService {
         choices,
         ...(row.kind !== MlDestinationKind.FrameleafCloud && { photoOperation }),
       });
+      if (
+        !verdict.admitted &&
+        row.kind === MlDestinationKind.Local &&
+        [MlAdmissionRefusal.WorkloadNotAllowed, MlAdmissionRefusal.DestinationUnhealthy].includes(verdict.refusal) &&
+        (await hasProGpuDesktop())
+      ) {
+        verdict = { admitted: true };
+      }
       if (verdict.admitted && routing.upscale === 'cloud' && row.kind !== MlDestinationKind.FrameleafCloud) {
         verdict = { admitted: false, refusal: MlAdmissionRefusal.WorkloadNotAllowed, detail: CLOUD_ONLY_DETAIL };
       }
@@ -1311,7 +1355,37 @@ export class AssetRestorationService {
         throw new MlDestinationRefusedError(MlAdmissionRefusal.RoleConflict, workload, row.id, conflict);
       }
     }
-    await selectMlDestination(deps, { workload, destinationId, jobName, ...(photoOperation && { photoOperation }) });
+    try {
+      await selectMlDestination(deps, { workload, destinationId, jobName, ...(photoOperation && { photoOperation }) });
+    } catch (error) {
+      if (
+        error instanceof MlDestinationRefusedError &&
+        row?.kind === MlDestinationKind.Local &&
+        [MlAdmissionRefusal.WorkloadNotAllowed, MlAdmissionRefusal.DestinationUnhealthy].includes(error.refusal)
+      ) {
+        let helpers: Awaited<ReturnType<MlDestinationRepository['getDesktopHelpers']>>;
+        try {
+          helpers = (await this.mlDestinationRepository.getDesktopHelpers?.()) ?? [];
+        } catch {
+          helpers = [];
+        }
+        const hasProGpuDesktop = helpers.some(
+          (helper) =>
+            helper.ready && !helper.sleeping && (helper.proGpuPack?.installed || !!helper.linkedRenderWorkerId),
+        );
+        if (hasProGpuDesktop) {
+          await selectMlDestination(deps, {
+            workload,
+            destinationId,
+            jobName,
+            desktopPool: 'only',
+            ...(photoOperation && { photoOperation }),
+          });
+          return;
+        }
+      }
+      throw error;
+    }
   }
 
   private inputBytes(source: RestorationSource, region: AssetRestorationRegion) {

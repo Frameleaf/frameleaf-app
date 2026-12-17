@@ -1,7 +1,7 @@
 import { Injectable, OnModuleDestroy, ServiceUnavailableException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { openAsBlob } from 'node:fs';
-import { open, rm, stat } from 'node:fs/promises';
+import { open, readFile, rm, stat } from 'node:fs/promises';
 import { isIPv4 } from 'node:net';
 import { basename, resolve } from 'node:path';
 import { Readable } from 'node:stream';
@@ -62,9 +62,13 @@ import { type ClipEmbedding, parseBoundClipResult } from 'src/utils/clip-embeddi
 import { localPinnedProfile } from 'src/utils/cloud-model-identity.js';
 import { readConfig } from 'src/utils/config.js';
 import { DESCRIPTION_TASK, parseBoundDescriptionResult } from 'src/utils/description-result.js';
-import { descriptionEntries, desktopDescriptionProfile } from 'src/utils/desktop-description.js';
-import { faceEntries } from 'src/utils/desktop-face.js';
-import { ocrEntries } from 'src/utils/desktop-ocr.js';
+import {
+  descriptionEntries,
+  desktopDescriptionProfile,
+  desktopDescriptionRuntimeOptions,
+} from 'src/utils/desktop-description.js';
+import { desktopFaceRuntimeOptions, faceEntries } from 'src/utils/desktop-face.js';
+import { desktopOcrRuntimeOptions, ocrEntries } from 'src/utils/desktop-ocr.js';
 import { parseBoundFaceResult } from 'src/utils/face-result.js';
 import { deferForLockedKey, readPlainFile } from 'src/utils/locked-read.js';
 import { MODEL_DOWNLOAD_KEY_HEADER } from 'src/utils/model-download-key.js';
@@ -329,6 +333,9 @@ export type DesktopPoolOptions = {
    */
   requireReady?: boolean;
   modelName: string;
+  workloadKey?: string;
+  priority?: number;
+  runtimeOptions?: Record<string, unknown>;
   ocr?: MachineLearningConfig['ocr'];
   face?: MachineLearningConfig['facialRecognition'];
   /** FD-31: the description model the settings name, for a description job's own request. */
@@ -336,15 +343,32 @@ export type DesktopPoolOptions = {
   assertConfig: (tx?: Transaction<DB>) => Promise<void>;
   /** FL-1058: a gallery guest's selfie for this photographer, outside any queued job. */
   guestOwnerId?: string;
+  /** Interactive/background owner ID when no source authority is bound on AsyncLocalStorage. */
+  ownerId?: string;
 };
 export type DesktopPoolSelector = (selection: MlSelection, options: DesktopPoolOptions) => Promise<MlSelection>;
 
+export type DesktopTaskRunner = (params: {
+  workload: string;
+  modelName?: string;
+  input: Buffer | { imagePath: string } | { text: string } | { filePath: string; mimeType?: string };
+  config?: Record<string, unknown>;
+  runtimeOptions?: Record<string, unknown>;
+  priority?: number;
+  timeoutMs?: number;
+}) => Promise<unknown>;
+
 export type MlSelection = {
   /** Internal admitted background pool; never reconstructed from an API response. */
-  desktopFace?: (payload: ModelPayload, entries: unknown) => Promise<unknown>;
-  desktopOcr?: (payload: ModelPayload, entries: unknown) => Promise<unknown>;
-  desktopDescription?: (payload: ModelPayload, entries: unknown) => Promise<unknown>;
+  desktopFace?: (payload: ModelPayload, entries: unknown, runtimeOptions?: Record<string, unknown>) => Promise<unknown>;
+  desktopOcr?: (payload: ModelPayload, entries: unknown, runtimeOptions?: Record<string, unknown>) => Promise<unknown>;
+  desktopDescription?: (
+    payload: ModelPayload,
+    entries: unknown,
+    runtimeOptions?: Record<string, unknown>,
+  ) => Promise<unknown>;
   desktopClip?: (payload: ModelPayload, profile: DesktopModelProfile) => Promise<unknown>;
+  desktopTask?: DesktopTaskRunner;
   destinationId: string;
   kind: MlDestinationKind;
   workload: MlWorkload;
@@ -961,6 +985,46 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     return response.ok ? body : undefined;
   }
 
+  getClipModelName(): string | undefined {
+    return this.config.clip?.modelName;
+  }
+
+  async semanticMask(
+    selection: MlSelection | null,
+    canvas: Buffer,
+    target: 'subject' | 'sky',
+    signal?: AbortSignal,
+  ): Promise<Buffer> {
+    if (selection?.desktopTask) {
+      const raw = await selection.desktopTask({
+        workload: 'semantic-mask',
+        modelName: 'frameleaf-florence2-sam2.1',
+        input: canvas,
+        config: { target },
+        runtimeOptions: { prompt: target },
+        priority: 10,
+      });
+      const candidate =
+        typeof raw === 'object' && raw !== null && 'semantic-mask' in raw
+          ? (raw as Record<string, unknown>)['semantic-mask']
+          : raw;
+      const parsed = z
+        .object({
+          base64: z.string().min(1).optional(),
+          png: z
+            .string()
+            .max(6 * 1024 * 1024)
+            .regex(/^[A-Za-z0-9+/]+={0,2}$/)
+            .optional(),
+        })
+        .parse(candidate);
+      const encoded = parsed.base64 ?? parsed.png;
+      if (!encoded) throw new Error('Desktop semantic mask result is empty');
+      return Buffer.from(encoded, 'base64');
+    }
+    return this.semanticMaskLocal(canvas, target, signal);
+  }
+
   /** Semantic proposals are instance-local only, independent of Cloud destinations and routing. */
   async semanticMaskLocal(canvas: Buffer, target: 'subject' | 'sky', signal?: AbortSignal): Promise<Buffer> {
     if (!this.config.enabled) throw new Error('Local machine learning is disabled');
@@ -1027,6 +1091,29 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     return Buffer.from(result['semantic-mask'].png, 'base64');
   }
 
+  async faceEyeScores(
+    selection: MlSelection | null,
+    imagePath: string,
+    boxes: Array<[number, number, number, number]>,
+    signal?: AbortSignal,
+  ): Promise<Array<{ eyesOpen: number | null; eyeSharpness: number | null }>> {
+    if (selection?.desktopTask) {
+      const raw = await selection.desktopTask({
+        workload: 'face-eye-score',
+        modelName: 'buffalo_l-landmarks',
+        input: { imagePath },
+        config: { boxes },
+        runtimeOptions: { computeEyeScore: true },
+      });
+      const score = z.number().min(0).max(1).nullable();
+      const { faces } = z
+        .object({ faces: z.array(z.object({ eyesOpen: score, eyeSharpness: score })).length(boxes.length) })
+        .parse(raw);
+      return faces;
+    }
+    return this.faceEyeScoresLocal(imagePath, boxes, signal);
+  }
+
   /**
    * FL-863: eyes open and eye sharpness for faces already found, from their boxes in `imagePath`'s pixels.
    * Always the instance-local worker (`POST /face-eye-scores`): the landmark step takes a few milliseconds a
@@ -1066,6 +1153,33 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       .object({ faces: z.array(z.object({ eyesOpen: score, eyeSharpness: score })).length(boxes.length) })
       .parse(await response.json());
     return faces;
+  }
+
+  async inpaint(selection: MlSelection | null, image: Buffer, mask: Buffer, signal?: AbortSignal): Promise<Buffer> {
+    if (selection?.desktopTask) {
+      const raw = await selection.desktopTask({
+        workload: 'inpaint',
+        modelName: INPAINT_MODEL_NAME,
+        input: { text: JSON.stringify({ image: image.toString('base64'), mask: mask.toString('base64') }) },
+        priority: 10,
+      });
+      const candidate =
+        typeof raw === 'object' && raw !== null && 'inpaint' in raw ? (raw as Record<string, unknown>).inpaint : raw;
+      const parsed = z
+        .object({
+          base64: z.string().min(1).optional(),
+          png: z
+            .string()
+            .max(18 * 1024 * 1024)
+            .regex(/^[A-Za-z0-9+/]+={0,2}$/)
+            .optional(),
+        })
+        .parse(candidate);
+      const encoded = parsed.base64 ?? parsed.png;
+      if (!encoded) throw new Error('Desktop inpainting result is empty');
+      return Buffer.from(encoded, 'base64');
+    }
+    return this.inpaintLocal(image, mask, signal);
   }
 
   /**
@@ -1143,6 +1257,39 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     return Buffer.from(result.inpaint.png, 'base64');
   }
 
+  async scanSplit(
+    selection: MlSelection | null,
+    image: Buffer,
+    signal?: AbortSignal,
+  ): Promise<{ prints: ScanSplitPrint[]; width: number; height: number }> {
+    if (selection?.desktopTask) {
+      const raw = await selection.desktopTask({
+        workload: 'scan-split',
+        modelName: 'scan-split',
+        input: image,
+        priority: 10,
+      });
+      const point = z.tuple([z.number(), z.number()]);
+      const result = z
+        .object({
+          'scan-split': z
+            .array(
+              z.object({
+                quad: z.array(point).length(4),
+                rotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]),
+                confidence: z.number().min(0).max(1),
+              }),
+            )
+            .max(50),
+          imageWidth: z.int().min(1),
+          imageHeight: z.int().min(1),
+        })
+        .parse(raw);
+      return { prints: result['scan-split'], width: result.imageWidth, height: result.imageHeight };
+    }
+    return this.scanSplitLocal(image, signal);
+  }
+
   /**
    * FL-923: ask the instance-local ML worker where the prints lie on a flatbed scan. `image` is an upright
    * JPEG or PNG of the scan; the worker answers `{ "scan-split": [{ quad, rotation, confidence }], imageWidth,
@@ -1206,8 +1353,18 @@ export class MachineLearningRepository implements RestorationInference, OnModule
    * called as each segment arrives, so the caller can report progress; aborting `signal` closes the
    * connection, which stops the worker at its next segment. Answers the stream's `info` and segments.
    */
-  async transcriptionIdentity(selection: MlSelection): Promise<{ model: string; fingerprint: string }> {
+  async transcriptionIdentity(
+    selection: MlSelection,
+    modelName: string = TRANSCRIBE_MODEL_NAME,
+  ): Promise<{ model: string; fingerprint: string }> {
     if (selection.endpoint.cloud) throw new TranscriptionUnavailableError('Speech requires a local or LAN worker');
+    if (selection.desktopTask) {
+      const resolvedModel = modelName || 'whisper-small';
+      return {
+        model: resolvedModel,
+        fingerprint: createHash('sha256').update(`desktop-v3:${resolvedModel}`).digest('hex'),
+      };
+    }
     await this.authorize(selection.endpoint);
     const response = await fetch(new URL('transcribe/info', selection.endpoint.url), {
       headers: this.authHeaders(selection.endpoint),
@@ -1228,12 +1385,66 @@ export class MachineLearningRepository implements RestorationInference, OnModule
   async transcribe(
     selection: MlSelection,
     wavPath: string,
-    options: { language: string | null },
+    options: { language: string | null; modelName?: string },
     signal: AbortSignal,
     onSegment: (segment: TranscriptSegment) => void,
   ): Promise<{ info: TranscriptInfo; segments: TranscriptSegment[] }> {
     if (selection.endpoint.cloud) {
       throw new CloudJobsUnavailableError(selection.workload);
+    }
+    if (selection.desktopTask) {
+      const started = Date.now();
+      const { size: bytesSent } = await stat(wavPath);
+      let outcome: MlUsage['outcome'] = 'failure';
+      const desktopModel = options.modelName ?? 'whisper-small';
+      try {
+        const raw = await selection.desktopTask({
+          workload: 'speech-transcribe',
+          modelName: desktopModel,
+          input: { filePath: wavPath, mimeType: 'audio/wav' },
+          runtimeOptions: {
+            wordTimestamps: true,
+            ...(options.language ? { language: options.language } : {}),
+          },
+          timeoutMs: 600_000,
+        });
+        const parsed = z
+          .object({
+            info: z.object({
+              type: z.literal('info').default('info'),
+              model: z.string().max(128),
+              fingerprint: z
+                .string()
+                .regex(/^[a-f0-9]{64}$/)
+                .optional(),
+              language: z.string().max(16),
+              languageProbability: z.number().min(0).max(1),
+              duration: z.number().min(0).max(1e6),
+            }),
+            segments: z.array(
+              z.object({
+                type: z.literal('segment').default('segment'),
+                start: z.number().min(0).max(1e6),
+                end: z.number().min(0).max(1e6),
+                text: z.string().max(4096),
+                words: z.array(transcriptWordSchema).max(2048),
+              }),
+            ),
+          })
+          .parse(raw);
+        for (const segment of parsed.segments) {
+          onSegment(segment);
+        }
+        outcome = 'success';
+        return parsed;
+      } finally {
+        selection.record({
+          bytesSent,
+          bytesReceived: 0,
+          durationMs: Date.now() - started,
+          outcome,
+        });
+      }
     }
     const started = Date.now();
     const { size: bytesSent } = await stat(wavPath);
@@ -1346,6 +1557,41 @@ export class MachineLearningRepository implements RestorationInference, OnModule
   ): Promise<{ seconds: number }> {
     if (selection.endpoint.cloud) {
       throw new CloudJobsUnavailableError(selection.workload);
+    }
+    if (selection.desktopTask) {
+      const started = Date.now();
+      let bytesReceived = 0;
+      let outcome: MlUsage['outcome'] = 'failure';
+      try {
+        const raw = await selection.desktopTask({
+          workload: 'music-gen',
+          modelName: 'musicgen-small',
+          input: {
+            text: JSON.stringify({ prompt: options.prompt, duration: options.durationSeconds, seed: options.seed }),
+          },
+          priority: 10,
+          timeoutMs: 600_000,
+        });
+        const parsed = z
+          .object({
+            base64: z.string().min(1),
+            seconds: z.number().positive(),
+          })
+          .parse(raw);
+        const bytes = Buffer.from(parsed.base64, 'base64');
+        bytesReceived = bytes.length;
+        const out = await open(wavPath, 'w');
+        try {
+          await out.writeFile(bytes);
+        } finally {
+          await out.close();
+        }
+        onProgress(1, 1);
+        outcome = 'success';
+        return { seconds: parsed.seconds };
+      } finally {
+        selection.record({ bytesSent: 0, bytesReceived, durationMs: Date.now() - started, outcome });
+      }
     }
     const started = Date.now();
     let bytesReceived = 0;
@@ -1464,6 +1710,32 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     if (selection.endpoint.cloud) {
       throw new CloudJobsUnavailableError(selection.workload);
     }
+    if (selection.desktopTask) {
+      const started = Date.now();
+      const body = JSON.stringify({ source: options.source, target: options.target, lines: options.lines });
+      let bytesReceived = 0;
+      let outcome: MlUsage['outcome'] = 'failure';
+      try {
+        const raw = await selection.desktopTask({
+          workload: 'speech-translate',
+          modelName: 'm2m100-418m',
+          input: { text: body },
+          runtimeOptions: { language: options.source, targetLanguage: options.target },
+          priority: 10,
+        });
+        const parsed = translationResultSchema.parse(raw);
+        bytesReceived = Buffer.byteLength(JSON.stringify(parsed));
+        outcome = 'success';
+        return parsed;
+      } finally {
+        selection.record({
+          bytesSent: Buffer.byteLength(body),
+          bytesReceived,
+          durationMs: Date.now() - started,
+          outcome,
+        });
+      }
+    }
     const started = Date.now();
     const body = JSON.stringify(options.lines);
     let bytesReceived = 0;
@@ -1546,6 +1818,31 @@ export class MachineLearningRepository implements RestorationInference, OnModule
   ): Promise<AssistantPlanAnswer> {
     if (selection.endpoint.cloud) {
       throw new AssistantPlannerUnavailableError('The Library Assistant planner does not run in Frameleaf Cloud yet');
+    }
+    if (selection.desktopTask) {
+      const body = JSON.stringify(request);
+      const started = Date.now();
+      let bytesReceived = 0;
+      let outcome: MlUsage['outcome'] = 'failure';
+      try {
+        const raw = await selection.desktopTask({
+          workload: 'assistant-plan',
+          input: { text: body },
+          priority: 10,
+          timeoutMs: 30_000,
+        });
+        const parsed = assistantPlanSchema.parse(raw);
+        bytesReceived = Buffer.byteLength(JSON.stringify(parsed));
+        outcome = 'success';
+        return parsed;
+      } finally {
+        selection.record({
+          bytesSent: Buffer.byteLength(body),
+          bytesReceived,
+          durationMs: Date.now() - started,
+          outcome,
+        });
+      }
     }
     const started = Date.now();
     const body = JSON.stringify(request);
@@ -1645,6 +1942,54 @@ export class MachineLearningRepository implements RestorationInference, OnModule
   ): Promise<number | undefined> {
     if (selection.endpoint.cloud) {
       throw new CloudJobsUnavailableError(selection.workload);
+    }
+    if (selection.desktopTask) {
+      const started = Date.now();
+      const { size: bytesSent } = await stat(wavPath);
+      let bytesReceived = 0;
+      let outcome: MlUsage['outcome'] = 'failure';
+      try {
+        const raw = await selection.desktopTask({
+          workload: 'voice-cleanup',
+          modelName: 'deepfilternet3',
+          input: { filePath: wavPath, mimeType: 'audio/wav' },
+          config: { options },
+          priority: 10,
+          timeoutMs: 600_000,
+        });
+        if (!outPath) {
+          const parsed = z
+            .object({
+              noises: z.array(VoiceNoiseSchema).max(4),
+              humHz: z.union([z.literal(50), z.literal(60)]).nullable(),
+              seconds: z.number().min(0).optional(),
+            })
+            .parse(raw);
+          onAnalysis({ noises: parsed.noises, humHz: parsed.humHz });
+          bytesReceived = Buffer.byteLength(JSON.stringify(parsed));
+          outcome = 'success';
+          return parsed.seconds ?? 0;
+        }
+        const parsed = z
+          .object({
+            base64: z.string().min(1),
+            seconds: z.number().positive(),
+          })
+          .parse(raw);
+        const audioBytes = Buffer.from(parsed.base64, 'base64');
+        bytesReceived = audioBytes.length;
+        const out = await open(outPath, 'w');
+        try {
+          await out.writeFile(audioBytes);
+        } finally {
+          await out.close();
+        }
+        onProgress(1, 1);
+        outcome = 'success';
+        return parsed.seconds;
+      } finally {
+        selection.record({ bytesSent, bytesReceived, durationMs: Date.now() - started, outcome });
+      }
     }
     const started = Date.now();
     const { size: bytesSent } = await stat(wavPath);
@@ -1770,6 +2115,74 @@ export class MachineLearningRepository implements RestorationInference, OnModule
   ): Promise<void> {
     if (selection.endpoint.cloud) {
       throw new CloudJobsUnavailableError(selection.workload);
+    }
+    if (selection.desktopTask) {
+      const started = Date.now();
+      let bytesSent = 0;
+      let bytesReceived = 0;
+      let outcome: MlUsage['outcome'] = 'failure';
+      try {
+        const frames: string[] = [];
+        for (const framePath of framePaths) {
+          const data = await readFile(framePath);
+          bytesSent += data.length;
+          frames.push(data.toString('base64'));
+        }
+        const raw = await selection.desktopTask({
+          workload: 'subject-matte',
+          modelName: SUBJECT_MATTE_MODEL_NAME,
+          input: {
+            text: JSON.stringify({
+              frames,
+              options: {
+                seedKind: options.seedKind,
+                ...(options.seedBox && { seedBox: options.seedBox }),
+                points: options.points,
+                matteWidth: options.matteWidth,
+                matteHeight: options.matteHeight,
+              },
+            }),
+          },
+          priority: 10,
+          timeoutMs: 600_000,
+        });
+        const parsed = z
+          .object({
+            frames: z
+              .array(
+                z.object({
+                  index: z.int().min(0),
+                  png: z.string().min(1).optional(),
+                  base64: z.string().min(1).optional(),
+                }),
+              )
+              .optional(),
+            png: z.string().min(1).optional(),
+            base64: z.string().min(1).optional(),
+          })
+          .parse(raw);
+        if (parsed.frames) {
+          for (const frame of parsed.frames) {
+            const encoded = frame.base64 ?? frame.png;
+            if (!encoded) throw new Error('Desktop subject matte returned empty frame');
+            const png = Buffer.from(encoded, 'base64');
+            bytesReceived += png.length;
+            await onFrame(frame.index, png);
+            onProgress(frame.index + 1, parsed.frames.length);
+          }
+        } else {
+          const encoded = parsed.base64 ?? parsed.png;
+          if (!encoded) throw new Error('Desktop subject matte returned empty result');
+          const png = Buffer.from(encoded, 'base64');
+          bytesReceived += png.length;
+          await onFrame(0, png);
+          onProgress(1, 1);
+        }
+        outcome = 'success';
+        return;
+      } finally {
+        selection.record({ bytesSent, bytesReceived, durationMs: Date.now() - started, outcome });
+      }
     }
     const started = Date.now();
     let bytesSent = 0;
@@ -1964,6 +2377,57 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       if (error instanceof GenerativeEditUnavailableError) return { available: false, reason: error.reason };
       return { available: false, reason: 'unreachable' };
     }
+  }
+
+  async generativeEdit(
+    selection: MlSelection | null,
+    input: GenerativeEditRequest,
+    signal?: AbortSignal,
+  ): Promise<GenerativeEditResult> {
+    if (selection?.desktopTask) {
+      const raw = await selection.desktopTask({
+        workload: 'generative-edit',
+        modelName: 'qwen-image-2.1',
+        input: {
+          text: JSON.stringify({
+            params: input.params,
+            image: input.image.toString('base64'),
+            ...(input.mask ? { mask: input.mask.toString('base64') } : {}),
+            ...(input.reference ? { reference: input.reference.toString('base64') } : {}),
+            ...(input.referenceMask ? { referenceMask: input.referenceMask.toString('base64') } : {}),
+          }),
+        },
+        runtimeOptions: {
+          prompt: input.params.prompt,
+          ...(input.params.seed !== undefined ? { seed: input.params.seed } : {}),
+        },
+        priority: 10,
+        timeoutMs: GENERATIVE_EDIT_DEADLINE_MS,
+      });
+      const parsed = z
+        .object({
+          base64: z.string().min(1).optional(),
+          png: z.string().min(1).optional(),
+          width: z.int().min(1).max(16_384).default(1024),
+          height: z.int().min(1).max(16_384).default(1024),
+          seed: z
+            .int()
+            .min(0)
+            .default(typeof input.params.seed === 'number' ? input.params.seed : 0),
+          model: z.string().min(1).max(120).default('qwen-image-2.1'),
+        })
+        .parse(raw);
+      const encoded = parsed.base64 ?? parsed.png;
+      if (!encoded) throw new Error('Desktop generative edit result is empty');
+      return {
+        png: Buffer.from(encoded, 'base64'),
+        width: parsed.width,
+        height: parsed.height,
+        seed: parsed.seed,
+        model: parsed.model,
+      };
+    }
+    return this.generativeEditLocal(input, signal);
   }
 
   /**
@@ -3034,7 +3498,8 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       let received = 0;
       let outcome: 'success' | 'failure' = 'failure';
       try {
-        const result = await selection.desktopFace({ imagePath }, request);
+        const runtimeOptions = desktopFaceRuntimeOptions({ minScore });
+        const result = await selection.desktopFace({ imagePath }, request, runtimeOptions);
         response = parseBoundFaceResult(result);
         received = Buffer.byteLength(JSON.stringify(result));
         outcome = 'success';
@@ -3052,6 +3517,34 @@ export class MachineLearningRepository implements RestorationInference, OnModule
 
   setDesktopPoolSelector(selector: DesktopPoolSelector | null) {
     this.desktopPoolSelector = selector;
+  }
+
+  async selectV3DesktopPool(
+    selection: MlSelection,
+    options: {
+      workloadKey: string;
+      modelName: string;
+      jobId?: string | null;
+      ownerId?: string;
+      guestOwnerId?: string;
+      requireReady?: boolean;
+      priority?: number;
+      runtimeOptions?: Record<string, unknown>;
+      assertConfig?: (tx?: Transaction<DB>) => Promise<void>;
+    },
+  ): Promise<MlSelection> {
+    if (!this.desktopPoolSelector) return selection;
+    return this.desktopPoolSelector(selection, {
+      jobId: options.jobId,
+      ownerId: options.ownerId,
+      guestOwnerId: options.guestOwnerId,
+      requireReady: options.requireReady,
+      modelName: options.modelName,
+      workloadKey: options.workloadKey,
+      priority: options.priority,
+      runtimeOptions: options.runtimeOptions,
+      assertConfig: options.assertConfig ?? (() => Promise.resolve()),
+    });
   }
 
   /** FL-1058: the owner's own Frameleaf Desktop helpers take a gallery guest's selfie, outside the queue. */
@@ -3073,8 +3566,9 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     jobId?: string | null,
     requireReady = false,
   ): Promise<MlSelection> {
+    const allowLiveClipText = !jobId && selection.workload === MlWorkload.Clip;
     if (
-      !queueExecution.getStore() ||
+      (!queueExecution.getStore() && !allowLiveClipText) ||
       ![MlWorkload.Clip, MlWorkload.Ocr, MlWorkload.Face, MlWorkload.Enrichment].includes(selection.workload)
     )
       return selection;
@@ -3175,8 +3669,9 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     if (
       !current.enabled ||
       !current.ocr.enabled ||
-      canonicalJson(ocrEntries(current.ocr)) !== canonicalJson(entries) ||
-      (expected && canonicalJson(current.ocr) !== canonicalJson(expected)) ||
+      (expected
+        ? canonicalJson(current.ocr) !== canonicalJson(expected)
+        : canonicalJson(ocrEntries(current.ocr)) !== canonicalJson(entries)) ||
       (selection.kind === MlDestinationKind.Local && !current.urls.includes(selection.endpoint.url))
     )
       throw new Error('desktop_pool_config_changed');
@@ -3201,8 +3696,9 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     if (
       !current.enabled ||
       !current.facialRecognition.enabled ||
-      canonicalJson(faceEntries(current.facialRecognition)) !== canonicalJson(entries) ||
-      (expected && canonicalJson(current.facialRecognition) !== canonicalJson(expected)) ||
+      (expected
+        ? canonicalJson(current.facialRecognition) !== canonicalJson(expected)
+        : canonicalJson(faceEntries(current.facialRecognition)) !== canonicalJson(entries)) ||
       (selection.kind === MlDestinationKind.Local && !current.urls.includes(selection.endpoint.url))
     )
       throw new Error('desktop_pool_config_changed');
@@ -3538,7 +4034,7 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     const parse = (value: unknown) => {
       const parsed = z
         .strictObject({
-          protocolVersion: z.literal(1),
+          protocolVersion: z.union([z.literal(1), z.literal(3)]),
           modelKey: z.literal(profile.modelKey),
           preprocessingSha256: z.literal(profile.spec.preprocessingSha256),
           result: z.unknown(),
@@ -3597,7 +4093,13 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       let received = 0;
       let outcome: 'success' | 'failure' = 'failure';
       try {
-        const result = await selection.desktopOcr({ imagePath }, request);
+        const runtimeOptions = desktopOcrRuntimeOptions({
+          modelName,
+          minDetectionScore,
+          minRecognitionScore,
+          maxResolution,
+        });
+        const result = await selection.desktopOcr({ imagePath }, request, runtimeOptions);
         const response = parseBoundOcrResult(result);
         received = Buffer.byteLength(JSON.stringify(result));
         outcome = 'success';
@@ -3616,8 +4118,9 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     options: ImageDescriptionOptions,
     nsfw?: NsfwDetectionResult,
     prompt?: string,
+    desktopPromptParams?: Record<string, unknown>,
   ) {
-    return (await this.describeImageRun(selection, imagePath, options, nsfw, prompt)).result;
+    return (await this.describeImageRun(selection, imagePath, options, nsfw, prompt, desktopPromptParams)).result;
   }
 
   /**
@@ -3630,6 +4133,7 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     { modelName, acceleration, fallbackModelName, device }: ImageDescriptionOptions,
     nsfw?: NsfwDetectionResult,
     prompt?: string,
+    desktopPromptParams?: Record<string, unknown>,
   ): Promise<ImageDescriptionRun> {
     const buildRequest = (effectiveModelName: string) => ({
       [ModelTask.IMAGE_DESCRIPTION]: {
@@ -3649,7 +4153,7 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       !!fallbackModelName &&
       isFlorenceImageDescriptionModel(fallbackModelName);
     if (selection.desktopDescription) {
-      // FD-31: a desktop runs the catalogue's GGUF build of the configured model with its own fixed prompt.
+      // FD-31 + v3: a desktop runs the catalogue's GGUF build of the configured model with structured runtimeOptions.
       const profile = desktopDescriptionProfile(modelName);
       const started = Date.now();
       const size = await this.measure({ imagePath });
@@ -3657,7 +4161,25 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       let received = 0;
       let outcome: 'success' | 'failure' = 'failure';
       try {
-        const result = await selection.desktopDescription({ imagePath }, descriptionEntries(profile.modelName));
+        const hasCustomParams =
+          desktopPromptParams !== undefined &&
+          (Boolean(desktopPromptParams.template) ||
+            Boolean(desktopPromptParams.extra) ||
+            (Array.isArray(desktopPromptParams.names) && desktopPromptParams.names.length > 0) ||
+            (desktopPromptParams.length !== undefined && desktopPromptParams.length !== 'medium'));
+        const shouldSendRuntimeOptions = profile.spec.protocolVersion === 3 || hasCustomParams || nsfw !== undefined;
+        const runtimeOptions = shouldSendRuntimeOptions
+          ? desktopDescriptionRuntimeOptions({
+              ...desktopPromptParams,
+              ...(nsfw !== undefined ? { nsfwContext: { isNsfw: nsfw.isNsfw } } : {}),
+              promptKind: 'photo',
+            })
+          : undefined;
+        const result = await selection.desktopDescription(
+          { imagePath },
+          descriptionEntries(profile.modelName),
+          runtimeOptions,
+        );
         const response = parseBoundDescriptionResult(result);
         received = Buffer.byteLength(JSON.stringify(result));
         outcome = 'success';
@@ -3749,6 +4271,7 @@ export class MachineLearningRepository implements RestorationInference, OnModule
    * reading there.
    */
   canDetectPets(selection: MlSelection): boolean {
+    if (selection.desktopTask) return true;
     return !(
       selection.endpoint.cloud ||
       selection.desktopClip ||
@@ -3775,22 +4298,83 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       },
     };
     const coordinate = z.number().min(0).max(100_000);
+    const raw = selection.desktopTask
+      ? await selection.desktopTask({
+          workload: 'animal-detect',
+          modelName: detectorModel,
+          input: { imagePath },
+          config: request,
+        })
+      : await this.predictOrWait<unknown>(selection, { imagePath }, request);
+    const petEntrySchema = z.object({
+      boundingBox: z.object({ x1: coordinate, y1: coordinate, x2: coordinate, y2: coordinate }),
+      species: z.string().max(32),
+      score: z.number().min(0).max(1),
+      embedding: z.string().max(64 * 1024),
+    });
+    const rawObject = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : null;
+    if (
+      selection.desktopTask &&
+      rawObject &&
+      Array.isArray(rawObject.animals) &&
+      !rawObject[ModelTask.PET_RECOGNITION]
+    ) {
+      const detected = z
+        .object({
+          animals: z
+            .array(
+              z.object({
+                boundingBox: z.object({ x1: coordinate, y1: coordinate, x2: coordinate, y2: coordinate }),
+                species: z.string().max(32),
+                score: z.number().min(0).max(1),
+                embedding: z
+                  .string()
+                  .max(64 * 1024)
+                  .optional(),
+              }),
+            )
+            .max(32),
+          imageWidth: z.int().min(1),
+          imageHeight: z.int().min(1),
+        })
+        .parse(rawObject);
+      const pets: DetectedPet[] = [];
+      for (const animal of detected.animals) {
+        let embedding = animal.embedding;
+        if (!embedding) {
+          const embedRaw = await selection.desktopTask({
+            workload: 'animal-embed',
+            modelName: identityModel,
+            input: { imagePath },
+            config: { boundingBox: animal.boundingBox },
+          });
+          const embedParsed = z
+            .object({
+              embedding: z.string().max(64 * 1024),
+            })
+            .parse(embedRaw);
+          embedding = embedParsed.embedding;
+        }
+        pets.push({
+          boundingBox: animal.boundingBox,
+          species: animal.species,
+          score: animal.score,
+          embedding,
+        });
+      }
+      return {
+        pets,
+        imageWidth: detected.imageWidth,
+        imageHeight: detected.imageHeight,
+      };
+    }
     const response = z
       .object({
-        [ModelTask.PET_RECOGNITION]: z
-          .array(
-            z.object({
-              boundingBox: z.object({ x1: coordinate, y1: coordinate, x2: coordinate, y2: coordinate }),
-              species: z.string().max(32),
-              score: z.number().min(0).max(1),
-              embedding: z.string().max(64 * 1024),
-            }),
-          )
-          .max(32),
+        [ModelTask.PET_RECOGNITION]: z.array(petEntrySchema).max(32),
         imageWidth: z.int().min(1),
         imageHeight: z.int().min(1),
       })
-      .parse(await this.predictOrWait<unknown>(selection, { imagePath }, request));
+      .parse(raw);
     return {
       pets: response[ModelTask.PET_RECOGNITION],
       imageWidth: response.imageWidth,
@@ -3804,6 +4388,16 @@ export class MachineLearningRepository implements RestorationInference, OnModule
         [ModelType.CLASSIFICATION]: { modelName, options: { threshold, device } },
       },
     };
+    if (selection.desktopTask) {
+      const raw = await selection.desktopTask({
+        workload: 'nsfw-detection',
+        modelName,
+        input: { imagePath },
+        config: request,
+      });
+      const parsed = raw as Partial<NsfwDetectionResponse & NsfwDetectionResult>;
+      return (parsed[ModelTask.NSFW_DETECTION] ?? parsed) as NsfwDetectionResult;
+    }
     const response = await this.predict<NsfwDetectionResponse>(selection, { imagePath }, request);
     return response[ModelTask.NSFW_DETECTION];
   }

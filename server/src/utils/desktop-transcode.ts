@@ -112,6 +112,234 @@ export const desktopTranscodeOutputProblem = (info: VideoInfo, expected: Desktop
 export const desktopTranscodeMaxOutputBytes = (sourceBytes: number) =>
   Math.max(sourceBytes * 2, DESKTOP_TRANSCODE_MIN_OUTPUT_BYTES);
 
+export const DESKTOP_TRANSCODE_HW_FAILURE_CODE = 'hardware_encode_failed' as const;
+
+export const DESKTOP_TRANSCODE_HARDWARE_ENCODERS = new Set([
+  'h264_videotoolbox',
+  'hevc_videotoolbox',
+  'h264_nvenc',
+  'hevc_nvenc',
+  'av1_nvenc',
+  'h264_qsv',
+  'hevc_qsv',
+  'av1_qsv',
+  'h264_vaapi',
+  'hevc_vaapi',
+  'av1_vaapi',
+  'h264_amf',
+  'hevc_amf',
+  'av1_amf',
+] as const);
+
+const ALLOWED_CONTAINER_FORMATS = new Set(['mp4', 'mov', 'matroska', 'webm', 'm4v', 'mp4v', 'mpegts']);
+const NETWORK_PROTOCOL_RE = /(?:^|[=,\s])(?:https?|rtmp|rtsp|tcp|udp|pipe|concat|subfile|file|data|ftp|gopher|lavfi):/i;
+const DISALLOWED_FILTER_EXPR_RE =
+  /(?:^|[,;\s[\]])(?:movie|amovie|subtitles|ass|drawtext|sendcmd|zmq|textfile)\s*(?:=|:|$)/i;
+const FILTER_TEXTFILE_RE = /(?:^|[,:\s])textfile\s*=/i;
+const ALLOWED_SAFE_FILTERS = new Set([
+  'scale',
+  'format',
+  'hwupload',
+  'scale_vaapi',
+  'tonemapx',
+  'fps',
+  'setsar',
+  'setdar',
+  'transpose',
+  'yadif',
+  'bwdif',
+  'pad',
+  'crop',
+  'zscale',
+  'colorspace',
+  'null',
+]);
+const SAFE_VAAPI_FILTER_RE = /^(?:format=(?:nv12|p010)(?:,hwupload)?(?:,scale_vaapi=[a-zA-Z0-9_:=-]+)?)$/;
+const VAAPI_DEVICE_RE = /^\/dev\/dri\/renderD1[2-9][0-9]$/;
+
+const stripQuotes = (value: string): string => value.trim().replaceAll(/^['"]|['"]$/g, '');
+
+const validateFilterChain = (rawFilter: string, encoder: string | null): string | null => {
+  const normalized = stripQuotes(rawFilter);
+  if (
+    NETWORK_PROTOCOL_RE.test(normalized) ||
+    DISALLOWED_FILTER_EXPR_RE.test(normalized) ||
+    FILTER_TEXTFILE_RE.test(normalized)
+  ) {
+    return 'disallowed_video_filter';
+  }
+  const statements = normalized.split(';');
+  for (const statement of statements) {
+    const chain = statement.trim();
+    if (!chain) continue;
+    const steps = chain.split(',');
+    for (const step of steps) {
+      const cleaned = step
+        .trim()
+        // Strip leading and trailing pad labels like `[0:v]` or `[out]`.
+        .replaceAll(/^(?:\[[^\]]+\]\s*)+|(?:\s*\[[^\]]+\])+$/g, '')
+        .trim();
+      if (!cleaned) continue;
+      const filterName = cleaned.split(/[=:\s]/, 1)[0]?.toLowerCase() ?? '';
+      if (!ALLOWED_SAFE_FILTERS.has(filterName)) {
+        return 'disallowed_video_filter';
+      }
+    }
+  }
+  if (encoder?.endsWith('_vaapi') && !SAFE_VAAPI_FILTER_RE.test(normalized)) {
+    return 'unsafe_vaapi_filter';
+  }
+  return null;
+};
+
+export const validateDesktopHardwareTranscodeArgs = (
+  args: readonly string[],
+  reportedEncoders?: readonly string[],
+): { ok: true; encoder: string | null } | { ok: false; reason: string } => {
+  let encoder: string | null = null;
+  // Pass 1: resolve video encoder regardless of option order so `-vf` before `-c:v` cannot bypass VAAPI/HW checks.
+  for (let i = 0; i < args.length; i++) {
+    const token = args[i];
+    const eqIndex = token.indexOf('=');
+    const key = eqIndex === -1 ? token : token.slice(0, eqIndex);
+    const inlineValue = eqIndex === -1 ? undefined : token.slice(eqIndex + 1);
+    const next = inlineValue ?? args[i + 1];
+    if (NETWORK_PROTOCOL_RE.test(token)) {
+      return { ok: false, reason: 'disallowed_network_protocol' };
+    }
+    if (['-c:v', '-vcodec', '-c:v:0', '-codec:v'].includes(key) && next) {
+      encoder = next;
+      const isSw = ['libx264', 'libx265', 'libsvtav1', 'copy'].includes(next);
+      const isHw = DESKTOP_TRANSCODE_HARDWARE_ENCODERS.has(next as never);
+      if (!isSw && !isHw) {
+        return { ok: false, reason: 'unsupported_video_encoder' };
+      }
+      if (isHw && reportedEncoders && !reportedEncoders.includes(next)) {
+        return { ok: false, reason: 'encoder_not_available_on_desktop' };
+      }
+    }
+  }
+  // Pass 2: validate container formats, filter graphs, protocols, and VAAPI device paths.
+  for (let i = 0; i < args.length; i++) {
+    const token = args[i];
+    const eqIndex = token.indexOf('=');
+    const key = eqIndex === -1 ? token : token.slice(0, eqIndex);
+    const inlineValue = eqIndex === -1 ? undefined : token.slice(eqIndex + 1);
+    const next = inlineValue ?? args[i + 1];
+    if (key === '-f' && next && !ALLOWED_CONTAINER_FORMATS.has(next.toLowerCase())) {
+      return { ok: false, reason: 'disallowed_container_format' };
+    }
+    if (['-vf', '-filter:v', '-filter:v:0', '-filter_complex', '-lavfi', '-filter', '-af'].includes(key) && next) {
+      const problem = validateFilterChain(next, encoder);
+      if (problem) return { ok: false, reason: problem };
+    }
+    if (key === '-vaapi_device' && (!next || !VAAPI_DEVICE_RE.test(next))) {
+      return { ok: false, reason: 'invalid_vaapi_device' };
+    }
+  }
+  return { ok: true, encoder };
+};
+
+export const stripDesktopHardwareTranscodeArgsToSoftware = (
+  command: { inputOptions: string[]; outputOptions: string[]; twoPass: boolean; frameCount: number },
+  targetCodec?: string | null,
+): { inputOptions: string[]; outputOptions: string[]; twoPass: boolean; frameCount: number } => {
+  const swCodec =
+    targetCodec?.toLowerCase() === 'hevc' || targetCodec?.toLowerCase() === 'h265'
+      ? 'libx265'
+      : targetCodec?.toLowerCase() === 'av1'
+        ? 'libsvtav1'
+        : 'libx264';
+  const HW_PARAM_FLAGS_WITH_OPTIONAL_VALUE = new Set([
+    '-rc_mode',
+    '-cq',
+    '-spatial-aq',
+    '-temporal-aq',
+    '-allow_sw',
+    '-realtime',
+    '-qp',
+    '-b_ref_mode',
+    '-look_ahead',
+    '-async_depth',
+    '-global_quality',
+  ]);
+  const HW_PRESET_RE = /^(?:p[1-7]|hp|hq|bd|ll|llhq|llhp|lossless|losslesshp|balanced|speed|quality)$/i;
+  const HW_TUNE_RE = /^(?:hq|ll|ull|lossless)$/i;
+  const stripHwFlags = (opts: readonly string[], isOutput: boolean): string[] => {
+    const out: string[] = [];
+    for (let i = 0; i < opts.length; i++) {
+      const token = opts[i];
+      if (
+        ['-hwaccel', '-hwaccel_output_format', '-vaapi_device', '-init_hw_device', '-filter_hw_device'].includes(token)
+      ) {
+        i += 1;
+        continue;
+      }
+      if (HW_PARAM_FLAGS_WITH_OPTIONAL_VALUE.has(token)) {
+        if (opts[i + 1] && !opts[i + 1].startsWith('-')) {
+          i += 1;
+        }
+        continue;
+      }
+      if (isOutput && token === '-preset' && opts[i + 1] && HW_PRESET_RE.test(opts[i + 1])) {
+        i += 1;
+        continue;
+      }
+      if (isOutput && token === '-tune' && opts[i + 1] && HW_TUNE_RE.test(opts[i + 1])) {
+        i += 1;
+        continue;
+      }
+      if (isOutput && ['-c:v', '-vcodec', '-c:v:0'].includes(token) && opts[i + 1]) {
+        const candidate = opts[i + 1];
+        out.push(token, DESKTOP_TRANSCODE_HARDWARE_ENCODERS.has(candidate as never) ? swCodec : candidate);
+        i += 1;
+        continue;
+      }
+      if (isOutput && ['-vf', '-filter:v', '-filter:v:0'].includes(token) && opts[i + 1]) {
+        const cleanedChain = opts[i + 1]
+          .split(',')
+          .map((part) => part.trim())
+          .filter(
+            (part) =>
+              part.length > 0 &&
+              !part.startsWith('hwupload') &&
+              !part.startsWith('scale_vaapi') &&
+              part !== 'format=nv12' &&
+              part !== 'format=p010',
+          )
+          .map((part) => part.replace(/^scale_vaapi=/, 'scale='))
+          .join(',');
+        if (cleanedChain) {
+          out.push(token, cleanedChain);
+        }
+        i += 1;
+        continue;
+      }
+      out.push(token);
+    }
+    return out;
+  };
+  return {
+    inputOptions: stripHwFlags(command.inputOptions, false),
+    outputOptions: stripHwFlags(command.outputOptions, true),
+    twoPass: command.twoPass,
+    frameCount: command.frameCount,
+  };
+};
+
+export const selectDesktopHardwareVideoEncoder = (
+  targetCodec: string | null,
+  reportedEncoders: readonly string[] | undefined,
+): string | null => {
+  if (!reportedEncoders || reportedEncoders.length === 0) {
+    return null;
+  }
+  const normalized = (targetCodec ?? 'h264').toLowerCase();
+  const family = normalized === 'hevc' || normalized === 'h265' ? 'hevc' : normalized === 'av1' ? 'av1' : 'h264';
+  const priority = [`${family}_videotoolbox`, `${family}_nvenc`, `${family}_qsv`, `${family}_vaapi`, `${family}_amf`];
+  return priority.find((candidate) => reportedEncoders.includes(candidate)) ?? null;
+};
+
 export const desktopTranscodeStagingFolder = (ownerId: string, operationId: string) =>
   // Not under encoded-video: the integrity and found-files scans treat what they find there as library files.
   join(StorageCore.getFolderLocation(StorageFolder.Exports, ownerId), 'desktop-transcodes', operationId);

@@ -1,11 +1,16 @@
 import { createZodDto } from 'nestjs-zod';
 import z from 'zod';
+import { DesktopHardwareProfileSchema, DesktopSleepStateSchema } from 'src/utils/desktop-gpu-policy.js';
 
 export const DesktopReadyModelsSchema = z.strictObject({
-  modelKeys: z.array(z.string().min(1).max(256)).max(64),
+  modelKeys: z.array(z.string().min(1).max(256)).max(128),
+  protocolVersion: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
+  hardwareProfile: DesktopHardwareProfileSchema.optional(),
+  sleepState: DesktopSleepStateSchema.optional(),
 });
 export const DesktopClaimRequestSchema = z.strictObject({
-  modelKeys: z.array(z.string().min(1).max(256)).max(64),
+  modelKeys: z.array(z.string().min(1).max(256)).max(128),
+  protocolVersion: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
   waitMs: z.number().int().min(0).max(20_000).default(20_000),
   /**
    * Asks to be told when a requested model was withdrawn from this computer: the claim then answers
@@ -34,14 +39,30 @@ export const DesktopClaimRequestSchema = z.strictObject({
     .optional(),
 });
 export const DesktopHeartbeatSchema = z.strictObject({ id: z.uuid() });
-export const DesktopResultSchema = z.strictObject({ result: z.record(z.string(), z.json()) });
+const digest = z.string().regex(/^[a-f0-9]{64}$/);
+export const DesktopResultSchema = z.strictObject({
+  result: z.record(z.string(), z.json()),
+  resultKind: z.enum(['json', 'binary-base64', 'artifact-upload']).meta({ id: 'DesktopResultKind' }).optional(),
+  resultSha256: digest.optional(),
+  resultBytes: z
+    .number()
+    .int()
+    .min(0)
+    .max(512 * 1024 * 1024)
+    .optional(),
+  artifactId: z.uuid().optional(),
+});
 export const DesktopFailureSchema = z.strictObject({
   code: z
-    .enum(['inference-failed', 'input-invalid', 'model-unavailable', 'cancelled'])
+    .enum(['inference-failed', 'input-invalid', 'model-unavailable', 'cancelled', 'invalid-runtime-options'])
     .meta({ id: 'DesktopWorkerFailureCode' }),
 });
 export const DesktopEmptySchema = z.strictObject({});
-const digest = z.string().regex(/^[a-f0-9]{64}$/);
+export const DesktopRenewRequestSchema = z.strictObject({
+  protocolVersion: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
+  hardwareProfile: DesktopHardwareProfileSchema.optional(),
+  sleepState: DesktopSleepStateSchema.optional(),
+});
 export class DesktopWorkerTaskDto extends createZodDto(
   z.object({
     id: z.uuid(),
@@ -65,6 +86,18 @@ export class DesktopWorkerTaskDto extends createZodDto(
     expiresAt: z.iso.datetime(),
     executionDeadline: z.iso.datetime(),
     inputBase64: z.string().optional(),
+    protocolVersion: z.number().int().min(1).max(3).optional(),
+    priority: z.number().int().min(0).max(100).optional(),
+    runtimeOptions: z.record(z.string(), z.unknown()).optional(),
+    inputGrant: z
+      .object({
+        kind: z.literal('media-grant').meta({ id: 'DesktopTaskInputGrantKind' }),
+        fileSha256: digest,
+        bytes: z.number().int().min(0),
+        mimeType: z.string().min(1).max(128),
+        expiresAt: z.iso.datetime(),
+      })
+      .optional(),
   }),
 ) {}
 export class DesktopWorkerClaimDto extends createZodDto(
