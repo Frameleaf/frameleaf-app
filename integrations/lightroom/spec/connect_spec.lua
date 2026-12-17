@@ -273,4 +273,48 @@ describe('Connect', function()
     assert.are.equal(20, #batches[1])
     assert.are.equal(5, #batches[2])
   end)
+
+  it('lists readable albums, pages album assets, and downloads binary renditions', function()
+    connected()
+    local dest = os.tmpname()
+    server = function(method, url)
+      assert.are.equal('GET', method)
+      if url == LIB .. '/api/connect/albums' then
+        return respond(200, {
+          items = {
+            { id = 'r2', name = 'Zoo', workspace = 'photo', canRead = true, canWrite = false },
+            { id = 'r1', name = 'Alps', workspace = 'photo', canRead = true, canWrite = true },
+            { id = 'r3', name = 'WriteOnly', workspace = 'photo', canRead = false, canWrite = true },
+          },
+        })
+      elseif url:find('/api/connect/assets%?') then
+        return respond(200, { items = { { id = 'asset-1', title = 'Peak' } }, total = 1, page = 1, size = 100 })
+      elseif url:find('/api/connect/assets/asset%-1/rendition%?variant=original') then
+        return 'RAWBYTES', { status = 200, { field = 'Content-Type', value = 'image/png' } }
+      end
+      error('unexpected ' .. url)
+    end
+    local conn = Connect.session(LIB)
+    local albums = Connect.readableAlbums(conn)
+    assert.are.equal(2, #albums)
+    assert.are.equal('r1', albums[1].id)
+    local page = Connect.albumAssets(conn, 'r1', 1, 100)
+    assert.are.equal(1, #page.items)
+    local ct = Connect.downloadRendition(conn, 'asset-1', 'original', dest)
+    assert.are.equal('image/png', ct)
+    local fh = assert(io.open(dest, 'rb'))
+    assert.are.equal('RAWBYTES', fh:read('*a'))
+    fh:close()
+    os.remove(dest)
+  end)
+
+  it('rejects unsupported export formats before uploading', function()
+    connected()
+    local path = os.tmpname() .. '.mov'
+    local f = io.open(path, 'wb'); f:write('mov'); f:close()
+    assert.has_error(function()
+      Connect.upload(Connect.session(LIB), { path = path, albumId = 'a', localIdentifier = 1 })
+    end)
+    os.remove(path)
+  end)
 end)

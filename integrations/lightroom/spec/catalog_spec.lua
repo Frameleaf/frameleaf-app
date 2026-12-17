@@ -17,7 +17,16 @@ local function placeholders(s)
 end
 
 local used = {}
-for _, file in ipairs({ 'Info.lua', 'Connect.lua', 'PublishServiceProvider.lua', 'URLHandler.lua' }) do
+for _, file in ipairs({
+  'Info.lua',
+  'Connect.lua',
+  'PublishServiceProvider.lua',
+  'URLHandler.lua',
+  'MetadataDefinition.lua',
+  'MetadataTagset.lua',
+  'ImportFromFrameleaf.lua',
+  'OpenLibrary.lua',
+}) do
   for key, english in read(DIR .. file):gmatch('%$%$%$/Frameleaf/([%w/]+)=([^\'"]*)') do
     assert(used[key] == nil or used[key] == english, 'two English texts for ' .. key)
     used[key] = english
