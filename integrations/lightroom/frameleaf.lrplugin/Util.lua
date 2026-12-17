@@ -386,4 +386,17 @@ function Util.republishTriggers(settings)
   }
 end
 
+-- Export settings for Lightroom Classic.
+-- When LR_removeFaceMetadata is true alongside keywords = true in metadataThatTriggersRepublish, Lightroom
+-- strips Person keywords during export and immediately flags those photos as "Modified Photos to Re-Publish".
+-- Keeping person metadata when addKeywordTags is enabled avoids that loop and matches keywordTagsForExport.
+function Util.applyExportSettings(settings)
+  settings.LR_format = 'JPEG'
+  settings.LR_export_colorSpace = 'sRGB'
+  settings.LR_embeddedMetadataOption = 'all'
+  settings.LR_removeLocationMetadata = settings.includeLocation ~= true
+  settings.LR_removeFaceMetadata = settings.addKeywordTags ~= true
+  return settings
+end
+
 return Util

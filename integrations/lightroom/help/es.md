@@ -5,7 +5,7 @@
 3. Haz clic en **Conectar…**. Tu navegador abre Frameleaf. Inicia sesión, elige los álbumes a los que Lightroom puede añadir fotos y permite crear álbumes nuevos si quieres que cada colección tenga su propio álbum. Cuando el navegador vuelva a Lightroom, el cuadro de diálogo mostrará **Conectado**.
 4. Crea una colección publicada. En sus ajustes, elige un álbum de Frameleaf existente o deja **Crear un álbum nuevo**. Arrastra las fotos y haz clic en **Publicar**. Elige **Álbumes con el nombre de cada carpeta** para poner cada foto en un álbum con el nombre de su carpeta de Lightroom: se usa un álbum permitido con ese nombre o, si no existe, se crea uno. Las colecciones inteligentes funcionan igual. Una foto que deja de cumplir las reglas de una colección inteligente se queda en Frameleaf.
 
-Lightroom envía JPEG sRGB con su título, leyenda, palabras clave y derechos de autor. La ubicación se elimina salvo que marques **Incluir ubicación**, y las etiquetas de personas nunca se envían. Marca **Añadir las palabras clave de Lightroom como etiquetas de Frameleaf** antes de conectar para etiquetar también las fotos en Frameleaf.
+Lightroom envía JPEG sRGB con su título, leyenda, palabras clave y derechos de autor. La ubicación se elimina salvo que marques **Incluir ubicación**. Marca **Añadir las palabras clave de Lightroom como etiquetas de Frameleaf** antes de conectar para etiquetar también las fotos en Frameleaf; si no está marcada, las etiquetas de personas se eliminan.
 
 Frameleaf conserva todas las copias que publicas. Si vuelves a publicar una foto editada, se añade una copia nueva junto a la anterior. Quitar una foto o una colección en Lightroom nunca elimina nada de Frameleaf.
 
