@@ -50,6 +50,7 @@ export type AssetUploadMetadata = AssetMediaCreateDto & {
     albumId: string;
     workspace: 'photo' | 'design';
     provenance?: import('src/dtos/connect-media.dto.js').ConnectProvenance;
+    stackOverAssetId?: string;
   };
   /** Internal only; public upload headers cannot choose this authority. */
   mediaImportItemId?: string;

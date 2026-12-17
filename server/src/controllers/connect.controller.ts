@@ -1,9 +1,10 @@
-import { Body, Controller, Get, Header, Param, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Get, Header, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { Endpoint, HistoryBuilder } from 'src/decorators.js';
 import { BulkIdResponseDto } from 'src/dtos/asset-ids.response.dto.js';
+import { ConnectAlbumResultDto } from 'src/dtos/connect-media.dto.js';
 import {
   ConnectAddAssetsDto,
   ConnectAddTagsDto,
@@ -11,8 +12,13 @@ import {
   ConnectAssetDto,
   ConnectAssetsDto,
   ConnectCapabilitiesDto,
+  ConnectCommentDto,
+  ConnectCommentsDto,
+  ConnectCreateCommentDto,
   ConnectSearchDto,
   ConnectTagResultDto,
+  ConnectUpdateAlbumDto,
+  ConnectUpdateAssetDto,
 } from 'src/dtos/connect.dto.js';
 import { Auth, Authenticated } from 'src/middleware/auth.guard.js';
 import { requestVia } from 'src/middleware/frameleaf-via.middleware.js';
@@ -115,5 +121,65 @@ export class ConnectController {
     @Body() dto: ConnectAddTagsDto,
   ): Promise<ConnectTagResultDto> {
     return this.service.addTags(auth, id, dto);
+  }
+
+  @Patch('assets/:id')
+  @Header('Cache-Control', 'no-store')
+  @Authenticated({ connect: true, permission: false })
+  @Endpoint({
+    history: new HistoryBuilder().added('v1.3.17'),
+    operationId: 'updateConnectAsset',
+    summary: 'Update metadata on a writable Connect asset',
+  })
+  updateAsset(
+    @Auth() auth: AuthDto,
+    @Param() { id }: UUIDParamDto,
+    @Body() dto: ConnectUpdateAssetDto,
+  ): Promise<ConnectAssetDto> {
+    return this.service.updateAsset(auth, id, dto);
+  }
+
+  @Patch('albums/:id')
+  @Header('Cache-Control', 'no-store')
+  @Authenticated({ connect: true, permission: false })
+  @Endpoint({
+    history: new HistoryBuilder().added('v1.3.17'),
+    operationId: 'updateConnectAlbum',
+    summary: 'Rename, set cover, or reorder a writable Connect album',
+  })
+  updateAlbum(
+    @Auth() auth: AuthDto,
+    @Param() { id }: UUIDParamDto,
+    @Body() dto: ConnectUpdateAlbumDto,
+  ): Promise<ConnectAlbumResultDto> {
+    return this.service.updateAlbum(auth, id, dto);
+  }
+
+  @Get('assets/:id/comments')
+  @Header('Cache-Control', 'no-store')
+  @Authenticated({ connect: true, permission: false })
+  @Endpoint({
+    history: new HistoryBuilder().added('v1.3.17'),
+    operationId: 'getConnectAssetComments',
+    summary: 'List comments and likes on a readable Connect asset',
+  })
+  assetComments(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<ConnectCommentsDto> {
+    return this.service.assetComments(auth, id);
+  }
+
+  @Post('assets/:id/comments')
+  @Header('Cache-Control', 'no-store')
+  @Authenticated({ connect: true, permission: false })
+  @Endpoint({
+    history: new HistoryBuilder().added('v1.3.17'),
+    operationId: 'createConnectAssetComment',
+    summary: 'Add a comment to a writable Connect asset',
+  })
+  createAssetComment(
+    @Auth() auth: AuthDto,
+    @Param() { id }: UUIDParamDto,
+    @Body() dto: ConnectCreateCommentDto,
+  ): Promise<ConnectCommentDto> {
+    return this.service.createAssetComment(auth, id, dto);
   }
 }

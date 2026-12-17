@@ -184,9 +184,26 @@ export class ConnectMediaRepository {
       }
       if (policy.readAlbumIds.length >= 100 || policy.writableAlbumIds.length >= 100)
         throw new BadRequestException('Connect album limit reached');
+      if (dto.parentAlbumId) {
+        if (!policy.writableAlbumIds.includes(dto.parentAlbumId)) throw unavailable();
+        const parent = await tx
+          .selectFrom('album')
+          .select('id')
+          .where('id', '=', dto.parentAlbumId)
+          .where('libraryScope', '=', scope(dto.workspace))
+          .where(connectOwnedAlbumPredicate(current.user.id))
+          .forShare()
+          .executeTakeFirst();
+        if (!parent) throw unavailable();
+      }
       const id = randomUUID();
       await new AlbumRepository(tx).create(
-        { id, albumName: dto.name, libraryScope: scope(dto.workspace) },
+        {
+          id,
+          albumName: dto.name,
+          libraryScope: scope(dto.workspace),
+          ...(dto.parentAlbumId && { parentId: dto.parentAlbumId }),
+        },
         [],
         [{ userId: current.user.id, role: AlbumUserRole.Owner }],
         current.user.id,
@@ -203,7 +220,14 @@ export class ConnectMediaRepository {
         })
         .where('id', '=', current.oauthApp!.grantId)
         .execute();
-      const result = { id, name: dto.name, workspace: dto.workspace, canRead: true as const, canWrite: true as const };
+      const result = {
+        id,
+        name: dto.name,
+        workspace: dto.workspace,
+        parentAlbumId: dto.parentAlbumId ?? null,
+        canRead: true as const,
+        canWrite: true as const,
+      };
       await this.saveReceipt(tx, current, 'album-create', dto.requestId, dto, id, result);
       return result;
     });
@@ -252,6 +276,7 @@ export class ConnectMediaRepository {
             albumId: dto.albumId,
             workspace: dto.workspace,
             ...(dto.provenance && { provenance: dto.provenance }),
+            ...(dto.stackOverAssetId && { stackOverAssetId: dto.stackOverAssetId }),
           },
         },
         checksum: Buffer.from(dto.sha256, 'hex'),
@@ -354,6 +379,9 @@ export class ConnectMediaRepository {
         .values({ uploadId: row.id, assetId: published.resultAssetId, source: binding.provenance })
         .onConflict((oc) => oc.doNothing())
         .execute();
+    if (binding.stackOverAssetId && binding.stackOverAssetId !== published.resultAssetId) {
+      await this.stackOver(tx, current, published.resultAssetId, binding.stackOverAssetId, binding.workspace);
+    }
     const result = await this.requireResult(tx, current, published);
     await this.saveReceipt(tx, current, 'upload-commit', dto.requestId, payload, published.resultAssetId, result);
     await tx
@@ -369,6 +397,48 @@ export class ConnectMediaRepository {
       .where('requestId', '=', dto.requestId)
       .execute();
     return result;
+  }
+
+  /** Non-destructively stack a newly published asset as the primary version over a writable prior asset. */
+  private async stackOver(
+    tx: Transaction<DB>,
+    auth: AuthDto,
+    newAssetId: string,
+    priorAssetId: string,
+    workspace: 'photo' | 'design',
+  ) {
+    await lockConnectAssets(tx, auth, [priorAssetId, newAssetId]);
+    const prior = await tx
+      .selectFrom('asset')
+      .select(['id', 'stackId'])
+      .where('id', '=', priorAssetId)
+      .where('libraryScope', 'in', [scope(workspace), LibraryScope.Both])
+      .where(connectAssetPredicate(auth, 'asset', true))
+      .executeTakeFirst();
+    if (!prior) return;
+    if (prior.stackId) {
+      await tx
+        .updateTable('stack')
+        .set({ primaryAssetId: newAssetId })
+        .where('id', '=', prior.stackId)
+        .where('ownerId', '=', auth.user.id)
+        .execute();
+      await tx
+        .updateTable('asset')
+        .set({ stackId: prior.stackId })
+        .where('id', '=', newAssetId)
+        .where('ownerId', '=', auth.user.id)
+        .execute();
+    } else {
+      const stackId = randomUUID();
+      await tx.insertInto('stack').values({ id: stackId, ownerId: auth.user.id, primaryAssetId: newAssetId }).execute();
+      await tx
+        .updateTable('asset')
+        .set({ stackId })
+        .where('id', 'in', [priorAssetId, newAssetId])
+        .where('ownerId', '=', auth.user.id)
+        .execute();
+    }
   }
 
   /** Receipt tombstones are intentionally retained: expiry must never recreate a previous request. */

@@ -1,6 +1,13 @@
 import { ForbiddenException, Inject, Injectable } from '@nestjs/common';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
-import { ConnectAddAssetsDto, ConnectAddTagsDto, ConnectSearchDto } from 'src/dtos/connect.dto.js';
+import {
+  ConnectAddAssetsDto,
+  ConnectAddTagsDto,
+  ConnectCreateCommentDto,
+  ConnectSearchDto,
+  ConnectUpdateAlbumDto,
+  ConnectUpdateAssetDto,
+} from 'src/dtos/connect.dto.js';
 import { ConnectRepository } from 'src/repositories/connect.repository.js';
 import { AlbumService } from 'src/services/album.service.js';
 import { BaseService } from 'src/services/base.service.js';
@@ -89,6 +96,45 @@ export class ConnectService extends BaseService {
         tagIds.push(tag.id);
       }
       return { tagIds };
+    });
+  }
+
+  async updateAsset(auth: AuthDto, id: string, dto: ConnectUpdateAssetDto) {
+    return this.connectRepository.withGrantWrite(auth, async (current) => {
+      if (!current.oauthApp!.scopes.includes('photos:upload') && !current.oauthApp!.scopes.includes('tags:write')) {
+        requireConnectScope(current, 'photos:upload');
+      }
+      await this.connectRepository.requireReadableAssets(current, [id], true);
+      return this.connectRepository.updateAsset(current, id, dto);
+    });
+  }
+
+  async updateAlbum(auth: AuthDto, id: string, dto: ConnectUpdateAlbumDto) {
+    return this.connectRepository.withGrantWrite(auth, async (current) => {
+      requireConnectScope(current, 'albums:write');
+      await this.connectRepository.requireWritableAlbum(current, id);
+      if (dto.albumThumbnailAssetId) {
+        await this.connectRepository.requireReadableAssets(current, [dto.albumThumbnailAssetId]);
+      }
+      if (dto.assetOrder && dto.assetOrder.length > 0) {
+        await this.connectRepository.requireReadableAssets(current, dto.assetOrder);
+      }
+      return this.connectRepository.updateAlbum(current, id, dto);
+    });
+  }
+
+  async assetComments(auth: AuthDto, id: string) {
+    requireConnectScope(auth, 'library:read');
+    await this.connectRepository.requireReadableAssets(auth, [id]);
+    return this.connectRepository.assetComments(auth, id);
+  }
+
+  async createAssetComment(auth: AuthDto, id: string, dto: ConnectCreateCommentDto) {
+    return this.connectRepository.withGrantWrite(auth, async (current) => {
+      requireConnectScope(current, 'albums:write');
+      await this.connectRepository.requireWritableAlbum(current, dto.albumId);
+      await this.connectRepository.requireReadableAssets(current, [id], true);
+      return this.connectRepository.createAssetComment(current, id, dto);
     });
   }
 }

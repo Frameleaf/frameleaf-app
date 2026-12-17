@@ -10841,6 +10841,7 @@ export type ConnectAlbum = {
     canWrite: boolean;
     id: string;
     name: string;
+    parentAlbumId?: string | null;
     workspace: ConnectAlbumWorkspace;
 };
 export type ConnectAlbumsDto = {
@@ -10848,8 +10849,14 @@ export type ConnectAlbumsDto = {
 };
 export type ConnectAlbumCreateDto = {
     name: string;
+    parentAlbumId?: string;
     requestId: string;
     workspace: Workspace;
+};
+export type ConnectUpdateAlbumDto = {
+    albumThumbnailAssetId?: string;
+    assetOrder?: string[];
+    name?: string;
 };
 export type ConnectAddAssetsDto = {
     assetIds: string[];
@@ -10860,6 +10867,9 @@ export type ConnectAsset = {
     duration: number | null;
     height: number | null;
     id: string;
+    isFavorite?: boolean;
+    rating?: number | null;
+    stackId?: string | null;
     title: string | null;
     "type": ConnectAssetType;
     updatedAt: string;
@@ -10870,6 +10880,27 @@ export type ConnectAssetsDto = {
     page: number;
     size: number;
     total: number;
+};
+export type ConnectUpdateAssetDto = {
+    dateTimeOriginal?: string;
+    description?: string | null;
+    isFavorite?: boolean;
+    rating?: number | null;
+};
+export type ConnectComment = {
+    albumId: string;
+    authorName: string;
+    comment: string | null;
+    createdAt: string;
+    id: string;
+    isLiked: boolean;
+};
+export type ConnectCommentsDto = {
+    items: ConnectComment[];
+};
+export type ConnectCreateCommentDto = {
+    albumId: string;
+    comment: string;
 };
 export type ConnectRenditionDto = {
     variant: Variant;
@@ -10978,6 +11009,7 @@ export type ConnectUploadStartDto = {
     requestId: string;
     sha256: string;
     size: number;
+    stackOverAssetId?: string;
     workspace: Workspace;
 };
 export type ConnectMediaReceiptDto = {
@@ -36906,6 +36938,22 @@ export function createConnectAlbum({ connectAlbumCreateDto }: {
     })));
 }
 /**
+ * Rename, set cover, or reorder a writable Connect album
+ */
+export function updateConnectAlbum({ id, connectUpdateAlbumDto }: {
+    id: string;
+    connectUpdateAlbumDto: ConnectUpdateAlbumDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: ConnectAlbum;
+    }>(`/connect/albums/${encodeURIComponent(id)}`, oazapfts.json({
+        ...opts,
+        method: "PATCH",
+        body: connectUpdateAlbumDto
+    })));
+}
+/**
  * Add readable assets to a writable album
  */
 export function addConnectAlbumAssets({ id, connectAddAssetsDto }: {
@@ -36956,6 +37004,51 @@ export function getConnectAsset({ id }: {
     }>(`/connect/assets/${encodeURIComponent(id)}`, {
         ...opts
     }));
+}
+/**
+ * Update metadata on a writable Connect asset
+ */
+export function updateConnectAsset({ id, connectUpdateAssetDto }: {
+    id: string;
+    connectUpdateAssetDto: ConnectUpdateAssetDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: ConnectAsset;
+    }>(`/connect/assets/${encodeURIComponent(id)}`, oazapfts.json({
+        ...opts,
+        method: "PATCH",
+        body: connectUpdateAssetDto
+    })));
+}
+/**
+ * List comments and likes on a readable Connect asset
+ */
+export function getConnectAssetComments({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: ConnectCommentsDto;
+    }>(`/connect/assets/${encodeURIComponent(id)}/comments`, {
+        ...opts
+    }));
+}
+/**
+ * Add a comment to a writable Connect asset
+ */
+export function createConnectAssetComment({ id, connectCreateCommentDto }: {
+    id: string;
+    connectCreateCommentDto: ConnectCreateCommentDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 201;
+        data: ConnectComment;
+    }>(`/connect/assets/${encodeURIComponent(id)}/comments`, oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: connectCreateCommentDto
+    })));
 }
 /**
  * Read an authorized rendition or permitted original
