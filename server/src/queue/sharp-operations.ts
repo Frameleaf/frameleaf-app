@@ -325,8 +325,8 @@ export class SharpOperations {
         ? codec.decodePaired(bytes, this.maxPixels, decodeBudget)
         : codec.decode(bytes, this.maxPixels, decodeBudget),
     );
-    // Compressed input is not read again after decode; drop it from the retained surface budget.
-    bytes = Buffer.alloc(0);
+    // Compressed input read from a path is not needed after decode; caller-owned Buffers stay retained.
+    if (!Buffer.isBuffer(input)) bytes = Buffer.alloc(0);
     this.progress();
     let retainedEditBytes = 0;
     if (develop) {
@@ -393,7 +393,7 @@ export class SharpOperations {
           size,
           // an edit or an export keeps its exact size or fails
           fit: !!fit && !develop,
-          retained: retainedEditBytes + sourceBytes,
+          retained: bytes.length + retainedEditBytes + sourceBytes,
           sourceBytes,
           perPixel: 'sdr' in source ? 68 : 64,
           maxBytes: this.maxBytes,
