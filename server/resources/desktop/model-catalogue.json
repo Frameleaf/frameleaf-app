@@ -181199,14 +181199,14 @@
       }
     },
     {
-      "modelKey": "nsfw-detection:4e4fba8c8fd028cb30c8ddc44cc3a8124359907fd6d87d6b67eabefc71cb6494",
+      "modelKey": "nsfw-detection:8af1e05c1ac289d23058e7a979b2451da5f1266419b27499a0e49a07e983c29a",
       "modelName": "nsfw_image_detection-ONNX",
       "workload": "nsfw-detection",
       "runtimeSourceRevision": "64eae8b8b2d8ef62db65f75bcc863f36667dd598",
-      "modelSnapshotRevision": "1ceb3c7fe1e9f3f2507e6df577437f23a9149fd5",
+      "modelSnapshotRevision": "c114e7b050d5564464415296e26767d833ea920c",
       "spec": {
         "protocolVersion": 3,
-        "modelKey": "nsfw-detection:4e4fba8c8fd028cb30c8ddc44cc3a8124359907fd6d87d6b67eabefc71cb6494",
+        "modelKey": "nsfw-detection:8af1e05c1ac289d23058e7a979b2451da5f1266419b27499a0e49a07e983c29a",
         "provider": "CPUExecutionProvider",
         "models": [
           {
@@ -181215,7 +181215,7 @@
             "type": "visual",
             "artifacts": {
               "config.json": "0e01783cf842a0acaa6b3b6594b941bee4d39a1918756b27d23f503878889696",
-              "models--frameleaf--nsfw_image_detection-ONNX/refs/main": "3b27ce384ea8e2d5b7802df7d9d0c74af230cd5362dd2243d892b50b4054fc85",
+              "models--frameleaf--nsfw_image_detection-ONNX/refs/main": "ecec7e35eb84984809063946f1b7d2ae555c5f05e102dcc1594908a96d761117",
               "onnx/model.onnx": "a4316a4fb750169ac4fcabaabee1fcbd982b0ee8c0cc63fe3e944954bb9a7d9c",
               "preprocessor_config.json": "ae9bb157b9629887cc74913a4e7c12c9308f374f0930e8072320e8f2e1583c5e"
             }
@@ -181251,14 +181251,14 @@
       }
     },
     {
-      "modelKey": "nsfw-detection:4e4fba8c8fd028cb30c8ddc44cc3a8124359907fd6d87d6b67eabefc71cb6494",
+      "modelKey": "nsfw-detection:8af1e05c1ac289d23058e7a979b2451da5f1266419b27499a0e49a07e983c29a",
       "modelName": "nsfw_image_detection-ONNX",
       "workload": "nsfw-detection",
       "runtimeSourceRevision": "64eae8b8b2d8ef62db65f75bcc863f36667dd598",
-      "modelSnapshotRevision": "1ceb3c7fe1e9f3f2507e6df577437f23a9149fd5",
+      "modelSnapshotRevision": "c114e7b050d5564464415296e26767d833ea920c",
       "spec": {
         "protocolVersion": 3,
-        "modelKey": "nsfw-detection:4e4fba8c8fd028cb30c8ddc44cc3a8124359907fd6d87d6b67eabefc71cb6494",
+        "modelKey": "nsfw-detection:8af1e05c1ac289d23058e7a979b2451da5f1266419b27499a0e49a07e983c29a",
         "provider": "CUDAExecutionProvider",
         "models": [
           {
@@ -181267,7 +181267,7 @@
             "type": "visual",
             "artifacts": {
               "config.json": "0e01783cf842a0acaa6b3b6594b941bee4d39a1918756b27d23f503878889696",
-              "models--frameleaf--nsfw_image_detection-ONNX/refs/main": "3b27ce384ea8e2d5b7802df7d9d0c74af230cd5362dd2243d892b50b4054fc85",
+              "models--frameleaf--nsfw_image_detection-ONNX/refs/main": "ecec7e35eb84984809063946f1b7d2ae555c5f05e102dcc1594908a96d761117",
               "onnx/model.onnx": "a4316a4fb750169ac4fcabaabee1fcbd982b0ee8c0cc63fe3e944954bb9a7d9c",
               "preprocessor_config.json": "ae9bb157b9629887cc74913a4e7c12c9308f374f0930e8072320e8f2e1583c5e"
             }
@@ -181303,14 +181303,14 @@
       }
     },
     {
-      "modelKey": "nsfw-detection:4e4fba8c8fd028cb30c8ddc44cc3a8124359907fd6d87d6b67eabefc71cb6494",
+      "modelKey": "nsfw-detection:8af1e05c1ac289d23058e7a979b2451da5f1266419b27499a0e49a07e983c29a",
       "modelName": "nsfw_image_detection-ONNX",
       "workload": "nsfw-detection",
       "runtimeSourceRevision": "64eae8b8b2d8ef62db65f75bcc863f36667dd598",
-      "modelSnapshotRevision": "1ceb3c7fe1e9f3f2507e6df577437f23a9149fd5",
+      "modelSnapshotRevision": "c114e7b050d5564464415296e26767d833ea920c",
       "spec": {
         "protocolVersion": 3,
-        "modelKey": "nsfw-detection:4e4fba8c8fd028cb30c8ddc44cc3a8124359907fd6d87d6b67eabefc71cb6494",
+        "modelKey": "nsfw-detection:8af1e05c1ac289d23058e7a979b2451da5f1266419b27499a0e49a07e983c29a",
         "provider": "CoreMLExecutionProvider",
         "models": [
           {
@@ -181319,7 +181319,7 @@
             "type": "visual",
             "artifacts": {
               "config.json": "0e01783cf842a0acaa6b3b6594b941bee4d39a1918756b27d23f503878889696",
-              "models--frameleaf--nsfw_image_detection-ONNX/refs/main": "3b27ce384ea8e2d5b7802df7d9d0c74af230cd5362dd2243d892b50b4054fc85",
+              "models--frameleaf--nsfw_image_detection-ONNX/refs/main": "ecec7e35eb84984809063946f1b7d2ae555c5f05e102dcc1594908a96d761117",
               "onnx/model.onnx": "a4316a4fb750169ac4fcabaabee1fcbd982b0ee8c0cc63fe3e944954bb9a7d9c",
               "preprocessor_config.json": "ae9bb157b9629887cc74913a4e7c12c9308f374f0930e8072320e8f2e1583c5e"
             }
@@ -181355,14 +181355,14 @@
       }
     },
     {
-      "modelKey": "nsfw-detection:4e4fba8c8fd028cb30c8ddc44cc3a8124359907fd6d87d6b67eabefc71cb6494",
+      "modelKey": "nsfw-detection:8af1e05c1ac289d23058e7a979b2451da5f1266419b27499a0e49a07e983c29a",
       "modelName": "nsfw_image_detection-ONNX",
       "workload": "nsfw-detection",
       "runtimeSourceRevision": "64eae8b8b2d8ef62db65f75bcc863f36667dd598",
-      "modelSnapshotRevision": "1ceb3c7fe1e9f3f2507e6df577437f23a9149fd5",
+      "modelSnapshotRevision": "c114e7b050d5564464415296e26767d833ea920c",
       "spec": {
         "protocolVersion": 3,
-        "modelKey": "nsfw-detection:4e4fba8c8fd028cb30c8ddc44cc3a8124359907fd6d87d6b67eabefc71cb6494",
+        "modelKey": "nsfw-detection:8af1e05c1ac289d23058e7a979b2451da5f1266419b27499a0e49a07e983c29a",
         "provider": "OpenVINOExecutionProvider",
         "models": [
           {
@@ -181371,7 +181371,7 @@
             "type": "visual",
             "artifacts": {
               "config.json": "0e01783cf842a0acaa6b3b6594b941bee4d39a1918756b27d23f503878889696",
-              "models--frameleaf--nsfw_image_detection-ONNX/refs/main": "3b27ce384ea8e2d5b7802df7d9d0c74af230cd5362dd2243d892b50b4054fc85",
+              "models--frameleaf--nsfw_image_detection-ONNX/refs/main": "ecec7e35eb84984809063946f1b7d2ae555c5f05e102dcc1594908a96d761117",
               "onnx/model.onnx": "a4316a4fb750169ac4fcabaabee1fcbd982b0ee8c0cc63fe3e944954bb9a7d9c",
               "preprocessor_config.json": "ae9bb157b9629887cc74913a4e7c12c9308f374f0930e8072320e8f2e1583c5e"
             }
@@ -181407,14 +181407,14 @@
       }
     },
     {
-      "modelKey": "nsfw-detection:4e4fba8c8fd028cb30c8ddc44cc3a8124359907fd6d87d6b67eabefc71cb6494",
+      "modelKey": "nsfw-detection:8af1e05c1ac289d23058e7a979b2451da5f1266419b27499a0e49a07e983c29a",
       "modelName": "nsfw_image_detection-ONNX",
       "workload": "nsfw-detection",
       "runtimeSourceRevision": "64eae8b8b2d8ef62db65f75bcc863f36667dd598",
-      "modelSnapshotRevision": "1ceb3c7fe1e9f3f2507e6df577437f23a9149fd5",
+      "modelSnapshotRevision": "c114e7b050d5564464415296e26767d833ea920c",
       "spec": {
         "protocolVersion": 3,
-        "modelKey": "nsfw-detection:4e4fba8c8fd028cb30c8ddc44cc3a8124359907fd6d87d6b67eabefc71cb6494",
+        "modelKey": "nsfw-detection:8af1e05c1ac289d23058e7a979b2451da5f1266419b27499a0e49a07e983c29a",
         "provider": "DmlExecutionProvider",
         "models": [
           {
@@ -181423,7 +181423,7 @@
             "type": "visual",
             "artifacts": {
               "config.json": "0e01783cf842a0acaa6b3b6594b941bee4d39a1918756b27d23f503878889696",
-              "models--frameleaf--nsfw_image_detection-ONNX/refs/main": "3b27ce384ea8e2d5b7802df7d9d0c74af230cd5362dd2243d892b50b4054fc85",
+              "models--frameleaf--nsfw_image_detection-ONNX/refs/main": "ecec7e35eb84984809063946f1b7d2ae555c5f05e102dcc1594908a96d761117",
               "onnx/model.onnx": "a4316a4fb750169ac4fcabaabee1fcbd982b0ee8c0cc63fe3e944954bb9a7d9c",
               "preprocessor_config.json": "ae9bb157b9629887cc74913a4e7c12c9308f374f0930e8072320e8f2e1583c5e"
             }
@@ -181459,14 +181459,14 @@
       }
     },
     {
-      "modelKey": "nsfw-detection:4e4fba8c8fd028cb30c8ddc44cc3a8124359907fd6d87d6b67eabefc71cb6494",
+      "modelKey": "nsfw-detection:8af1e05c1ac289d23058e7a979b2451da5f1266419b27499a0e49a07e983c29a",
       "modelName": "nsfw_image_detection-ONNX",
       "workload": "nsfw-detection",
       "runtimeSourceRevision": "64eae8b8b2d8ef62db65f75bcc863f36667dd598",
-      "modelSnapshotRevision": "1ceb3c7fe1e9f3f2507e6df577437f23a9149fd5",
+      "modelSnapshotRevision": "c114e7b050d5564464415296e26767d833ea920c",
       "spec": {
         "protocolVersion": 3,
-        "modelKey": "nsfw-detection:4e4fba8c8fd028cb30c8ddc44cc3a8124359907fd6d87d6b67eabefc71cb6494",
+        "modelKey": "nsfw-detection:8af1e05c1ac289d23058e7a979b2451da5f1266419b27499a0e49a07e983c29a",
         "provider": "nv_tensorrt_rtx",
         "models": [
           {
@@ -181475,7 +181475,7 @@
             "type": "visual",
             "artifacts": {
               "config.json": "0e01783cf842a0acaa6b3b6594b941bee4d39a1918756b27d23f503878889696",
-              "models--frameleaf--nsfw_image_detection-ONNX/refs/main": "3b27ce384ea8e2d5b7802df7d9d0c74af230cd5362dd2243d892b50b4054fc85",
+              "models--frameleaf--nsfw_image_detection-ONNX/refs/main": "ecec7e35eb84984809063946f1b7d2ae555c5f05e102dcc1594908a96d761117",
               "onnx/model.onnx": "a4316a4fb750169ac4fcabaabee1fcbd982b0ee8c0cc63fe3e944954bb9a7d9c",
               "preprocessor_config.json": "ae9bb157b9629887cc74913a4e7c12c9308f374f0930e8072320e8f2e1583c5e"
             }
@@ -181511,14 +181511,14 @@
       }
     },
     {
-      "modelKey": "scan-split:31bbb4bda199419970663fdc0408d47db56d3336fe6c7c068ce956b524d3e3f6",
+      "modelKey": "scan-split:529ca2f58721cd51d6f8c85a25e661916b882158f522098b6523ffb385d6a7b0",
       "modelName": "scan-split",
       "workload": "scan-split",
       "runtimeSourceRevision": "64eae8b8b2d8ef62db65f75bcc863f36667dd598",
       "modelSnapshotRevision": "de52e87eea524b461b944a27e50cdf7c76bb021d",
       "spec": {
         "protocolVersion": 3,
-        "modelKey": "scan-split:31bbb4bda199419970663fdc0408d47db56d3336fe6c7c068ce956b524d3e3f6",
+        "modelKey": "scan-split:529ca2f58721cd51d6f8c85a25e661916b882158f522098b6523ffb385d6a7b0",
         "provider": "CPUExecutionProvider",
         "models": [
           {
@@ -181526,8 +181526,7 @@
             "task": "scan-split",
             "type": "split",
             "artifacts": {
-              "models--frameleaf--scan-split/refs/main": "9c5aeffb82a463312873d716b2a4c127f8a9f23cc2418b6ce1d61baa220a2669",
-              "split/rules.json": "b5d6172081e28b05a6b2136955a822b134ebbad90862fc9e9a7ab0d2bd33f88d"
+              "models--frameleaf--scan-split/refs/main": "9c5aeffb82a463312873d716b2a4c127f8a9f23cc2418b6ce1d61baa220a2669"
             }
           }
         ],
@@ -181553,8 +181552,7 @@
         "engine": "onnx"
       },
       "artifactBytes": {
-        "models--frameleaf--scan-split/refs/main": 40,
-        "split/rules.json": 512
+        "models--frameleaf--scan-split/refs/main": 40
       }
     },
     {
@@ -181770,14 +181768,14 @@
       }
     },
     {
-      "modelKey": "speech-transcribe:8163c05944073ac056f54f7105c1e8cce8fe7d24761eae85041f14259bb8cee3",
+      "modelKey": "speech-transcribe:1cb9d4a967c70fd89a9c2c2d2e539fc6f849bf60a0a264e2b660623bdff33c5b",
       "modelName": "whisper-large-v3",
       "workload": "speech-transcribe",
       "runtimeSourceRevision": "64eae8b8b2d8ef62db65f75bcc863f36667dd598",
-      "modelSnapshotRevision": "edaa852ec7e145841d8ffdb056a99866b5f0a478",
+      "modelSnapshotRevision": "4ece0dd3662b54178d0abc4f0736bee4f9b3d8e4",
       "spec": {
         "protocolVersion": 3,
-        "modelKey": "speech-transcribe:8163c05944073ac056f54f7105c1e8cce8fe7d24761eae85041f14259bb8cee3",
+        "modelKey": "speech-transcribe:1cb9d4a967c70fd89a9c2c2d2e539fc6f849bf60a0a264e2b660623bdff33c5b",
         "provider": "CUDAExecutionProvider",
         "models": [
           {
@@ -181787,7 +181785,7 @@
             "artifacts": {
               "config.json": "a9306624f5ec14270a014b647e5c316b6e03a662c369758d1b90697a7b0655b9",
               "model.bin": "69f74147e3334731bc3a76048724833325d2ec74642fb52620eda87352e3d4f1",
-              "models--frameleaf--whisper-large-v3/refs/main": "02327f60e1723b7b947a879563d3721444d308349cdb0bc52f490fe186043266",
+              "models--frameleaf--whisper-large-v3/refs/main": "d825b059189fa45a3a1cf80de23fda9ecffba5780eb1108768c0c3b98bc77d76",
               "preprocessor_config.json": "7ccc62c6f2765af1f3b46c00c9b5894426835a05021c8b9c01eecb6dfb542711",
               "tokenizer.json": "6d8cbd7cd0d8d5815e478dac67b85a26bbe77c1f5e0c6d76d1ce2abc0e5f21ca",
               "vocabulary.json": "c69260f2ab26d659b7c398f9a2b2b48ed0df16c3b47d7326782fd9cba71690c1"
@@ -181824,14 +181822,14 @@
       }
     },
     {
-      "modelKey": "speech-transcribe:8163c05944073ac056f54f7105c1e8cce8fe7d24761eae85041f14259bb8cee3",
+      "modelKey": "speech-transcribe:1cb9d4a967c70fd89a9c2c2d2e539fc6f849bf60a0a264e2b660623bdff33c5b",
       "modelName": "whisper-large-v3",
       "workload": "speech-transcribe",
       "runtimeSourceRevision": "64eae8b8b2d8ef62db65f75bcc863f36667dd598",
-      "modelSnapshotRevision": "edaa852ec7e145841d8ffdb056a99866b5f0a478",
+      "modelSnapshotRevision": "4ece0dd3662b54178d0abc4f0736bee4f9b3d8e4",
       "spec": {
         "protocolVersion": 3,
-        "modelKey": "speech-transcribe:8163c05944073ac056f54f7105c1e8cce8fe7d24761eae85041f14259bb8cee3",
+        "modelKey": "speech-transcribe:1cb9d4a967c70fd89a9c2c2d2e539fc6f849bf60a0a264e2b660623bdff33c5b",
         "provider": "CPUExecutionProvider",
         "models": [
           {
@@ -181841,7 +181839,7 @@
             "artifacts": {
               "config.json": "a9306624f5ec14270a014b647e5c316b6e03a662c369758d1b90697a7b0655b9",
               "model.bin": "69f74147e3334731bc3a76048724833325d2ec74642fb52620eda87352e3d4f1",
-              "models--frameleaf--whisper-large-v3/refs/main": "02327f60e1723b7b947a879563d3721444d308349cdb0bc52f490fe186043266",
+              "models--frameleaf--whisper-large-v3/refs/main": "d825b059189fa45a3a1cf80de23fda9ecffba5780eb1108768c0c3b98bc77d76",
               "preprocessor_config.json": "7ccc62c6f2765af1f3b46c00c9b5894426835a05021c8b9c01eecb6dfb542711",
               "tokenizer.json": "6d8cbd7cd0d8d5815e478dac67b85a26bbe77c1f5e0c6d76d1ce2abc0e5f21ca",
               "vocabulary.json": "c69260f2ab26d659b7c398f9a2b2b48ed0df16c3b47d7326782fd9cba71690c1"
@@ -182717,14 +182715,14 @@
       }
     },
     {
-      "modelKey": "subject-matte:c7d7409b090bdc3f90e173a2910651889b82b8c3b67fb21044b7265a01767f15",
+      "modelKey": "subject-matte:e2cd3764e3511f711aa6fd8d6a68706ff11adf41e76067436c6f3d0909e697da",
       "modelName": "frameleaf-florence2-sam2.1",
       "workload": "subject-matte",
       "runtimeSourceRevision": "64eae8b8b2d8ef62db65f75bcc863f36667dd598",
-      "modelSnapshotRevision": "ee5bba1d82bb8749febdf90f45e84b687142ba03",
+      "modelSnapshotRevision": "831f018ba1a7687b8bcc89b685819e542606c074",
       "spec": {
         "protocolVersion": 3,
-        "modelKey": "subject-matte:c7d7409b090bdc3f90e173a2910651889b82b8c3b67fb21044b7265a01767f15",
+        "modelKey": "subject-matte:e2cd3764e3511f711aa6fd8d6a68706ff11adf41e76067436c6f3d0909e697da",
         "provider": "CUDAExecutionProvider",
         "models": [
           {
@@ -182734,7 +182732,7 @@
             "artifacts": {
               "florence2/model.safetensors": "62f3e696da74f8869a68ddb529a9b3e14eb25b21c592cb3dea6179bf944df6a0",
               "sam2.1/model.safetensors": "0a4067b11ce1e23d5229203f11c718a823060d15a4b23fa2372a7d4b77cbbc60",
-              "models--frameleaf--frameleaf-florence2-sam2.1/refs/main": "7de5c1867e7960efc437504337dfc85036f3e19d5e1fe587adc35cfd0b8d538a"
+              "models--frameleaf--frameleaf-florence2-sam2.1/refs/main": "e47ecd4e25accf323620e42ea87a3777c75afbd9bcda502e448a7d327df2ecf7"
             }
           }
         ],
@@ -182758,20 +182756,20 @@
         "engine": "torch"
       },
       "artifactBytes": {
-        "florence2/model.safetensors": 465000000,
-        "sam2.1/model.safetensors": 185000000,
+        "florence2/model.safetensors": 463178864,
+        "sam2.1/model.safetensors": 184305280,
         "models--frameleaf--frameleaf-florence2-sam2.1/refs/main": 40
       }
     },
     {
-      "modelKey": "subject-matte:c7d7409b090bdc3f90e173a2910651889b82b8c3b67fb21044b7265a01767f15",
+      "modelKey": "subject-matte:e2cd3764e3511f711aa6fd8d6a68706ff11adf41e76067436c6f3d0909e697da",
       "modelName": "frameleaf-florence2-sam2.1",
       "workload": "subject-matte",
       "runtimeSourceRevision": "64eae8b8b2d8ef62db65f75bcc863f36667dd598",
-      "modelSnapshotRevision": "ee5bba1d82bb8749febdf90f45e84b687142ba03",
+      "modelSnapshotRevision": "831f018ba1a7687b8bcc89b685819e542606c074",
       "spec": {
         "protocolVersion": 3,
-        "modelKey": "subject-matte:c7d7409b090bdc3f90e173a2910651889b82b8c3b67fb21044b7265a01767f15",
+        "modelKey": "subject-matte:e2cd3764e3511f711aa6fd8d6a68706ff11adf41e76067436c6f3d0909e697da",
         "provider": "ProGpuMps",
         "models": [
           {
@@ -182781,7 +182779,7 @@
             "artifacts": {
               "florence2/model.safetensors": "62f3e696da74f8869a68ddb529a9b3e14eb25b21c592cb3dea6179bf944df6a0",
               "sam2.1/model.safetensors": "0a4067b11ce1e23d5229203f11c718a823060d15a4b23fa2372a7d4b77cbbc60",
-              "models--frameleaf--frameleaf-florence2-sam2.1/refs/main": "7de5c1867e7960efc437504337dfc85036f3e19d5e1fe587adc35cfd0b8d538a"
+              "models--frameleaf--frameleaf-florence2-sam2.1/refs/main": "e47ecd4e25accf323620e42ea87a3777c75afbd9bcda502e448a7d327df2ecf7"
             }
           }
         ],
@@ -182805,20 +182803,20 @@
         "engine": "pro-gpu"
       },
       "artifactBytes": {
-        "florence2/model.safetensors": 465000000,
-        "sam2.1/model.safetensors": 185000000,
+        "florence2/model.safetensors": 463178864,
+        "sam2.1/model.safetensors": 184305280,
         "models--frameleaf--frameleaf-florence2-sam2.1/refs/main": 40
       }
     },
     {
-      "modelKey": "subject-matte:c7d7409b090bdc3f90e173a2910651889b82b8c3b67fb21044b7265a01767f15",
+      "modelKey": "subject-matte:e2cd3764e3511f711aa6fd8d6a68706ff11adf41e76067436c6f3d0909e697da",
       "modelName": "frameleaf-florence2-sam2.1",
       "workload": "subject-matte",
       "runtimeSourceRevision": "64eae8b8b2d8ef62db65f75bcc863f36667dd598",
-      "modelSnapshotRevision": "ee5bba1d82bb8749febdf90f45e84b687142ba03",
+      "modelSnapshotRevision": "831f018ba1a7687b8bcc89b685819e542606c074",
       "spec": {
         "protocolVersion": 3,
-        "modelKey": "subject-matte:c7d7409b090bdc3f90e173a2910651889b82b8c3b67fb21044b7265a01767f15",
+        "modelKey": "subject-matte:e2cd3764e3511f711aa6fd8d6a68706ff11adf41e76067436c6f3d0909e697da",
         "provider": "CPUExecutionProvider",
         "models": [
           {
@@ -182828,7 +182826,7 @@
             "artifacts": {
               "florence2/model.safetensors": "62f3e696da74f8869a68ddb529a9b3e14eb25b21c592cb3dea6179bf944df6a0",
               "sam2.1/model.safetensors": "0a4067b11ce1e23d5229203f11c718a823060d15a4b23fa2372a7d4b77cbbc60",
-              "models--frameleaf--frameleaf-florence2-sam2.1/refs/main": "7de5c1867e7960efc437504337dfc85036f3e19d5e1fe587adc35cfd0b8d538a"
+              "models--frameleaf--frameleaf-florence2-sam2.1/refs/main": "e47ecd4e25accf323620e42ea87a3777c75afbd9bcda502e448a7d327df2ecf7"
             }
           }
         ],
@@ -182852,8 +182850,8 @@
         "engine": "torch"
       },
       "artifactBytes": {
-        "florence2/model.safetensors": 465000000,
-        "sam2.1/model.safetensors": 185000000,
+        "florence2/model.safetensors": 463178864,
+        "sam2.1/model.safetensors": 184305280,
         "models--frameleaf--frameleaf-florence2-sam2.1/refs/main": 40
       }
     },
@@ -183708,14 +183706,14 @@
       }
     },
     {
-      "modelKey": "semantic-mask:a30284577f80be1719ec8bc4c0b3dff30557cee48787ebd9c4f180236d523639",
+      "modelKey": "semantic-mask:1b64aec6bdb19136a51c0997ba53ad29eaf0a58976645859fec8a50d627bf639",
       "modelName": "frameleaf-florence2-sam2.1",
       "workload": "semantic-mask",
       "runtimeSourceRevision": "64eae8b8b2d8ef62db65f75bcc863f36667dd598",
-      "modelSnapshotRevision": "ee5bba1d82bb8749febdf90f45e84b687142ba03",
+      "modelSnapshotRevision": "831f018ba1a7687b8bcc89b685819e542606c074",
       "spec": {
         "protocolVersion": 3,
-        "modelKey": "semantic-mask:a30284577f80be1719ec8bc4c0b3dff30557cee48787ebd9c4f180236d523639",
+        "modelKey": "semantic-mask:1b64aec6bdb19136a51c0997ba53ad29eaf0a58976645859fec8a50d627bf639",
         "provider": "ProGpuCuda",
         "models": [
           {
@@ -183725,7 +183723,7 @@
             "artifacts": {
               "florence2/model.safetensors": "62f3e696da74f8869a68ddb529a9b3e14eb25b21c592cb3dea6179bf944df6a0",
               "sam2.1/model.safetensors": "0a4067b11ce1e23d5229203f11c718a823060d15a4b23fa2372a7d4b77cbbc60",
-              "models--frameleaf--frameleaf-florence2-sam2.1/refs/main": "7de5c1867e7960efc437504337dfc85036f3e19d5e1fe587adc35cfd0b8d538a"
+              "models--frameleaf--frameleaf-florence2-sam2.1/refs/main": "e47ecd4e25accf323620e42ea87a3777c75afbd9bcda502e448a7d327df2ecf7"
             }
           }
         ],
@@ -183751,20 +183749,20 @@
         "engine": "pro-gpu"
       },
       "artifactBytes": {
-        "florence2/model.safetensors": 465000000,
-        "sam2.1/model.safetensors": 185000000,
+        "florence2/model.safetensors": 463178864,
+        "sam2.1/model.safetensors": 184305280,
         "models--frameleaf--frameleaf-florence2-sam2.1/refs/main": 40
       }
     },
     {
-      "modelKey": "semantic-mask:a30284577f80be1719ec8bc4c0b3dff30557cee48787ebd9c4f180236d523639",
+      "modelKey": "semantic-mask:1b64aec6bdb19136a51c0997ba53ad29eaf0a58976645859fec8a50d627bf639",
       "modelName": "frameleaf-florence2-sam2.1",
       "workload": "semantic-mask",
       "runtimeSourceRevision": "64eae8b8b2d8ef62db65f75bcc863f36667dd598",
-      "modelSnapshotRevision": "ee5bba1d82bb8749febdf90f45e84b687142ba03",
+      "modelSnapshotRevision": "831f018ba1a7687b8bcc89b685819e542606c074",
       "spec": {
         "protocolVersion": 3,
-        "modelKey": "semantic-mask:a30284577f80be1719ec8bc4c0b3dff30557cee48787ebd9c4f180236d523639",
+        "modelKey": "semantic-mask:1b64aec6bdb19136a51c0997ba53ad29eaf0a58976645859fec8a50d627bf639",
         "provider": "ProGpuMps",
         "models": [
           {
@@ -183774,7 +183772,7 @@
             "artifacts": {
               "florence2/model.safetensors": "62f3e696da74f8869a68ddb529a9b3e14eb25b21c592cb3dea6179bf944df6a0",
               "sam2.1/model.safetensors": "0a4067b11ce1e23d5229203f11c718a823060d15a4b23fa2372a7d4b77cbbc60",
-              "models--frameleaf--frameleaf-florence2-sam2.1/refs/main": "7de5c1867e7960efc437504337dfc85036f3e19d5e1fe587adc35cfd0b8d538a"
+              "models--frameleaf--frameleaf-florence2-sam2.1/refs/main": "e47ecd4e25accf323620e42ea87a3777c75afbd9bcda502e448a7d327df2ecf7"
             }
           }
         ],
@@ -183800,8 +183798,8 @@
         "engine": "pro-gpu"
       },
       "artifactBytes": {
-        "florence2/model.safetensors": 465000000,
-        "sam2.1/model.safetensors": 185000000,
+        "florence2/model.safetensors": 463178864,
+        "sam2.1/model.safetensors": 184305280,
         "models--frameleaf--frameleaf-florence2-sam2.1/refs/main": 40
       }
     },
@@ -185712,14 +185710,14 @@
       }
     },
     {
-      "modelKey": "nsfw-detection:4e4fba8c8fd028cb30c8ddc44cc3a8124359907fd6d87d6b67eabefc71cb6494",
+      "modelKey": "nsfw-detection:8af1e05c1ac289d23058e7a979b2451da5f1266419b27499a0e49a07e983c29a",
       "modelName": "nsfw_image_detection-ONNX",
       "workload": "nsfw-detection",
       "runtimeSourceRevision": "64eae8b8b2d8ef62db65f75bcc863f36667dd598",
-      "modelSnapshotRevision": "1ceb3c7fe1e9f3f2507e6df577437f23a9149fd5",
+      "modelSnapshotRevision": "c114e7b050d5564464415296e26767d833ea920c",
       "spec": {
         "protocolVersion": 3,
-        "modelKey": "nsfw-detection:4e4fba8c8fd028cb30c8ddc44cc3a8124359907fd6d87d6b67eabefc71cb6494",
+        "modelKey": "nsfw-detection:8af1e05c1ac289d23058e7a979b2451da5f1266419b27499a0e49a07e983c29a",
         "provider": "MIGraphXExecutionProvider",
         "models": [
           {
@@ -185728,7 +185726,7 @@
             "type": "visual",
             "artifacts": {
               "config.json": "0e01783cf842a0acaa6b3b6594b941bee4d39a1918756b27d23f503878889696",
-              "models--frameleaf--nsfw_image_detection-ONNX/refs/main": "3b27ce384ea8e2d5b7802df7d9d0c74af230cd5362dd2243d892b50b4054fc85",
+              "models--frameleaf--nsfw_image_detection-ONNX/refs/main": "ecec7e35eb84984809063946f1b7d2ae555c5f05e102dcc1594908a96d761117",
               "onnx/model.onnx": "a4316a4fb750169ac4fcabaabee1fcbd982b0ee8c0cc63fe3e944954bb9a7d9c",
               "preprocessor_config.json": "ae9bb157b9629887cc74913a4e7c12c9308f374f0930e8072320e8f2e1583c5e"
             }

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { MachineLearningConfig, SystemConfig } from 'src/config.js';
 import type { DesktopModelAvailability, DesktopV3ModelAvailability } from 'src/dtos/desktop-model-inventory.dto.js';
 import type { DesktopClipSpaces } from 'src/utils/desktop-clip-space.js';
@@ -102,6 +103,24 @@ export const selectDesktopModelInventory = ({
     return result('eligible', keys);
   });
 
+/**
+ * Profiles built from `deterministic_artifacts(...)` placeholders have a synthetic snapshot revision
+ * (`sha256("frameleaf-mirror-snapshot:" + modelName).slice(0, 40)`). Code-only tasks like `scan-split`
+ * carry only the local `refs/main` marker and require zero downloads; any placeholder profile that still
+ * lists downloadable artifacts has not been mirrored to Hugging Face yet and must not be assigned to a
+ * desktop worker.
+ */
+const isUnmirroredPlaceholderProfile = (profile: DesktopV3ModelProfile): boolean => {
+  const placeholderRev = createHash('sha256')
+    .update(`frameleaf-mirror-snapshot:${profile.modelName}`)
+    .digest('hex')
+    .slice(0, 40);
+  if (profile.modelSnapshotRevision !== placeholderRev) return false;
+  return Object.keys(profile.artifactBytes).some(
+    (name) => !(name.startsWith('models--frameleaf--') && name.endsWith('/refs/main')),
+  );
+};
+
 const matchingProfilesForV3Workload = (
   workload: DesktopV3WorkloadKey,
   config: SystemConfig,
@@ -117,7 +136,8 @@ const matchingProfilesForV3Workload = (
         item.workload === workload &&
         item.spec.provider === provider &&
         item.runtimeSourceRevision === runtimeSourceRevision &&
-        (nameFilter === undefined || item.modelName === nameFilter),
+        (nameFilter === undefined || item.modelName === nameFilter) &&
+        !isUnmirroredPlaceholderProfile(item),
     );
 
   switch (workload) {
