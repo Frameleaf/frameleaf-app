@@ -376,7 +376,12 @@ export class LockedFileRepository {
       taken.add(path);
     }
     for (const path of paths) {
-      if (!taken.has(path) && (await countPathReferences(trx as Transaction<DB>, path)) > 0) {
+      if (
+        !taken.has(path) &&
+        (await countPathReferences(trx as Transaction<DB>, path, undefined, undefined, {
+          excludeHealthAssetId: assetId,
+        })) > 0
+      ) {
         taken.add(path);
       }
     }
@@ -532,7 +537,7 @@ export class LockedFileRepository {
    * is turning encryption off, when every item is decrypted.
    */
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.STRING] })
-  async sealedReaders(assetId: string, path: string): Promise<string[]> {
+  async sealedReaders(assetId: string, path: string, kysely: Kysely<DB> = this.db): Promise<string[]> {
     const { rows } = await sql<{ id: string }>`
       with self as (select id, "ownerId" from public.asset where id = ${asUuid(assetId)}),
       readers as (
@@ -551,7 +556,7 @@ export class LockedFileRepository {
           select 1 from public.asset_lock l where l."assetId" = reader.id and l."pendingUnlockAt" is null
         )
       order by reader.id
-    `.execute(this.db);
+    `.execute(kysely);
     return rows.map(({ id }) => id);
   }
 
@@ -754,6 +759,7 @@ export class LockedFileRepository {
       return work(async (step) => {
         await sql`SET LOCAL lock_timeout = '120s'`.execute(trx);
         await sql`SELECT pg_advisory_xact_lock_shared(-721, hashtext(${ownerId})::int)`.execute(trx);
+        await sql`SELECT pg_advisory_xact_lock_shared(-722, hashtext(${ownerId})::int)`.execute(trx);
         return step(trx);
       });
     });

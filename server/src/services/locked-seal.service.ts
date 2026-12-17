@@ -681,14 +681,26 @@ export class LockedSealService {
       return moved ? 'done' : 'stopped';
     }
 
+    // FL-2160: re-check under the path lock right before rename so a concurrent re-lock of another
+    // Locked item sharing this path never has its file decrypted in place.
+    const othersSealed =
+      state.status !== 'decrypting'
+        ? async (trx: Kysely<DB>) => (await this.lockedFileRepository.sealedReaders(state.id, ref.path, trx)).length > 0
+        : undefined;
     try {
-      return await this.replaceFile(state, ref, meantToBeUnsealed, async (temporary) => {
-        if (!(await isLockedFile(ref.path))) {
-          return false;
-        }
-        await this.decryptTo(ref.path, temporary, privateKey, false);
-        return true;
-      });
+      return await this.replaceFile(
+        state,
+        ref,
+        meantToBeUnsealed,
+        async (temporary) => {
+          if (!(await isLockedFile(ref.path))) {
+            return false;
+          }
+          await this.decryptTo(ref.path, temporary, privateKey, false);
+          return true;
+        },
+        othersSealed,
+      );
     } catch (error) {
       if (error instanceof WrongSecretError) {
         // not sealed to this person: the item stays on its way out of Locked rather than leaving it

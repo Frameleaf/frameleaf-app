@@ -86,3 +86,53 @@ it.each(['delete', 'move-acknowledgement', 'registration'])(
     expect(move).toHaveBeenLastCalledWith(target, entry.path);
   },
 );
+
+describe('purge safety guards (FL-2160)', () => {
+  const entry = {
+    id: 'trash-id',
+    physicalFileId: null,
+    path: '/data/file-trash/trash-id/photo.jpg',
+    checksum: Buffer.alloc(20, 3),
+    sizeInBytes: 1234,
+    lastOwnerId: 'owner-id',
+    lastAssetId: 'asset-id',
+    originalFileName: 'photo.jpg',
+    trashedAt: new Date(),
+    wasLocked: false,
+  };
+
+  it('matches asset_checksum.sha1 and isOffline in holdsLostBytes', async () => {
+    const { db, queries } = scriptedKysely(({ sql }) => {
+      if (sql.includes('FROM public.physical_file_trash') && sql.includes('FOR UPDATE')) {
+        return { rows: [entry] };
+      }
+      if (sql.includes('WITH same AS')) {
+        return { rows: [{ '?column?': 1 }] };
+      }
+    });
+    const unlink = vi.fn();
+    await expect(new PhysicalFileTrashRepository(db).purge(entry.id, unlink)).rejects.toThrow('last good copy');
+    expect(unlink).not.toHaveBeenCalled();
+    const holdsSql = queries.find(({ sql }) => sql.includes('WITH same AS'))?.sql ?? '';
+    expect(holdsSql).toContain('c.sha1 =');
+    expect(holdsSql).toContain('same."isOffline"');
+  });
+
+  it('refuses to purge when live kept copies fail disk verification', async () => {
+    const { db } = scriptedKysely(({ sql }) => {
+      if (sql.includes('FROM public.physical_file_trash') && sql.includes('FOR UPDATE')) {
+        return { rows: [entry] };
+      }
+      if (sql.includes('SELECT DISTINCT "originalPath"')) {
+        return { rows: [{ originalPath: '/data/library/owner/photo.jpg' }] };
+      }
+    });
+    const unlink = vi.fn();
+    const verifyKept = vi.fn().mockResolvedValue(false);
+    await expect(new PhysicalFileTrashRepository(db).purge(entry.id, unlink, { verifyKept })).rejects.toThrow(
+      'last good copy',
+    );
+    expect(verifyKept).toHaveBeenCalledWith(['/data/library/owner/photo.jpg'], entry);
+    expect(unlink).not.toHaveBeenCalled();
+  });
+});

@@ -1,7 +1,7 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { Expression, Kysely, Transaction, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
-import { IntegrityReport, MediaHealthStatus } from 'src/enum.js';
+import { AssetStatus, IntegrityReport, MediaHealthStatus } from 'src/enum.js';
 import {
   PhysicalFileTrashMove,
   countPathReferences,
@@ -244,6 +244,10 @@ export class PhysicalFileTrashRepository {
   async purge(
     id: string,
     unlink: (path: string, entry: PhysicalFileTrashEntry) => Promise<void>,
+    options?: {
+      /** Verifies that at least one live kept copy on disk still holds the entry's bytes (FL-2160). */
+      verifyKept?: (paths: string[], entry: PhysicalFileTrashEntry) => Promise<boolean>;
+    },
   ): Promise<PhysicalFileTrashEntry | undefined> {
     return this.db.transaction().execute(async (trx) => {
       const entry = await this.getForUpdate(trx, id);
@@ -256,6 +260,14 @@ export class PhysicalFileTrashRepository {
           'Kept: a photo with these bytes is missing or damaged, and this may be its last good copy',
         );
       }
+      if (options?.verifyKept) {
+        const keptPaths = await this.liveKeptPaths(trx, entry);
+        if (keptPaths.length > 0 && !(await options.verifyKept(keptPaths, entry))) {
+          throw new ConflictException(
+            'Kept: a photo with these bytes is missing or damaged, and this may be its last good copy',
+          );
+        }
+      }
       await unlink(entry.path, entry).catch((error: unknown) => {
         if (!isMissing(error)) {
           throw error;
@@ -266,22 +278,45 @@ export class PhysicalFileTrashRepository {
     });
   }
   /**
-   * Whether a photo with the entry's bytes has an open missing or damaged finding. Identical files keep one
-   * file for many photos and move the extra copies here; once that one file is lost, a copy here is the only
-   * good one left, so it is never deleted until the finding is settled. An entry recorded with SHA-1 matches
-   * the photo's own checksum, which is SHA-1 for those records too.
+   * Distinct live `originalPath` values of non-deleted photos holding the entry's bytes, so `purge` can
+   * confirm at least one surviving copy is still intact on disk before deleting a backup copy in Unused files.
+   */
+  private async liveKeptPaths(trx: Transaction<DB>, entry: PhysicalFileTrashEntry): Promise<string[]> {
+    const { rows } = await sql<{ originalPath: string }>`
+      WITH same AS (
+        SELECT a."originalPath"
+        FROM public.asset a
+        WHERE a.checksum = ${entry.checksum} AND a.status <> ${AssetStatus.Deleted}
+        UNION
+        SELECT a."originalPath"
+        FROM public.asset_checksum c JOIN public.asset a ON a.id = c."assetId"
+        WHERE (c.sha256 = ${entry.checksum} OR c.sha1 = ${entry.checksum})
+          AND c."sizeInBytes" = ${entry.sizeInBytes}::bigint
+          AND a.status <> ${AssetStatus.Deleted}
+      )
+      SELECT DISTINCT "originalPath" FROM same WHERE "originalPath" <> ${entry.path}`.execute(trx);
+    return rows.map(({ originalPath }) => originalPath);
+  }
+  /**
+   * Whether a photo with the entry's bytes is offline or has an open missing or damaged finding. Identical
+   * files keep one file for many photos and move the extra copies here; once that one file is lost, a copy
+   * here is the only good one left, so it is never deleted until the finding is settled. Matches both SHA-256
+   * and SHA-1 digests recorded in `asset_checksum` so upgraded assets still protect legacy SHA-1 trash rows.
    */
   private async holdsLostBytes(trx: Transaction<DB>, entry: PhysicalFileTrashEntry) {
     // ponytail: findings are not locked; one that appears mid-delete is missed, the next nightly check reports it
     const { rows } = await sql`
       WITH same AS (
-        SELECT id FROM public.asset WHERE checksum = ${entry.checksum}
+        SELECT a.id, a."isOffline", a.status FROM public.asset a WHERE a.checksum = ${entry.checksum}
         UNION
-        SELECT "assetId" FROM public.asset_checksum
-        WHERE sha256 = ${entry.checksum} AND "sizeInBytes" = ${entry.sizeInBytes}::bigint
+        SELECT a.id, a."isOffline", a.status
+        FROM public.asset_checksum c JOIN public.asset a ON a.id = c."assetId"
+        WHERE (c.sha256 = ${entry.checksum} OR c.sha1 = ${entry.checksum})
+          AND c."sizeInBytes" = ${entry.sizeInBytes}::bigint
       )
       SELECT 1 FROM same
-      WHERE EXISTS (SELECT 1 FROM public.integrity_report r WHERE r."assetId" = same.id
+      WHERE (same.status <> ${AssetStatus.Deleted} AND same."isOffline")
+        OR EXISTS (SELECT 1 FROM public.integrity_report r WHERE r."assetId" = same.id
           AND r.type IN (${IntegrityReport.MissingFile}, ${IntegrityReport.ChecksumFail}))
         OR EXISTS (SELECT 1 FROM public.asset_health h WHERE h."assetId" = same.id
           AND h."resolvedAt" IS NULL AND h."dismissedAt" IS NULL

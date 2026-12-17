@@ -1550,6 +1550,20 @@ export class AssetRepository {
       .execute();
   }
   /** `lock` inside the caller's transaction `tx`. */
+  private async serializeLockedFileCommit(tx: Kysely<DB>, targetIds: string[]): Promise<void> {
+    // FL-2160: serialize lock/unlock commits with LockedFileRepository.withFileLock's commit step
+    // (DAG order: (-721) -> asset rows -> (-722)) so a seal/unseal never renames after a concurrent state change.
+    await sql`
+      select pg_advisory_xact_lock(-722, hashtext(owner_id)::int)
+      from (
+        select distinct a."ownerId"::text as owner_id
+        from public.asset a
+        join public.locked_encryption e on e."userId" = a."ownerId"
+        where a.id = any(${`{${targetIds}}`}::uuid[])
+        order by owner_id
+      ) owners
+    `.execute(tx);
+  }
   private async lockIn(
     tx: Kysely<DB>,
     ids: string[],
@@ -1562,6 +1576,7 @@ export class AssetRepository {
     }
     // the group's rows before its lock records, in id order, like every lock writer (FL-34)
     await lockAssetRowsInOrder(tx, targetIds);
+    await this.serializeLockedFileCommit(tx, targetIds);
     // FL-195 follow-up: a lock put on an item that only carried a lock inherited from its sources (a
     // Studio export result) makes that lock its own, so unlocking the sources no longer releases it
     await sql`
@@ -1682,6 +1697,7 @@ export class AssetRepository {
     }
     // the group's rows before its lock records, in id order, like every lock writer (FL-34)
     await lockAssetRowsInOrder(tx, targetIds);
+    await this.serializeLockedFileCommit(tx, targetIds);
     // FL-721 (spec §7.3): decrypt first, then unlock. An item whose files its owner's Locked encryption
     // covers is only marked; it stays hidden until the unseal job has made every file plain and removes
     // the lock (`LockedFileRepository.finishPendingUnlock`). It is returned like any unlocked item: the

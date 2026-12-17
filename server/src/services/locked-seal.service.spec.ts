@@ -1087,4 +1087,19 @@ describe(LockedSealService.name, () => {
     expect(await temporaries()).toEqual(['original.jpg.fllk.tmp']);
     expect(mocks.lockedFile.filesOf).not.toHaveBeenCalled();
   });
+
+  it('aborts in-place decryption if another Locked item starts sharing the path before commit (FL-2160)', async () => {
+    const path = await write('original.jpg', 'original', 'asset');
+    await sut.handleSeal({ id: ASSET });
+    expect(await isLockedFile(path)).toBe(true);
+
+    state.pendingUnlockAt = new Date();
+    loadOwnerKey();
+    // Initially no sealed reader when unsealFile starts, then one appears before commit rename
+    mocks.lockedFile.sealedReaders.mockResolvedValueOnce([]).mockResolvedValueOnce(['asset-2']);
+
+    await expect(sut.handleUnseal({ id: ASSET })).resolves.toBe(JobStatus.Skipped);
+    expect(await isLockedFile(path)).toBe(true);
+    expect(mocks.lockedFile.sealedReaders).toHaveBeenCalledTimes(2);
+  });
 });

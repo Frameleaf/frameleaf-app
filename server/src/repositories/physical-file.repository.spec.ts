@@ -3,9 +3,12 @@ import { StorageCore } from 'src/cores/storage.core.js';
 import {
   BUDDY_CAPTURE_LOCK,
   PhysicalFileRepository,
+  countPathReferences,
+  filePathLockKey,
   recoverFileTrashMoves,
   withFileTrashMove,
 } from 'src/repositories/physical-file.repository.js';
+import { tryPromise } from 'src/utils/promise.js';
 import { ScriptedQuery, scriptedKysely } from 'test/scripted-kysely.js';
 
 vi.mock('node:fs/promises', async (importOriginal) => {
@@ -75,6 +78,66 @@ describe(PhysicalFileRepository.name, () => {
     expect(queries.at(-1)?.sql).toBe('rollback');
     expect(queries.some(({ sql }) => sql === 'commit')).toBe(false);
   });
+  it('normalizes paths before deriving advisory lock keys (FL-2160)', () => {
+    expect(filePathLockKey('/data//library/owner/./photo.jpg')).toBe(filePathLockKey('/data/library/owner/photo.jpg'));
+  });
+
+  it('counts active upload resources, parts and Library care kept paths in countPathReferences (FL-2160)', async () => {
+    const { db, queries } = scriptedKysely(referenceAnswer());
+    await new PhysicalFileRepository(db).deleteUnreferencedPath(path, vi.fn().mockResolvedValue(undefined));
+    const retainedSql = queries.find(({ sql }) => sql.includes('public.buddy_backup_reference'))?.sql ?? '';
+    expect(retainedSql).toContain('public.asset_upload_resource');
+    expect(retainedSql).toContain('public.asset_upload_part');
+    expect(retainedSql).toContain('public.asset_health');
+    expect(retainedSql).toContain('public.asset_health_step');
+
+    const { db: db2, queries: queries2 } = scriptedKysely(referenceAnswer());
+    await db2
+      .transaction()
+      .execute((trx) => countPathReferences(trx, path, undefined, undefined, { excludeHealthAssetId: 'asset-self' }));
+    const excludedQuery = queries2.find(({ sql }) => sql.includes('public.buddy_backup_reference'));
+    expect(excludedQuery?.parameters).toContain('asset-self');
+  });
+
+  it('scopes updateOriginalPhysicalPathForAsset to the asset’s own physicalOriginalFileId and locks both paths (FL-2160)', async () => {
+    const oldPath = '/data/upload/owner/old.jpg';
+    const newPath = '/data/library/owner/new.jpg';
+    const { db, queries } = scriptedKysely(({ sql }) => {
+      if (sql.includes('inner join "physical_file"')) {
+        return { rows: [{ id: 'physical-id', path: oldPath }] };
+      }
+    });
+    await new PhysicalFileRepository(db).updateOriginalPhysicalPathForAsset('asset-id', newPath);
+    const lockKeys = queries
+      .filter(({ sql }) => sql.includes('pg_advisory_xact_lock('))
+      .map(({ parameters }) => parameters[0]);
+    expect(lockKeys).toEqual([newPath, oldPath].toSorted().map((item) => filePathLockKey(item)));
+    expect(queries.some(({ sql }) => sql.includes('inner join "physical_file"') && sql.includes('for update'))).toBe(
+      true,
+    );
+
+    // If the locked row moved concurrently from `current.path` before locks were acquired, do not rewrite it.
+    let calls = 0;
+    const { db: db2, queries: queries2 } = scriptedKysely(({ sql }) => {
+      if (sql.includes('inner join "physical_file"')) {
+        calls++;
+        return { rows: [{ id: 'physical-id', path: calls === 1 ? oldPath : '/data/library/owner/other.jpg' }] };
+      }
+    });
+    await new PhysicalFileRepository(db2).updateOriginalPhysicalPathForAsset('asset-id', newPath);
+    expect(queries2.some(({ sql }) => sql.startsWith('update "physical_file"'))).toBe(false);
+  });
+
+  it('refuses restoreOriginalPhysicalFile when the asset was deleted concurrently (FL-2160)', async () => {
+    const { db } = scriptedKysely(() => ({ rows: [] }));
+    await expect(
+      new PhysicalFileRepository(db).restoreOriginalPhysicalFile('missing-asset-id', {
+        path,
+        checksum: Buffer.alloc(32, 1),
+        sizeInBytes: 100,
+      }),
+    ).rejects.toThrow('photo no longer exists');
+  });
 });
 
 describe('file trash recovery storage errors', () => {
@@ -127,48 +190,149 @@ it('reserves again when another worker’s recovery cleared the reservation befo
 describe('universal storage upload linking from the file trash', () => {
   const checksum = Buffer.alloc(32, 9);
   const upload = '/data/upload/owner/aa/bb/upload.jpg';
-  const trashed = { id: '00000000-0000-4000-8000-000000000009', path: '/data/file-trash/trash-id/photo.jpg' };
-  const script = (failAt?: string) =>
-    scriptedKysely(({ sql }) => {
+  const target = '/data/upload/owner/aa/bb/upload-restored.jpg';
+  const trashed = {
+    id: '00000000-0000-4000-8000-000000000009',
+    path: '/data/file-trash/trash-id/photo.jpg',
+    originalFileName: 'photo.jpg',
+  };
+  const script = (failAt?: string) => {
+    let intent: { id: string; oldPath: string; newPath: string } | undefined;
+    return scriptedKysely(({ sql, parameters }) => {
       if (failAt && sql.includes(failAt)) {
         throw new Error('registration failed');
       }
-      if (sql.startsWith('select "asset"."id", "asset"."originalPath"') && sql.endsWith('for update')) {
-        return { rows: [{ id: 'asset-id', originalPath: upload, physicalOriginalFileId: null }] };
+      if (sql.includes('INSERT INTO public.move_history')) {
+        intent = { id: String(parameters[0]), oldPath: String(parameters[2]), newPath: String(parameters[3]) };
+      }
+      if (sql.includes('SELECT id, "oldPath", "newPath"')) {
+        return { rows: intent ? [intent] : [] };
+      }
+      if (sql.includes('FROM public.move_history') && sql.includes('FOR UPDATE')) {
+        return { rows: intent ? [{ id: intent.id }] : [] };
+      }
+      if (sql.includes('DELETE FROM public.move_history')) {
+        intent = undefined;
+      }
+      if (sql.includes('count(')) {
+        return { rows: [{ count: sql.includes('public.physical_file_trash trashed') ? '1' : '0' }] };
+      }
+      if (sql.startsWith('select "asset"."id", "asset"."originalPath"') && !sql.includes('asset_exif')) {
+        return { rows: [{ id: 'asset-id', originalPath: upload, physicalOriginalFileId: null, encrypted: false }] };
       }
       if (sql.includes('FROM public.physical_file_trash')) {
         return { rows: [trashed] };
       }
       if (sql.startsWith('insert into "physical_file"')) {
-        return { rows: [{ id: 'physical-id', path: '/data/upload/owner/aa/bb/upload-restored.jpg' }] };
+        return { rows: [{ id: 'physical-id', path: String(parameters[2]) }] };
       }
     });
-  const options = (untrash: (from: string, to: string) => Promise<void>) => ({
-    verify: vi.fn(),
-    identify: vi.fn(),
+  };
+  const options = (
+    untrash: (from: string, to: string) => Promise<void>,
+    verifyResult: string | null = 'verified-id',
+    identifyResult: string | null = verifyResult,
+  ) => ({
+    verify: vi.fn().mockResolvedValue(verifyResult),
+    identify: vi.fn().mockResolvedValue(identifyResult),
     untrash,
   });
 
-  it('takes the trashed copy back and links the upload to it', async () => {
+  it('takes a verified trashed copy back under a file-trash journal and links the upload to it', async () => {
     const { db, queries } = script();
     const untrash = vi.fn().mockResolvedValue(undefined);
+    const opts = options(untrash);
     await expect(
-      new PhysicalFileRepository(db).linkUploadedOriginal('asset-id', { checksum, sizeInBytes: 10 }, options(untrash)),
+      new PhysicalFileRepository(db).linkUploadedOriginal('asset-id', { checksum, sizeInBytes: 10 }, opts),
     ).resolves.toMatchObject({ linked: true });
-    expect(untrash).toHaveBeenCalledExactlyOnceWith(trashed.path, '/data/upload/owner/aa/bb/upload-restored.jpg');
+    expect(opts.verify).toHaveBeenCalledWith(trashed.path);
+    expect(opts.identify).toHaveBeenCalledWith(trashed.path);
+    expect(untrash).toHaveBeenCalledExactlyOnceWith(trashed.path, target);
+    expect(queries.some(({ sql }) => sql.includes('INSERT INTO public.move_history'))).toBe(true);
     expect(queries.at(-1)?.sql).toBe('commit');
   });
 
-  it('puts the file back in the trash when the link cannot be recorded', async () => {
-    const { db, queries } = script('insert into "physical_file"');
+  it('keeps the healthy upload instead of untrashing an unverified/corrupt trashed copy (FL-2160)', async () => {
+    const { db, queries } = script();
     const untrash = vi.fn().mockResolvedValue(undefined);
+    const opts = options(untrash, null, null);
+    await expect(
+      new PhysicalFileRepository(db).linkUploadedOriginal('asset-id', { checksum, sizeInBytes: 10 }, opts),
+    ).resolves.toMatchObject({ linked: false, physicalFile: { path: upload } });
+    expect(opts.verify).toHaveBeenCalledWith(trashed.path);
+    expect(untrash).not.toHaveBeenCalled();
+    expect(queries.at(-1)?.sql).toBe('commit');
+  });
+
+  it('keeps the healthy upload when the trashed copy changes between verify and path lock (FL-2160)', async () => {
+    const { db } = script();
+    const untrash = vi.fn().mockResolvedValue(undefined);
+    const opts = options(untrash, 'identity-before', 'identity-changed');
+    await expect(
+      new PhysicalFileRepository(db).linkUploadedOriginal('asset-id', { checksum, sizeInBytes: 10 }, opts),
+    ).resolves.toMatchObject({ linked: false, physicalFile: { path: upload } });
+    expect(untrash).not.toHaveBeenCalled();
+  });
+
+  it('puts the file back in the trash via journal recovery when the link cannot be recorded', async () => {
+    const files = new Set([trashed.path]);
+    const inspection = vi.mocked(fs.lstat).mockImplementation((filePath) =>
+      tryPromise(() => {
+        if (!files.has(String(filePath))) throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+        return {} as never;
+      }),
+    );
+    onTestFinished(() => {
+      inspection.mockReset();
+    });
+
+    const { db, queries } = script('insert into "physical_file"');
+    const untrash = vi.fn((from: string, to: string) =>
+      tryPromise(() => {
+        files.delete(from);
+        files.add(to);
+      }),
+    );
     await expect(
       new PhysicalFileRepository(db).linkUploadedOriginal('asset-id', { checksum, sizeInBytes: 10 }, options(untrash)),
     ).rejects.toThrow('registration failed');
     expect(untrash.mock.calls).toEqual([
-      [trashed.path, '/data/upload/owner/aa/bb/upload-restored.jpg'],
-      ['/data/upload/owner/aa/bb/upload-restored.jpg', trashed.path],
+      [trashed.path, target],
+      [target, trashed.path],
     ]);
-    expect(queries.at(-1)?.sql).toBe('rollback');
+    expect(files).toEqual(new Set([trashed.path]));
+    expect(queries.some(({ sql }) => sql === 'rollback')).toBe(true);
+  });
+
+  it('falls back to keeping the healthy upload when the restored target already exists or adoption throws (FL-2160)', async () => {
+    const inspection = vi.mocked(fs.lstat).mockImplementation((filePath) =>
+      tryPromise(() => {
+        if (String(filePath) === target) {
+          return {} as never;
+        }
+        throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+      }),
+    );
+    onTestFinished(() => {
+      inspection.mockReset();
+    });
+
+    const { db } = script();
+    const untrash = vi.fn().mockResolvedValue(undefined);
+    await expect(
+      new PhysicalFileRepository(db).linkUploadedOriginal('asset-id', { checksum, sizeInBytes: 10 }, options(untrash)),
+    ).resolves.toMatchObject({ linked: false, physicalFile: { path: upload } });
+    expect(untrash).not.toHaveBeenCalled();
+
+    inspection.mockReset();
+    const { db: db2 } = script();
+    const failingUntrash = vi.fn().mockRejectedValue(new Error('already holds a different file'));
+    await expect(
+      new PhysicalFileRepository(db2).linkUploadedOriginal(
+        'asset-id',
+        { checksum, sizeInBytes: 10 },
+        options(failingUntrash),
+      ),
+    ).resolves.toMatchObject({ linked: false, physicalFile: { path: upload } });
   });
 });

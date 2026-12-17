@@ -1,10 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import { Kysely, sql } from 'kysely';
+import { Kysely, Transaction, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import { randomBytes } from 'node:crypto';
 import { parse } from 'node:path';
-import { AssetStatus, ChecksumAlgorithm } from 'src/enum.js';
+import { AssetStatus, ChecksumAlgorithm, IntegrityReport, MediaHealthStatus } from 'src/enum.js';
 import { recordLedgerMerged, recordLedgerUnmerged } from 'src/repositories/asset-ledger.repository.js';
+import { lockDuplicateOwner } from 'src/repositories/duplicate.repository.js';
 import { countPathReferences, lockChecksum, lockFilePath } from 'src/repositories/physical-file.repository.js';
 import { DB } from 'src/schema/index.js';
 import { isAssetChecksumConstraint } from 'src/utils/database.js';
@@ -226,8 +227,8 @@ export class IdenticalFilesRepository {
       for (const path of [...new Set([input.ownPath, input.kept.path])].toSorted()) {
         await lockFilePath(trx, path);
       }
-      const { rows: current } = await sql`
-        SELECT a.id FROM public.asset a JOIN public.asset_checksum c ON c."assetId" = a.id
+      const { rows: current } = await sql<{ id: string; physicalOriginalFileId: string | null }>`
+        SELECT a.id, a."physicalOriginalFileId" FROM public.asset a JOIN public.asset_checksum c ON c."assetId" = a.id
         WHERE a.id = ${input.assetId}::uuid AND ${managed} AND a."originalPath" = ${input.ownPath}
           AND c.sha256 = ${input.content.sha256} AND c."sizeInBytes" = ${input.content.sizeInBytes}::bigint
           AND NOT ${holdsEncryptedOriginal('a')}
@@ -240,6 +241,7 @@ export class IdenticalFilesRepository {
       if (current.length === 0 || kept.length === 0 || !(await input.unchanged())) {
         return null;
       }
+      const previousPhysicalId = current[0].physicalOriginalFileId;
       await trx
         .updateTable('asset')
         .set({
@@ -249,6 +251,19 @@ export class IdenticalFilesRepository {
         })
         .where('id', '=', input.assetId)
         .execute();
+      if (previousPhysicalId && previousPhysicalId !== input.kept.id) {
+        // FL-2160: hand primary ownership of the former physical_file to another asset still referencing it
+        await sql`
+          UPDATE public.physical_file
+          SET "canonicalAssetId" = (
+            SELECT other.id FROM public.asset other
+            WHERE other."physicalOriginalFileId" = ${previousPhysicalId}::uuid
+              AND other.id <> ${input.assetId}::uuid
+            ORDER BY other."deletedAt" IS NOT NULL, other."createdAt", other.id
+            LIMIT 1
+          )
+          WHERE id = ${previousPhysicalId}::uuid AND "canonicalAssetId" = ${input.assetId}::uuid`.execute(trx);
+      }
       const { rows } = await sql<{ id: string }>`
         INSERT INTO public.identical_file_change
           ("runId", kind, "assetId", "keptAssetId", "ownPath", checksum, "sizeInBytes")
@@ -323,14 +338,17 @@ export class IdenticalFilesRepository {
     return guards;
   }
 
-  /** Puts these photos (the owner's) in one duplicate group, so a decision or Duplicate review can take them. */
+  /** Puts these photos (the owner's) in one duplicate group, serialized with DuplicateService (FL-2160). */
   async groupPhotos(ownerId: string, assetIds: string[], duplicateId: string): Promise<void> {
-    await this.db
-      .updateTable('asset')
-      .set({ duplicateId })
-      .where('ownerId', '=', ownerId)
-      .where('id', 'in', assetIds)
-      .execute();
+    await this.db.transaction().execute(async (trx) => {
+      await lockDuplicateOwner(trx, ownerId);
+      await trx
+        .updateTable('asset')
+        .set({ duplicateId })
+        .where('ownerId', '=', ownerId)
+        .where('id', 'in', assetIds)
+        .execute();
+    });
   }
 
   /**
@@ -440,14 +458,48 @@ export class IdenticalFilesRepository {
     return rows;
   }
 
-  /** Whether the owner's library already holds this content, in the Trash included. */
+  /**
+   * Non-deleted photos in the owner's library holding this content (in the Trash included), with whether
+   * each has an open missing/damaged finding so orphan recovery never treats a healthy orphan as a
+   * duplicate of a missing, offline, or damaged photo (FL-2160).
+   */
+  async findOwnerMatches(ownerId: string, content: IdenticalFilesContent & { sha1: Buffer }) {
+    const openHealthStatuses = [
+      MediaHealthStatus.Missing,
+      MediaHealthStatus.Candidate,
+      MediaHealthStatus.Found,
+      MediaHealthStatus.CorruptSuspect,
+      MediaHealthStatus.CorruptConfirmed,
+      MediaHealthStatus.TrashQueued,
+    ];
+    const { rows } = await sql<{
+      id: string;
+      originalPath: string;
+      deletedAt: Date | null;
+      status: AssetStatus;
+      libraryId: string | null;
+      isExternal: boolean;
+      isOffline: boolean;
+      hasOpenHealth: boolean;
+    }>`
+      SELECT a.id, a."originalPath", a."deletedAt", a.status, a."libraryId", a."isExternal", a."isOffline",
+        (EXISTS (SELECT 1 FROM public.integrity_report r WHERE r."assetId" = a.id
+            AND r.type IN (${IntegrityReport.MissingFile}, ${IntegrityReport.ChecksumFail}))
+          OR EXISTS (SELECT 1 FROM public.asset_health h WHERE h."assetId" = a.id
+            AND h."resolvedAt" IS NULL AND h."dismissedAt" IS NULL
+            AND h.status IN (${sql.join(openHealthStatuses)}))) AS "hasOpenHealth"
+      FROM public.asset a LEFT JOIN public.asset_checksum c ON c."assetId" = a.id
+      WHERE a."ownerId" = ${ownerId}::uuid
+        AND (a.checksum IN (${content.sha256}, ${content.sha1})
+          OR (c.sha256 = ${content.sha256} AND c."sizeInBytes" = ${content.sizeInBytes}::bigint))
+      ORDER BY a.status = ${AssetStatus.Deleted}, a."deletedAt" IS NOT NULL, a."createdAt", a.id`.execute(this.db);
+    return rows;
+  }
+
+  /** Whether the owner's library already holds this content as a non-deleted, online photo (Trash included). */
   async ownerHolds(ownerId: string, content: IdenticalFilesContent & { sha1: Buffer }): Promise<boolean> {
-    const { rows } = await sql`
-      SELECT 1 FROM public.asset a LEFT JOIN public.asset_checksum c ON c."assetId" = a.id
-      WHERE a."ownerId" = ${ownerId}::uuid AND (a.checksum IN (${content.sha256}, ${content.sha1})
-        OR (c.sha256 = ${content.sha256} AND c."sizeInBytes" = ${content.sizeInBytes}::bigint))
-      LIMIT 1`.execute(this.db);
-    return rows.length > 0;
+    const matches = await this.findOwnerMatches(ownerId, content);
+    return matches.some((match) => match.status !== AssetStatus.Deleted && !match.isOffline && !match.hasOpenHealth);
   }
 
   /** Import paths of external libraries: never walked, never touched. */
@@ -530,14 +582,15 @@ export class IdenticalFilesRepository {
     return rows.map((row) => ({ ...row, sizeInBytes: Number(row.sizeInBytes) }));
   }
 
-  async markUndone(id: string) {
-    await this.db.transaction().execute(async (trx) => {
+  async markUndone(id: string, kysely?: Transaction<DB>) {
+    const execute = async (trx: Transaction<DB>) => {
       const { rows } = await sql<{ assetId: string }>`UPDATE public.identical_file_change SET "undoneAt" = now()
         WHERE id = ${id}::uuid RETURNING "assetId"`.execute(trx);
       // FL-921: the photo has its own file again
       for (const { assetId } of rows) {
         await recordLedgerUnmerged(trx, assetId);
       }
-    });
+    };
+    return kysely ? execute(kysely) : this.db.transaction().execute(execute);
   }
 }

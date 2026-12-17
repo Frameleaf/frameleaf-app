@@ -2256,7 +2256,11 @@ describe(MediaHealthRepository.name, () => {
     it('undoFix of a restore moves its files under the lock, and reopens the problem', async () => {
       const { ctx, sut } = setup();
       const { user } = await ctx.newUser();
-      const { result: asset } = await ctx.newAsset({ ownerId: user.id, checksum: Buffer.alloc(20, 3) });
+      const { result: asset } = await ctx.newAsset({
+        ownerId: user.id,
+        originalPath: `/data/upload/${user.id}/${randomUUID()}.jpg`,
+        checksum: Buffer.alloc(20, 3),
+      });
       const finding = await arrangeProblem(sut, asset, { evidence: { fixState: 'restored' }, resolvedAt: days(1) });
       await sut.appendSteps([
         {
@@ -2279,6 +2283,18 @@ describe(MediaHealthRepository.name, () => {
         evidence: { fixState: 'missing', partSaved: false },
         steps: [{ step: 'undone' as const, outcome: 'info' as const, facts: { by: user.name } }],
       };
+
+      // another asset sharing the file blocks moving or overwriting it (FL-2160)
+      const { result: sharer } = await ctx.newAsset({
+        ownerId: user.id,
+        originalPath: asset.originalPath,
+        checksum: Buffer.alloc(20, 4),
+      });
+      const blockedMove = vi.fn();
+      await expect(sut.undoFix({ ...restore, moveFiles: blockedMove })).resolves.toBe('shared');
+      expect(blockedMove).not.toHaveBeenCalled();
+      expect(await sut.listSteps(finding.id)).toHaveLength(1);
+      await defaultDatabase.deleteFrom('asset').where('id', '=', sharer.id).execute();
 
       // the files could not be moved: nothing is recorded
       await expect(

@@ -283,6 +283,8 @@ const NEEDS_FILE_STATES: ReadonlySet<string> = new Set<FixState>([
 const UNDO_CHANGED = "This photo changed since Frameleaf fixed it, so it can't be undone.";
 /** Task 11b: a photo that is Locked now keeps the file it has; Undo moves nothing. */
 const UNDO_LOCKED = "This photo is locked, so this fix can't be undone.";
+/** FL-2160: another photo now shares the restored file via Universal Storage. */
+const UNDO_SHARED = "Another photo shares this file now, so this restore can't be undone.";
 /** Task 11b: the damaged file a repair kept, for its owner to download. */
 const NO_KEPT_FILE = "Frameleaf didn't keep a damaged file for this photo.";
 const KEPT_FILE_LOCKED = "This photo is locked, so the damaged file Frameleaf kept can't be downloaded.";
@@ -3007,6 +3009,9 @@ export class MediaHealthService {
       await this.queueKeptFileRetry(asset.ownerId);
       throw new ConflictException(UNDO_KEPT_SEALED);
     }
+    if (result === 'shared') {
+      throw new ConflictException(UNDO_SHARED);
+    }
     if (result === 'changed') {
       throw new ConflictException(UNDO_CHANGED);
     }
@@ -4005,7 +4010,14 @@ export class MediaHealthService {
       return keptWhere();
     }
     try {
-      await retainFile(retained, destination);
+      const moved = this.mediaHealthRepository.moveRetainedOriginalIfUnused
+        ? await this.mediaHealthRepository.moveRetainedOriginalIfUnused(retained, destination, () =>
+            retainFile(retained, destination),
+          )
+        : (await retainFile(retained, destination), true);
+      if (!moved) {
+        return keptWhere();
+      }
     } catch (error) {
       // Still recorded on the finding, and still not overwritten or lost: only its place is unchanged.
       this.logger.warn(`Could not move retained damaged file ${retained}: ${getErrorMessage(error)}`);

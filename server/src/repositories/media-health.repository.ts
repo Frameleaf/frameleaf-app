@@ -214,9 +214,10 @@ export type UndoFileFix = {
 };
 /**
  * What `undoFix` did: `undone`; `changed`, when the photo is no longer as the fix left it; `open`, when the
- * same photo has another problem open (Review Focus 5). Nothing is written or moved unless `undone`.
+ * same photo has another problem open (Review Focus 5); `shared`, when another photo now shares the file
+ * path that a restore undo would move or replace (FL-2160). Nothing is written or moved unless `undone`.
  */
-export type UndoFileFixResult = 'undone' | 'changed' | 'open' | 'locked' | 'sealed';
+export type UndoFileFixResult = 'undone' | 'changed' | 'open' | 'locked' | 'sealed' | 'shared';
 /** The fix states of each tab of Damaged and missing files (FL-1337 ruling 1). */
 const NEEDS_FIX_STATES = ['missing', 'waiting-phone', 'cant-repair', 'couldnt-check'];
 const FIXED_FIX_STATES = ['repaired', 'part-saved', 'found-again', 'restored'];
@@ -925,8 +926,8 @@ export class MediaHealthRepository {
   }
 
   /** True when any asset, in any state (a trashed one can still be restored), has this original. */
-  async isOriginalPathInUse(originalPath: string): Promise<boolean> {
-    const row = await this.db
+  async isOriginalPathInUse(originalPath: string, kysely: Kysely<DB> = this.db): Promise<boolean> {
+    const row = await kysely
       .withSchema('public')
       .selectFrom('asset')
       .select('id')
@@ -934,6 +935,45 @@ export class MediaHealthRepository {
       .limit(1)
       .executeTakeFirst();
     return !!row;
+  }
+  /**
+   * FL-2160: moves a replaced damaged original aside while holding the path locks for both paths, checking
+   * under the lock that no asset or physical file still uses `retained`. Returns whether `move` ran.
+   */
+  async moveRetainedOriginalIfUnused(
+    retained: string,
+    destination: string,
+    move: () => Promise<void>,
+  ): Promise<boolean> {
+    let moved = false;
+    try {
+      return await this.db.transaction().execute(async (trx) => {
+        for (const filePath of [...new Set([path.normalize(retained), path.normalize(destination)])].toSorted()) {
+          await lockFilePath(trx, filePath);
+        }
+        if (await this.isOriginalPathInUse(retained, trx)) {
+          return false;
+        }
+        const { rows } = await sql`
+          SELECT 1 FROM public.asset_original o
+          JOIN public.physical_file pf ON pf.id = o."physicalFileId"
+          WHERE pf.path = ${retained}
+          LIMIT 1`.execute(trx);
+        if (rows.length > 0) {
+          return false;
+        }
+        await move();
+        moved = true;
+        return true;
+      });
+    } catch (error) {
+      // Only advisory locks were held (no DB writes): once the move completed on disk, the file is
+      // already at `destination` even if releasing the transaction failed.
+      if (moved) {
+        return true;
+      }
+      throw error;
+    }
   }
   /**
    * Record where a replaced damaged original is kept now (FL-69). Metadata only. FL-1337: `steps` (the
@@ -2194,7 +2234,27 @@ export class MediaHealthRepository {
           return 'changed';
         }
       }
-      await input.moveFiles?.();
+      if (input.moveFiles) {
+        // FL-2160: never move aside or overwrite a path that another asset (universal storage / partner copy) shares
+        const { rows: sharers } = await sql`
+          SELECT 1 FROM public.asset other
+          WHERE other.id <> ${asset.id}::uuid
+            AND (other."originalPath" = ${input.expectedOriginalPath}
+              OR (${asset.physicalOriginalFileId}::uuid IS NOT NULL
+                AND other."physicalOriginalFileId" = ${asset.physicalOriginalFileId}::uuid))
+          UNION ALL
+          SELECT 1 FROM public.asset_original o
+          JOIN public.physical_file pf ON pf.id = o."physicalFileId"
+          WHERE o."assetId" <> ${asset.id}::uuid
+            AND (pf.path = ${input.expectedOriginalPath}
+              OR (${asset.physicalOriginalFileId}::uuid IS NOT NULL
+                AND o."physicalFileId" = ${asset.physicalOriginalFileId}::uuid))
+          LIMIT 1`.execute(trx);
+        if (sharers.length > 0) {
+          return 'shared';
+        }
+        await input.moveFiles();
+      }
 
       await trx
         .withSchema('public')
