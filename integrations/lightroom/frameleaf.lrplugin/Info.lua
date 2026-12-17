@@ -16,6 +16,18 @@ return {
       file = 'ImportFromFrameleaf.lua',
     },
     {
+      title = LOC '$$$/Frameleaf/Menu/SyncPicks=Sync Client Picks & Ratings…',
+      file = 'SyncFromFrameleaf.lua',
+    },
+    {
+      title = LOC '$$$/Frameleaf/Menu/Relink=Relink Existing Frameleaf Photos…',
+      file = 'RelinkPhotos.lua',
+    },
+    {
+      title = LOC '$$$/Frameleaf/Menu/CopyAlbumLink=Copy Frameleaf Album Link',
+      file = 'CopyAlbumLink.lua',
+    },
+    {
       title = LOC '$$$/Frameleaf/Menu/OpenLibrary=Open Frameleaf Library',
       file = 'OpenLibrary.lua',
     },

@@ -483,6 +483,94 @@ function Util.folderAlbumName(folderPath, folderName, mode, fallback)
   return leaf
 end
 
+-- Extract up to `maxDepth` (default 3, clamped to 1..5) nested folder segments from a folder path.
+-- Skips drive letters (e.g. "C:") and common OS root segments ("Users", "home", "Volumes").
+local IGNORED_ROOTS = { users = true, home = true, volumes = true, mnt = true }
+function Util.folderPathSegments(folderPath, folderName, maxDepth, fallback)
+  local depth = tonumber(maxDepth) or 3
+  if depth < 1 then depth = 1 elseif depth > 5 then depth = 5 end
+  local raw = {}
+  if type(folderPath) == 'string' then
+    local trimmed = folderPath:gsub('[/\\]+$', '')
+    for part in trimmed:gmatch('[^/\\]+') do
+      if part ~= '' and not part:match('^%a:$') then
+        raw[#raw + 1] = part
+      end
+    end
+  end
+  -- Drop leading OS root + username pair (e.g. /Users/alice/... or /home/alice/...)
+  if #raw >= 3 and IGNORED_ROOTS[raw[1]:lower()] then
+    local stripped = {}
+    for i = 3, #raw do stripped[#stripped + 1] = raw[i] end
+    raw = stripped
+  elseif #raw >= 2 and IGNORED_ROOTS[raw[1]:lower()] then
+    local stripped = {}
+    for i = 2, #raw do stripped[#stripped + 1] = raw[i] end
+    raw = stripped
+  end
+  if #raw == 0 then
+    local leaf = Util.folderAlbumName(folderPath, folderName, 'leaf', fallback)
+    return { leaf }
+  end
+  local start = math.max(1, #raw - depth + 1)
+  local out = {}
+  for i = start, #raw do out[#out + 1] = raw[i] end
+  return out
+end
+
+-- Compare two semver strings (e.g. "1.3.16" vs "v1.3.17"). Returns -1, 0, 1, or nil if unparseable.
+local function parseSemver(v)
+  if type(v) ~= 'string' then return nil end
+  local maj, min, pat = v:match('(%d+)%.(%d+)%.(%d+)')
+  if not maj then return nil end
+  return tonumber(maj), tonumber(min), tonumber(pat)
+end
+
+function Util.compareVersions(a, b)
+  local a1, a2, a3 = parseSemver(a)
+  local b1, b2, b3 = parseSemver(b)
+  if not a1 or not b1 then return nil end
+  if a1 ~= b1 then return a1 < b1 and -1 or 1 end
+  if a2 ~= b2 then return a2 < b2 and -1 or 1 end
+  if a3 ~= b3 then return a3 < b3 and -1 or 1 end
+  return 0
+end
+
+-- Lowercase filename stem without directory or extension (for relinking existing Frameleaf photos).
+function Util.filenameStem(name)
+  if type(name) ~= 'string' then return '' end
+  local leaf = name:match('([^/\\]+)$') or name
+  local stem = leaf:gsub('%.[^.]*$', ''):match('^%s*(.-)%s*$') or ''
+  return stem:lower()
+end
+
+-- Normalized matching key combining filename stem and capture day ("YYYY-MM-DD").
+function Util.relinkMatchKey(filename, isoDate)
+  local stem = Util.filenameStem(filename)
+  if stem == '' then return nil end
+  local day = type(isoDate) == 'string' and isoDate:match('^(%d%d%d%d%-%d%d%-%d%d)') or ''
+  return stem .. '|' .. day
+end
+
+-- Maintain a deduplicated MRU list of normalized Library URLs (up to 10).
+function Util.mergeKnownLibraries(list, url, remove)
+  local target = Util.normalizeLibraryUrl(url)
+  local out, seen = {}, {}
+  if target and not remove then
+    out[#out + 1] = target
+    seen[target] = true
+  end
+  for _, item in ipairs(type(list) == 'table' and list or {}) do
+    local norm = Util.normalizeLibraryUrl(item)
+    if norm and not seen[norm] and (not remove or norm ~= target) then
+      seen[norm] = true
+      out[#out + 1] = norm
+      if #out >= 10 then break end
+    end
+  end
+  return out
+end
+
 -- Check whether a scope list (array of strings or space-separated string) contains `wanted`.
 function Util.hasScope(scopes, wanted)
   if type(wanted) ~= 'string' or wanted == '' then return false end

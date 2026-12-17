@@ -115,14 +115,29 @@ local function save(conn)
     revocationEndpoint = conn.revocationEndpoint,
   }))
   prefs.lastLibraryUrl = conn.library
+  local known = decode(prefs.knownLibraries) or {}
+  prefs.knownLibraries = Util.encodeJson(Util.mergeKnownLibraries(known, conn.library, false))
 end
 
 function Connect.lastLibrary()
   return Util.normalizeLibraryUrl(prefs.lastLibraryUrl)
 end
 
+function Connect.knownLibraries()
+  local list = decode(prefs.knownLibraries) or {}
+  local last = Connect.lastLibrary()
+  if last then list = Util.mergeKnownLibraries(list, last, false) end
+  local out = {}
+  for _, url in ipairs(list) do
+    if Connect.isConnected(url) then out[#out + 1] = url end
+  end
+  return out
+end
+
 local function forget(library)
   LrPasswords.store(secretKey(library), '')
+  local known = decode(prefs.knownLibraries) or {}
+  prefs.knownLibraries = Util.encodeJson(Util.mergeKnownLibraries(known, library, true))
 end
 
 function Connect.isConnected(library)
@@ -179,20 +194,21 @@ end
 -- Sign-in: open the consent page; URLHandler.lua finishes it.
 ---------------------------------------------------------------------------
 
-local function scopes(wantTags, wantDownloads)
+local function scopes(wantTags, wantDownloads, wantReplace)
   local list = 'library:read albums:write photos:upload'
   if wantTags then list = list .. ' tags:write' end
   if wantDownloads then list = list .. ' library:download' end
+  if wantReplace then list = list .. ' photos:replace' end
   return list
 end
 
-function Connect.beginSignIn(library, manualClientId, wantTags, wantDownloads)
+function Connect.beginSignIn(library, manualClientId, wantTags, wantDownloads, wantReplace)
   local resource, server = discover(library)
   local clientId = (manualClientId and manualClientId:match('%S') and manualClientId:match('^%s*(.-)%s*$')) or register(library, server)
   -- Two v4 UUIDs: 64 characters of OS randomness, within PKCE's unreserved set.
   local verifier = (LrUUID.generateUUID() .. LrUUID.generateUUID()):gsub('-', '')
   local state = LrUUID.generateUUID()
-  local requestedScope = scopes(wantTags, wantDownloads)
+  local requestedScope = scopes(wantTags, wantDownloads, wantReplace)
   prefs.pendingSignIn = Util.encodeJson({
     library = library,
     clientId = clientId,
@@ -520,7 +536,9 @@ function Connect.upload(conn, opts)
     fileCreatedAt = opts.capturedAt or Util.isoUtc(os.time()),
     fileModifiedAt = Util.isoUtc(os.time()),
   }
-  if opts.stackOverAssetId and opts.stackOverAssetId ~= '' then
+  if opts.replaceAssetId and opts.replaceAssetId ~= '' then
+    uploadBody.replaceAssetId = opts.replaceAssetId
+  elseif opts.stackOverAssetId and opts.stackOverAssetId ~= '' then
     uploadBody.stackOverAssetId = opts.stackOverAssetId
   end
   local state = Connect.api(conn, 'POST', 'uploads', uploadBody)
@@ -565,6 +583,62 @@ function Connect.addTags(conn, assetId, tags)
   for _, batch in ipairs(Util.chunk(tags, 20)) do
     Connect.api(conn, 'POST', 'assets/' .. assetId .. '/tags', { tags = batch })
   end
+end
+
+-- Replace the full tag set on an asset (so removed Lightroom keywords are also removed in Frameleaf).
+-- Falls back to additive POST /tags on older Frameleaf servers that do not expose PUT /assets/:id/tags.
+function Connect.replaceTags(conn, assetId, tags)
+  local list = type(tags) == 'table' and tags or {}
+  local payload = { tags = #list > 0 and list or Util.emptyArray }
+  local ok, err = LrTasks.pcall(Connect.api, conn, 'PUT', 'assets/' .. assetId .. '/tags', payload)
+  if ok then return err end
+  local kind = Connect.kindOf(err)
+  if kind == 'reconnect' or kind == 'forbidden' then error(err, 0) end
+  if #list > 0 then Connect.addTags(conn, assetId, list) end
+end
+
+function Connect.lastImportTime(library, albumId)
+  local map = decode(prefs.lastImportTimes) or {}
+  return map[tostring(library) .. '|' .. tostring(albumId)]
+end
+
+function Connect.setLastImportTime(library, albumId, iso)
+  local map = decode(prefs.lastImportTimes) or {}
+  map[tostring(library) .. '|' .. tostring(albumId)] = iso
+  prefs.lastImportTimes = Util.encodeJson(map)
+end
+
+-- Non-intrusive plugin update check (cached for 7 days). Never raises on network failure.
+local UPDATE_CHECK_INTERVAL = 7 * 24 * 60 * 60
+function Connect.checkPluginUpdate(currentVersion, force)
+  if type(currentVersion) ~= 'string' or currentVersion == '' or currentVersion == 'development' then
+    return nil
+  end
+  local now = os.time()
+  local lastCheck = tonumber(prefs.lastUpdateCheckAt) or 0
+  if not force and (now - lastCheck) < UPDATE_CHECK_INTERVAL then
+    local cached = prefs.latestPluginVersion
+    if cached and Util.compareVersions(currentVersion, cached) == -1 then
+      return { version = cached, url = prefs.latestPluginUrl or 'https://github.com/Frameleaf/frameleaf-app/releases/latest' }
+    end
+    return nil
+  end
+  local ok, result = LrTasks.pcall(function()
+    local status, data = exchange('GET', 'https://api.github.com/repos/Frameleaf/frameleaf-app/releases/latest', nil, {
+      { field = 'Accept', value = 'application/vnd.github+json' },
+      { field = 'User-Agent', value = 'Frameleaf-Lightroom-Plugin' },
+    })
+    prefs.lastUpdateCheckAt = now
+    if status ~= 200 or type(data) ~= 'table' or type(data.tag_name) ~= 'string' then return nil end
+    local latest = data.tag_name:gsub('^v', '')
+    prefs.latestPluginVersion = latest
+    prefs.latestPluginUrl = data.html_url or 'https://github.com/Frameleaf/frameleaf-app/releases/latest'
+    if Util.compareVersions(currentVersion, latest) == -1 then
+      return { version = latest, url = prefs.latestPluginUrl }
+    end
+    return nil
+  end)
+  return ok and result or nil
 end
 
 function Connect.capabilities(conn)

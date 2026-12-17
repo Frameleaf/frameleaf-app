@@ -26,6 +26,9 @@ for _, file in ipairs({
   'MetadataTagset.lua',
   'ImportFromFrameleaf.lua',
   'OpenLibrary.lua',
+  'SyncFromFrameleaf.lua',
+  'RelinkPhotos.lua',
+  'CopyAlbumLink.lua',
 }) do
   for key, english in read(DIR .. file):gmatch('%$%$%$/Frameleaf/([%w/]+)=([^\'"]*)') do
     assert(used[key] == nil or used[key] == english, 'two English texts for ' .. key)

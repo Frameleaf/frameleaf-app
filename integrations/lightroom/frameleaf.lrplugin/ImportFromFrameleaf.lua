@@ -13,9 +13,10 @@ local Util = require 'Util'
 
 local bind = LrView.bind
 
-local function importAlbum(library, albumId, albumName, variant, destFolder)
+local function importAlbum(library, albumId, albumName, variant, destFolder, onlyNew)
   local progress = LrProgressScope { title = LOC '$$$/Frameleaf/Import/Progress=Importing from Frameleaf' }
   local imported, skipped, failed = 0, 0, 0
+  local sinceIso = onlyNew and Connect.lastImportTime(library, albumId) or nil
   local ok, err = LrTasks.pcall(function()
     local conn = Connect.session(library)
     local allAssets, page = {}, 1
@@ -23,15 +24,25 @@ local function importAlbum(library, albumId, albumName, variant, destFolder)
       if progress:isCanceled() then break end
       local res = Connect.albumAssets(conn, albumId, page, 100)
       local items = type(res) == 'table' and res.items or {}
-      for _, item in ipairs(items) do allAssets[#allAssets + 1] = item end
+      for _, item in ipairs(items) do
+        local ts = item.createdAt or item.updatedAt
+        if not sinceIso or not ts or ts > sinceIso then
+          allAssets[#allAssets + 1] = item
+        else
+          skipped = skipped + 1
+        end
+      end
       if #items < 100 then break end
       page = page + 1
     end
 
     local total = #allAssets
-    if total == 0 then return end
-    local catalog = LrApplication.activeCatalog()
     local syncedAt = Util.isoUtc(os.time())
+    if total == 0 then
+      Connect.setLastImportTime(library, albumId, syncedAt)
+      return
+    end
+    local catalog = LrApplication.activeCatalog()
 
     for i, asset in ipairs(allAssets) do
       if progress:isCanceled() then break end
@@ -67,6 +78,9 @@ local function importAlbum(library, albumId, albumName, variant, destFolder)
         end
       end
     end
+    if not progress:isCanceled() and failed == 0 then
+      Connect.setLastImportTime(library, albumId, syncedAt)
+    end
   end)
   progress:done()
   if not ok then
@@ -82,8 +96,13 @@ end
 
 LrTasks.startAsyncTask(function()
   LrFunctionContext.callWithContext('importFromFrameleaf', function(context)
+    local known = Connect.knownLibraries()
+    local libraryItems = {}
+    for _, url in ipairs(known) do libraryItems[#libraryItems + 1] = { title = url, value = url } end
     local props = LrBinding.makePropertyTable(context)
-    props.libraryUrl = Connect.lastLibrary() or ''
+    props.libraryUrl = Connect.lastLibrary() or (known[1] or '')
+    props.selectedLibrary = props.libraryUrl
+    props.libraryItems = libraryItems
     props.albumId = ''
     props.albumItems = {}
     props.variant = 'display'
@@ -91,6 +110,7 @@ LrTasks.startAsyncTask(function()
       { title = LOC '$$$/Frameleaf/Import/Quality/Display=Display JPEG (1920px)', value = 'display' },
     }
     props.destFolder = LrPathUtils.getStandardFilePath('pictures') or ''
+    props.onlyNew = false
     props.status = ''
     local albumNames = {}
 
@@ -135,46 +155,64 @@ LrTasks.startAsyncTask(function()
       end)
     end
 
+    props:addObserver('selectedLibrary', function(_, _, value)
+      if type(value) == 'string' and value ~= '' and value ~= props.libraryUrl then
+        props.libraryUrl = value
+        loadLibrary()
+      end
+    end)
+
     loadLibrary()
 
     local f = LrView.osFactory()
-    local contents = f:column {
+    local rows = {
       bind_to_object = props,
       spacing = f:control_spacing(),
-      f:row {
-        f:static_text { title = LOC '$$$/Frameleaf/Library/Label=Library address:', alignment = 'right', width = LrView.share 'imp_label' },
-        f:edit_field { value = bind 'libraryUrl', width_in_chars = 34 },
-        f:push_button { title = LOC '$$$/Frameleaf/Import/Refresh=Refresh', action = loadLibrary },
-      },
-      f:row {
-        f:spacer { width = LrView.share 'imp_label' },
-        f:static_text { title = bind 'status', width_in_chars = 42, size = 'small' },
-      },
-      f:row {
-        f:static_text { title = LOC '$$$/Frameleaf/Album/Label=Frameleaf album:', alignment = 'right', width = LrView.share 'imp_label' },
-        f:popup_menu { value = bind 'albumId', items = bind 'albumItems', width_in_chars = 34 },
-      },
-      f:row {
-        f:static_text { title = LOC '$$$/Frameleaf/Import/Quality=Quality:', alignment = 'right', width = LrView.share 'imp_label' },
-        f:popup_menu { value = bind 'variant', items = bind 'variantItems', width_in_chars = 34 },
-      },
-      f:row {
-        f:static_text { title = LOC '$$$/Frameleaf/Import/Folder=Save to folder:', alignment = 'right', width = LrView.share 'imp_label' },
-        f:edit_field { value = bind 'destFolder', width_in_chars = 34 },
-        f:push_button {
-          title = LOC '$$$/Frameleaf/Import/Choose=Choose…',
-          action = function()
-            local chosen = LrDialogs.runOpenPanel {
-              title = LOC '$$$/Frameleaf/Import/Folder=Save to folder:',
-              canChooseFiles = false,
-              canChooseDirectories = true,
-              allowsMultipleSelection = false,
-            }
-            if chosen and chosen[1] then props.destFolder = chosen[1] end
-          end,
-        },
+    }
+    if #libraryItems > 1 then
+      rows[#rows + 1] = f:row {
+        f:static_text { title = LOC '$$$/Frameleaf/Import/SwitchLibrary=Connected Library:', alignment = 'right', width = LrView.share 'imp_label' },
+        f:popup_menu { value = bind 'selectedLibrary', items = bind 'libraryItems', width_in_chars = 34 },
+      }
+    end
+    rows[#rows + 1] = f:row {
+      f:static_text { title = LOC '$$$/Frameleaf/Library/Label=Library address:', alignment = 'right', width = LrView.share 'imp_label' },
+      f:edit_field { value = bind 'libraryUrl', width_in_chars = 34 },
+      f:push_button { title = LOC '$$$/Frameleaf/Import/Refresh=Refresh', action = loadLibrary },
+    }
+    rows[#rows + 1] = f:row {
+      f:spacer { width = LrView.share 'imp_label' },
+      f:static_text { title = bind 'status', width_in_chars = 42, size = 'small' },
+    }
+    rows[#rows + 1] = f:row {
+      f:static_text { title = LOC '$$$/Frameleaf/Album/Label=Frameleaf album:', alignment = 'right', width = LrView.share 'imp_label' },
+      f:popup_menu { value = bind 'albumId', items = bind 'albumItems', width_in_chars = 34 },
+    }
+    rows[#rows + 1] = f:row {
+      f:static_text { title = LOC '$$$/Frameleaf/Import/Quality=Quality:', alignment = 'right', width = LrView.share 'imp_label' },
+      f:popup_menu { value = bind 'variant', items = bind 'variantItems', width_in_chars = 34 },
+    }
+    rows[#rows + 1] = f:row {
+      f:static_text { title = LOC '$$$/Frameleaf/Import/Folder=Save to folder:', alignment = 'right', width = LrView.share 'imp_label' },
+      f:edit_field { value = bind 'destFolder', width_in_chars = 34 },
+      f:push_button {
+        title = LOC '$$$/Frameleaf/Import/Choose=Choose…',
+        action = function()
+          local chosen = LrDialogs.runOpenPanel {
+            title = LOC '$$$/Frameleaf/Import/Folder=Save to folder:',
+            canChooseFiles = false,
+            canChooseDirectories = true,
+            allowsMultipleSelection = false,
+          }
+          if chosen and chosen[1] then props.destFolder = chosen[1] end
+        end,
       },
     }
+    rows[#rows + 1] = f:row {
+      f:spacer { width = LrView.share 'imp_label' },
+      f:checkbox { title = LOC '$$$/Frameleaf/Import/OnlyNew=Import only new photos since last sync', value = bind 'onlyNew' },
+    }
+    local contents = f:column(rows)
 
     local result = LrDialogs.presentModalDialog {
       title = LOC '$$$/Frameleaf/Import/Title=Import from Frameleaf',
@@ -188,7 +226,7 @@ LrTasks.startAsyncTask(function()
       return
     end
     LrTasks.startAsyncTask(function()
-      importAlbum(library, props.albumId, albumNames[props.albumId], props.variant, props.destFolder)
+      importAlbum(library, props.albumId, albumNames[props.albumId], props.variant, props.destFolder, props.onlyNew)
     end)
   end)
 end)
