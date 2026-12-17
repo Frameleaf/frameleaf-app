@@ -10857,6 +10857,7 @@ export type ConnectUpdateAlbumDto = {
     albumThumbnailAssetId?: string;
     assetOrder?: string[];
     name?: string;
+    parentAlbumId?: string | null;
 };
 export type ConnectAddAssetsDto = {
     assetIds: string[];
@@ -10885,6 +10886,8 @@ export type ConnectUpdateAssetDto = {
     dateTimeOriginal?: string;
     description?: string | null;
     isFavorite?: boolean;
+    latitude?: number | null;
+    longitude?: number | null;
     rating?: number | null;
 };
 export type ConnectComment = {
@@ -10914,6 +10917,9 @@ export type ConnectAddTagsDto = {
 };
 export type ConnectTagResultDto = {
     tagIds: string[];
+};
+export type ConnectReplaceTagsDto = {
+    tags: string[];
 };
 export type ConnectAccessPolicy = {
     allLibraryRead: boolean;
@@ -11006,6 +11012,7 @@ export type ConnectUploadStartDto = {
         provider: ConnectProvenanceProvider;
         title: string;
     };
+    replaceAssetId?: string;
     requestId: string;
     sha256: string;
     size: number;
@@ -37096,6 +37103,22 @@ export function addConnectAssetTags({ id, connectAddTagsDto }: {
         ...opts,
         method: "POST",
         body: connectAddTagsDto
+    })));
+}
+/**
+ * Replace tags on a writable readable asset
+ */
+export function replaceConnectAssetTags({ id, connectReplaceTagsDto }: {
+    id: string;
+    connectReplaceTagsDto: ConnectReplaceTagsDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: ConnectTagResultDto;
+    }>(`/connect/assets/${encodeURIComponent(id)}/tags`, oazapfts.json({
+        ...opts,
+        method: "PUT",
+        body: connectReplaceTagsDto
     })));
 }
 /**

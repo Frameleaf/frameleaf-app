@@ -71,6 +71,23 @@ export const ConnectAssetSchema = z
   })
   .meta({ id: 'ConnectAsset' });
 export class ConnectAssetDto extends createZodDto(ConnectAssetSchema) {}
+export class ConnectReplaceTagsDto extends createZodDto(
+  z
+    .object({
+      tags: z
+        .array(
+          z
+            .string()
+            .trim()
+            .min(1)
+            .max(100)
+            .regex(/^[^/]+$/),
+        )
+        .max(100),
+    })
+    .strict()
+    .meta({ id: 'ConnectReplaceTagsDto' }),
+) {}
 export class ConnectUpdateAssetDto extends createZodDto(
   z
     .object({
@@ -78,6 +95,8 @@ export class ConnectUpdateAssetDto extends createZodDto(
       isFavorite: z.boolean().optional(),
       rating: z.int().min(0).max(5).nullable().optional(),
       dateTimeOriginal: z.iso.datetime({ offset: true }).optional(),
+      latitude: z.number().min(-90).max(90).meta({ format: 'double' }).nullable().optional(),
+      longitude: z.number().min(-180).max(180).meta({ format: 'double' }).nullable().optional(),
     })
     .strict()
     .meta({ id: 'ConnectUpdateAssetDto' }),
@@ -86,6 +105,7 @@ export class ConnectUpdateAlbumDto extends createZodDto(
   z
     .object({
       name: z.string().trim().min(1).max(500).optional(),
+      parentAlbumId: z.uuid().nullable().optional(),
       albumThumbnailAssetId: z.uuid().optional(),
       assetOrder: z
         .array(z.uuid())

@@ -425,7 +425,7 @@ export class OAuthAppService extends BaseService {
             ? [...CONNECT_SCOPES]
             : OAUTH_SCOPES_SUPPORTED.filter(
                 (scope) =>
-                  !['photos:upload', 'boards:upload', 'events:read'].includes(scope) &&
+                  !['photos:upload', 'photos:replace', 'boards:upload', 'events:read'].includes(scope) &&
                   (path !== MCP_PATH || scope !== 'library:download'),
               ),
       bearer_methods_supported: ['header'],
@@ -900,7 +900,9 @@ export class OAuthAppService extends BaseService {
         return fault('invalid_target', 'Connect resource must match this server');
       if (scopes.some((scope) => !(CONNECT_SCOPES as readonly string[]).includes(scope)))
         return fault('invalid_scope', 'This scope is not available to Connect');
-    } else if (scopes.some((scope) => ['photos:upload', 'boards:upload', 'events:read'].includes(scope))) {
+    } else if (
+      scopes.some((scope) => ['photos:upload', 'photos:replace', 'boards:upload', 'events:read'].includes(scope))
+    ) {
       return fault('invalid_scope', 'This scope requires the Connect resource');
     }
     if (isAssistantResource(resource)) {

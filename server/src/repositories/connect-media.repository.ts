@@ -238,6 +238,7 @@ export class ConnectMediaRepository {
       const current = await this.current(tx, auth, true, true);
       await lockConnectPolicyAlbums(tx, current);
       await this.destination(tx, current, dto.albumId, dto.workspace, true);
+      if (dto.replaceAssetId) requireConnectScope(current, 'photos:replace');
       const existing = await this.findReceipt(tx, current, 'upload-start', dto.requestId, dto);
       if (existing) {
         const row = await tx
@@ -277,6 +278,7 @@ export class ConnectMediaRepository {
             workspace: dto.workspace,
             ...(dto.provenance && { provenance: dto.provenance }),
             ...(dto.stackOverAssetId && { stackOverAssetId: dto.stackOverAssetId }),
+            ...(dto.replaceAssetId && { replaceAssetId: dto.replaceAssetId }),
           },
         },
         checksum: Buffer.from(dto.sha256, 'hex'),
@@ -366,24 +368,27 @@ export class ConnectMediaRepository {
         .executeTakeFirst();
       if (!visible || !current.oauthApp!.scopes.includes('library:read')) throw unavailable();
     }
-    const published = await publish();
+    let published = await publish();
     if (!published.resultAssetId || !published.resultStatus) throw unavailable();
+    if (binding.replaceAssetId && binding.replaceAssetId !== published.resultAssetId) {
+      published = await this.replaceInPlace(tx, current, published, binding.replaceAssetId, binding.workspace);
+    }
     await tx
       .insertInto('album_asset')
-      .values({ albumId: binding.albumId, assetId: published.resultAssetId })
+      .values({ albumId: binding.albumId, assetId: published.resultAssetId! })
       .onConflict((oc) => oc.doNothing())
       .execute();
     if (binding.provenance)
       await tx
         .insertInto('connect_provenance')
-        .values({ uploadId: row.id, assetId: published.resultAssetId, source: binding.provenance })
+        .values({ uploadId: row.id, assetId: published.resultAssetId!, source: binding.provenance })
         .onConflict((oc) => oc.doNothing())
         .execute();
     if (binding.stackOverAssetId && binding.stackOverAssetId !== published.resultAssetId) {
-      await this.stackOver(tx, current, published.resultAssetId, binding.stackOverAssetId, binding.workspace);
+      await this.stackOver(tx, current, published.resultAssetId!, binding.stackOverAssetId, binding.workspace);
     }
     const result = await this.requireResult(tx, current, published);
-    await this.saveReceipt(tx, current, 'upload-commit', dto.requestId, payload, published.resultAssetId, result);
+    await this.saveReceipt(tx, current, 'upload-commit', dto.requestId, payload, published.resultAssetId!, result);
     await tx
       .updateTable('asset_upload_resource')
       .set({ expiresAt: new Date(Date.now() + CONNECT_RECEIPT_SECONDS * 1000) })
@@ -397,6 +402,69 @@ export class ConnectMediaRepository {
       .where('requestId', '=', dto.requestId)
       .execute();
     return result;
+  }
+
+  /** Replace a writable target asset's file bytes in place when photos:replace is granted, preserving its ID and links. */
+  private async replaceInPlace(
+    tx: Transaction<DB>,
+    auth: AuthDto,
+    published: AssetUploadResource,
+    targetAssetId: string,
+    workspace: 'photo' | 'design',
+  ): Promise<AssetUploadResource> {
+    requireConnectScope(auth, 'photos:replace');
+    const newAssetId = published.resultAssetId!;
+    await lockConnectAssets(tx, auth, [targetAssetId, newAssetId]);
+    const target = await tx
+      .selectFrom('asset')
+      .select(['id'])
+      .where('id', '=', targetAssetId)
+      .where('libraryScope', 'in', [scope(workspace), LibraryScope.Both])
+      .where(connectAssetPredicate(auth, 'asset', true))
+      .executeTakeFirst();
+    if (!target) throw unavailable();
+    const fresh = await tx
+      .selectFrom('asset')
+      .select([
+        'originalPath',
+        'physicalOriginalFileId',
+        'checksum',
+        'checksumAlgorithm',
+        'originalFileName',
+        'fileModifiedAt',
+        'width',
+        'height',
+        'thumbhash',
+      ])
+      .where('id', '=', newAssetId)
+      .where('ownerId', '=', auth.user.id)
+      .executeTakeFirst();
+    if (!fresh) throw unavailable();
+    // Delete the temporary freshly-inserted row first so the unique (ownerId, checksum) constraint allows moving checksum onto target.
+    await tx.deleteFrom('asset').where('id', '=', newAssetId).where('ownerId', '=', auth.user.id).execute();
+    await tx
+      .updateTable('asset')
+      .set({
+        originalPath: fresh.originalPath,
+        physicalOriginalFileId: fresh.physicalOriginalFileId,
+        checksum: fresh.checksum,
+        checksumAlgorithm: fresh.checksumAlgorithm,
+        originalFileName: fresh.originalFileName,
+        fileModifiedAt: fresh.fileModifiedAt,
+        width: fresh.width,
+        height: fresh.height,
+        thumbhash: fresh.thumbhash,
+        updatedAt: new Date(),
+      })
+      .where('id', '=', targetAssetId)
+      .where('ownerId', '=', auth.user.id)
+      .execute();
+    await tx
+      .updateTable('asset_upload_resource')
+      .set({ resultAssetId: targetAssetId })
+      .where('id', '=', published.id)
+      .execute();
+    return { ...published, resultAssetId: targetAssetId };
   }
 
   /** Non-destructively stack a newly published asset as the primary version over a writable prior asset. */

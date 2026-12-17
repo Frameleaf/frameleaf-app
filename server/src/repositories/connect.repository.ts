@@ -1,4 +1,4 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Kysely, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
@@ -167,10 +167,18 @@ export class ConnectRepository {
         .where('ownerId', '=', auth.user.id)
         .execute();
     }
-    const exifUpdate: { description?: string; rating?: number | null; dateTimeOriginal?: Date } = {};
+    const exifUpdate: {
+      description?: string;
+      rating?: number | null;
+      dateTimeOriginal?: Date;
+      latitude?: number | null;
+      longitude?: number | null;
+    } = {};
     if (dto.description !== undefined) exifUpdate.description = dto.description ?? '';
     if (dto.rating !== undefined) exifUpdate.rating = dto.rating;
     if (dto.dateTimeOriginal !== undefined) exifUpdate.dateTimeOriginal = new Date(dto.dateTimeOriginal);
+    if (dto.latitude !== undefined) exifUpdate.latitude = dto.latitude;
+    if (dto.longitude !== undefined) exifUpdate.longitude = dto.longitude;
     if (Object.keys(exifUpdate).length > 0) {
       await this.db
         .insertInto('asset_exif')
@@ -182,12 +190,61 @@ export class ConnectRepository {
   }
 
   async updateAlbum(auth: AuthDto, id: string, dto: ConnectUpdateAlbumDto) {
-    const albumUpdate: { albumName?: string; albumThumbnailAssetId?: string; isCustomOrder?: boolean } = {};
+    const albumUpdate: {
+      albumName?: string;
+      parentId?: string | null;
+      albumThumbnailAssetId?: string;
+      isCustomOrder?: boolean;
+    } = {};
     if (dto.name !== undefined) albumUpdate.albumName = dto.name;
+    if (dto.parentAlbumId !== undefined) {
+      if (dto.parentAlbumId === id) throw new BadRequestException('An album cannot be its own parent');
+      if (dto.parentAlbumId !== null) {
+        const cycle = await this.db
+          .selectFrom('album_closure')
+          .select('id_descendant')
+          .where('id_ancestor', '=', id)
+          .where('id_descendant', '=', dto.parentAlbumId)
+          .executeTakeFirst();
+        if (cycle) throw new BadRequestException('Cannot move an album inside one of its own sub-albums');
+      }
+      albumUpdate.parentId = dto.parentAlbumId;
+    }
     if (dto.albumThumbnailAssetId !== undefined) albumUpdate.albumThumbnailAssetId = dto.albumThumbnailAssetId;
     if (dto.assetOrder !== undefined) albumUpdate.isCustomOrder = true;
     if (Object.keys(albumUpdate).length > 0) {
       await this.db.updateTable('album').set(albumUpdate).where('id', '=', id).execute();
+    }
+    if (dto.parentAlbumId !== undefined) {
+      // Rebuild closure rows for this album and its descendants under the new parent.
+      const descendants = (
+        await this.db.selectFrom('album_closure').select('id_descendant').where('id_ancestor', '=', id).execute()
+      ).map((r) => r.id_descendant);
+      const subIds = descendants.length > 0 ? descendants : [id];
+      await this.db
+        .deleteFrom('album_closure')
+        .where('id_descendant', 'in', subIds)
+        .where('id_ancestor', 'not in', subIds)
+        .execute();
+      if (dto.parentAlbumId !== null) {
+        const ancestors = (
+          await this.db
+            .selectFrom('album_closure')
+            .select('id_ancestor')
+            .where('id_descendant', '=', dto.parentAlbumId)
+            .execute()
+        ).map((r) => r.id_ancestor);
+        const rows = ancestors.flatMap((id_ancestor) =>
+          subIds.map((id_descendant) => ({ id_ancestor, id_descendant })),
+        );
+        if (rows.length > 0) {
+          await this.db
+            .insertInto('album_closure')
+            .values(rows)
+            .onConflict((oc) => oc.doNothing())
+            .execute();
+        }
+      }
     }
     if (dto.assetOrder && dto.assetOrder.length > 0) {
       for (let i = 0; i < dto.assetOrder.length; i++) {
@@ -202,6 +259,19 @@ export class ConnectRepository {
     const album = (await this.albums(auth)).find((item) => item.id === id);
     if (!album) throw new NotFoundException('Album not found');
     return album;
+  }
+
+  async replaceAssetTags(id: string, tagIds: string[]) {
+    if (tagIds.length === 0) {
+      await this.db.deleteFrom('tag_asset').where('assetId', '=', id).execute();
+      return;
+    }
+    await this.db.deleteFrom('tag_asset').where('assetId', '=', id).where('tagId', 'not in', tagIds).execute();
+    await this.db
+      .insertInto('tag_asset')
+      .values(tagIds.map((tagId) => ({ assetId: id, tagId })))
+      .onConflict((oc) => oc.doNothing())
+      .execute();
   }
 
   async assetComments(auth: AuthDto, id: string) {

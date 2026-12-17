@@ -26,6 +26,27 @@ describe('Connect upload trust boundary', () => {
     });
     expect(result.provenance?.pageUrl).toBeUndefined();
   });
+  it('accepts replaceAssetId alone and rejects combining it with stackOverAssetId', () => {
+    const target = '10000000-0000-4000-8000-000000000009';
+    const ok = ConnectUploadStartDto.schema.safeParse({
+      ...input,
+      workspace: 'photo',
+      filename: 'shot.jpg',
+      contentType: 'image/jpeg',
+      replaceAssetId: target,
+    });
+    expect(ok.success).toBe(true);
+
+    const both = ConnectUploadStartDto.schema.safeParse({
+      ...input,
+      workspace: 'photo',
+      filename: 'shot.jpg',
+      contentType: 'image/jpeg',
+      replaceAssetId: target,
+      stackOverAssetId: target,
+    });
+    expect(both.success).toBe(false);
+  });
   it.each([
     { size: 0 },
     { sha256: 'invalid' },

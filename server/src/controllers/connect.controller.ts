@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Header, Param, Patch, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Get, Header, Param, Patch, Post, Put, Query, Req } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
@@ -15,6 +15,7 @@ import {
   ConnectCommentDto,
   ConnectCommentsDto,
   ConnectCreateCommentDto,
+  ConnectReplaceTagsDto,
   ConnectSearchDto,
   ConnectTagResultDto,
   ConnectUpdateAlbumDto,
@@ -121,6 +122,22 @@ export class ConnectController {
     @Body() dto: ConnectAddTagsDto,
   ): Promise<ConnectTagResultDto> {
     return this.service.addTags(auth, id, dto);
+  }
+
+  @Put('assets/:id/tags')
+  @Header('Cache-Control', 'no-store')
+  @Authenticated({ connect: true, permission: false })
+  @Endpoint({
+    history: new HistoryBuilder().added('v1.3.17'),
+    operationId: 'replaceConnectAssetTags',
+    summary: 'Replace tags on a writable readable asset',
+  })
+  replaceTags(
+    @Auth() auth: AuthDto,
+    @Param() { id }: UUIDParamDto,
+    @Body() dto: ConnectReplaceTagsDto,
+  ): Promise<ConnectTagResultDto> {
+    return this.service.replaceTags(auth, id, dto);
   }
 
   @Patch('assets/:id')

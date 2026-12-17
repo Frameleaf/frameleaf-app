@@ -4,6 +4,7 @@ import {
   ConnectAddAssetsDto,
   ConnectAddTagsDto,
   ConnectCreateCommentDto,
+  ConnectReplaceTagsDto,
   ConnectSearchDto,
   ConnectUpdateAlbumDto,
   ConnectUpdateAssetDto,
@@ -99,6 +100,20 @@ export class ConnectService extends BaseService {
     });
   }
 
+  async replaceTags(auth: AuthDto, id: string, dto: ConnectReplaceTagsDto) {
+    return this.connectRepository.withGrantWrite(auth, async (current) => {
+      requireConnectScope(current, 'tags:write');
+      await this.connectRepository.requireReadableAssets(current, [id], true);
+      const tagIds: string[] = [];
+      for (const name of new Set(dto.tags)) {
+        const tag = await this.tagService.create(current, { name });
+        tagIds.push(tag.id);
+      }
+      await this.connectRepository.replaceAssetTags(id, tagIds);
+      return { tagIds };
+    });
+  }
+
   async updateAsset(auth: AuthDto, id: string, dto: ConnectUpdateAssetDto) {
     return this.connectRepository.withGrantWrite(auth, async (current) => {
       if (!current.oauthApp!.scopes.includes('photos:upload') && !current.oauthApp!.scopes.includes('tags:write')) {
@@ -113,6 +128,9 @@ export class ConnectService extends BaseService {
     return this.connectRepository.withGrantWrite(auth, async (current) => {
       requireConnectScope(current, 'albums:write');
       await this.connectRepository.requireWritableAlbum(current, id);
+      if (dto.parentAlbumId) {
+        await this.connectRepository.requireWritableAlbum(current, dto.parentAlbumId);
+      }
       if (dto.albumThumbnailAssetId) {
         await this.connectRepository.requireReadableAssets(current, [dto.albumThumbnailAssetId]);
       }

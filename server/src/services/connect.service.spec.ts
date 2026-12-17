@@ -36,6 +36,7 @@ describe('ConnectService additive writes', () => {
       updateAlbum: vi
         .fn()
         .mockResolvedValue({ id: albumId, name: 'Renamed', workspace: 'photo', canRead: true, canWrite: true }),
+      replaceAssetTags: vi.fn().mockResolvedValue({ assetId, tags: ['Wedding', 'Portrait'] }),
       assetComments: vi.fn().mockResolvedValue({ items: [] }),
       createAssetComment: vi.fn().mockResolvedValue({
         id: randomUUID(),
@@ -97,10 +98,16 @@ describe('ConnectService additive writes', () => {
     tags.addAssets.mockResolvedValue([{ id: assetId, success: false }] as never);
     await expect(sut.addTags(auth, assetId, { tags: ['Holiday'] })).rejects.toThrow();
   });
-  it('updates writable asset metadata only after checking writable membership', async () => {
+  it('updates writable asset metadata including GPS only after checking writable membership', async () => {
     const { sut, repo } = setup();
     await expect(
-      sut.updateAsset(auth, assetId, { description: 'Updated', isFavorite: true, rating: 5 }),
+      sut.updateAsset(auth, assetId, {
+        description: 'Updated',
+        isFavorite: true,
+        rating: 5,
+        latitude: 51.5074,
+        longitude: -0.1278,
+      }),
     ).resolves.toMatchObject({
       id: assetId,
       description: 'Updated',
@@ -112,15 +119,40 @@ describe('ConnectService additive writes', () => {
       description: 'Updated',
       isFavorite: true,
       rating: 5,
+      latitude: 51.5074,
+      longitude: -0.1278,
     });
   });
-  it('updates writable album name, cover, and custom sort order after checking asset readability', async () => {
+  it('replaces writable asset tags after checking writable membership', async () => {
+    const { sut, repo, tags } = setup();
+    await expect(sut.replaceTags(auth, assetId, { tags: ['Wedding', 'Portrait'] })).resolves.toEqual({
+      tagIds: ['tag', 'tag'],
+    });
+    expect(repo.requireReadableAssets).toHaveBeenCalledWith(auth, [assetId], true);
+    expect(tags.create).toHaveBeenCalledTimes(2);
+    expect(repo.replaceAssetTags).toHaveBeenCalledWith(assetId, ['tag', 'tag']);
+  });
+  it('updates writable album name, cover, custom sort order, and parentAlbumId after checking boundaries', async () => {
     const { sut, repo } = setup();
+    const parentId = randomUUID();
     await expect(
-      sut.updateAlbum(auth, albumId, { name: 'Renamed', albumThumbnailAssetId: assetId, assetOrder: [assetId] }),
+      sut.updateAlbum(auth, albumId, {
+        name: 'Renamed',
+        albumThumbnailAssetId: assetId,
+        assetOrder: [assetId],
+        parentAlbumId: parentId,
+      }),
     ).resolves.toMatchObject({ id: albumId, name: 'Renamed' });
     expect(repo.requireWritableAlbum).toHaveBeenCalledWith(auth, albumId);
+    expect(repo.requireWritableAlbum).toHaveBeenCalledWith(auth, parentId);
     expect(repo.requireReadableAssets).toHaveBeenCalledWith(auth, [assetId]);
+  });
+  it('allows clearing parentAlbumId to null without requiring a parent album lookup', async () => {
+    const { sut, repo } = setup();
+    await sut.updateAlbum(auth, albumId, { parentAlbumId: null });
+    expect(repo.requireWritableAlbum).toHaveBeenCalledTimes(1);
+    expect(repo.requireWritableAlbum).toHaveBeenCalledWith(auth, albumId);
+    expect(repo.updateAlbum).toHaveBeenCalledWith(auth, albumId, { parentAlbumId: null });
   });
   it('reads and creates comments within authorized album and asset boundaries', async () => {
     const { sut, repo } = setup();
