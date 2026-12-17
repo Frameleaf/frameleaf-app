@@ -29,6 +29,7 @@
 "$$$/Frameleaf/Location/Checkbox=Incluir ubicación"
 "$$$/Frameleaf/PluginName=Frameleaf"
 "$$$/Frameleaf/Progress=Publicando en Frameleaf"
+"$$$/Frameleaf/Progress/Photo=Publicando ^1 de ^2…"
 "$$$/Frameleaf/Removed/Info=Las fotos se quedan en Frameleaf. Elimínalas allí si ya no las quieres."
 "$$$/Frameleaf/Removed/Message=Quitada solo de esta colección"
 "$$$/Frameleaf/Section/Title=Biblioteca de Frameleaf"

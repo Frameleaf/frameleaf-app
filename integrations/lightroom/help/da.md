@@ -5,7 +5,7 @@
 3. Klik på **Forbind…**. Din browser åbner Frameleaf. Log ind, vælg de album, Lightroom må tilføje fotos til, og tillad oprettelse af nye album, hvis du vil have et eget album til hver samling. Når browseren giver kontrollen tilbage til Lightroom, viser dialogen **Forbundet**.
 4. Opret en udgivet samling. Vælg i dens indstillinger et eksisterende Frameleaf-album, eller lad **Opret et nyt album** stå. Træk fotos ind, og klik på **Publish**. Vælg **Album opkaldt efter mapper** for at lægge hvert foto i et album med navnet på dets Lightroom-mappe: et tilladt album med det navn bruges, ellers oprettes et. Smarte samlinger fungerer på samme måde. Et foto, der ikke længere passer til en smart samling, bliver i Frameleaf.
 
-Lightroom sender sRGB-JPEG-filer med deres titel, billedtekst, nøgleord og ophavsret. Placeringen fjernes, medmindre du markerer **Medtag placering**, og personmærker sendes aldrig. Markér **Tilføj Lightroom-nøgleord som Frameleaf-tags**, før du forbinder, hvis du også vil have fotoene mærket i Frameleaf.
+Lightroom sender sRGB-JPEG-filer med deres titel, billedtekst, nøgleord og ophavsret. Placeringen fjernes, medmindre du markerer **Medtag placering**. Markér **Tilføj Lightroom-nøgleord som Frameleaf-tags**, før du forbinder, hvis du også vil have fotoene mærket i Frameleaf; når feltet ikke er markeret, fjernes personmærker.
 
 Frameleaf beholder hver kopi, du udgiver. Når du udgiver et redigeret foto igen, tilføjes en ny kopi ved siden af den tidligere. Hvis du fjerner et foto eller en samling i Lightroom, fjernes der aldrig noget fra Frameleaf.
 

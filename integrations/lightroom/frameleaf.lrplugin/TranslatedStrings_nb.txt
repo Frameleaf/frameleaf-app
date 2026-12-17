@@ -29,6 +29,7 @@
 "$$$/Frameleaf/Location/Checkbox=Ta med plassering"
 "$$$/Frameleaf/PluginName=Frameleaf"
 "$$$/Frameleaf/Progress=Publiserer til Frameleaf"
+"$$$/Frameleaf/Progress/Photo=Publiserer ^1 av ^2…"
 "$$$/Frameleaf/Removed/Info=Bildene blir værende i Frameleaf. Fjern dem der hvis du ikke vil ha dem lenger."
 "$$$/Frameleaf/Removed/Message=Bare fjernet fra denne samlingen"
 "$$$/Frameleaf/Section/Title=Frameleaf-bibliotek"

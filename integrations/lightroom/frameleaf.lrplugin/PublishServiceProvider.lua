@@ -15,7 +15,7 @@ provider.supportsIncrementalPublish = 'only'
 provider.allowFileFormats = { 'JPEG' }
 provider.allowColorSpaces = { 'sRGB' }
 provider.canExportVideo = false
--- Metadata is set below so title, caption and copyright travel and people/location do not.
+-- Metadata is set below so title, caption and copyright travel, location is opt-in, and people follow keyword sync.
 provider.hideSections = { 'exportLocation', 'fileNaming', 'video', 'metadata' }
 
 provider.exportPresetFields = {
@@ -30,11 +30,7 @@ function provider.metadataThatTriggersRepublish(publishSettings)
 end
 
 function provider.updateExportSettings(settings)
-  settings.LR_format = 'JPEG'
-  settings.LR_export_colorSpace = 'sRGB'
-  settings.LR_embeddedMetadataOption = 'all'
-  settings.LR_removeLocationMetadata = not settings.includeLocation
-  settings.LR_removeFaceMetadata = true
+  Util.applyExportSettings(settings)
 end
 
 ---------------------------------------------------------------------------
@@ -74,9 +70,17 @@ local function disconnect(props)
   end)
 end
 
+local function syncMetadataSettings(props)
+  props.LR_removeLocationMetadata = props.includeLocation ~= true
+  props.LR_removeFaceMetadata = props.addKeywordTags ~= true
+end
+
 function provider.startDialog(props)
   refreshStatus(props)
+  syncMetadataSettings(props)
   props:addObserver('libraryUrl', function() refreshStatus(props) end)
+  props:addObserver('includeLocation', function() syncMetadataSettings(props) end)
+  props:addObserver('addKeywordTags', function() syncMetadataSettings(props) end)
 end
 
 function provider.sectionsForTopOfDialog(f, props)
@@ -169,6 +173,7 @@ function provider.viewForCollectionSettings(f, publishSettings, info)
     local ok, albums = LrTasks.pcall(function() return Connect.writableAlbums(Connect.session(library)) end)
     if not ok then return end
     local items = baseItems()
+    if #albums > 0 then items[#items + 1] = { separator = true } end
     for _, album in ipairs(albums) do items[#items + 1] = { title = album.name, value = album.id } end
     settings.albumItems = items
   end)
@@ -243,12 +248,13 @@ function provider.processRenderedPhotos(functionContext, exportContext)
     local tagFailures = 0
     for i, rendition in session:renditions { stopIfCanceled = true } do
       progress:setPortionComplete((i - 1) / count)
+      progress:setCaption(LOC('$$$/Frameleaf/Progress/Photo=Publishing ^1 of ^2…', tostring(i), tostring(count)))
       local rendered, path = rendition:waitForRender()
       if not rendered then
         rendition:uploadFailed(path)
       else
         local photo = rendition.photo
-        local captured = photo:getRawMetadata('dateTimeOriginal')
+        local captured = photo:getRawMetadata('dateTimeOriginal') or photo:getRawMetadata('dateTimeDigitized')
         local uploaded, result = LrTasks.pcall(Connect.upload, conn, {
           path = path,
           albumId = albumOf(photo),

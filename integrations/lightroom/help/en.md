@@ -5,7 +5,7 @@
 3. Click **Connect…**. Your browser opens Frameleaf. Sign in, choose the albums Lightroom may add photos to, and allow creating new albums if you want each collection to get its own album. When the browser hands back to Lightroom, the dialog shows **Connected**.
 4. Create a published collection. In its settings, pick an existing Frameleaf album or leave **Create a new album**. Drag photos in and click **Publish**. Choose **Albums named after folders** to put each photo in an album with its Lightroom folder’s name: an allowed album with that name is used, otherwise one is created. Smart collections work the same way. A photo that stops matching a smart collection stays in Frameleaf.
 
-Lightroom sends sRGB JPEGs with their title, caption, keywords and copyright. Location is removed unless you tick **Include location**, and people tags are never sent. Tick **Add Lightroom keywords as Frameleaf tags** before connecting to also tag photos in Frameleaf.
+Lightroom sends sRGB JPEGs with their title, caption, keywords and copyright. Location is removed unless you tick **Include location**. Tick **Add Lightroom keywords as Frameleaf tags** before connecting to also tag photos in Frameleaf; when unticked, people tags are removed.
 
 Frameleaf keeps every copy you publish. Republishing an edited photo adds a new copy next to the earlier one. Removing a photo or a collection in Lightroom never removes anything from Frameleaf.
 

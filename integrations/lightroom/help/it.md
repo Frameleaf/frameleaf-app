@@ -5,7 +5,7 @@
 3. Fai clic su **Connetti…**. Il browser apre Frameleaf. Accedi, scegli gli album a cui Lightroom può aggiungere foto e consenti la creazione di nuovi album se vuoi che ogni raccolta abbia il suo album. Quando il browser torna a Lightroom, la finestra mostra **Connesso**.
 4. Crea una raccolta pubblicata. Nelle sue impostazioni, scegli un album Frameleaf esistente oppure lascia **Crea un nuovo album**. Trascina le foto e fai clic su **Pubblica**. Scegli **Album con il nome delle cartelle** per mettere ogni foto in un album con il nome della sua cartella di Lightroom: si usa un album consentito con quel nome, altrimenti ne viene creato uno. Le raccolte avanzate funzionano allo stesso modo. Una foto che non corrisponde più a una raccolta avanzata resta in Frameleaf.
 
-Lightroom invia JPEG sRGB con titolo, didascalia, parole chiave e diritto d’autore. La posizione viene rimossa a meno che tu non selezioni **Includi la posizione**, e i tag delle persone non vengono mai inviati. Seleziona **Aggiungi le parole chiave di Lightroom come tag di Frameleaf** prima di connetterti per taggare le foto anche in Frameleaf.
+Lightroom invia JPEG sRGB con titolo, didascalia, parole chiave e diritto d’autore. La posizione viene rimossa a meno che tu non selezioni **Includi la posizione**. Seleziona **Aggiungi le parole chiave di Lightroom come tag di Frameleaf** prima di connetterti per taggare le foto anche in Frameleaf; se non è selezionata, i tag delle persone vengono rimossi.
 
 Frameleaf conserva ogni copia che pubblichi. Ripubblicare una foto modificata aggiunge una nuova copia accanto a quella precedente. Rimuovere una foto o una raccolta in Lightroom non rimuove mai nulla da Frameleaf.
 

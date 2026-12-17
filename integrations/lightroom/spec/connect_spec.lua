@@ -231,4 +231,46 @@ describe('Connect', function()
     assert.are.equal('asset-9', receipt.assetId)
     assert.are.equal(1, calls)
   end)
+
+  it('lists writable photo and mixed-workspace albums sorted by name', function()
+    connected()
+    server = function(method, url)
+      assert.are.equal('GET', method)
+      assert.are.equal(LIB .. '/api/connect/albums', url)
+      return respond(200, {
+        items = {
+          { id = 'a3', name = 'Zebra', workspace = 'photo', canWrite = true },
+          { id = 'a1', name = 'alpha', workspace = 'both', canWrite = true },
+          { id = 'a2', name = 'Design Only', workspace = 'design', canWrite = true },
+          { id = 'a4', name = 'Read Only', workspace = 'photo', canWrite = false },
+        },
+      })
+    end
+    local albums = Connect.writableAlbums(Connect.session(LIB))
+    assert.are.equal(2, #albums)
+    assert.are.equal('a1', albums[1].id)
+    assert.are.equal('a3', albums[2].id)
+  end)
+
+  it('sends more than 20 tags in batches of 20 and retries 429 responses', function()
+    connected()
+    local batches, attempts = {}, 0
+    server = function(method, url, body)
+      attempts = attempts + 1
+      assert.are.equal('POST', method)
+      assert.are.equal(LIB .. '/api/connect/assets/asset-1/tags', url)
+      if attempts == 1 then
+        return respond(429, { message = 'Too many requests' }, { { field = 'Retry-After', value = '2' } })
+      end
+      batches[#batches + 1] = Util.decodeJson(body).tags
+      return respond(200, { tagIds = {} })
+    end
+    local tags = {}
+    for i = 1, 25 do tags[i] = 'tag-' .. i end
+    Connect.addTags(Connect.session(LIB), 'asset-1', tags)
+    assert.are.equal(3, attempts)
+    assert.are.equal(2, #batches)
+    assert.are.equal(20, #batches[1])
+    assert.are.equal(5, #batches[2])
+  end)
 end)

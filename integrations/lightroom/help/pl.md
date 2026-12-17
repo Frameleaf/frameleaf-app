@@ -5,7 +5,7 @@
 3. Kliknij **Połącz…**. Przeglądarka otworzy Frameleaf. Zaloguj się, wybierz albumy, do których Lightroom może dodawać zdjęcia, i zezwól na tworzenie nowych albumów, jeśli chcesz, aby każda kolekcja miała własny album. Gdy przeglądarka wróci do Lightroom, w oknie pojawi się komunikat **Połączono**.
 4. Utwórz opublikowaną kolekcję. W jej ustawieniach wybierz istniejący album Frameleaf albo zostaw **Utwórz nowy album**. Przeciągnij zdjęcia i kliknij **Publish**. Wybierz **Albumy nazwane od folderów**, aby każde zdjęcie trafiło do albumu o nazwie jego folderu w Lightroom: używany jest dozwolony album o tej nazwie, a jeśli go nie ma, powstaje nowy. Inteligentne kolekcje działają tak samo. Zdjęcie, które przestaje pasować do inteligentnej kolekcji, zostaje we Frameleaf.
 
-Lightroom wysyła pliki JPEG w sRGB z tytułem, opisem, słowami kluczowymi i prawami autorskimi. Lokalizacja jest usuwana, chyba że zaznaczysz **Dołącz lokalizację**, a etykiety osób nigdy nie są wysyłane. Zaznacz **Dodaj słowa kluczowe Lightroom jako etykiety Frameleaf** przed połączeniem, aby zdjęcia były też oznaczane etykietami we Frameleaf.
+Lightroom wysyła pliki JPEG w sRGB z tytułem, opisem, słowami kluczowymi i prawami autorskimi. Lokalizacja jest usuwana, chyba że zaznaczysz **Dołącz lokalizację**. Zaznacz **Dodaj słowa kluczowe Lightroom jako etykiety Frameleaf** przed połączeniem, aby zdjęcia były też oznaczane etykietami we Frameleaf; gdy ta opcja nie jest zaznaczona, etykiety osób są usuwane.
 
 Frameleaf zachowuje każdą publikowaną kopię. Ponowne opublikowanie edytowanego zdjęcia dodaje nową kopię obok poprzedniej. Usunięcie zdjęcia lub kolekcji w Lightroom nigdy niczego nie usuwa z Frameleaf.
 

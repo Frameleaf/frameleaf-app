@@ -29,6 +29,7 @@
 "$$$/Frameleaf/Location/Checkbox=Ta med plats"
 "$$$/Frameleaf/PluginName=Frameleaf"
 "$$$/Frameleaf/Progress=Publicerar till Frameleaf"
+"$$$/Frameleaf/Progress/Photo=Publicerar ^1 av ^2…"
 "$$$/Frameleaf/Removed/Info=Fotona finns kvar i Frameleaf. Ta bort dem där om du inte vill ha dem längre."
 "$$$/Frameleaf/Removed/Message=Bara borttaget från den här samlingen"
 "$$$/Frameleaf/Section/Title=Frameleaf-bibliotek"
