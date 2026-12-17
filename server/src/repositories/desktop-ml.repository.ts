@@ -154,6 +154,9 @@ const WORKLOAD_QUEUES: Record<string, string> = {
 };
 const LEGACY_V1_V2_WORKLOADS = new Set(['clip', 'ocr', 'face', 'description']);
 const ALLOWED_V3_WORKLOADS = new Set<string>(DESKTOP_V3_WORKLOAD_KEYS);
+const V3_ONLY_WORKLOADS = new Set<string>(
+  DESKTOP_V3_WORKLOAD_KEYS.filter((workload) => !LEGACY_V1_V2_WORKLOADS.has(workload)),
+);
 const hasV3TaskEnvelope = (config: unknown): boolean => {
   if (!config || typeof config !== 'object' || Array.isArray(config)) return false;
   return 'priority' in config || 'runtimeOptions' in config || 'inputGrant' in config;
@@ -406,8 +409,9 @@ export class DesktopMlRepository implements OnModuleDestroy {
       if (!worker) return { claims: [] as DesktopMlClaim[], workerOwnerId: undefined as string | undefined };
       const readyKeys = modelKeys.filter((key) => {
         if (!worker.modelKeys.includes(key)) return false;
+        if (!key.includes(':')) return true;
         const workload = workloadOf(key);
-        return supportsV3 ? ALLOWED_V3_WORKLOADS.has(workload) : LEGACY_V1_V2_WORKLOADS.has(workload);
+        return supportsV3 ? ALLOWED_V3_WORKLOADS.has(workload) : !V3_ONLY_WORKLOADS.has(workload);
       });
       if (readyKeys.length === 0) return { claims: [] as DesktopMlClaim[], workerOwnerId: worker.ownerId };
       // Preserve real qualification identity for qualification-based workers while allowing direct-mode sessions.

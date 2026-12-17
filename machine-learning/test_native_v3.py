@@ -435,3 +435,54 @@ def test_assemble_prompt_strips_role_prefixes_from_inputs() -> None:
     assert "System:" not in ext_prompt
     assert "User:" not in ext_prompt
     assert "Describe the beach sunset." in ext_prompt
+
+
+def test_allocator_release_handles_none_and_mocked_process(monkeypatch: pytest.MonkeyPatch) -> None:
+    import ctypes
+    import importlib
+    import sys
+
+    from frameleaf_ml import allocator
+
+    try:
+        monkeypatch.setattr(sys, "platform", "win32")
+        importlib.reload(allocator)
+        assert allocator._process is None
+        allocator.release()
+
+        monkeypatch.setattr(sys, "platform", "linux")
+
+        def raise_none_cdll(_name: object) -> object:
+            raise TypeError("argument of type 'NoneType' is not iterable")
+
+        monkeypatch.setattr(ctypes, "CDLL", raise_none_cdll)
+        importlib.reload(allocator)
+        assert allocator._process is None
+        allocator.release()
+    finally:
+        monkeypatch.undo()
+        importlib.reload(allocator)
+
+    monkeypatch.setattr(allocator, "_process", None)
+    allocator.release()
+
+    calls: list[tuple[str, object]] = []
+
+    class MiMallocProcess:
+        def mi_collect(self, force: bool) -> None:
+            calls.append(("mi_collect", force))
+
+    monkeypatch.setattr(allocator, "_process", MiMallocProcess())
+    allocator.release()
+    assert calls == [("mi_collect", True)]
+
+    calls.clear()
+
+    class GlibcProcess:
+        def malloc_trim(self, pad: int) -> int:
+            calls.append(("malloc_trim", pad))
+            return 1
+
+    monkeypatch.setattr(allocator, "_process", GlibcProcess())
+    allocator.release()
+    assert calls == [("malloc_trim", 0)]

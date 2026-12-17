@@ -65,6 +65,8 @@ const setup = () => {
   mlDestinations.getAll.mockResolvedValue([mlDestinationStub.local]);
   mlDestinations.getRoutes.mockResolvedValue([]);
   const machineLearning = automock(MachineLearningRepository, { args: [{ setContext: () => {} }] });
+  machineLearning.selectBackgroundPool.mockImplementation((selection) => Promise.resolve(selection));
+  machineLearning.selectV3DesktopPool.mockImplementation((selection) => Promise.resolve(selection));
 
   const operations = ctx.get(MediaOperationRepository);
   const sut = new EnrichmentPlanService(

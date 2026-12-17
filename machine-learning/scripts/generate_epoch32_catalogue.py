@@ -402,9 +402,13 @@ def main() -> int:
     # ------------------------------------------------------------------
     # 3. OCR (PP-OCRv5/v6 + 6 PP-OCRv5_mobile language variants, v3 decoupled)
     # ------------------------------------------------------------------
-    sample_ocr = next(
-        p for p in catalogue["profiles"] if p["workload"] == "ocr" and p["modelName"] == "PP-OCRv5_mobile"
-    )
+    sample_ocr = [
+        p
+        for p in catalogue["profiles"]
+        if p["workload"] == "ocr"
+        and p["modelName"] == "PP-OCRv5_mobile"
+        and p["spec"]["provider"] == "CPUExecutionProvider"
+    ][-1]
     ocr_expected = sample_ocr["spec"]["expectedOutput"]
 
     for ocr_repo, mem_gb in [
@@ -493,7 +497,13 @@ def main() -> int:
     # 4. Face (v3) & Face Eye Score
     # ------------------------------------------------------------------
     for face_name in ("buffalo_l", "antelopev2", "buffalo_s", "buffalo_m"):
-        src = next(p for p in catalogue["profiles"] if p["workload"] == "face" and p["modelName"] == face_name)
+        src = [
+            p
+            for p in catalogue["profiles"]
+            if p["workload"] == "face"
+            and p["modelName"] == face_name
+            and p["spec"]["provider"] == "CPUExecutionProvider"
+        ][-1]
         for provider in ORT_NON_CLIP_PROVIDERS:
             add_profile(
                 profiles,

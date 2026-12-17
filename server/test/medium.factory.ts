@@ -260,6 +260,8 @@ export class MediumTestContext<S extends ClassConstructor<typeof BaseService> = 
     if (this.options.mock.includes(MachineLearningRepository)) {
       const machineLearning = this.getMock(MachineLearningRepository);
       machineLearning.probe.mockResolvedValue(mlProbeStub.healthy);
+      machineLearning.selectBackgroundPool.mockImplementation((selection) => Promise.resolve(selection));
+      machineLearning.selectV3DesktopPool.mockImplementation((selection) => Promise.resolve(selection));
     }
   }
 
@@ -845,6 +847,7 @@ const newMockRepository = <T>(key: ClassConstructor<T>) => {
     case MachineLearningRepository: {
       const mock = automock(MachineLearningRepository, { args: [{ setContext: () => {} }] });
       mock.selectBackgroundPool.mockImplementation((selection) => Promise.resolve(selection));
+      mock.selectV3DesktopPool.mockImplementation((selection) => Promise.resolve(selection));
       mock.captureClipRead.mockResolvedValue({
         assertCurrent: () => Promise.resolve(),
         publish: (write) => write(),
