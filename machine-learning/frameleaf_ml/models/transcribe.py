@@ -29,6 +29,7 @@ from frameleaf_ml.models.constants import (
     TRANSCRIBE_MODEL_ALIAS,
     default_transcribe_model,
     get_transcribe_model_file,
+    is_parakeet_model,
 )
 from frameleaf_ml.schemas import ModelFormat, ModelTask, ModelType
 
@@ -126,7 +127,7 @@ def transcription_identity(model_name: str = TRANSCRIBE_MODEL_ALIAS) -> dict[str
     if source is None:
         raise ModelUnavailableError("No pinned transcription model is configured")
     digest = hashlib.sha256("\n".join(f"{path}:{sha}" for path, sha in sorted(source.files)).encode()).hexdigest()
-    return {"model": model, "fingerprint": digest}
+    return {"model": source.repo, "fingerprint": digest}
 
 
 # ponytail: memo keyed by (path, size, mtime) so the multi-GB model.bin is hashed once per change, not per call.
@@ -154,6 +155,13 @@ class TranscribeModel(InferenceModel):
 
     @property
     def model_path(self) -> Path:
+        if is_parakeet_model(self.model_name):
+            candidate = self.cache_dir / "encoder-model.int8.onnx"
+            return (
+                candidate
+                if candidate.is_file() or not (self.model_dir / "encoder-model.int8.onnx").is_file()
+                else self.model_dir / "encoder-model.int8.onnx"
+            )
         return self.model_dir / "model.bin"
 
     @property
@@ -180,7 +188,10 @@ class TranscribeModel(InferenceModel):
                 f"{MODEL_SOURCE_ORG}/{self.model_name}", model_source_url(), "is not a transcription model"
             )
         repo_id = f"{MODEL_SOURCE_ORG}/{source.repo}"
-        self._download_from_source(source.repo, allow_patterns=[f"{self.model_type.value}/*"])
+        allow_patterns = (
+            [path for path, _ in source.files] if is_parakeet_model(self.model_name) else [f"{self.model_type.value}/*"]
+        )
+        self._download_from_source(source.repo, allow_patterns=allow_patterns)
         for path, expected in source.files:
             file = self.cache_dir / path
             if not file.is_file():
@@ -190,6 +201,8 @@ class TranscribeModel(InferenceModel):
                 raise self._unavailable(repo_id, model_source_url(), reason=f"failed the checksum of {path}")
 
     def _load(self) -> Any:
+        if is_parakeet_model(self.model_name):
+            return self._load_parakeet()
         try:
             from faster_whisper import WhisperModel
         except ImportError as error:
@@ -207,10 +220,154 @@ class TranscribeModel(InferenceModel):
             local_files_only=True,
         )
 
+    def _load_parakeet(self) -> Any:
+        from frameleaf_ml.sessions.ort import OrtSession
+
+        root = self.cache_dir if (self.cache_dir / "vocab.txt").is_file() else self.model_dir
+        vocab: dict[int, str] = {}
+        blank_id = 8192
+        for line in (root / "vocab.txt").read_text(encoding="utf-8").splitlines():
+            parts = line.rsplit(" ", 1)
+            if len(parts) == 2:
+                token, idx_str = parts
+                idx = int(idx_str)
+                vocab[idx] = token
+                if token == "<blk>":
+                    blank_id = idx
+        log.info(f"Loading Parakeet TDT ONNX model '{self.model_name}'")
+        return {
+            "kind": "parakeet",
+            "preprocessor": OrtSession(root / "nemo128.onnx", threads=settings.model_intra_op_threads),
+            "encoder": OrtSession(root / "encoder-model.int8.onnx", threads=settings.model_intra_op_threads),
+            "decoder": OrtSession(root / "decoder_joint-model.int8.onnx", threads=settings.model_intra_op_threads),
+            "vocab": vocab,
+            "blank_id": blank_id,
+        }
+
     @property
     def languages(self) -> set[str]:
         self.load()
+        if isinstance(self.session, dict) and self.session.get("kind") == "parakeet":
+            # Parakeet TDT 0.6B v3 supports 25 European languages.
+            return {
+                "bg",
+                "hr",
+                "cs",
+                "da",
+                "nl",
+                "en",
+                "et",
+                "fi",
+                "fr",
+                "de",
+                "el",
+                "hu",
+                "it",
+                "lv",
+                "lt",
+                "mt",
+                "pl",
+                "pt",
+                "ro",
+                "ru",
+                "sk",
+                "sl",
+                "es",
+                "sv",
+                "uk",
+            }
         return set(getattr(self.session, "supported_languages", None) or [])
+
+    def _stream_parakeet(
+        self, audio: NDArray[np.float32], language: str | None = None, wordTimestamps: bool = True
+    ) -> Generator[dict[str, Any], None, None]:
+        session: dict[str, Any] = self.session  # type: ignore[assignment]
+        duration = round(len(audio) / SAMPLE_RATE, 3)
+        yield {
+            "type": "info",
+            **transcription_identity(self.model_name),
+            "language": language or "en",
+            "languageProbability": 1.0,
+            "duration": duration,
+        }
+        if len(audio) == 0:
+            return
+        pre_in = session["preprocessor"].get_inputs()
+        pre_feed = {
+            pre_in[0].name: audio[None].astype(np.float32),
+            pre_in[1].name: np.array([len(audio)], dtype=np.int64),
+        }
+        features, features_lens = session["preprocessor"].run(None, pre_feed)
+        enc_in = session["encoder"].get_inputs()
+        enc_feed = {
+            enc_in[0].name: features.astype(np.float32),
+            enc_in[1].name: features_lens.astype(np.int64),
+        }
+        encoded, encoded_lens = session["encoder"].run(None, enc_feed)
+        t_len = int(encoded_lens[0]) if np.ndim(encoded_lens) else int(encoded_lens)
+        blank_id: int = session["blank_id"]
+        vocab: dict[int, str] = session["vocab"]
+        dec = session["decoder"]
+        state1 = np.zeros((2, 1, 640), dtype=np.float32)
+        state2 = np.zeros((2, 1, 640), dtype=np.float32)
+        target = np.array([[blank_id]], dtype=np.int32)
+        target_len = np.array([1], dtype=np.int32)
+        frame_seconds = 0.08
+        tokens_with_time: list[tuple[str, float]] = []
+        t = 0
+        max_symbols_per_step = 10
+        while t < t_len:
+            enc_step = encoded[:, :, t : t + 1].astype(np.float32)
+            emitted = 0
+            advanced = False
+            while emitted < max_symbols_per_step:
+                outputs = dec.run(
+                    None,
+                    {
+                        "encoder_outputs": enc_step,
+                        "targets": target,
+                        "target_length": target_len,
+                        "input_states_1": state1,
+                        "input_states_2": state2,
+                    },
+                )
+                logits = np.asarray(outputs[0]).reshape(-1)
+                vocab_size = len(vocab)
+                token_id = int(np.argmax(logits[:vocab_size]))
+                dur_logits = logits[vocab_size:]
+                step = int(np.argmax(dur_logits)) if dur_logits.size > 0 else 1
+                if token_id != blank_id:
+                    state1, state2 = outputs[2], outputs[3]
+                    target = np.array([[token_id]], dtype=np.int32)
+                    piece = vocab.get(token_id, "")
+                    if piece and not (piece.startswith("<|") and piece.endswith("|>")):
+                        tokens_with_time.append((piece, t * frame_seconds))
+                    emitted += 1
+                if step > 0 or token_id == blank_id:
+                    t += max(1, step)
+                    advanced = True
+                    break
+            if not advanced:
+                t += 1
+        if not tokens_with_time:
+            return
+        words: list[dict[str, Any]] = []
+        for piece, start_t in tokens_with_time:
+            clean = piece.replace("\u2581", " ")
+            if clean.startswith(" ") or not words:
+                words.append({"start": round(start_t, 3), "end": round(start_t + frame_seconds, 3), "text": clean})
+            else:
+                words[-1]["text"] += clean
+                words[-1]["end"] = round(start_t + frame_seconds, 3)
+        full_text = "".join(w["text"] for w in words).strip()
+        if full_text:
+            yield {
+                "type": "segment",
+                "start": words[0]["start"],
+                "end": min(duration, words[-1]["end"]),
+                "text": full_text,
+                "words": words if wordTimestamps else [],
+            }
 
     def stream(
         self, audio: NDArray[np.float32], language: str | None = None, wordTimestamps: bool = True, **_: Any
@@ -218,6 +375,9 @@ class TranscribeModel(InferenceModel):
         """`info` first (language, duration, model), then one `segment` at a time. Lazy: no decoding
         happens until the first item is taken, and none after the consumer stops taking them."""
         self.load()
+        if isinstance(self.session, dict) and self.session.get("kind") == "parakeet":
+            yield from self._stream_parakeet(audio, language=language, wordTimestamps=wordTimestamps)
+            return
         whisper: Any = self.session
         segments, info = whisper.transcribe(
             audio,

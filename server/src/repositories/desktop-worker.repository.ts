@@ -27,7 +27,7 @@ export type DesktopWorkerGrant = {
 type WorkerDatabase = DB & DesktopWorkerTables;
 export type DesktopWorkerSession = Selectable<DesktopWorkerSessionTable>;
 const expires = sql<Date>`clock_timestamp() + interval '1 hour'`;
-const models = z.array(z.string().min(1).max(256)).max(64);
+const models = z.array(z.string().min(1).max(256)).max(128);
 
 /** The saved Desktop AI processing approvals, read in the caller's transaction; undefined when unreadable. */
 export async function readDesktopAssistancePolicy(db: QueryExecutorProvider) {

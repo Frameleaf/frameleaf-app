@@ -33,7 +33,7 @@ describe('desktop enrollment authority', () => {
     expect(z.toJSONSchema(DesktopEnrollmentSchema).properties?.protocolVersion).toMatchObject({
       type: 'integer',
       minimum: 1,
-      maximum: 1,
+      maximum: 3,
     });
   });
   let service: DesktopDeviceService;
@@ -47,7 +47,10 @@ describe('desktop enrollment authority', () => {
     service = new DesktopDeviceService(repository as never, metadata as never, policy as never);
   });
   it('rejects unknown protocols and unbounded or newline-bearing display names', () => {
-    expect(DesktopEnrollmentSchema.safeParse({ ...request(), protocolVersion: 2 }).success).toBe(false);
+    expect(DesktopEnrollmentSchema.safeParse({ ...request(), protocolVersion: 0 }).success).toBe(false);
+    expect(DesktopEnrollmentSchema.safeParse({ ...request(), protocolVersion: 4 }).success).toBe(false);
+    expect(DesktopEnrollmentSchema.safeParse({ ...request(), protocolVersion: 2 }).success).toBe(true);
+    expect(DesktopEnrollmentSchema.safeParse({ ...request(), protocolVersion: 3 }).success).toBe(true);
     expect(DesktopEnrollmentSchema.safeParse({ ...request(), name: 'Mac\nforged' }).success).toBe(false);
     expect(DesktopEnrollmentSchema.safeParse({ ...request(), name: 'x'.repeat(129) }).success).toBe(false);
   });

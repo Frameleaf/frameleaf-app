@@ -31,16 +31,30 @@
     workWaiting,
     type Caution,
   } from '$lib/components/frameleaf/settings/intelligence/presets';
+  import { desktopFleetFromHardware } from '$lib/frameleaf/cloud-ml';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { requireSystemConfigDraft } from '$lib/frameleaf/system-config-draft.svelte';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { queueManager } from '$lib/managers/queue-manager.svelte';
+  import { getHardwareCheck, type HardwareCheckResponseDto } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiChevronRight, mdiShieldCheckOutline, mdiShieldLockOutline } from '@mdi/js';
   import { onMount } from 'svelte';
   import { t, type Translations } from 'svelte-i18n';
 
-  onMount(() => queueManager.listen());
+  let hardware = $state<HardwareCheckResponseDto | null>(null);
+  const desktopFleet = $derived(desktopFleetFromHardware(hardware));
+
+  onMount(() => {
+    queueManager.listen();
+    void Promise.resolve(getHardwareCheck())
+      .then((answer) => {
+        if (answer) {
+          hardware = answer;
+        }
+      })
+      .catch(() => {});
+  });
 
   const disabled = $derived(featureFlagsManager.value.configFile);
   const settingsDraft = requireSystemConfigDraft();
@@ -147,6 +161,23 @@
     <Notice icon={mdiShieldCheckOutline} title={$t('frameleaf_intel_locked_pledge')}>
       {$t('frameleaf_intel_locked_pledge_body')}
     </Notice>
+    {#if desktopFleet.length > 0}
+      {@const primaryDesktop = desktopFleet[0]}
+      <Notice
+        tone={primaryDesktop.sleeping ? 'warn' : 'info'}
+        title={$t(
+          primaryDesktop.sleeping ? 'frameleaf_intel_desktop_asleep_title' : 'frameleaf_intel_locked_desktop_title',
+          { values: { name: primaryDesktop.name, chip: primaryDesktop.chip } },
+        )}
+      >
+        {$t(
+          primaryDesktop.sleeping
+            ? 'frameleaf_intel_locked_desktop_asleep_body'
+            : 'frameleaf_intel_locked_desktop_body',
+          { values: { name: primaryDesktop.name, chip: primaryDesktop.chip } },
+        )}
+      </Notice>
+    {/if}
     <Advanced summary={$t('frameleaf_intel_locked_advanced')}>
       <Explain>{$t('frameleaf_intel_locked_advanced_explain')}</Explain>
       <Row label={$t('frameleaf_intel_locked_hide')} help={$t('frameleaf_intel_locked_hide_help')}>

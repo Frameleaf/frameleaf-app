@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { DesktopWorkerService } from 'src/services/desktop-worker.service.js';
@@ -127,7 +128,13 @@ it('binds input and result proofs to the exact attempt and passes only scoped in
     accepted: true,
   });
   expect(auth.authenticate).toHaveBeenLastCalledWith('token', 'proof', 'result:attempt', '{"result":{"clip":"value"}}');
-  expect(broker.complete).toHaveBeenCalledWith(grant, 'attempt', { clip: 'value' }, assertDesktopResult);
+  expect(broker.complete).toHaveBeenCalledWith(
+    grant,
+    'attempt',
+    { clip: 'value' },
+    expect.any(Function),
+    4 * 1024 * 1024,
+  );
 });
 it('rejects stale input and malformed/nonfinite/oversized result envelopes', async () => {
   broker.input.mockResolvedValue(undefined);
@@ -523,4 +530,106 @@ it('claims batches with inline inputs and nullable qualification fields', async 
     inputBase64: Buffer.from('thumb').toString('base64'),
   });
   expect(result.tasks).toHaveLength(1);
+});
+
+it('supports v3 12 MiB binary-base64 completion, chunked artifact upload, wake-on-resume, render admission, and zero-RAM streamInput', async () => {
+  const metadata = { get: vi.fn().mockResolvedValue(null), setEntry: vi.fn().mockResolvedValue(undefined) };
+  const jobs = { wakeDestinationDeferrals: vi.fn().mockResolvedValue(3) };
+  const renderWorkers = {
+    createWorker: vi.fn().mockResolvedValue({ id: '22222222-2222-4222-8222-222222222222' }),
+  };
+  const v3Broker = {
+    ...broker,
+    notifyWork: vi.fn(),
+  };
+  const v3Authority = {
+    ...v3Broker,
+    readInput: vi.fn(),
+  };
+  const v3Service = new DesktopWorkerService(
+    auth as never,
+    v3Broker as never,
+    sessions as never,
+    v3Authority as never,
+    undefined,
+    metadata as never,
+    jobs as never,
+    renderWorkers as never,
+  );
+
+  // 1. streamInput returns streamPath without buffering large files into RAM
+  v3Authority.readInput.mockResolvedValue({
+    streamPath: '/library/private/clip.mov',
+    mimeType: 'video/quicktime',
+    bytes: 500_000_000,
+  });
+  await expect(v3Service.streamInput('token', 'proof', 'attempt')).resolves.toEqual({
+    streamPath: '/library/private/clip.mov',
+    mimeType: 'video/quicktime',
+    bytes: 500_000_000,
+  });
+
+  // 2. v3 complete allows > 4 MiB up to 12 MiB envelopes (for <= 8 MiB base64 binary outputs)
+  metadata.get.mockResolvedValueOnce({ devices: { [grant.deviceId]: { protocolVersion: 3 } } });
+  v3Broker.attemptModelKey.mockResolvedValue('inpaint:' + 'a'.repeat(64));
+  v3Broker.complete.mockResolvedValue(true);
+  const largeBase64 = Buffer.alloc(4_500_000, 9).toString('base64');
+  const sha = createHash('sha256').update(Buffer.from(largeBase64, 'base64')).digest('hex');
+  const completePayload = JSON.stringify({
+    resultKind: 'binary-base64',
+    resultSha256: sha,
+    resultBytes: 4_500_000,
+    result: { base64: largeBase64, sha256: sha, bytes: 4_500_000 },
+  });
+  await expect(v3Service.complete('token', 'proof', 'attempt', completePayload)).resolves.toEqual({ accepted: true });
+  expect(v3Broker.complete).toHaveBeenCalledWith(
+    grant,
+    'attempt',
+    expect.any(Object),
+    expect.any(Function),
+    12 * 1024 * 1024,
+  );
+
+  // 3. uploadArtifact verifies SHA-256 and records chunk idempotently
+  const chunk = Buffer.from('restored-chunk-bytes');
+  const chunkSha = createHash('sha256').update(chunk).digest('hex');
+  const artifactId = '33333333-3333-4333-8333-333333333333';
+  await expect(
+    v3Service.uploadArtifact(
+      'token',
+      'proof',
+      'attempt',
+      0,
+      { sha256: chunkSha, bytes: chunk.length, artifactId },
+      chunk,
+    ),
+  ).resolves.toEqual({
+    accepted: true,
+    artifactId,
+    sequence: 0,
+    sha256: chunkSha,
+    bytes: chunk.length,
+  });
+  await expect(
+    v3Service.uploadArtifact(
+      'token',
+      'proof',
+      'attempt',
+      0,
+      { sha256: '0'.repeat(64), bytes: chunk.length, artifactId },
+      chunk,
+    ),
+  ).rejects.toThrow('desktop_artifact_digest_mismatch');
+
+  // 4. resume triggers notifyWork + wakeDestinationDeferrals
+  await expect(v3Service.resume('token', 'proof', '{"modelKeys":["clip:a"]}')).resolves.toEqual({ accepted: true });
+  expect(v3Broker.notifyWork).toHaveBeenCalled();
+  expect(jobs.wakeDestinationDeferrals).toHaveBeenCalled();
+
+  // 5. renderAdmission admits a desktop as a render worker
+  metadata.get.mockResolvedValue({ devices: { [grant.deviceId]: { protocolVersion: 3 } } });
+  const admitted = await v3Service.renderAdmission('token', 'proof', '{}');
+  expect(admitted.renderWorkerId).toBe('22222222-2222-4222-8222-222222222222');
+  expect(admitted.destination).toBe('lan');
+  expect(admitted.enrollmentSecret).toBeTruthy();
 });

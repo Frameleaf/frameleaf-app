@@ -43,19 +43,20 @@ const connected: RenderWorkerCompatibilityResponseDto = {
 };
 
 describe('can this run here', () => {
-  it('lists the nine kinds of heavy work in the pages’ order', () => {
+  it('lists the ten kinds of heavy work in the pages’ order', () => {
     expect(WORK_KINDS).toEqual([
       'search',
       'faces',
       'ocr',
       'descriptions',
+      'locked',
       'upscale',
       'restoration',
       'studio',
       'interpolation',
       'render',
     ]);
-    expect(WORK_KINDS.filter((kind) => staysHome(kind))).toEqual(['search', 'faces', 'ocr', 'render']);
+    expect(WORK_KINDS.filter((kind) => staysHome(kind))).toEqual(['search', 'faces', 'ocr', 'locked', 'render']);
     expect(WORK_KINDS.filter((kind) => !isAiWork(kind))).toEqual(['render']);
   });
 

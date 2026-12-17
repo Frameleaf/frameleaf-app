@@ -97,7 +97,12 @@ describe('ServerModelSlider', () => {
       onChange,
       onNeedsCloud,
     });
-    return { rerender, onChange, onNeedsCloud, blue: await screen.findByRole('radio', { name: /Frameleaf Cloud/ }) };
+    return {
+      rerender,
+      onChange,
+      onNeedsCloud,
+      blue: await screen.findByRole('radio', { name: /SigLIP ViT-B\/16-384.*Frameleaf Cloud/ }),
+    };
   };
 
   const LOCAL = 'ViT-B-32__openai';
@@ -114,7 +119,7 @@ describe('ServerModelSlider', () => {
     setup();
     await renderSlider('ViT-B-32__openai');
 
-    expect(screen.getAllByRole('radio', { name: /Frameleaf Cloud/ })).toHaveLength(1);
+    expect(screen.getAllByRole('radio', { name: /Frameleaf Cloud/ })).toHaveLength(5);
   });
 
   it('picking a blue stop sets the local model it runs and routes the work to Frameleaf Cloud', async () => {

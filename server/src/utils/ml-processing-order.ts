@@ -23,13 +23,18 @@ import { cloudRouteAllows, hasRequiredConsent } from 'src/utils/ml-destination.j
 /** The scope of the main list in `ml_processing_order`; any other scope is a workload. */
 export const ML_PROCESSING_ORDER_DEFAULT_SCOPE = 'default';
 
-/** Work a Frameleaf Desktop helper can take, through the desktop assistance pool (FL-490). */
-// FD-31: of enrichment, a desktop takes only descriptions (`DesktopPoolOptions.description`).
+/** Work a Frameleaf Desktop helper can take, through the desktop assistance pool (FL-490 + Desktop GPU v3). */
 export const DESKTOP_POOL_WORKLOADS: readonly MlWorkload[] = [
   MlWorkload.Clip,
   MlWorkload.Ocr,
   MlWorkload.Face,
   MlWorkload.Enrichment,
+  MlWorkload.PetRecognition,
+  MlWorkload.StudioAi,
+  MlWorkload.RestorationFaithful,
+  MlWorkload.RestorationCreative,
+  MlWorkload.Interpolation,
+  MlWorkload.Upscale,
 ];
 
 export const KIND_SOURCE: Record<MlDestinationKind, MlProcessingSource> = {
@@ -187,16 +192,26 @@ export const planMlRoute = (input: MlRoutePlanInput): MlRouteCandidate[] => {
   const candidates: MlRouteCandidate[] = [];
   // A desktop stands in for the home destination this server recorded, whichever route sent the work there
   // (default, pinned or legacy). Frameleaf Cloud work stays on Frameleaf Cloud.
+  const isProGpuWorkload = [
+    MlWorkload.RestorationFaithful,
+    MlWorkload.RestorationCreative,
+    MlWorkload.Interpolation,
+    MlWorkload.Upscale,
+  ].includes(workload);
+  const fallbackLocalAnchor = isProGpuWorkload
+    ? destinations.find((destination) => destination.kind === MlDestinationKind.Local && destination.enabled)
+    : undefined;
+  const effectiveAnchor = anchor ?? fallbackLocalAnchor;
   const pool = () => {
     if (
       DESKTOP_POOL_WORKLOADS.includes(workload) &&
-      anchor &&
-      anchor.kind !== MlDestinationKind.FrameleafCloud &&
-      configured(anchor, workload)
+      effectiveAnchor &&
+      effectiveAnchor.kind !== MlDestinationKind.FrameleafCloud &&
+      (configured(effectiveAnchor, workload) || (isProGpuWorkload && input.desktopsReady))
     ) {
       candidates.push({
         source: MlProcessingSource.Desktops,
-        destinationId: anchor.id,
+        destinationId: effectiveAnchor.id,
         desktopPool: true,
         available: input.desktopsReady,
       });

@@ -76,6 +76,7 @@
     type RestorationRegion,
     type RestorationUpscale,
   } from '$lib/frameleaf/restoration';
+  import { desktopFleetFromHardware } from '$lib/frameleaf/cloud-ml';
   import { mlRefusalLabelKey } from '$lib/frameleaf/ml-destinations';
   import { isVideoAsset } from '$lib/frameleaf/viewer-media';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
@@ -96,8 +97,10 @@
     discardAssetRestoration,
     estimateCloudMlJob,
     getCloudMlStatus,
+    getHardwareCheck,
     getAssetRestorationOptions,
     getAssetRestorations,
+    getUserConfig,
     rejectAssetRestoration,
     requestAssetRestoration,
     setCurrentAssetRestoration,
@@ -109,6 +112,7 @@
     type CloudMlJobEstimateRequestDto,
     type CloudMlJobEstimateResponseDto,
     type CloudMlModelDto,
+    type HardwareCheckResponseDto,
     MlAdmissionRefusal,
   } from '@frameleaf/sdk';
   import { Icon, toastManager } from '@frameleaf/ui';
@@ -131,6 +135,7 @@
   import { locale, t } from 'svelte-i18n';
   import { getCloudManager } from '$lib/managers/get-cloud-manager.svelte';
   import { editingDefaults } from '$lib/frameleaf/editing-defaults.svelte';
+  import { eventManager } from '$lib/managers/event-manager.svelte';
 
   type Props = {
     asset: AssetResponseDto;
@@ -199,6 +204,9 @@
   let smoothModelId = $state<string | null>(null);
   let smoothRunsOn = $state<'local' | 'cloud' | null>(null);
   let smoothOptions = $state<AssetRestorationOptionsDto | null>(null);
+  let hardware = $state<HardwareCheckResponseDto | null>(null);
+  let smoothMotionEnabled = $state(true);
+  const desktopFleet = $derived(desktopFleetFromHardware(hardware));
 
   /* A Frameleaf Cloud job waiting for its estimate to be confirmed (FL-162). */
   type CloudJobRequest = {
@@ -222,6 +230,7 @@
   let announce = $state('');
   let pollTimer: ReturnType<typeof setTimeout> | undefined;
   let stopActivity: (() => void) | undefined;
+  let stopConfigWatch: (() => void) | undefined;
 
   const items = $derived(list?.items ?? []);
   const cropUsable = $derived(!!crop && !isFullCropRect(crop));
@@ -508,20 +517,38 @@
 
   onMount(async () => {
     stopActivity = activitySession.watch();
+    stopConfigWatch = eventManager.on({
+      SystemConfigUpdate: (config) => {
+        if (typeof config.editing?.restoration?.smoothMotionEnabled === 'boolean') {
+          smoothMotionEnabled = config.editing.restoration.smoothMotionEnabled;
+        }
+      },
+    });
+    void Promise.resolve(getUserConfig())
+      .then((config) => {
+        if (typeof config?.editing?.restoration?.smoothMotionEnabled === 'boolean') {
+          smoothMotionEnabled = config.editing.restoration.smoothMotionEnabled;
+        }
+      })
+      .catch(() => {});
     // VIEWER-P6 (Editor.jsx:1904): Enhance & upscale enlarges up to 4×, capped at 4K by the server.
     if (enhance) {
       upscale = 4;
       optionsKey = `${mode}:${upscale}`;
     }
     try {
-      await Promise.all([
+      const results = await Promise.all([
         loadList(),
         loadOptions(
           untrack(() => mode),
           untrack(() => upscale),
         ),
         loadSmoothOptions(),
+        Promise.resolve(getHardwareCheck())
+          .then((answer) => answer ?? null)
+          .catch(() => null),
       ]);
+      hardware = results[3];
     } catch (error) {
       loadError = $t('frameleaf_restoration_load_error');
       handleError(error, loadError);
@@ -532,6 +559,7 @@
     destroyed = true;
     clearTimeout(pollTimer);
     stopActivity?.();
+    stopConfigWatch?.();
     onCompare(null);
   });
 
@@ -1015,12 +1043,18 @@
       {:else if !options}
         <p class="rs-help" aria-busy="true">{$t('loading')}</p>
       {:else}
+        {@const desktopMatch = enhanceLocal
+          ? (desktopFleet.find((item) => item.name === enhanceLocal.name) ?? null)
+          : null}
+        {@const proPackNeeded = !enhanceLocal && desktopFleet.some((item) => !item.proPack)}
         <RestorationModelSlider
           stops={enhanceSliderStops}
           value={enhanceStopId}
           label={$t('frameleaf_enhance_model')}
           computer={enhanceLocal && enhanceLocal.kind !== MlDestinationKind.Local ? enhanceLocal.name : null}
           gpu={enhanceGpu}
+          desktopSleeping={!!desktopMatch?.sleeping}
+          {proPackNeeded}
           noLocalReason={$t('frameleaf_enhance_no_local')}
           disabled={optionsPending}
           onChange={chooseEnhanceStop}
@@ -1339,7 +1373,7 @@
     </div>
   {/if}
 
-  {#if isVideo}
+  {#if isVideo && smoothMotionEnabled}
     <!--
       FL-162 Smooth motion (prototype FrameMethod): in-between frames, preview first, saved as a new
       version. The model slider (FL-159) shows where each model runs here: this server or your GPU runs
@@ -1370,6 +1404,7 @@
         workload="interpolation"
         value={smoothModelId}
         gpu={smoothGpu}
+        {desktopFleet}
         route={smoothSliderRoute}
         cloudStops={smoothCloudStops}
         label={$t('frameleaf_restoration_smooth_motion_model')}

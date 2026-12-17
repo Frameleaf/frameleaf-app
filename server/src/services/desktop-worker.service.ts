@@ -7,37 +7,59 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { type Transaction, sql } from 'kysely';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import z from 'zod';
 import type { DB } from 'src/schema/index.js';
 import {
   DesktopClaimRequestSchema,
-  DesktopEmptySchema,
   DesktopFailureSchema,
   DesktopHeartbeatSchema,
   DesktopReadyModelsSchema,
+  DesktopRenewRequestSchema,
   DesktopResultSchema,
   DesktopWorkerAckDto,
   DesktopWorkerClaimDto,
   DesktopWorkerHeartbeatDto,
   DesktopWorkerReadyDto,
 } from 'src/dtos/desktop-worker-job.dto.js';
-import { DesktopSessionDto } from 'src/dtos/desktop-worker.dto.js';
+import {
+  DesktopArtifactUploadQueryDto,
+  DesktopArtifactUploadResponseDto,
+  DesktopRenderAdmissionResponseDto,
+  DesktopSessionDto,
+} from 'src/dtos/desktop-worker.dto.js';
+import { MediaOperationDestination, MediaOperationKind, SystemMetadataKey } from 'src/enum.js';
 import { DesktopClipIndexRepository } from 'src/repositories/desktop-clip-index.repository.js';
 import { DesktopMlRepository } from 'src/repositories/desktop-ml.repository.js';
 import { type DesktopWorkerGrant, DesktopWorkerRepository } from 'src/repositories/desktop-worker.repository.js';
+import { JobRepository } from 'src/repositories/job.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
-import { DesktopMlService } from 'src/services/desktop-ml.service.js';
+import { RenderWorkerRepository } from 'src/repositories/render-worker.repository.js';
+import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
+import { DesktopMlService, type DesktopTaskInputPayload } from 'src/services/desktop-ml.service.js';
 import { DesktopWorkerAuthService, proofSequence, proofSessionId } from 'src/services/desktop-worker-auth.service.js';
+import {
+  DESKTOP_ARTIFACT_METADATA_KEY,
+  DESKTOP_RENDER_LINK_METADATA_KEY,
+  DESKTOP_TELEMETRY_METADATA_KEY,
+  type DesktopHardwareProfile,
+  type DesktopSleepState,
+  stripDesktopV3ConfigEnvelope,
+} from 'src/utils/desktop-gpu-policy.js';
+import { loadDesktopV3ModelCatalogue } from 'src/utils/desktop-model-catalogue.js';
 import { equivalentDesktopModelKeys } from 'src/utils/desktop-model-equivalents.js';
 import { logDesktopNotAccepted, logDesktopRefusals } from 'src/utils/desktop-refusal-log.js';
 import { assertDesktopResult } from 'src/utils/desktop-result.js';
 import { DESKTOP_CANCELS_BEFORE_FAILURE, DESKTOP_FAILURES_BEFORE_WITHDRAWAL } from 'src/utils/desktop-worker-timing.js';
 import { canonicalJson } from 'src/utils/object.js';
 
-const parse = <T>(schema: z.ZodType<T>, payload: string): T => {
+const parse = <T>(schema: z.ZodType<T>, payload: string, maxBytes = 4 * 1024 * 1024): T => {
   try {
-    if (Buffer.byteLength(payload) > 4 * 1024 * 1024) throw new Error('desktop_payload_too_large');
+    if (Buffer.byteLength(payload) > maxBytes) throw new Error('desktop_payload_too_large');
     return schema.parse(JSON.parse(payload));
   } catch {
     throw new BadRequestException('desktop_worker_payload_invalid');
@@ -65,13 +87,109 @@ const LEASE_LOST = new Set([
 @Injectable()
 export class DesktopWorkerService {
   private logger = LoggingRepository.create(DesktopWorkerService.name);
+  private wakeListeners = new Set<(deviceId: string) => Promise<void> | void>();
+
   constructor(
     private auth: DesktopWorkerAuthService,
     private broker: DesktopMlRepository,
     private sessions: DesktopWorkerRepository,
     private authority: DesktopMlService,
     @Optional() private clipIndex?: DesktopClipIndexRepository,
+    @Optional() private systemMetadataRepository?: SystemMetadataRepository,
+    @Optional() private jobs?: JobRepository,
+    @Optional() private renderWorkers?: RenderWorkerRepository,
   ) {}
+
+  onDesktopWake(listener: (deviceId: string) => Promise<void> | void): () => void {
+    this.wakeListeners.add(listener);
+    return () => this.wakeListeners.delete(listener);
+  }
+
+  private async notifyDesktopAwake(deviceId: string) {
+    if (typeof this.broker.notifyWork === 'function') {
+      this.broker.notifyWork();
+    }
+    if (this.jobs && typeof this.jobs.wakeDestinationDeferrals === 'function') {
+      await this.jobs.wakeDestinationDeferrals().catch((error) => {
+        this.logger.warn(`Failed waking destination-unavailable deferrals: ${error}`);
+      });
+    }
+    for (const listener of this.wakeListeners) {
+      await Promise.resolve(listener(deviceId)).catch((error) => {
+        this.logger.warn(`Desktop wake listener error: ${error}`);
+      });
+    }
+    if (this.jobs && typeof this.jobs.queue === 'function') {
+      await this.queuePendingDescriptionDraftUpgrades();
+    }
+  }
+
+  private async queuePendingDescriptionDraftUpgrades(): Promise<void> {
+    if (!this.systemMetadataRepository?.get || !this.jobs?.queue) return;
+    try {
+      const stored = (await this.systemMetadataRepository.get(
+        'frameleaf-desktop-draft-upgrades' as SystemMetadataKey,
+      )) as { pending?: Record<string, { assetId?: string }> } | null;
+      const pending = stored?.pending;
+      if (!pending || typeof pending !== 'object') return;
+      for (const [key, entry] of Object.entries(pending)) {
+        const assetId = entry?.assetId ?? key;
+        if (z.uuid().safeParse(assetId).success) {
+          await this.jobs.queue({ name: 'ImageDescription' as never, data: { id: assetId } }).catch(() => {});
+        }
+      }
+    } catch {
+      // Best-effort cross-process wake trigger for draft description upgrades.
+    }
+  }
+
+  private async recordDeviceState(
+    deviceId: string,
+    patch: { protocolVersion?: number; sleepState?: DesktopSleepState; hardwareProfile?: DesktopHardwareProfile },
+  ) {
+    if (!this.systemMetadataRepository) return;
+    const sleepState = patch.sleepState ?? patch.hardwareProfile?.sleepState ?? 'awake';
+    const sleepingSince = sleepState === 'sleeping' || sleepState === 'offline' ? new Date().toISOString() : null;
+    const entryPatch = {
+      ...(patch.protocolVersion !== undefined ? { protocolVersion: patch.protocolVersion } : {}),
+      ...(patch.hardwareProfile !== undefined ? { hardwareProfile: patch.hardwareProfile } : {}),
+      sleepState,
+      sleepingSince,
+      updatedAt: new Date().toISOString(),
+    };
+    if (typeof this.systemMetadataRepository.mergeEntry === 'function') {
+      const merged = await this.systemMetadataRepository
+        .mergeEntry(DESKTOP_TELEMETRY_METADATA_KEY as SystemMetadataKey, 'devices', deviceId, entryPatch)
+        .catch(() => false);
+      if (merged) return;
+    }
+    if (!this.systemMetadataRepository.setEntry) return;
+    const existing =
+      typeof this.systemMetadataRepository.get === 'function'
+        ? ((
+            (await this.systemMetadataRepository
+              .get(DESKTOP_TELEMETRY_METADATA_KEY as SystemMetadataKey)
+              .catch(() => null)) as { devices?: Record<string, Record<string, unknown>> } | null
+          )?.devices?.[deviceId] ?? {})
+        : {};
+    await this.systemMetadataRepository.setEntry(
+      DESKTOP_TELEMETRY_METADATA_KEY as SystemMetadataKey,
+      'devices',
+      deviceId,
+      {
+        ...existing,
+        ...entryPatch,
+      },
+    );
+  }
+
+  private async getProtocolVersion(deviceId: string): Promise<number> {
+    if (!this.systemMetadataRepository) return 1;
+    const raw = (await this.systemMetadataRepository.get(DESKTOP_TELEMETRY_METADATA_KEY as SystemMetadataKey)) as {
+      devices?: Record<string, { protocolVersion?: number }>;
+    } | null;
+    return raw?.devices?.[deviceId]?.protocolVersion ?? 1;
+  }
 
   /** Runs one endpoint; every refusal it gives is logged with the device and, when known, the model key. */
   private async logged<T>(
@@ -97,15 +215,25 @@ export class DesktopWorkerService {
     );
   }
 
-  /** `attempt <id>` and the model key of the task behind it, for a log line. */
-  private async attempt(grant: DesktopWorkerGrant, id: string): Promise<{ label: string; modelKey?: string }> {
+  /** `attempt <id>` and the model key / task id behind it, for logs and artifact ownership. */
+  private async attempt(
+    grant: DesktopWorkerGrant,
+    id: string,
+  ): Promise<{ label: string; modelKey?: string; taskId?: string }> {
     let modelKey: string | undefined;
+    let taskId: string | undefined;
     try {
-      modelKey = await this.broker.attemptModelKey(grant, id);
+      if (typeof this.broker.attemptTaskInfo === 'function') {
+        const info = await this.broker.attemptTaskInfo(grant, id);
+        modelKey = info?.modelKey;
+        taskId = info?.taskId;
+      } else {
+        modelKey = await this.broker.attemptModelKey(grant, id);
+      }
     } catch {
       // The log line goes without the model key; the refusal itself is unchanged.
     }
-    return { label: `attempt ${id}${modelKey ? `, ${modelKey}` : ''}`, modelKey };
+    return { label: `attempt ${id}${modelKey ? `, ${modelKey}` : ''}`, modelKey, taskId };
   }
 
   registerReady(
@@ -189,7 +317,36 @@ export class DesktopWorkerService {
           }
         }
       }
+      await this.recordDeviceState(grant.deviceId, {
+        protocolVersion: request.protocolVersion,
+        sleepState: request.sleepState ?? request.hardwareProfile?.sleepState ?? 'awake',
+        hardwareProfile: request.hardwareProfile,
+      });
+      if ((request.sleepState ?? 'awake') === 'awake' && granted.length > 0) {
+        await this.notifyDesktopAwake(grant.deviceId);
+      }
       return { accepted: true, modelKeys: granted };
+    });
+  }
+
+  resume(authorization: string | undefined, proof: string | undefined, payload: string): Promise<DesktopWorkerAckDto> {
+    return this.logged('resume', authorization, proof, 'resume', payload, async (grant) => {
+      const parsed = (() => {
+        try {
+          return payload
+            ? (JSON.parse(payload) as { hardwareProfile?: DesktopHardwareProfile; protocolVersion?: number })
+            : {};
+        } catch {
+          return {};
+        }
+      })();
+      await this.recordDeviceState(grant.deviceId, {
+        protocolVersion: parsed.protocolVersion,
+        sleepState: 'awake',
+        hardwareProfile: parsed.hardwareProfile,
+      });
+      await this.notifyDesktopAwake(grant.deviceId);
+      return { accepted: true };
     });
   }
 
@@ -215,27 +372,69 @@ export class DesktopWorkerService {
       }
       const maxTasks = request.maxTasks ?? 1;
       const inlineInputMaxBytes = request.inlineInputMaxBytes ?? 0;
-      const useBatch = maxTasks > 1 || inlineInputMaxBytes > 0;
-      const toTaskDto = (claim: NonNullable<Awaited<ReturnType<DesktopMlRepository['claim']>>>) => ({
-        id: claim.attempt.id,
-        taskId: claim.task.id,
-        deviceId: grant.deviceId,
-        sessionId: grant.sessionId,
-        authorizationEpoch: grant.authorizationEpoch,
-        generation: claim.attempt.generation,
-        qualificationId: claim.qualificationId ?? claim.attempt.id,
-        qualificationExpiresAt: (claim.qualificationExpiresAt ?? claim.attempt.expiresAt).toISOString(),
-        // The key this desktop holds the model under (its own runtime revision's key for the same model).
-        modelKey: claim.workerModelKey,
-        configJson: canonicalJson(claim.task.config),
-        configSha256: claim.task.configSha256,
-        inputSha256: claim.task.inputSha256,
-        inputKind: claim.task.inputKind,
-        maxInputBytes: 16 * 1024 * 1024,
-        expiresAt: new Date(claim.attempt.expiresAt).toISOString(),
-        executionDeadline: new Date(claim.task.deadlineAt).toISOString(),
-        ...(claim.inputBase64 !== undefined && { inputBase64: claim.inputBase64 }),
-      });
+      const protocolVersion = request.protocolVersion ?? 1;
+      const useBatch = maxTasks > 1 || inlineInputMaxBytes > 0 || protocolVersion >= 3;
+      const toTaskDto = (claim: NonNullable<Awaited<ReturnType<DesktopMlRepository['claim']>>>) => {
+        const rawConfig =
+          claim.task.config && typeof claim.task.config === 'object' && !Array.isArray(claim.task.config)
+            ? (claim.task.config as Record<string, unknown>)
+            : {};
+        const rawGrant = rawConfig.inputGrant as
+          | {
+              kind?: unknown;
+              fileSha256?: unknown;
+              bytes?: unknown;
+              mimeType?: unknown;
+              expiresAt?: unknown;
+            }
+          | undefined;
+        const safeGrant =
+          rawGrant &&
+          rawGrant.kind === 'media-grant' &&
+          typeof rawGrant.fileSha256 === 'string' &&
+          typeof rawGrant.bytes === 'number' &&
+          typeof rawGrant.mimeType === 'string' &&
+          typeof rawGrant.expiresAt === 'string'
+            ? {
+                kind: 'media-grant' as const,
+                fileSha256: rawGrant.fileSha256,
+                bytes: rawGrant.bytes,
+                mimeType: rawGrant.mimeType,
+                expiresAt: rawGrant.expiresAt,
+              }
+            : undefined;
+        const priority = typeof rawConfig.priority === 'number' ? rawConfig.priority : undefined;
+        const runtimeOptions =
+          rawConfig.runtimeOptions &&
+          typeof rawConfig.runtimeOptions === 'object' &&
+          !Array.isArray(rawConfig.runtimeOptions)
+            ? (rawConfig.runtimeOptions as Record<string, unknown>)
+            : undefined;
+        return {
+          id: claim.attempt.id,
+          taskId: claim.task.id,
+          deviceId: grant.deviceId,
+          sessionId: grant.sessionId,
+          authorizationEpoch: grant.authorizationEpoch,
+          generation: claim.attempt.generation,
+          qualificationId: claim.qualificationId ?? claim.attempt.id,
+          qualificationExpiresAt: (claim.qualificationExpiresAt ?? claim.attempt.expiresAt).toISOString(),
+          // The key this desktop holds the model under (its own runtime revision's key for the same model).
+          modelKey: claim.workerModelKey,
+          configJson: canonicalJson(stripDesktopV3ConfigEnvelope(rawConfig)),
+          configSha256: claim.task.configSha256,
+          inputSha256: claim.task.inputSha256,
+          inputKind: claim.task.inputKind,
+          maxInputBytes: 16 * 1024 * 1024,
+          expiresAt: new Date(claim.attempt.expiresAt).toISOString(),
+          executionDeadline: new Date(claim.task.deadlineAt).toISOString(),
+          ...(claim.inputBase64 !== undefined && { inputBase64: claim.inputBase64 }),
+          ...(protocolVersion >= 3 ? { protocolVersion } : {}),
+          ...(protocolVersion >= 3 && priority !== undefined ? { priority } : {}),
+          ...(protocolVersion >= 3 && runtimeOptions !== undefined ? { runtimeOptions } : {}),
+          ...(protocolVersion >= 3 && safeGrant !== undefined ? { inputGrant: safeGrant } : {}),
+        };
+      };
       const deadline = performance.now() + request.waitMs;
       let firstPass = true;
       do {
@@ -253,6 +452,7 @@ export class DesktopWorkerService {
                 slots: request.slots,
                 maxTasks,
                 inlineInputMaxBytes,
+                protocolVersion,
                 ...(inlineInputMaxBytes > 0 &&
                   typeof this.authority.authorizeTask === 'function' && {
                     authorizeInput: (task, tx) => this.authority.authorizeTask(task, tx),
@@ -308,6 +508,194 @@ export class DesktopWorkerService {
     });
   }
 
+  streamInput(
+    authorization: string | undefined,
+    proof: string | undefined,
+    id: string,
+  ): Promise<DesktopTaskInputPayload> {
+    return this.logged('input', authorization, proof, `input:${id}`, '', async (grant, note) => {
+      note((await this.attempt(grant, id)).label);
+      let payload: DesktopTaskInputPayload | undefined;
+      try {
+        payload =
+          typeof this.authority.readInput === 'function'
+            ? await this.authority.readInput(grant, id)
+            : await this.authority
+                .input(grant, id)
+                .then((buffer) =>
+                  buffer ? { buffer, bytes: buffer.length, mimeType: 'application/octet-stream' } : undefined,
+                );
+      } catch (error) {
+        if (!(error instanceof HttpException) && error instanceof Error && LEASE_LOST.has(error.message))
+          throw new UnauthorizedException('desktop_lease_invalid', { cause: error });
+        throw error;
+      }
+      if (!payload) throw new UnauthorizedException('desktop_lease_invalid');
+      return payload;
+    });
+  }
+
+  uploadArtifact(
+    authorization: string | undefined,
+    proof: string | undefined,
+    id: string,
+    sequence: number,
+    query: DesktopArtifactUploadQueryDto,
+    body: Buffer,
+  ): Promise<DesktopArtifactUploadResponseDto> {
+    return this.logged('artifact', authorization, proof, `artifact:${id}:${sequence}`, '', async (grant, note) => {
+      const attemptInfo = await this.attempt(grant, id);
+      if (!attemptInfo.modelKey) {
+        throw new UnauthorizedException('desktop_lease_invalid');
+      }
+      note(attemptInfo.label);
+      if (!Number.isSafeInteger(sequence) || sequence < 0 || body.length !== query.bytes) {
+        throw new BadRequestException('desktop_artifact_invalid');
+      }
+      const actualSha256 = createHash('sha256').update(body).digest('hex');
+      if (actualSha256 !== query.sha256) {
+        throw new BadRequestException('desktop_artifact_digest_mismatch');
+      }
+      const artifactId = query.artifactId ?? randomUUID();
+      const folder = join(tmpdir(), 'frameleaf-desktop-artifacts', id);
+      await mkdir(folder, { recursive: true });
+      const filePath = join(folder, `${String(sequence).padStart(6, '0')}.bin`);
+      // Idempotent on (attemptId, sequence): if chunk already written with identical size/hash, skip rewrite.
+      const existingStat = await stat(filePath).catch(() => null);
+      let chunkAlreadyMatches = false;
+      if (existingStat && existingStat.size === body.length) {
+        const existingBytes = await readFile(filePath).catch(() => null);
+        if (existingBytes && createHash('sha256').update(existingBytes).digest('hex') === actualSha256) {
+          chunkAlreadyMatches = true;
+        }
+      }
+      if (!chunkAlreadyMatches) {
+        await writeFile(filePath, body);
+      }
+      if (this.systemMetadataRepository?.setEntry) {
+        await this.systemMetadataRepository.setEntry(
+          DESKTOP_ARTIFACT_METADATA_KEY as SystemMetadataKey,
+          id,
+          String(sequence),
+          {
+            artifactId,
+            sequence,
+            sha256: actualSha256,
+            bytes: body.length,
+            path: filePath,
+            deviceId: grant.deviceId,
+            attemptId: id,
+            ...(attemptInfo.taskId ? { taskId: attemptInfo.taskId } : {}),
+            uploadedAt: new Date().toISOString(),
+          },
+        );
+        await this.cleanupExpiredStagedArtifacts();
+      }
+      return {
+        accepted: true,
+        artifactId,
+        sequence,
+        sha256: actualSha256,
+        bytes: body.length,
+      };
+    });
+  }
+
+  renderAdmission(
+    authorization: string | undefined,
+    proof: string | undefined,
+    payload: string,
+  ): Promise<DesktopRenderAdmissionResponseDto> {
+    return this.logged('render admission', authorization, proof, 'render-admission', payload, async (grant) => {
+      const protocolVersion = await this.getProtocolVersion(grant.deviceId);
+      if (protocolVersion < 3 && !this.renderWorkers) {
+        throw new BadRequestException('desktop_render_admission_unavailable');
+      }
+      let requestedCapabilities: string[] = [];
+      try {
+        const parsed = payload ? (JSON.parse(payload) as { capabilities?: unknown }) : {};
+        if (Array.isArray(parsed.capabilities)) {
+          requestedCapabilities = parsed.capabilities.filter((item): item is string => typeof item === 'string');
+        }
+      } catch {
+        // Empty or non-JSON payload uses default restoration render kinds.
+      }
+      const links = this.systemMetadataRepository
+        ? ((await this.systemMetadataRepository.get(DESKTOP_RENDER_LINK_METADATA_KEY as SystemMetadataKey)) as {
+            devices?: Record<string, { renderWorkerId?: string }>;
+          } | null)
+        : null;
+      const existingWorkerId = links?.devices?.[grant.deviceId]?.renderWorkerId;
+      const kinds: DesktopRenderAdmissionResponseDto['kinds'] = [
+        MediaOperationKind.Restoration,
+        MediaOperationKind.RestorationPreview,
+        MediaOperationKind.QuickEdit,
+        ...(requestedCapabilities.includes('render')
+          ? ([MediaOperationKind.StudioExport, MediaOperationKind.StudioPreview] as const)
+          : []),
+      ];
+      const renderWorkerKinds = kinds.filter(
+        (
+          kind,
+        ): kind is
+          MediaOperationKind.Restoration | MediaOperationKind.RestorationPreview | MediaOperationKind.QuickEdit =>
+          (
+            [
+              MediaOperationKind.Restoration,
+              MediaOperationKind.RestorationPreview,
+              MediaOperationKind.QuickEdit,
+            ] as readonly MediaOperationKind[]
+          ).includes(kind),
+      );
+      const enrollmentSecret = randomBytes(32).toString('hex');
+      const secretHash = createHash('sha256').update(enrollmentSecret).digest();
+      let renderWorkerId = existingWorkerId;
+      if (this.renderWorkers) {
+        if (existingWorkerId) {
+          const updated = await this.renderWorkers.setEnrolmentSecret(existingWorkerId, secretHash);
+          if (!updated) {
+            renderWorkerId = undefined;
+          }
+        }
+        if (!renderWorkerId) {
+          const created = await this.renderWorkers.createWorker({
+            name: `desktop-${grant.deviceId.slice(0, 8)}`,
+            destination: MediaOperationDestination.Lan,
+            enrolmentSecret: secretHash,
+            kinds: renderWorkerKinds,
+            engineDigest: null,
+            conformanceMaxAgeMs: 86_400_000,
+            maxConcurrentOperations: 2,
+            maxWallClockMs: 3_600_000,
+            maxOutputBytes: String(4 * 1024 * 1024 * 1024),
+            gpuMemoryBytes: null,
+          });
+          renderWorkerId = created.id;
+        }
+      } else {
+        renderWorkerId ??= randomUUID();
+      }
+      if (this.systemMetadataRepository?.setEntry) {
+        await this.systemMetadataRepository.setEntry(
+          DESKTOP_RENDER_LINK_METADATA_KEY as SystemMetadataKey,
+          'devices',
+          grant.deviceId,
+          {
+            renderWorkerId,
+            linkedAt: new Date().toISOString(),
+            kinds: renderWorkerKinds,
+          },
+        );
+      }
+      return {
+        renderWorkerId,
+        enrollmentSecret,
+        destination: 'lan',
+        kinds,
+      };
+    });
+  }
+
   heartbeat(
     authorization: string | undefined,
     proof: string | undefined,
@@ -333,12 +721,39 @@ export class DesktopWorkerService {
     payload: string,
   ): Promise<DesktopWorkerAckDto> {
     return this.logged('result', authorization, proof, `result:${id}`, payload, async (grant, note) => {
-      const request = parse(DesktopResultSchema, payload);
-      const { label, modelKey } = await this.attempt(grant, id);
+      const request = parse(DesktopResultSchema, payload, 12 * 1024 * 1024);
+      const { label, modelKey, taskId } = await this.attempt(grant, id);
       note(label);
+      const workload = modelKey?.split(':', 1)[0];
+      const isLegacyWorkload = workload !== undefined && ['clip', 'ocr', 'face', 'description'].includes(workload);
+      const isV3ModelKey =
+        modelKey !== undefined &&
+        loadDesktopV3ModelCatalogue().profiles.some(
+          (profile) => profile.modelKey === modelKey && profile.spec.protocolVersion === 3,
+        );
+      const isLegacyTask = modelKey === undefined || (isLegacyWorkload && !isV3ModelKey);
+      if (isLegacyTask && Buffer.byteLength(payload) > 4 * 1024 * 1024) {
+        throw new BadRequestException('desktop_result_too_large');
+      }
+      const taskResultLimit = isLegacyTask ? 4 * 1024 * 1024 : 12 * 1024 * 1024;
+      const isArtifactResult = request.resultKind === 'artifact-upload' || 'artifactId' in request.result;
+      if (isArtifactResult) {
+        await this.verifyStagedArtifact(grant.deviceId, id, taskId, request);
+      }
       let accepted: boolean;
       try {
-        accepted = await this.broker.complete(grant, id, request.result, assertDesktopResult);
+        accepted = await this.broker.complete(
+          grant,
+          id,
+          request.result,
+          (task, result) =>
+            assertDesktopResult(task, result, {
+              resultKind: request.resultKind,
+              resultSha256: request.resultSha256,
+              resultBytes: request.resultBytes,
+            }),
+          taskResultLimit,
+        );
       } catch (error) {
         if (error instanceof Error && ['desktop_result_too_large', 'desktop_result_invalid'].includes(error.message))
           throw new BadRequestException(error.message, { cause: error.cause });
@@ -348,6 +763,120 @@ export class DesktopWorkerService {
       else if (modelKey) await this.broker.clearFailures(grant, modelKey);
       return { accepted };
     });
+  }
+
+  private async cleanupExpiredStagedArtifacts(): Promise<void> {
+    if (!this.systemMetadataRepository?.get || !this.systemMetadataRepository.set) return;
+    const stored = (await this.systemMetadataRepository
+      .get(DESKTOP_ARTIFACT_METADATA_KEY as SystemMetadataKey)
+      .catch(() => null)) as Record<string, Record<string, { uploadedAt?: string }>> | null;
+    if (!stored) return;
+    const cutoff = Date.now() - 30 * 60 * 1000;
+    const expiredIds: string[] = [];
+    for (const [attemptId, entries] of Object.entries(stored)) {
+      const timestamps = Object.values(entries ?? {})
+        .map((entry) => (entry?.uploadedAt ? Date.parse(entry.uploadedAt) : NaN))
+        .filter((ts) => Number.isFinite(ts));
+      if (timestamps.length > 0 && Math.max(...timestamps) < cutoff) {
+        expiredIds.push(attemptId);
+        if (expiredIds.length >= 20) break;
+      }
+    }
+    if (expiredIds.length === 0) return;
+    const next = { ...stored };
+    for (const attemptId of expiredIds) {
+      delete next[attemptId];
+      await rm(join(tmpdir(), 'frameleaf-desktop-artifacts', attemptId), { recursive: true, force: true }).catch(
+        () => {},
+      );
+    }
+    await this.systemMetadataRepository
+      .set(DESKTOP_ARTIFACT_METADATA_KEY as SystemMetadataKey, next as never)
+      .catch(() => {});
+  }
+
+  private async verifyStagedArtifact(
+    deviceId: string,
+    attemptId: string,
+    taskId: string | undefined,
+    request: z.infer<typeof DesktopResultSchema>,
+  ): Promise<void> {
+    const artifactId =
+      request.artifactId ?? (typeof request.result.artifactId === 'string' ? request.result.artifactId : undefined);
+    const expectedSha256 =
+      request.resultSha256 ?? (typeof request.result.sha256 === 'string' ? request.result.sha256 : undefined);
+    const expectedBytes =
+      request.resultBytes ?? (typeof request.result.bytes === 'number' ? request.result.bytes : undefined);
+    if (!artifactId || !expectedSha256 || expectedBytes === undefined || !this.systemMetadataRepository?.get) {
+      throw new BadRequestException('desktop_result_invalid');
+    }
+    const stored = (await this.systemMetadataRepository.get(
+      DESKTOP_ARTIFACT_METADATA_KEY as SystemMetadataKey,
+    )) as Record<
+      string,
+      Record<
+        string,
+        {
+          artifactId?: string;
+          sequence?: number;
+          sha256?: string;
+          bytes?: number;
+          path?: string;
+          deviceId?: string;
+          attemptId?: string;
+          taskId?: string;
+        }
+      >
+    > | null;
+    const entries = Object.values(stored?.[attemptId] ?? {})
+      .filter((entry) => entry && entry.artifactId === artifactId)
+      .sort((a, b) => (a.sequence ?? -1) - (b.sequence ?? -1));
+    if (entries.length === 0) {
+      throw new BadRequestException('desktop_result_invalid');
+    }
+    const totalHash = createHash('sha256');
+    let totalBytes = 0;
+    for (let index = 0; index < entries.length; index += 1) {
+      const entry = entries[index];
+      if (
+        entry.sequence !== index ||
+        entry.deviceId !== deviceId ||
+        (entry.attemptId !== undefined && entry.attemptId !== attemptId) ||
+        (taskId !== undefined && entry.taskId !== undefined && entry.taskId !== taskId) ||
+        !entry.path
+      ) {
+        throw new BadRequestException('desktop_result_invalid');
+      }
+      const chunkBytes = await readFile(entry.path).catch(() => null);
+      if (!chunkBytes || chunkBytes.length !== entry.bytes) {
+        throw new BadRequestException('desktop_result_invalid');
+      }
+      if (entry.sha256 && createHash('sha256').update(chunkBytes).digest('hex') !== entry.sha256) {
+        throw new BadRequestException('desktop_result_invalid');
+      }
+      totalBytes += chunkBytes.length;
+      totalHash.update(chunkBytes);
+    }
+    if (totalBytes !== expectedBytes || totalHash.digest('hex') !== expectedSha256) {
+      throw new BadRequestException('desktop_result_invalid');
+    }
+  }
+
+  private async cleanupStagedArtifact(attemptId: string): Promise<void> {
+    const folder = join(tmpdir(), 'frameleaf-desktop-artifacts', attemptId);
+    await rm(folder, { recursive: true, force: true }).catch(() => {});
+    if (this.systemMetadataRepository?.get && this.systemMetadataRepository.set) {
+      const stored = (await this.systemMetadataRepository
+        .get(DESKTOP_ARTIFACT_METADATA_KEY as SystemMetadataKey)
+        .catch(() => null)) as Record<string, unknown> | null;
+      if (stored && Object.hasOwn(stored, attemptId)) {
+        const next = { ...stored };
+        delete next[attemptId];
+        await this.systemMetadataRepository
+          .set(DESKTOP_ARTIFACT_METADATA_KEY as SystemMetadataKey, next as never)
+          .catch(() => {});
+      }
+    }
   }
 
   fail(
@@ -375,6 +904,7 @@ export class DesktopWorkerService {
    * that only ever hands work back: past a few hand-backs in a while, each is a failure.
    */
   private async countGivenUp(grant: DesktopWorkerGrant, modelKey: string, code: string) {
+    if (code === 'invalid-runtime-options') return;
     const counts =
       code === 'inference-failed' ||
       code === 'model-unavailable' ||
@@ -394,8 +924,20 @@ export class DesktopWorkerService {
       'session renewal',
       () => 'worker session',
       async () => {
-        parse(DesktopEmptySchema, payload);
-        return this.auth.renew(authorization, proof, payload);
+        const request = parse(DesktopRenewRequestSchema, payload);
+        let session: DesktopSessionDto;
+        let deviceId: string | undefined;
+        if (typeof this.auth.renewWithGrant === 'function') {
+          const renewed = await this.auth.renewWithGrant(authorization, proof, payload);
+          session = renewed.session;
+          deviceId = renewed.deviceId;
+        } else {
+          session = await this.auth.renew(authorization, proof, payload);
+        }
+        if (session && deviceId && (request.sleepState ?? 'awake') === 'awake') {
+          await this.notifyDesktopAwake(deviceId);
+        }
+        return session;
       },
     );
   }

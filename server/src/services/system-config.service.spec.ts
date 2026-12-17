@@ -289,6 +289,9 @@ const updatedConfig = Object.freeze<SystemConfig>({
       hideFromLibrary: false,
     },
     videoUnderstanding: { enabled: false },
+    petRecognition: { enabled: false },
+    speech: { modelName: 'whisper-small' },
+    studioAudio: { translateCaptions: false, voiceCleanup: false, movieMusic: false },
   },
   map: {
     enabled: true,
@@ -543,7 +546,13 @@ const updatedConfig = Object.freeze<SystemConfig>({
   },
   editing: {
     trimMode: VideoTrimMode.Precise,
-    restoration: { style: RestorationStyle.Faithful },
+    restoration: {
+      style: RestorationStyle.Faithful,
+      upscaleModel: null,
+      restorationModel: null,
+      interpolationModel: null,
+      smoothMotionEnabled: true,
+    },
   },
   help: { askEnabled: true },
   icloud: { enabled: true },

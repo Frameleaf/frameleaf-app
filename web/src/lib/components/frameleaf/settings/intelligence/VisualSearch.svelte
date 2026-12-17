@@ -44,10 +44,13 @@
     workWaiting,
   } from '$lib/components/frameleaf/settings/intelligence/presets';
   import ServerModelSlider from '$lib/components/frameleaf/settings/intelligence/ServerModelSlider.svelte';
+  import { desktopFleetFromHardware } from '$lib/frameleaf/cloud-ml';
+  import { matchedLadders } from '$lib/frameleaf/gpu-model-catalog';
   import { getCloudManager } from '$lib/managers/get-cloud-manager.svelte';
   import { aboutTime, rereadSeconds, saveAndRedo } from '$lib/frameleaf/library-progress';
   import { handleError } from '$lib/utils/handle-error';
   import {
+    getHardwareCheck,
     getLibraryProgress,
     getWildlifeStatus,
     LibraryProgressFeature,
@@ -55,6 +58,7 @@
     LibraryRedoWhen,
     redoBestPhotos,
     WildlifeScope,
+    type HardwareCheckResponseDto,
     type LibraryProgressResponseDto,
     type WildlifeStatusDto,
   } from '@frameleaf/sdk';
@@ -77,11 +81,16 @@
 
   const on = $derived(ml.enabled && ml.clip.enabled);
   const waiting = $derived(workWaiting(queueManager.queues, FEATURE_WORK['smart-search']));
-  const custom = $derived(!choiceOf(SEARCH_QUALITY, ml.clip));
+  const isPublished = (name: string) =>
+    matchedLadders.search.some((item) => item.id === name) || !!choiceOf(SEARCH_QUALITY, { modelName: name });
+  const custom = $derived(!isPublished(ml.clip.modelName));
   const modelChanged = $derived(ml.clip.modelName !== saved.clip.modelName);
 
+  let hardware = $state<HardwareCheckResponseDto | null>(null);
+  const desktopFleet = $derived(desktopFleetFromHardware(hardware));
+  const sleepingDesktop = $derived(desktopFleet.find((item) => item.sleeping) ?? null);
+
   // The box under Advanced holds only a model of the person's own; emptying it goes back to a published one.
-  const isPublished = (name: string) => !!choiceOf(SEARCH_QUALITY, { modelName: name });
   const ownModel = $derived(custom ? ml.clip.modelName : '');
   const setOwnModel = (value: string) => {
     settingsDraft.draft.machineLearning.clip.modelName =
@@ -92,6 +101,13 @@
   let progress = $state<LibraryProgressResponseDto>();
   let said = $state('');
   onMount(() => {
+    void (async () => {
+      try {
+        hardware = await getHardwareCheck();
+      } catch {
+        // optional desktop fleet telemetry
+      }
+    })();
     void (async () => {
       try {
         progress = await getLibraryProgress();
@@ -325,6 +341,14 @@
       {#if on && custom}
         <Notice icon={mdiStarOutline} title={$t('frameleaf_intel_best_photos_basic')}>
           {$t('frameleaf_intel_best_photos_basic_body')}
+        </Notice>
+      {/if}
+      {#if on && sleepingDesktop}
+        <Notice
+          tone="info"
+          title={$t('frameleaf_intel_search_asleep_title', { values: { name: sleepingDesktop.name } })}
+        >
+          {$t('frameleaf_intel_search_asleep_body', { values: { name: sleepingDesktop.name } })}
         </Notice>
       {/if}
     {/if}

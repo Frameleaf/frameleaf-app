@@ -72,6 +72,7 @@ describe(ImageEnrichmentService.name, () => {
     );
     mocks.asset.findLockGroupIds.mockImplementation((ids) => Promise.resolve(ids));
     mocks.partnerOrigin.withOriginEdit.mockImplementation(async (_kind, _ids, _fields, write) => write());
+    mocks.machineLearning.selectV3DesktopPool.mockImplementation((selection) => Promise.resolve(selection));
   });
 
   it('should store NSFW results and apply visible NSFW tags when only NSFW detection is enabled', async () => {
@@ -356,6 +357,7 @@ describe(ImageEnrichmentService.name, () => {
       expect.objectContaining({ modelName: 'Qwen/Qwen2.5-VL-3B-Instruct' }),
       nsfw,
       expect.stringMatching(/searchable image record[\s\S]*dedicated NSFW classifier flagged/i),
+      expect.objectContaining({ promptKind: 'photo' }),
     );
     expect(mocks.asset.upsertExif).toHaveBeenCalledWith({
       exif: expect.objectContaining({
@@ -1930,6 +1932,7 @@ describe(ImageEnrichmentService.name, () => {
         expect.anything(),
         undefined,
         expect.stringContaining('Conner'),
+        expect.objectContaining({ names: ['Conner'], promptKind: 'photo' }),
       );
     });
 
@@ -1967,6 +1970,7 @@ describe(ImageEnrichmentService.name, () => {
         expect.anything(),
         undefined,
         expect.not.stringContaining('Known people'),
+        expect.objectContaining({ promptKind: 'photo' }),
       );
     });
 
@@ -2003,6 +2007,7 @@ describe(ImageEnrichmentService.name, () => {
         expect.anything(),
         undefined,
         expect.not.stringContaining('Known people'),
+        expect.objectContaining({ promptKind: 'photo' }),
       );
     });
 
@@ -2039,6 +2044,7 @@ describe(ImageEnrichmentService.name, () => {
         expect.anything(),
         undefined,
         expect.not.stringContaining('Known people'),
+        expect.objectContaining({ promptKind: 'photo' }),
       );
     });
 
@@ -2075,6 +2081,7 @@ describe(ImageEnrichmentService.name, () => {
         expect.anything(),
         undefined,
         expect.not.stringContaining('Known people'),
+        expect.objectContaining({ promptKind: 'photo' }),
       );
     });
 
@@ -2111,6 +2118,7 @@ describe(ImageEnrichmentService.name, () => {
         expect.anything(),
         undefined,
         expect.not.stringContaining('Known people'),
+        expect.objectContaining({ promptKind: 'photo' }),
       );
     });
 
@@ -2171,6 +2179,7 @@ describe(ImageEnrichmentService.name, () => {
         expect.anything(),
         undefined,
         expect.not.stringContaining('Known people'),
+        expect.objectContaining({ promptKind: 'photo' }),
       );
     });
 

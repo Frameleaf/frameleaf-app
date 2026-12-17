@@ -1,5 +1,13 @@
 import { createZodDto } from 'nestjs-zod';
 import z from 'zod';
+import {
+  DesktopGpuBackendSchema,
+  DesktopGpuInfoSchema,
+  DesktopHardwareEncoderSchema,
+  DesktopHardwareProfilePlatformSchema,
+  DesktopProGpuPackStatusSchema,
+  DesktopSleepStateSchema,
+} from 'src/utils/desktop-gpu-policy.js';
 
 /**
  * Hardware & GPU (FL-159, CLD-201, handoff §3.2): what the server container and the ML container
@@ -125,6 +133,41 @@ const HardwareBenchmarkSchema = z
   })
   .meta({ id: 'HardwareBenchmarkDto' });
 
+const DesktopFleetWorkloadEstimateSchema = z
+  .object({
+    workload: z.string(),
+    modelName: z.string().nullable(),
+    provider: z.string().nullable(),
+    perHour: z.number().meta({ format: 'double' }).nullable().optional(),
+  })
+  .meta({ id: 'DesktopFleetWorkloadEstimateDto' });
+
+const DesktopFleetDeviceSchema = z
+  .object({
+    deviceId: z.string(),
+    name: z.string(),
+    platform: DesktopHardwareProfilePlatformSchema,
+    architecture: z.enum(['arm64', 'aarch64', 'x86_64']).meta({ id: 'DesktopFleetArchitecture' }),
+    ready: z.boolean(),
+    sleeping: z.boolean(),
+    sleepingSince: z.string().nullable().optional(),
+    sleepState: DesktopSleepStateSchema.optional(),
+    lastSeenAt: z.string().nullable(),
+    cpuModel: z.string().nullable().optional(),
+    cpuCores: z.number().int().nullable().optional(),
+    systemMemoryBytes: z.number().int().nullable().optional(),
+    unifiedMemoryBytes: z.number().int().nullable().optional(),
+    gpus: z.array(DesktopGpuInfoSchema).default([]),
+    backends: z.array(DesktopGpuBackendSchema).default([]),
+    installedEngines: z.array(z.string()).default([]),
+    hardwareEncoders: z.array(DesktopHardwareEncoderSchema).default([]),
+    proGpuPack: DesktopProGpuPackStatusSchema.nullable().optional(),
+    runtimeEpoch: z.number().int().nullable().optional(),
+    catalogueEpoch: z.number().int().nullable().optional(),
+    qualifiedWorkloads: z.array(DesktopFleetWorkloadEstimateSchema).default([]),
+  })
+  .meta({ id: 'DesktopFleetDeviceDto' });
+
 const HardwareCheckResponseSchema = z
   .object({
     checkedAt: z.string(),
@@ -135,8 +178,13 @@ const HardwareCheckResponseSchema = z
     findings: z.array(FindingSchema).describe('The same problems per container, with what their fix names'),
     workers: z.array(WorkerCheckSchema).describe('Render and restoration workers, from their reported evidence'),
     benchmark: HardwareBenchmarkSchema.nullable().describe('The last benchmark on this hardware, if any'),
+    desktopFleet: z
+      .array(DesktopFleetDeviceSchema)
+      .optional()
+      .describe('Paired Frameleaf Desktop GPUs, memory, engines, Pro packs, and qualified workloads'),
   })
   .meta({ id: 'HardwareCheckResponseDto' });
 
 export class HardwareCheckResponseDto extends createZodDto(HardwareCheckResponseSchema) {}
+export class DesktopFleetDeviceDto extends createZodDto(DesktopFleetDeviceSchema) {}
 export type HardwareCheck = z.infer<typeof HardwareCheckResponseSchema>;

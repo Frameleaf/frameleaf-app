@@ -12,6 +12,7 @@ import {
   MlWorkerRoleSchema,
   MlWorkloadSchema,
 } from 'src/enum.js';
+import { DesktopAffinityConfigSchema } from 'src/utils/desktop-gpu-policy.js';
 import { STUDIO_AI_CLOUD_FEATURES } from 'src/utils/frameleaf-cloud.js';
 
 /**
@@ -248,17 +249,26 @@ const MlWorkloadProcessingOrderSchema = z
 
 const MlWhenUnavailableSchema = z
   .enum(['wait', 'stop'])
-  .describe(
-    "When a computer at home isn't answering: wait, and start when it is back; or stop, so its work can be sent elsewhere. Administrators are told either way.",
-  )
+  .describe("When a computer at home isn't answering, jobs can wait until it is back or stop and tell administrators.")
   .meta({ id: 'MlWhenUnavailable' });
+
+export const MlUnavailableModeSchema = z
+  .enum(['wait', 'fallback', 'stop'])
+  .describe(
+    "When a computer at home isn't answering: wait until it wakes up; fallback to let this server help meanwhile; or stop and tell administrators.",
+  )
+  .meta({ id: 'MlUnavailableMode' });
 
 const MlProcessingOrderResponseSchema = z
   .object({
     order: sourceList('The places processing tries, first to last, for every workload without a list of its own'),
     whenUnavailable: MlWhenUnavailableSchema,
+    unavailableMode: MlUnavailableModeSchema.optional(),
     workloads: z.array(MlWorkloadProcessingOrderSchema).describe('Workloads with a list of their own'),
     sources: z.array(MlProcessingSourceStatusSchema).describe('Whether each place can take work now'),
+    affinity: DesktopAffinityConfigSchema.optional().describe(
+      'Per-workload Desktop GPU affinity and asleep caption policies',
+    ),
   })
   .meta({ id: 'MlProcessingOrderResponseDto' });
 
@@ -268,6 +278,8 @@ const MlProcessingOrderUpdateSchema = z
       'The places to try, first to last; each of this server, your computers and Frameleaf Cloud once',
     ).refine((sources) => sources.length === 3, 'Put all three places in order'),
     whenUnavailable: MlWhenUnavailableSchema.optional(),
+    unavailableMode: MlUnavailableModeSchema.optional(),
+    affinity: DesktopAffinityConfigSchema.partial().optional(),
   })
   .meta({ id: 'MlProcessingOrderUpdateDto' });
 

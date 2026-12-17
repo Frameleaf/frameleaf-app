@@ -1688,7 +1688,15 @@ export type AdminConfigConnectedAppsDto = {
     allowRegistration: boolean;
 };
 export type AdminConfigEditingRestorationDto = {
+    /** Preferred Desktop/Cloud interpolation model */
+    interpolationModel?: string | null;
+    /** Preferred Desktop/Cloud restoration model */
+    restorationModel?: string | null;
+    /** Enable Smooth motion video frame interpolation */
+    smoothMotionEnabled?: boolean;
     style: RestorationStyle;
+    /** Preferred Desktop/Cloud upscale model */
+    upscaleModel?: string | null;
 };
 export type AdminConfigEditingDto = {
     restoration: AdminConfigEditingRestorationDto;
@@ -2186,6 +2194,22 @@ export type AdminConfigOcrDto = {
     /** Name of the model to use */
     modelName: string;
 };
+export type AdminConfigPetRecognitionDto = {
+    /** Detect and cluster pets/animals on Desktop or local ML */
+    enabled: boolean;
+};
+export type AdminConfigSpeechDto = {
+    /** Speech transcription model stop name */
+    modelName: string;
+};
+export type AdminConfigStudioAudioDto = {
+    /** Enable MusicGen background music for movies */
+    movieMusic: boolean;
+    /** Enable M2M100 Studio caption translation */
+    translateCaptions: boolean;
+    /** Enable DeepFilterNet3 Studio voice cleanup */
+    voiceCleanup: boolean;
+};
 export type AdminConfigVideoUnderstandingDto = {
     /** Read videos in the background for the people in them and, for videos of two minutes or more, scene chapters */
     enabled: boolean;
@@ -2201,6 +2225,9 @@ export type AdminConfigMachineLearningDto = {
     imageDescription?: AdminConfigImageDescriptionDto;
     nsfwDetection?: AdminConfigNsfwDetectionDto;
     ocr: AdminConfigOcrDto;
+    petRecognition?: AdminConfigPetRecognitionDto;
+    speech?: AdminConfigSpeechDto;
+    studioAudio?: AdminConfigStudioAudioDto;
     /** ML service URLs */
     urls: string[];
     videoUnderstanding?: AdminConfigVideoUnderstandingDto;
@@ -2879,6 +2906,49 @@ export type HardwareBenchmarkDto = {
     /** Throughput per kind of work, or why there is none */
     workloads: HardwareWorkloadBenchmarkDto[];
 };
+export type DesktopFleetWorkloadEstimateDto = {
+    modelName: string | null;
+    perHour?: number | null;
+    provider: string | null;
+    workload: string;
+};
+export type DesktopFleetDeviceDto = {
+    architecture: DesktopFleetArchitecture;
+    backends?: DesktopGpuBackend[];
+    catalogueEpoch?: number | null;
+    cpuCores?: number | null;
+    cpuModel?: string | null;
+    deviceId: string;
+    gpus?: {
+        backend: DesktopGpuBackend;
+        computeCapability?: string | null;
+        driverVersion: string | null;
+        integrated: boolean;
+        name: string;
+        vendor: DesktopGpuVendor;
+        vramBytes: number | null;
+    }[];
+    hardwareEncoders?: DesktopHardwareEncoder[];
+    installedEngines?: string[];
+    lastSeenAt: string | null;
+    name: string;
+    platform: DesktopHardwareProfilePlatform;
+    proGpuPack?: {
+        available: boolean;
+        backend: (DesktopProGpuPackBackend) | null;
+        error: string | null;
+        installed: boolean;
+        version: string | null;
+    } | null;
+    qualifiedWorkloads?: DesktopFleetWorkloadEstimateDto[];
+    ready: boolean;
+    runtimeEpoch?: number | null;
+    sleepState?: DesktopSleepState;
+    sleeping: boolean;
+    sleepingSince?: string | null;
+    systemMemoryBytes?: number | null;
+    unifiedMemoryBytes?: number | null;
+};
 export type HardwareFindingDto = {
     /** nvidia-bf16: the card's CUDA compute capability */
     computeCapability: string | null;
@@ -2943,6 +3013,8 @@ export type HardwareCheckResponseDto = {
     /** The last benchmark on this hardware, if any */
     benchmark: (HardwareBenchmarkDto) | null;
     checkedAt: string;
+    /** Paired Frameleaf Desktop GPUs, memory, engines, Pro packs, and qualified workloads */
+    desktopFleet?: DesktopFleetDeviceDto[];
     /** The same problems per container, with what their fix names */
     findings: HardwareFindingDto[];
     /** Set-up problems the check found, by problem id */
@@ -5265,18 +5337,68 @@ export type WorkerDesktopTranscodingDto = {
     progress: number;
 };
 export type WorkerDesktopHelperDto = {
+    categorySwitches?: {
+        ai?: boolean;
+        descriptions?: boolean;
+        restoration?: boolean;
+        speech?: boolean;
+        studio?: boolean;
+    };
+    hardwareProfile?: {
+        architecture: DesktopHardwareProfileArchitecture;
+        catalogueEpoch?: number | null;
+        cpuCores: number;
+        cpuModel?: string | null;
+        gpus?: {
+            backend: DesktopGpuBackend;
+            computeCapability?: string | null;
+            driverVersion: string | null;
+            integrated: boolean;
+            name: string;
+            vendor: DesktopGpuVendor;
+            vramBytes: number | null;
+        }[];
+        hardwareEncoders?: DesktopHardwareEncoder[];
+        installedEngines?: string[];
+        platform: DesktopHardwareProfilePlatform;
+        proGpuPack: {
+            available: boolean;
+            backend: (DesktopProGpuPackBackend) | null;
+            error: string | null;
+            installed: boolean;
+            version: string | null;
+        };
+        reportedAt: string;
+        runtimeEpoch?: number | null;
+        schemaVersion?: SchemaVersion;
+        sleepState?: DesktopSleepState;
+        systemMemoryBytes: number;
+        unifiedMemoryBytes: number | null;
+    } | null;
     /** Works on everyone's photos at home, not only its own account's */
     household?: boolean;
     /** Desktop device ID */
     id: string;
     /** Last check-in, or null */
     lastSeenAt: string | null;
+    linkedRenderWorkerId?: string | null;
     name: string;
     /** Name of the account signed in on it */
     ownerName?: string;
     platform: DesktopPlatform;
+    proGpuPack?: {
+        available: boolean;
+        backend: (DesktopProGpuPackBackend) | null;
+        error: string | null;
+        installed: boolean;
+        version: string | null;
+    } | null;
+    protocolVersion?: number;
     /** Online now (seen within the last few minutes) with a current qualification, so it can take AI work now */
     ready: boolean;
+    sleepState?: DesktopSleepState;
+    sleeping?: boolean;
+    sleepingSince?: string | null;
     /** Makes playback copies of videos */
     transcodeEnabled?: boolean;
     /** Its playback copies include other people's videos */
@@ -5288,6 +5410,11 @@ export type WorkerDesktopHelperDto = {
         /** Held back from qualifying again until then; null once it only has to qualify again */
         until: string | null;
         workload: DesktopWithdrawnWorkload;
+    }[];
+    /** Dynamic protocol v3 withdrawn workloads */
+    withdrawnWorkloads?: {
+        until: string | null;
+        workload: string;
     }[];
 };
 export type WorkerWorkloadAdmissionDto = {
@@ -10559,6 +10686,8 @@ export type ClusterGroupRequestCreateDto = {
     userId: string;
 };
 export type UserConfigEditingRestorationDto = {
+    /** Enable Smooth motion video frame interpolation */
+    smoothMotionEnabled?: boolean;
     style: RestorationStyle;
 };
 export type UserConfigEditingDto = {
@@ -10969,15 +11098,33 @@ export type DateDoctorPreviewResponseDto = {
 export type DesktopMemberApprovalDto = {
     enabled: boolean;
 };
+export type DesktopAffinityConfigDto = {
+    descriptionsAsleepMode?: DesktopDescriptionsAsleepMode;
+    liveClipTextFallbackMs?: number;
+    workloads?: {
+        [key: string]: DesktopAffinityMode;
+    };
+};
+export type DesktopAffinityUpdateDto = {
+    descriptionsAsleepMode?: DesktopDescriptionsAsleepMode;
+    liveClipTextFallbackMs?: number;
+    workloads?: {
+        [key: string]: DesktopAffinityMode;
+    };
+};
 export type DesktopCapabilitiesDto = {
     enrollmentPolicy: DesktopEnrollmentPolicy;
     features: {
         enrollment: true;
+        hardwareTranscode?: boolean;
         nativeHost: false;
+        renderAdmission?: boolean;
         sources: false;
+        supportedWorkloads?: DesktopV3WorkloadKey[];
         worker: false;
         workerAutoSetup: true;
         workerConcurrentLeases: true;
+        workerProtocolV3?: boolean;
         workerSession: true;
         workerWithdrawalNotice: true;
     };
@@ -11001,6 +11148,38 @@ export type DesktopDeviceDto = {
 };
 export type DesktopEnrollmentDto = {
     architecture: DesktopArchitecture;
+    capabilities?: DesktopDeviceCapability[];
+    hardwareProfile?: {
+        architecture: DesktopHardwareProfileArchitecture;
+        catalogueEpoch?: number | null;
+        cpuCores: number;
+        cpuModel?: string | null;
+        gpus?: {
+            backend: DesktopGpuBackend;
+            computeCapability?: string | null;
+            driverVersion: string | null;
+            integrated: boolean;
+            name: string;
+            vendor: DesktopGpuVendor;
+            vramBytes: number | null;
+        }[];
+        hardwareEncoders?: DesktopHardwareEncoder[];
+        installedEngines?: string[];
+        platform: DesktopHardwareProfilePlatform;
+        proGpuPack: {
+            available: boolean;
+            backend: (DesktopProGpuPackBackend) | null;
+            error: string | null;
+            installed: boolean;
+            version: string | null;
+        };
+        reportedAt: string;
+        runtimeEpoch?: number | null;
+        schemaVersion?: SchemaVersion;
+        sleepState?: DesktopSleepState;
+        systemMemoryBytes: number;
+        unifiedMemoryBytes: number | null;
+    };
     installationId: string;
     mode: DesktopMode;
     name: string;
@@ -11012,7 +11191,40 @@ export type DesktopEnrollmentDto = {
     timestamp: number;
 };
 export type DesktopSessionRequestDto = {
+    capabilities?: DesktopDeviceCapability[];
     deviceId: string;
+    hardwareProfile?: {
+        architecture: DesktopHardwareProfileArchitecture;
+        catalogueEpoch?: number | null;
+        cpuCores: number;
+        cpuModel?: string | null;
+        gpus?: {
+            backend: DesktopGpuBackend;
+            computeCapability?: string | null;
+            driverVersion: string | null;
+            integrated: boolean;
+            name: string;
+            vendor: DesktopGpuVendor;
+            vramBytes: number | null;
+        }[];
+        hardwareEncoders?: DesktopHardwareEncoder[];
+        installedEngines?: string[];
+        platform: DesktopHardwareProfilePlatform;
+        proGpuPack: {
+            available: boolean;
+            backend: (DesktopProGpuPackBackend) | null;
+            error: string | null;
+            installed: boolean;
+            version: string | null;
+        };
+        reportedAt: string;
+        runtimeEpoch?: number | null;
+        schemaVersion?: SchemaVersion;
+        sleepState?: DesktopSleepState;
+        systemMemoryBytes: number;
+        unifiedMemoryBytes: number | null;
+    };
+    protocolVersion?: number;
     requestId: string;
     signature: string;
     timestamp: number;
@@ -11021,9 +11233,17 @@ export type DesktopSessionDto = {
     authorizationEpoch: number;
     expiresAt: string;
     modelKeys: string[];
+    protocolVersion?: number;
     scopes: DesktopWorkerScope[];
     sessionId: string;
     workerToken: string;
+};
+export type DesktopCategorySwitchesDto = {
+    ai?: boolean;
+    descriptions?: boolean;
+    restoration?: boolean;
+    speech?: boolean;
+    studio?: boolean;
 };
 export type DesktopHouseholdDto = {
     /** Works on everyone's photos at home */
@@ -11034,6 +11254,13 @@ export type DesktopTranscodeSettingsDto = {
     enabled: boolean;
     /** Also takes other people's videos. Needs enabled, and a computer that works on everyone's photos */
     everyone: boolean;
+};
+export type DesktopArtifactUploadResponseDto = {
+    accepted: true;
+    artifactId: string;
+    bytes: number;
+    sequence: number;
+    sha256: string;
 };
 export type DesktopWorkerPayloadDto = {
     payload: string;
@@ -11082,12 +11309,24 @@ export type DesktopWorkerClaimDto = {
         generation: number;
         id: string;
         inputBase64?: string;
+        inputGrant?: {
+            bytes: number;
+            expiresAt: string;
+            fileSha256: string;
+            kind: DesktopTaskInputGrantKind;
+            mimeType: string;
+        };
         inputKind: DesktopInputKind;
         inputSha256: string;
         maxInputBytes: number;
         modelKey: string;
+        priority?: number;
+        protocolVersion?: number;
         qualificationExpiresAt: string;
         qualificationId: string;
+        runtimeOptions?: {
+            [key: string]: any;
+        };
         sessionId: string;
         taskId: string;
     } | null;
@@ -11101,12 +11340,24 @@ export type DesktopWorkerClaimDto = {
         generation: number;
         id: string;
         inputBase64?: string;
+        inputGrant?: {
+            bytes: number;
+            expiresAt: string;
+            fileSha256: string;
+            kind: DesktopTaskInputGrantKind;
+            mimeType: string;
+        };
         inputKind: DesktopInputKind;
         inputSha256: string;
         maxInputBytes: number;
         modelKey: string;
+        priority?: number;
+        protocolVersion?: number;
         qualificationExpiresAt: string;
         qualificationId: string;
+        runtimeOptions?: {
+            [key: string]: any;
+        };
         sessionId: string;
         taskId: string;
     }[];
@@ -11115,6 +11366,20 @@ export type DesktopModelInventoryDto = {
     protocolVersion: number;
     provider: Provider;
     runtimeSourceRevision: string;
+    v3ProtocolVersion?: number;
+    v3Provider?: string;
+    v3Workloads?: {
+        affinityMode?: DesktopAffinityMode;
+        concurrency?: number;
+        modelKeys: string[];
+        modelNames: string[];
+        proGpuPackRequired?: boolean;
+        profiles?: {
+            [key: string]: any;
+        }[];
+        state: DesktopV3ModelAvailabilityState;
+        workload: DesktopV3WorkloadKey;
+    }[];
     workloads: {
         concurrency?: number;
         modelKeys: string[];
@@ -11144,6 +11409,12 @@ export type DesktopAcceptedQualificationDto = {
 export type DesktopWorkerReadyDto = {
     accepted: boolean;
     modelKeys: string[];
+};
+export type DesktopRenderAdmissionResponseDto = {
+    destination: Destination;
+    enrollmentSecret: string;
+    kinds: MediaOperationKind[];
+    renderWorkerId: string;
 };
 export type DevelopBatchSummaryDto = {
     createdAt: string;
@@ -15481,17 +15752,34 @@ export type MlWorkloadProcessingOrderDto = {
     workload: MlWorkload;
 };
 export type MlProcessingOrderResponseDto = {
+    /** Per-workload Desktop GPU affinity and asleep caption policies */
+    affinity?: {
+        descriptionsAsleepMode?: DesktopDescriptionsAsleepMode;
+        liveClipTextFallbackMs?: number;
+        workloads?: {
+            [key: string]: DesktopAffinityMode;
+        };
+    };
     /** The places processing tries, first to last, for every workload without a list of its own */
     order: MlProcessingSource[];
     /** Whether each place can take work now */
     sources: MlProcessingSourceStatusDto[];
+    unavailableMode?: MlUnavailableMode;
     whenUnavailable: MlWhenUnavailable;
     /** Workloads with a list of their own */
     workloads: MlWorkloadProcessingOrderDto[];
 };
 export type MlProcessingOrderUpdateDto = {
+    affinity?: {
+        descriptionsAsleepMode?: DesktopDescriptionsAsleepMode;
+        liveClipTextFallbackMs?: number;
+        workloads?: {
+            [key: string]: DesktopAffinityMode;
+        };
+    };
     /** The places to try, first to last; each of this server, your computers and Frameleaf Cloud once */
     order: MlProcessingSource[];
+    unavailableMode?: MlUnavailableMode;
     whenUnavailable?: MlWhenUnavailable;
 };
 export type MlWorkloadProcessingOrderUpdateDto = {
@@ -36998,6 +37286,32 @@ export function setDesktopMemberApproval({ id, desktopMemberApprovalDto }: {
     })));
 }
 /**
+ * Read desktop workload affinity and asleep caption policies
+ */
+export function getDesktopAffinity(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: DesktopAffinityConfigDto;
+    }>("/desktop/affinity", {
+        ...opts
+    }));
+}
+/**
+ * Update desktop workload affinity and asleep caption policies
+ */
+export function setDesktopAffinity({ desktopAffinityUpdateDto }: {
+    desktopAffinityUpdateDto: DesktopAffinityUpdateDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: DesktopAffinityConfigDto;
+    }>("/desktop/affinity", oazapfts.json({
+        ...opts,
+        method: "PUT",
+        body: desktopAffinityUpdateDto
+    })));
+}
+/**
  * Get desktop capabilities
  */
 export function getDesktopCapabilities(opts?: Oazapfts.RequestOpts) {
@@ -37061,6 +37375,35 @@ export function revokeDesktopDevice({ id }: {
     }));
 }
 /**
+ * Read enabled AI workload category switches for a desktop device
+ */
+export function getDesktopCategorySwitches({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: DesktopCategorySwitchesDto;
+    }>(`/desktop/devices/${encodeURIComponent(id)}/categories`, {
+        ...opts
+    }));
+}
+/**
+ * Update enabled AI workload category switches for a desktop device
+ */
+export function setDesktopCategorySwitches({ id, desktopCategorySwitchesDto }: {
+    id: string;
+    desktopCategorySwitchesDto: DesktopCategorySwitchesDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: DesktopCategorySwitchesDto;
+    }>(`/desktop/devices/${encodeURIComponent(id)}/categories`, oazapfts.json({
+        ...opts,
+        method: "PUT",
+        body: desktopCategorySwitchesDto
+    })));
+}
+/**
  * Let a computer work on everyone's photos at home, or only on its own account's
  */
 export function setDesktopHousehold({ id, desktopHouseholdDto }: {
@@ -37112,6 +37455,32 @@ export function removeDesktopHelper({ id }: {
     return oazapfts.ok(oazapfts.fetchText(`/desktop/helpers/${encodeURIComponent(id)}`, {
         ...opts,
         method: "DELETE"
+    }));
+}
+/**
+ * Upload a large binary result chunk for a desktop task
+ */
+export function uploadDesktopTaskArtifact({ artifactId, bytes, id, sequence, sha256, xFrameleafDesktopProof }: {
+    artifactId?: string;
+    bytes: number;
+    id: string;
+    sequence: number;
+    sha256: string;
+    xFrameleafDesktopProof: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: DesktopArtifactUploadResponseDto;
+    }>(`/desktop/tasks/${encodeURIComponent(id)}/artifacts/${encodeURIComponent(sequence)}${QS.query(QS.explode({
+        artifactId,
+        bytes,
+        sha256
+    }))}`, {
+        ...opts,
+        method: "PUT",
+        headers: oazapfts.mergeHeaders(opts?.headers, {
+            "x-frameleaf-desktop-proof": xFrameleafDesktopProof
+        })
     }));
 }
 /**
@@ -37449,6 +37818,44 @@ export function registerDesktopReadyModels({ xFrameleafDesktopProof, desktopWork
         status: 200;
         data: DesktopWorkerReadyDto;
     }>("/desktop/worker/ready", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: desktopWorkerPayloadDto,
+        headers: oazapfts.mergeHeaders(opts?.headers, {
+            "x-frameleaf-desktop-proof": xFrameleafDesktopProof
+        })
+    })));
+}
+/**
+ * Link and admit a desktop helper as a Studio/Restoration render worker
+ */
+export function admitDesktopRenderWorker({ xFrameleafDesktopProof, desktopWorkerPayloadDto }: {
+    xFrameleafDesktopProof: string;
+    desktopWorkerPayloadDto: DesktopWorkerPayloadDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: DesktopRenderAdmissionResponseDto;
+    }>("/desktop/worker/render-admission", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: desktopWorkerPayloadDto,
+        headers: oazapfts.mergeHeaders(opts?.headers, {
+            "x-frameleaf-desktop-proof": xFrameleafDesktopProof
+        })
+    })));
+}
+/**
+ * Signal that this desktop woke up and resume deferred work
+ */
+export function resumeDesktopWorker({ xFrameleafDesktopProof, desktopWorkerPayloadDto }: {
+    xFrameleafDesktopProof: string;
+    desktopWorkerPayloadDto: DesktopWorkerPayloadDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: DesktopWorkerAckDto;
+    }>("/desktop/worker/resume", oazapfts.json({
         ...opts,
         method: "POST",
         body: desktopWorkerPayloadDto,
@@ -52295,6 +52702,58 @@ export enum HardwareBenchmarkWorkload {
     Studio = "studio",
     Interpolation = "interpolation"
 }
+export enum DesktopFleetArchitecture {
+    Arm64 = "arm64",
+    Aarch64 = "aarch64",
+    X8664 = "x86_64"
+}
+export enum DesktopGpuBackend {
+    Metal = "metal",
+    Cuda = "cuda",
+    Vulkan = "vulkan",
+    Rocm = "rocm",
+    Openvino = "openvino",
+    Directml = "directml",
+    Cpu = "cpu"
+}
+export enum DesktopGpuVendor {
+    Apple = "apple",
+    Nvidia = "nvidia",
+    Amd = "amd",
+    Intel = "intel",
+    Other = "other"
+}
+export enum DesktopHardwareEncoder {
+    H264Videotoolbox = "h264_videotoolbox",
+    HevcVideotoolbox = "hevc_videotoolbox",
+    H264Nvenc = "h264_nvenc",
+    HevcNvenc = "hevc_nvenc",
+    Av1Nvenc = "av1_nvenc",
+    H264Qsv = "h264_qsv",
+    HevcQsv = "hevc_qsv",
+    Av1Qsv = "av1_qsv",
+    H264Vaapi = "h264_vaapi",
+    HevcVaapi = "hevc_vaapi",
+    Av1Vaapi = "av1_vaapi",
+    H264Amf = "h264_amf",
+    HevcAmf = "hevc_amf",
+    Av1Amf = "av1_amf"
+}
+export enum DesktopHardwareProfilePlatform {
+    Macos = "macos",
+    Windows = "windows",
+    Linux = "linux"
+}
+export enum DesktopProGpuPackBackend {
+    Cuda = "cuda",
+    Mps = "mps"
+}
+export enum DesktopSleepState {
+    Awake = "awake",
+    Paused = "paused",
+    Sleeping = "sleeping",
+    Offline = "offline"
+}
 export enum HardwareFindingContainer {
     Server = "server",
     Ml = "ml"
@@ -52825,6 +53284,13 @@ export enum AssetVisibility {
     Timeline = "timeline",
     Hidden = "hidden",
     Locked = "locked"
+}
+export enum DesktopHardwareProfileArchitecture {
+    Aarch64 = "aarch64",
+    X8664 = "x86_64"
+}
+export enum SchemaVersion {
+    $1 = 1
 }
 export enum DesktopPlatform {
     Macos = "macos",
@@ -54016,9 +54482,46 @@ export enum DateFindingCause {
     FutureDate = "future-date",
     EpochDate = "epoch-date"
 }
+export enum DesktopDescriptionsAsleepMode {
+    Wait = "wait",
+    Upgrade = "upgrade"
+}
+export enum DesktopAffinityMode {
+    PreferDesktopWithServerFallback = "prefer-desktop-with-server-fallback",
+    DesktopGpuOnlyWait = "desktop-gpu-only-wait",
+    ServerOnly = "server-only",
+    Cloud = "cloud",
+    AskEachTime = "ask-each-time"
+}
 export enum DesktopEnrollmentPolicy {
     Administrators = "administrators",
     AccountApproved = "account-approved"
+}
+export enum DesktopV3WorkloadKey {
+    Clip = "clip",
+    Ocr = "ocr",
+    Face = "face",
+    Description = "description",
+    FaceEyeScore = "face-eye-score",
+    AnimalDetect = "animal-detect",
+    AnimalEmbed = "animal-embed",
+    NsfwDetection = "nsfw-detection",
+    Inpaint = "inpaint",
+    ScanSplit = "scan-split",
+    VideoMomentCaptions = "video-moment-captions",
+    SubjectMatte = "subject-matte",
+    VoiceCleanup = "voice-cleanup",
+    MusicGen = "music-gen",
+    SpeechTranscribe = "speech-transcribe",
+    SpeechTranslate = "speech-translate",
+    AssistantPlan = "assistant-plan",
+    RestorationFaithful = "restoration-faithful",
+    RestorationCreative = "restoration-creative",
+    PhotoRepair = "photo-repair",
+    Colourise = "colourise",
+    Interpolation = "interpolation",
+    GenerativeEdit = "generative-edit",
+    SemanticMask = "semantic-mask"
 }
 export enum DesktopArchitecture {
     Arm64 = "arm64",
@@ -54037,8 +54540,16 @@ export enum DesktopDeviceState {
     Paused = "paused",
     Revoked = "revoked"
 }
+export enum DesktopDeviceCapability {
+    Ml = "ml",
+    Transcode = "transcode",
+    Render = "render"
+}
 export enum DesktopWorkerScope {
     LibraryInference = "library-inference"
+}
+export enum DesktopTaskInputGrantKind {
+    MediaGrant = "media-grant"
 }
 export enum DesktopInputKind {
     Text = "text",
@@ -54050,6 +54561,15 @@ export enum Provider {
     CoreMlExecutionProvider = "CoreMLExecutionProvider",
     OpenVinoExecutionProvider = "OpenVINOExecutionProvider",
     MiGraphXExecutionProvider = "MIGraphXExecutionProvider"
+}
+export enum DesktopV3ModelAvailabilityState {
+    Eligible = "eligible",
+    Disabled = "disabled",
+    Pinned = "pinned",
+    Legacy = "legacy",
+    Unavailable = "unavailable",
+    Unsupported = "unsupported",
+    ProGpuRequired = "pro-gpu-required"
 }
 export enum DesktopModelAvailability {
     Eligible = "eligible",
@@ -54064,6 +54584,9 @@ export enum DesktopLibraryWorkload {
     Ocr = "ocr",
     Face = "face",
     Enrichment = "enrichment"
+}
+export enum Destination {
+    Lan = "lan"
 }
 export enum DevelopBatchStatus {
     Open = "open",
@@ -54876,6 +55399,11 @@ export enum MlProcessingSourceState {
     TurnedOff = "turned-off",
     NeedsPermission = "needs-permission",
     NotSetUp = "not-set-up"
+}
+export enum MlUnavailableMode {
+    Wait = "wait",
+    Fallback = "fallback",
+    Stop = "stop"
 }
 export enum MlWhenUnavailable {
     Wait = "wait",

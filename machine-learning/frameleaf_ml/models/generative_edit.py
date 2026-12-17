@@ -328,13 +328,23 @@ def run_edit(
     return edit(generate, image, params, None if mask is None else mask.convert("L"))
 
 
+def _mps_available(torch: Any) -> bool:
+    mps = getattr(getattr(torch, "backends", None), "mps", None)
+    return bool(mps is not None and mps.is_available())
+
+
 def _vram_mb() -> int | None:
-    """Video memory of the first NVIDIA card, or None without one."""
+    """Video memory (NVIDIA CUDA) or unified GPU working-set memory (Apple Silicon MPS), or None."""
     import torch
 
-    if not torch.cuda.is_available():
-        return None
-    return int(torch.cuda.get_device_properties(0).total_memory // (1024 * 1024))
+    if torch.cuda.is_available():
+        return int(torch.cuda.get_device_properties(0).total_memory // (1024 * 1024))
+    if _mps_available(torch):
+        mps_mod = getattr(torch, "mps", None)
+        if mps_mod is not None and hasattr(mps_mod, "recommended_max_memory"):
+            return int(mps_mod.recommended_max_memory() // (1024 * 1024))
+        return host_memory_mb()
+    return None
 
 
 @lru_cache(maxsize=1)
@@ -427,12 +437,18 @@ class GenerativeEditModel(InferenceModel):
             # 8-bit storage, 16-bit compute: 17 GB of weights instead of 33 (FL-775).
             for module in (pipeline.transformer, pipeline.text_encoder):
                 apply_layerwise_casting(module, storage_dtype=torch.float8_e4m3fn, compute_dtype=torch.bfloat16)
-        if vram < RESIDENT_VRAM_MB:
-            # 16 GB: the encoder runs first and leaves the card; the decoder works in tiles above 1 megapixel.
-            pipeline.enable_model_cpu_offload()
+        if torch.cuda.is_available():
+            if vram < RESIDENT_VRAM_MB:
+                # 16 GB: the encoder runs first and leaves the card; the decoder works in tiles above 1 megapixel.
+                pipeline.enable_model_cpu_offload()
+                pipeline.vae.enable_tiling()
+            else:
+                pipeline.to("cuda")
+        elif _mps_available(torch):
+            pipeline.to("mps")
             pipeline.vae.enable_tiling()
         else:
-            pipeline.to("cuda")
+            pipeline.enable_model_cpu_offload()
         return pipeline
 
     def _generate(

@@ -1770,10 +1770,43 @@ export class PersonService extends BaseService {
     }
     let scores;
     try {
-      scores = await this.machineLearningRepository.faceEyeScoresLocal(
-        preview.path,
-        boxes.filter((_, index) => valid[index]),
-      );
+      let desktopSelection = null;
+      if (
+        typeof this.machineLearningRepository.faceEyeScores === 'function' &&
+        typeof this.machineLearningRepository.selectV3DesktopPool === 'function' &&
+        typeof this.mlDestinationRepository?.getAll === 'function'
+      ) {
+        try {
+          const routed = await this.selectRoutedMlDestination({
+            workload: MlWorkload.Face,
+            jobId: id,
+            jobName: JobName.FaceEyeScore,
+          });
+          const assetOwner = await this.assetRepository.getById(id).catch(() => null);
+          const pooled = await this.machineLearningRepository.selectV3DesktopPool(routed, {
+            workloadKey: 'face-eye-score',
+            modelName: 'buffalo_l-landmarks',
+            jobId: id,
+            ownerId: assetOwner?.ownerId,
+            requireReady: true,
+          });
+          if (pooled.desktopTask) {
+            desktopSelection = pooled;
+          }
+        } catch {
+          // Fall back cleanly to instance-local eye scoring when no desktop helper is ready.
+        }
+      }
+      scores = desktopSelection
+        ? await this.machineLearningRepository.faceEyeScores(
+            desktopSelection,
+            preview.path,
+            boxes.filter((_, index) => valid[index]),
+          )
+        : await this.machineLearningRepository.faceEyeScoresLocal(
+            preview.path,
+            boxes.filter((_, index) => valid[index]),
+          );
     } catch (error) {
       if (error instanceof EyeScoresUnavailableError) {
         this.logger.debug(`Eye scores skipped for asset ${id}: ${error.message}`);

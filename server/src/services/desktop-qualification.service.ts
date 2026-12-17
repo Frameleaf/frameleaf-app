@@ -17,6 +17,7 @@ import {
   DesktopQualificationRequestSchema,
 } from 'src/dtos/desktop-qualification.dto.js';
 import { DesktopWorkerAckDto } from 'src/dtos/desktop-worker-job.dto.js';
+import { SystemMetadataKey } from 'src/enum.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { DesktopMlRepository } from 'src/repositories/desktop-ml.repository.js';
 import { DesktopWorkerChallengeRepository } from 'src/repositories/desktop-worker-challenge.repository.js';
@@ -29,13 +30,24 @@ import { DesktopWorkerAuthService, proofSessionId } from 'src/services/desktop-w
 import { getConfig } from 'src/utils/config.js';
 import { findDesktopClipSpace, loadDesktopClipSpaces } from 'src/utils/desktop-clip-space.js';
 import {
+  DEFAULT_DESKTOP_AFFINITY_CONFIG,
+  DEFAULT_DESKTOP_CATEGORY_SWITCHES,
+  DESKTOP_AFFINITY_METADATA_KEY,
+  DESKTOP_CATEGORIES_METADATA_KEY,
+  DESKTOP_TELEMETRY_METADATA_KEY,
+  DesktopAffinityConfigSchema,
+  DesktopCategorySwitchesSchema,
+  type DesktopHardwareProfile,
+  DesktopHardwareProfileSchema,
+} from 'src/utils/desktop-gpu-policy.js';
+import {
   type DesktopModelProfile,
   createDesktopModelChallenge,
   loadDesktopModelCatalogue,
   loadDesktopModelCatalogueJson,
 } from 'src/utils/desktop-model-catalogue.js';
 import { equivalentDesktopModelKeys } from 'src/utils/desktop-model-equivalents.js';
-import { selectDesktopModelInventory } from 'src/utils/desktop-model-inventory.js';
+import { selectDesktopModelInventory, selectDesktopV3ModelInventory } from 'src/utils/desktop-model-inventory.js';
 import { DesktopQualificationReceipt } from 'src/utils/desktop-qualification.js';
 import { logDesktopNotAccepted, logDesktopRefusals } from 'src/utils/desktop-refusal-log.js';
 import { desktopRuntimeMinimumEpoch, verifyDesktopRuntimeAttestation } from 'src/utils/desktop-runtime-attestation.js';
@@ -97,6 +109,20 @@ export class DesktopQualificationService {
         if (!(await this.policies.read(ownerId))) throw new ForbiddenException('desktop_pool_policy_required');
         const config = await this.config();
         const { provider, runtimeSourceRevision } = request;
+        if (request.hardwareProfile) {
+          await this.systemMetadataRepository?.setEntry?.(
+            DESKTOP_TELEMETRY_METADATA_KEY as SystemMetadataKey,
+            'devices',
+            grant.deviceId,
+            {
+              protocolVersion: request.protocolVersion ?? 3,
+              sleepState: request.hardwareProfile.sleepState ?? 'awake',
+              sleepingSince: null,
+              updatedAt: new Date().toISOString(),
+              hardwareProfile: request.hardwareProfile,
+            },
+          );
+        }
         const workloads = selectDesktopModelInventory({
           config: config.machineLearning,
           catalogue: this.catalogue,
@@ -109,10 +135,20 @@ export class DesktopQualificationService {
         const limits = request.concurrentLeases ? await this.broker.workloadConcurrency() : undefined;
         const limited = (item: (typeof workloads)[number]) =>
           limits && item.state === 'eligible' ? { ...item, concurrency: limits[item.workload] ?? 1 } : item;
-        if (request.protocolVersion !== 2)
+        const safeV1Providers = new Set<string>([
+          'CPUExecutionProvider',
+          'CUDAExecutionProvider',
+          'CoreMLExecutionProvider',
+          'OpenVINOExecutionProvider',
+          'MIGraphXExecutionProvider',
+        ]);
+        const safeProvider = (
+          safeV1Providers.has(provider) ? provider : 'CPUExecutionProvider'
+        ) as DesktopModelInventoryDto['provider'];
+        if (request.protocolVersion === 1 || request.protocolVersion === undefined)
           return {
             protocolVersion: 1,
-            provider,
+            provider: safeProvider,
             runtimeSourceRevision,
             workloads: workloads.map((item) => limited(item)),
           };
@@ -124,13 +160,58 @@ export class DesktopQualificationService {
               (profile.spec as { provider?: string }).provider === provider &&
               profile.runtimeSourceRevision === runtimeSourceRevision,
           )!;
-        return {
-          protocolVersion: 2,
+        const baseWorkloads = workloads.map((item) =>
+          item.state === 'eligible' ? { ...limited(item), profiles: item.modelKeys.map((key) => served(key)) } : item,
+        );
+        if (request.protocolVersion === 2) {
+          return {
+            protocolVersion: 2,
+            provider: safeProvider,
+            runtimeSourceRevision,
+            workloads: baseWorkloads,
+          };
+        }
+        const [rawCategories, rawAffinity, rawTelemetry] = await Promise.all([
+          this.systemMetadataRepository.get(DESKTOP_CATEGORIES_METADATA_KEY as SystemMetadataKey),
+          this.systemMetadataRepository.get(DESKTOP_AFFINITY_METADATA_KEY as SystemMetadataKey),
+          this.systemMetadataRepository.get(DESKTOP_TELEMETRY_METADATA_KEY as SystemMetadataKey),
+        ]);
+        const categoryRecord = (rawCategories as { devices?: Record<string, unknown> } | null)?.devices?.[
+          grant.deviceId
+        ];
+        const categorySwitches = DesktopCategorySwitchesSchema.safeParse(
+          categoryRecord ?? DEFAULT_DESKTOP_CATEGORY_SWITCHES,
+        );
+        const affinity = DesktopAffinityConfigSchema.safeParse(rawAffinity ?? DEFAULT_DESKTOP_AFFINITY_CONFIG);
+        const telemetryEntry = (rawTelemetry as { devices?: Record<string, { hardwareProfile?: unknown }> } | null)
+          ?.devices?.[grant.deviceId];
+        const parsedProfile = telemetryEntry?.hardwareProfile
+          ? DesktopHardwareProfileSchema.safeParse(telemetryEntry.hardwareProfile)
+          : undefined;
+        const hardwareProfile: DesktopHardwareProfile | null =
+          request.hardwareProfile ?? (parsedProfile?.success ? parsedProfile.data : null);
+        const v3Workloads = selectDesktopV3ModelInventory({
+          config,
+          catalogue: this.catalogue,
+          spaces: this.spaces,
           provider,
           runtimeSourceRevision,
-          workloads: workloads.map((item) =>
-            item.state === 'eligible' ? { ...limited(item), profiles: item.modelKeys.map((key) => served(key)) } : item,
-          ),
+          categorySwitches: categorySwitches.success ? categorySwitches.data : DEFAULT_DESKTOP_CATEGORY_SWITCHES,
+          affinity: affinity.success ? affinity.data : DEFAULT_DESKTOP_AFFINITY_CONFIG,
+          hardwareProfile,
+        }).map((item) => {
+          const concurrency =
+            limits?.[item.workload] ?? limits?.[item.workload === 'description' ? 'enrichment' : item.workload];
+          return item.state === 'eligible' && concurrency ? { ...item, concurrency } : item;
+        });
+        return {
+          protocolVersion: 2,
+          v3ProtocolVersion: 3,
+          provider: safeProvider,
+          v3Provider: provider,
+          runtimeSourceRevision,
+          workloads: baseWorkloads,
+          v3Workloads,
         };
       },
     );
@@ -384,6 +465,15 @@ export class DesktopQualificationService {
    * lists for the profile's runtime, so a key no task will use can never be challenged or granted.
    */
   private configures(config: Awaited<ReturnType<typeof getConfig>>, profile: DesktopModelProfile) {
+    if (profile.spec.protocolVersion === 3) {
+      return selectDesktopV3ModelInventory({
+        config,
+        catalogue: this.catalogue,
+        spaces: this.spaces,
+        provider: profile.spec.provider,
+        runtimeSourceRevision: profile.runtimeSourceRevision,
+      }).some((item) => item.state === 'eligible' && item.modelKeys.includes(profile.modelKey));
+    }
     return selectDesktopModelInventory({
       config: config.machineLearning,
       catalogue: this.catalogue,

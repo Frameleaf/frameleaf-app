@@ -4,9 +4,11 @@ import { Insertable, Transaction } from 'kysely';
 import { cloneDeep } from 'lodash-es';
 import sanitize from 'sanitize-filename';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
+import type { ModelPayload } from 'src/repositories/machine-learning.repository.js';
 import type { DB } from 'src/schema/index.js';
 import type { ClassConstructor, JobItem } from 'src/types.js';
 import type { SubAlbumAccessChange } from 'src/utils/album-subtree.js';
+import type { DesktopModelProfile } from 'src/utils/desktop-model-catalogue.js';
 import type { SetupGateDeps } from 'src/utils/frameleaf-setup-gate.js';
 import type { MailConnectionDeps } from 'src/utils/mail-connection.js';
 import type { EnglishPlaceNames, PlaceNameLanguage, PlaceNamesLocalized } from 'src/utils/place-names.js';
@@ -114,6 +116,12 @@ import { AccessRequest, checkAccess, requireAccess } from 'src/utils/access.js';
 import { ConfigHistoryKind, ConfigHistorySource, recordConfigHistory } from 'src/utils/config-history.js';
 import { getConfig, readConfig, updateConfig, withEffectiveConfigWrite } from 'src/utils/config.js';
 import { queueReleasedPersonThumbnails } from 'src/utils/cover-references.js';
+import {
+  DEFAULT_DESKTOP_AFFINITY_CONFIG,
+  DESKTOP_AFFINITY_METADATA_KEY,
+  DesktopAffinityConfigSchema,
+  normalizeDesktopWorkloadKey,
+} from 'src/utils/desktop-gpu-policy.js';
 import { hasHiddenContentFilter } from 'src/utils/hidden-content.js';
 import { queueLockedSealFor } from 'src/utils/locked-seal-queue.js';
 import { isLockedRow } from 'src/utils/locked.js';
@@ -786,9 +794,17 @@ export class BaseService {
       // Work already sent to Frameleaf Cloud goes back to the same place: its job there is the one to resume.
       return this.selectMlDestination({ ...request, destinationId: pinned });
     }
-    const ordered = ((await this.mlDestinationRepository.resolveRoute(request.workload)) ?? []).filter(
-      (candidate) => !homeOnly || candidate.source !== MlProcessingSource.Cloud,
-    );
+    const rawAffinity = await this.systemMetadataRepository.get(DESKTOP_AFFINITY_METADATA_KEY as SystemMetadataKey);
+    const affinityParsed = DesktopAffinityConfigSchema.safeParse(rawAffinity ?? DEFAULT_DESKTOP_AFFINITY_CONFIG);
+    const affinityKey = normalizeDesktopWorkloadKey(request.workload);
+    const affinityMode =
+      affinityKey && affinityParsed.success ? affinityParsed.data.workloads?.[affinityKey] : undefined;
+    const ordered = ((await this.mlDestinationRepository.resolveRoute(request.workload)) ?? []).filter((candidate) => {
+      if (homeOnly && candidate.source === MlProcessingSource.Cloud) return false;
+      if (affinityMode === 'server-only' && candidate.source === MlProcessingSource.Desktops) return false;
+      if (affinityMode === 'desktop-gpu-only-wait' && candidate.source !== MlProcessingSource.Desktops) return false;
+      return true;
+    });
     // A retry walks the order as it is now, like a first run, starting with the place it ran on before (that
     // destination itself and the desktops standing in for it, whichever of them the order still names). A
     // place that has left the order is not asked again. With nothing else in the order, the job waits.
@@ -803,6 +819,20 @@ export class BaseService {
       pinned ? this.admitMlDestination(admission) : this.selectMlDestination(admission);
     const available = candidates.filter((candidate) => candidate.available);
     if (available.length === 0) {
+      if (affinityMode !== 'desktop-gpu-only-wait' && candidates[0]?.source === MlProcessingSource.Desktops) {
+        const storedUnavailable = await this.systemMetadataRepository.get(SystemMetadataKey.MlUnavailableBehaviour);
+        if (
+          storedUnavailable?.whenUnavailable === 'fallback' ||
+          affinityMode === 'prefer-desktop-with-server-fallback'
+        ) {
+          try {
+            const localId = await homeMlDestinationId(this.mlDestinationRepository, request.workload);
+            return await admit({ ...request, destinationId: localId, desktopPool: 'skip' });
+          } catch {
+            // Fall through to normal unavailable wait/notification if local server also cannot take it.
+          }
+        }
+      }
       const destinationId =
         candidates[0]?.destinationId ??
         (homeOnly
@@ -847,6 +877,21 @@ export class BaseService {
     }
     if (context) {
       context.dependencyReason = first!.reason;
+    }
+    if (affinityMode !== 'desktop-gpu-only-wait' && available[0]?.source === MlProcessingSource.Desktops) {
+      const storedUnavailable = await this.systemMetadataRepository.get(SystemMetadataKey.MlUnavailableBehaviour);
+      if (storedUnavailable?.whenUnavailable === 'fallback' || affinityMode === 'prefer-desktop-with-server-fallback') {
+        try {
+          const localId = await homeMlDestinationId(this.mlDestinationRepository, request.workload);
+          const fallbackSelection = await admit({ ...request, destinationId: localId, desktopPool: 'skip' });
+          if (context) {
+            context.dependencyReason = before;
+          }
+          return fallbackSelection;
+        } catch {
+          // Fall through to computerAway if local fallback also fails.
+        }
+      }
     }
     throw await this.computerAway(first!.error, available[0]?.source);
   }
@@ -919,12 +964,65 @@ export class BaseService {
   }
 
   /**
-   * FL-455: admit a CLIP text query (search, smart albums, tags). Search text always stays on this
-   * network, even when smart search itself is routed to Frameleaf Cloud (`clipTextDestinationId`).
+   * FL-455 + Desktop GPU v3: admit a CLIP text query (search, smart albums, tags). Search text always stays
+   * on this network, tries qualified Desktop helpers with tight SLA (`liveClipTextFallbackMs`), and falls
+   * back immediately to this server's local CLIP endpoint when Desktop is asleep or slow.
    */
   protected async selectClipTextDestination(request: Omit<MlSelectionRequest, 'destinationId' | 'workload'> = {}) {
     const destinationId = await clipTextDestinationId(this.mlDestinationRepository);
-    return this.selectMlDestination({ ...request, workload: MlWorkload.Clip, destinationId, homeOnly: true });
+    const selection = await this.selectMlDestination({
+      ...request,
+      workload: MlWorkload.Clip,
+      destinationId,
+      homeOnly: true,
+    });
+    if (!selection.desktopClip) {
+      return selection;
+    }
+    const rawAffinity = await this.systemMetadataRepository.get(DESKTOP_AFFINITY_METADATA_KEY as SystemMetadataKey);
+    const affinity = DesktopAffinityConfigSchema.safeParse(rawAffinity ?? DEFAULT_DESKTOP_AFFINITY_CONFIG);
+    const affinityMode = affinity.success ? affinity.data.workloads?.clip : undefined;
+    const slaMs = affinity.success ? affinity.data.liveClipTextFallbackMs : 2000;
+    if (affinityMode === 'server-only') {
+      return this.admitMlDestination({
+        ...request,
+        workload: MlWorkload.Clip,
+        destinationId,
+        homeOnly: true,
+        desktopPool: 'skip',
+      });
+    }
+    const localFallback = () =>
+      this.admitMlDestination({
+        ...request,
+        workload: MlWorkload.Clip,
+        destinationId,
+        homeOnly: true,
+        desktopPool: 'skip',
+      });
+    const desktopClip = selection.desktopClip;
+    return Object.freeze({
+      ...selection,
+      desktopClip: async (payload: ModelPayload, profile: DesktopModelProfile) => {
+        const timer = new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('desktop_clip_text_sla_exceeded')), slaMs),
+        );
+        try {
+          return await Promise.race([desktopClip(payload, profile), timer]);
+        } catch {
+          const fallbackSelection = await localFallback();
+          if (fallbackSelection.desktopClip) {
+            return fallbackSelection.desktopClip(payload, profile);
+          }
+          if ('text' in payload) {
+            return this.machineLearningRepository.encodeText(fallbackSelection, payload.text, {
+              modelName: profile.modelName,
+            });
+          }
+          throw new Error('desktop_clip_text_sla_exceeded');
+        }
+      },
+    });
   }
 
   /**

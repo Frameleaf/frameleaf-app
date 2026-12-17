@@ -1413,7 +1413,15 @@ export class AssetDevelopService {
       .jpeg({ quality: 92 })
       .toBuffer();
     signal?.throwIfAborted();
-    const png = await this.machineLearningRepository.semanticMaskLocal(canvas, dto.target, signal);
+    const desktopSelection = await this.selectV3DevelopDestination(
+      'semantic-mask',
+      'frameleaf-florence2-sam2.1',
+      auth.user.id,
+    );
+    const png =
+      desktopSelection && typeof this.machineLearningRepository.semanticMask === 'function'
+        ? await this.machineLearningRepository.semanticMask(desktopSelection, canvas, dto.target, signal)
+        : await this.machineLearningRepository.semanticMaskLocal(canvas, dto.target, signal);
     const metadata = await sharp(png, { failOn: 'warning', limitInputPixels: 2048 * 2048 }).metadata();
     const reference = await sharp(canvas).metadata();
     if (metadata.format !== 'png' || metadata.width !== reference.width || metadata.height !== reference.height)
@@ -1466,7 +1474,15 @@ export class AssetDevelopService {
       { viewerId: lockedViewerOf(auth) },
     );
     signal?.throwIfAborted();
-    const png = await this.machineLearningRepository.semanticMaskLocal(canvas, target, signal);
+    const desktopSelection = await this.selectV3DevelopDestination(
+      'semantic-mask',
+      'frameleaf-florence2-sam2.1',
+      auth.user.id,
+    );
+    const png =
+      desktopSelection && typeof this.machineLearningRepository.semanticMask === 'function'
+        ? await this.machineLearningRepository.semanticMask(desktopSelection, canvas, target, signal)
+        : await this.machineLearningRepository.semanticMaskLocal(canvas, target, signal);
     const metadata = await sharp(png, { failOn: 'warning', limitInputPixels: 2048 * 2048 }).metadata();
     const reference = await sharp(canvas).metadata();
     if (metadata.format !== 'png' || metadata.width !== reference.width || metadata.height !== reference.height)
@@ -1507,7 +1523,11 @@ export class AssetDevelopService {
     signal?.throwIfAborted();
     let filled: Buffer;
     try {
-      filled = await this.machineLearningRepository.inpaintLocal(image, mask, signal);
+      const desktopSelection = await this.selectV3DevelopDestination('inpaint', 'frameleaf-inpaint', auth.user.id);
+      filled =
+        desktopSelection && typeof this.machineLearningRepository.inpaint === 'function'
+          ? await this.machineLearningRepository.inpaint(desktopSelection, image, mask, signal)
+          : await this.machineLearningRepository.inpaintLocal(image, mask, signal);
     } catch (error) {
       if (error instanceof InpaintUnavailableError) {
         throw new ServiceUnavailableException({
@@ -1685,6 +1705,15 @@ export class AssetDevelopService {
         },
         { workload: MlWorkload.StudioAi, destinationId, jobId: null, jobName: 'generative-subject', homeOnly: true },
       );
+      if (typeof this.machineLearningRepository.selectV3DesktopPool === 'function') {
+        selection = await this.machineLearningRepository.selectV3DesktopPool(selection, {
+          workloadKey: 'subject-matte',
+          modelName: 'frameleaf-florence2-sam2.1',
+          ownerId: auth.user.id,
+          priority: 10,
+          requireReady: true,
+        });
+      }
     } catch {
       throw new ServiceUnavailableException({
         message: 'Turn on machine learning on this server or a computer at home to pick a subject',
@@ -2008,6 +2037,43 @@ export class AssetDevelopService {
     };
   }
 
+  private async selectV3DevelopDestination(workloadKey: string, modelName: string, ownerId: string) {
+    if (
+      !this.mlDestinationRepository ||
+      typeof this.mlDestinationRepository.getAll !== 'function' ||
+      typeof this.machineLearningRepository.selectV3DesktopPool !== 'function'
+    ) {
+      return null;
+    }
+    try {
+      const destinationId = await homeMlDestinationId(this.mlDestinationRepository, MlWorkload.StudioAi);
+      const selection = await selectMlDestination(
+        {
+          mlDestinationRepository: this.mlDestinationRepository,
+          machineLearningRepository: this.machineLearningRepository,
+        },
+        {
+          workload: MlWorkload.StudioAi,
+          destinationId,
+          jobId: null,
+          jobName: `develop-${workloadKey}`,
+          desktopPool: 'only',
+          ownerId,
+        },
+      );
+      const pooled = await this.machineLearningRepository.selectV3DesktopPool(selection, {
+        workloadKey,
+        modelName,
+        ownerId,
+        priority: 10,
+        requireReady: true,
+      });
+      return pooled.desktopTask ? pooled : null;
+    } catch {
+      return null;
+    }
+  }
+
   /**
    * FL-871: make a generative version's master on the instance-local worker. It edits the version the photo shows
    * now (or the original), at most 8,192 pixels a side; the PNG that comes back is kept as the version's master
@@ -2080,23 +2146,29 @@ export class AssetDevelopService {
     }, GENERATIVE_HEARTBEAT_MS);
     let result;
     try {
-      result = await this.machineLearningRepository.generativeEditLocal(
-        {
-          params: {
-            mode: edit.mode,
-            prompt: edit.prompt,
-            seed: edit.seed,
-            ...(params.steps !== undefined && { steps: params.steps }),
-            ...(params.extend !== undefined && { extend: params.extend }),
-            ...(params.placement && { placement: params.placement }),
-          },
-          image,
-          mask,
-          reference,
-          referenceMask,
-        },
-        signal,
+      const desktopSelection = await this.selectV3DevelopDestination(
+        'generative-edit',
+        'qwen-image-2.1',
+        revision.ownerId,
       );
+      const editInput = {
+        params: {
+          mode: edit.mode,
+          prompt: edit.prompt,
+          seed: edit.seed,
+          ...(params.steps !== undefined && { steps: params.steps }),
+          ...(params.extend !== undefined && { extend: params.extend }),
+          ...(params.placement && { placement: params.placement }),
+        },
+        image,
+        mask,
+        reference,
+        referenceMask,
+      };
+      result =
+        desktopSelection && typeof this.machineLearningRepository.generativeEdit === 'function'
+          ? await this.machineLearningRepository.generativeEdit(desktopSelection, editInput, signal)
+          : await this.machineLearningRepository.generativeEditLocal(editInput, signal);
     } catch (error) {
       if (stopped) throw stopped;
       if (error instanceof GenerativeEditUnavailableError)

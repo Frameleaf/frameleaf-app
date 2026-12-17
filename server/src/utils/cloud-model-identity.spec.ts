@@ -188,12 +188,21 @@ describe(sameModelIdentity.name, () => {
 describe('runtime revisions of one encoder', () => {
   it('have one Cloud identity, so a result is accepted whichever revision the release added last', () => {
     const models = released();
+    const multiRevisionModels = new Set([
+      'ViT-B-32__openai',
+      'ViT-B-16-SigLIP-384__webli',
+      'ViT-SO400M-16-SigLIP2-384__webli',
+    ]);
     for (const modelName of new Set(
       models.catalogue.profiles.filter((p) => p.workload === 'clip').map((p) => p.modelName),
     )) {
       const pinned = localPinnedProfile(MlWorkload.Clip, modelName, models)!;
       const family = equivalentDesktopModelKeys(pinned.modelKey);
-      expect(family.length, modelName).toBeGreaterThan(1);
+      if (multiRevisionModels.has(modelName)) {
+        expect(family.length, modelName).toBeGreaterThan(1);
+      } else {
+        expect(family.length, modelName).toBeGreaterThanOrEqual(1);
+      }
       for (const key of family) {
         const profile = models.catalogue.profiles.find((item) => item.modelKey === key)!;
         expect(

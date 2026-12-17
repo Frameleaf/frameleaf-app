@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, Injectable, Optional, ServiceUnavailableException } from '@nestjs/common';
 import { dirname, join, parse } from 'node:path';
 import type { JobOf, ScanCropJobItem } from 'src/types.js';
 import { StorageCore } from 'src/cores/storage.core.js';
@@ -16,6 +16,7 @@ import {
   ChecksumAlgorithm,
   JobName,
   JobStatus,
+  MlWorkload,
   Permission,
   QueueName,
   StorageFolder,
@@ -29,6 +30,7 @@ import { JobRepository } from 'src/repositories/job.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { MachineLearningRepository, ScanSplitUnavailableError } from 'src/repositories/machine-learning.repository.js';
 import { MediaRepository } from 'src/repositories/media.repository.js';
+import { MlDestinationRepository } from 'src/repositories/ml-destination.repository.js';
 import { PhysicalFileRepository } from 'src/repositories/physical-file.repository.js';
 import {
   ScanCropPublication,
@@ -42,6 +44,7 @@ import { requireAccess } from 'src/utils/access.js';
 import { getDimensions } from 'src/utils/asset.util.js';
 import { isLockedKeyUnavailable, makeWorkDirFor, withPlainCopy } from 'src/utils/locked-read.js';
 import { queueLockedSealFor } from 'src/utils/locked-seal-queue.js';
+import { homeMlDestinationId, selectMlDestination } from 'src/utils/ml-destination.js';
 import { SCAN_CROP_MIN_EDGE, type ScanPoint, fitScanCropRect, scaleScanQuad } from 'src/utils/scan-split.js';
 import { TrashReviewAction } from 'src/utils/trash-review.js';
 
@@ -74,6 +77,7 @@ export class ScanSplitService {
     private physicalFiles: PhysicalFileRepository,
     private storage: StorageRepository,
     private trash: TrashRepository,
+    @Optional() private mlDestinations?: MlDestinationRepository,
   ) {
     this.logger.setContext(ScanSplitService.name);
   }
@@ -161,7 +165,35 @@ export class ScanSplitService {
     );
     let found: Awaited<ReturnType<MachineLearningRepository['scanSplitLocal']>>;
     try {
-      found = await this.machineLearning.scanSplitLocal(copy);
+      let desktopSelection = null;
+      if (
+        this.mlDestinations &&
+        typeof this.machineLearning.scanSplit === 'function' &&
+        typeof this.machineLearning.selectV3DesktopPool === 'function'
+      ) {
+        try {
+          const destinationId = await homeMlDestinationId(this.mlDestinations, MlWorkload.StudioAi);
+          const selection = await selectMlDestination(
+            { mlDestinationRepository: this.mlDestinations, machineLearningRepository: this.machineLearning },
+            { workload: MlWorkload.StudioAi, destinationId, jobId: null, jobName: 'scan-split', homeOnly: true },
+          );
+          const pooled = await this.machineLearning.selectV3DesktopPool(selection, {
+            workloadKey: 'scan-split',
+            modelName: 'scan-split',
+            ownerId: auth.user.id,
+            priority: 10,
+            requireReady: true,
+          });
+          if (pooled.desktopTask) {
+            desktopSelection = pooled;
+          }
+        } catch {
+          // Fall back cleanly to instance-local scan splitting.
+        }
+      }
+      found = desktopSelection
+        ? await this.machineLearning.scanSplit(desktopSelection, copy)
+        : await this.machineLearning.scanSplitLocal(copy);
     } catch (error) {
       if (error instanceof ScanSplitUnavailableError) {
         throw new ServiceUnavailableException({

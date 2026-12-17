@@ -93,6 +93,98 @@ const combinedState = (
 
 const helperKey = (name: string) => name.trim().toLowerCase();
 
+export type DesktopCategorySwitchesView = {
+  ai: boolean;
+  descriptions: boolean;
+  speech: boolean;
+  studio: boolean;
+  restoration: boolean;
+};
+
+export type DesktopProGpuPackView = {
+  available: boolean;
+  installed: boolean;
+  backend: 'cuda' | 'mps' | null;
+  version: string | null;
+  error: string | null;
+};
+
+export type DesktopHardwareProfileView = {
+  schemaVersion?: number;
+  platform?: 'macos' | 'windows' | 'linux' | string;
+  architecture?: 'aarch64' | 'x86_64' | string;
+  cpuModel?: string | null;
+  cpuCores?: number;
+  systemMemoryBytes?: number | null;
+  unifiedMemoryBytes?: number | null;
+  gpus?: ReadonlyArray<{
+    vendor?: string;
+    name: string;
+    vramBytes?: number | null;
+    integrated?: boolean;
+    driverVersion?: string | null;
+    backend?: string;
+    computeCapability?: string | null;
+  }>;
+  installedEngines?: readonly string[];
+  proGpuPack?: DesktopProGpuPackView | null;
+  hardwareEncoders?: readonly string[];
+  runtimeEpoch?: number | null;
+  catalogueEpoch?: number | null;
+  reportedAt?: string | null;
+};
+
+/** Additive telemetry/pack fields attached by M1 on `WorkerDesktopHelperDto`. */
+export type DesktopHelperTelemetry = WorkerDesktopHelperDto & {
+  hardwareProfile?: DesktopHardwareProfileView | null;
+  sleeping?: boolean;
+  sleepingSince?: string | null;
+  categorySwitches?: DesktopCategorySwitchesView;
+  proGpuPack?: DesktopProGpuPackView | null;
+  linkedRenderWorkerId?: string | null;
+  withdrawnWorkloads?: ReadonlyArray<{ workload: string; until: string | null }>;
+};
+
+export const desktopTelemetry = (desktop: WorkerDesktopHelperDto): DesktopHelperTelemetry =>
+  desktop as DesktopHelperTelemetry;
+
+export const desktopIsSleeping = (computer: Computer): boolean =>
+  computer.desktops.some((desktop) => desktopTelemetry(desktop).sleeping === true);
+
+export const desktopProPackStatus = (computer: Computer): DesktopProGpuPackView | null => {
+  for (const desktop of computer.desktops) {
+    const info = desktopTelemetry(desktop);
+    if (info.proGpuPack) {
+      return info.proGpuPack;
+    }
+    if (info.hardwareProfile?.proGpuPack) {
+      return info.hardwareProfile.proGpuPack;
+    }
+  }
+  return null;
+};
+
+export const desktopHardwareProfile = (computer: Computer): DesktopHardwareProfileView | null => {
+  for (const desktop of computer.desktops) {
+    const profile = desktopTelemetry(desktop).hardwareProfile;
+    if (profile) {
+      return profile;
+    }
+  }
+  return null;
+};
+
+const desktopCardFromHelpers = (desktops: readonly WorkerDesktopHelperDto[]): string | undefined => {
+  for (const desktop of desktops) {
+    const profile = desktopTelemetry(desktop).hardwareProfile;
+    const gpu = profile?.gpus?.[0];
+    if (gpu?.name) {
+      return gpu.name;
+    }
+  }
+  return undefined;
+};
+
 /**
  * Every computer that does work for this server, this server first. A helper set up both for AI
  * features and for Studio is two records on the server; records with the same name are one
@@ -145,7 +237,7 @@ export const computersFrom = (inventory: WorkerInventoryResponseDto | null | und
   const rest = [...helpers.values(), ...(cloud ? [cloud] : [])].map((computer) => ({
     ...computer,
     state: combinedState(computer.entries, computer.desktops),
-    card: computer.entries.flatMap((entry) => entry.gpus)[0]?.name,
+    card: computer.entries.flatMap((entry) => entry.gpus)[0]?.name ?? desktopCardFromHelpers(computer.desktops),
   }));
   return [server, ...rest];
 };

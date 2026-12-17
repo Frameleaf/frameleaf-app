@@ -327,11 +327,46 @@ _TRANSCRIBE_MODELS: dict[str, TranscribeModelFile] = {
         "Systran/faster-whisper-small@536b0662742c02347bc0e980a01041f333bce120",
         False,
     ),
+    "whisper-large-v3": TranscribeModelFile(
+        "whisper-large-v3",
+        (
+            ("audio/model.bin", "69f74147e3334731bc3a76048724833325d2ec74642fb52620eda87352e3d4f1"),
+            ("audio/config.json", "a9306624f5ec14270a014b647e5c316b6e03a662c369758d1b90697a7b0655b9"),
+            ("audio/preprocessor_config.json", "7ccc62c6f2765af1f3b46c00c9b5894426835a05021c8b9c01eecb6dfb542711"),
+            ("audio/tokenizer.json", "6d8cbd7cd0d8d5815e478dac67b85a26bbe77c1f5e0c6d76d1ce2abc0e5f21ca"),
+            ("audio/vocabulary.json", "c69260f2ab26d659b7c398f9a2b2b48ed0df16c3b47d7326782fd9cba71690c1"),
+        ),
+        "Systran/faster-whisper-large-v3@edaa852ec7e145841d8ffdb056a99866b5f0a478",
+        True,
+    ),
+    "parakeet-tdt-0.6b-v3": TranscribeModelFile(
+        "parakeet-tdt-0.6b-v3",
+        (
+            ("nemo128.onnx", "a9fde1486ebfcc08f328d75ad4610c67835fea58c73ba57e3209a6f6cf019e9f"),
+            ("encoder-model.int8.onnx", "6841e49453924d6320df2e830d9916683857ef613c3662491c67a6ba8cf2016d"),
+            ("decoder_joint-model.int8.onnx", "63a6cd892244e5dbdd8b41541514f2643c7d3c7c454f9adcdf99ca31acb802d0"),
+            ("vocab.txt", "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d"),
+        ),
+        "frameleaf/parakeet-tdt-0.6b-v3@9b7613c2e358251021f94da279da6d18ff39a623",
+        True,
+    ),
 }
 
 
+def is_parakeet_model(model_name: str) -> bool:
+    short = model_name.rsplit("/", 1)[-1]
+    return short in {"parakeet-tdt-0.6b-v3", "parakeet-tdt-06b-v3"}
+
+
 def get_transcribe_model_file(model_name: str) -> TranscribeModelFile | None:
-    return _TRANSCRIBE_MODELS.get(clean_name(model_name))
+    short = model_name.rsplit("/", 1)[-1]
+    if short in _TRANSCRIBE_MODELS:
+        return _TRANSCRIBE_MODELS[short]
+    cleaned = clean_name(short)
+    for key, spec in _TRANSCRIBE_MODELS.items():
+        if clean_name(key) == cleaned:
+            return spec
+    return None
 
 
 def default_transcribe_model(gpu: bool) -> str:
@@ -379,3 +414,52 @@ def resolve_music_model(model_name: str) -> str:
 
 def get_music_model_file(model_name: str) -> MusicModelFile | None:
     return _MUSIC_MODELS.get(resolve_music_model(model_name))
+
+
+DESKTOP_VLM_MODELS: dict[str, str] = {
+    "Qwen/Qwen2.5-VL-3B-Instruct": "Qwen2.5-VL-3B-Instruct",
+    "Qwen2.5-VL-3B-Instruct": "Qwen2.5-VL-3B-Instruct",
+    "Qwen/Qwen3.5-4B": "Qwen3.5-4B",
+    "Qwen3.5-4B": "Qwen3.5-4B",
+    "google/gemma-4-E4B": "gemma-4-E4B",
+    "gemma-4-E4B": "gemma-4-E4B",
+    "Qwen/Qwen2.5-VL-7B-Instruct": "Qwen2.5-VL-7B-Instruct",
+    "Qwen2.5-VL-7B-Instruct": "Qwen2.5-VL-7B-Instruct",
+    "Qwen/Qwen3.5-9B": "Qwen3.5-9B",
+    "Qwen3.5-9B": "Qwen3.5-9B",
+    "google/gemma-4-12B": "gemma-4-12B",
+    "gemma-4-12B": "gemma-4-12B",
+    "Qwen/Qwen3.5-27B": "Qwen3.5-27B",
+    "Qwen3.5-27B": "Qwen3.5-27B",
+    "Qwen/Qwen3.5-35B-A3B": "Qwen3.5-35B-A3B",
+    "Qwen3.5-35B-A3B": "Qwen3.5-35B-A3B",
+    "Qwen/Qwen2.5-VL-32B-Instruct": "Qwen2.5-VL-32B-Instruct",
+    "Qwen2.5-VL-32B-Instruct": "Qwen2.5-VL-32B-Instruct",
+}
+
+DESKTOP_WORKLOAD_KEYS: tuple[str, ...] = (
+    "clip",
+    "ocr",
+    "face",
+    "description",
+    "face-eye-score",
+    "animal-detect",
+    "animal-embed",
+    "nsfw-detection",
+    "inpaint",
+    "scan-split",
+    "video-moment-captions",
+    "subject-matte",
+    "voice-cleanup",
+    "music-gen",
+    "speech-transcribe",
+    "speech-translate",
+    "assistant-plan",
+    "restoration-faithful",
+    "restoration-creative",
+    "photo-repair",
+    "colourise",
+    "interpolation",
+    "generative-edit",
+    "semantic-mask",
+)

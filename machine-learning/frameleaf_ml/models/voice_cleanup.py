@@ -472,7 +472,20 @@ class VoiceCleanupModel(InferenceModel):
             import onnxruntime as ort
         except ImportError as error:
             raise ModelUnavailableError("This worker has no ONNX Runtime for voice clean-up") from error
-        log.info(f"Loading voice clean-up model '{self.model_name}' on the CPU")
+        from frameleaf_ml.models.constants import SUPPORTED_PROVIDERS
+        from frameleaf_ml.native_ort import current_policy
+
+        policy = current_policy()
+        available = set(ort.get_available_providers())
+        if policy is not None:
+            providers = (
+                [policy.provider]
+                if policy.provider == "CPUExecutionProvider"
+                else [policy.provider, "CPUExecutionProvider"]
+            )
+        else:
+            providers = [p for p in SUPPORTED_PROVIDERS if p in available] or ["CPUExecutionProvider"]
+        log.info(f"Loading voice clean-up model '{self.model_name}' with providers {providers}")
         options = ort.SessionOptions()
         if settings.model_intra_op_threads > 0:
             options.intra_op_num_threads = settings.model_intra_op_threads
@@ -480,7 +493,7 @@ class VoiceCleanupModel(InferenceModel):
             options.inter_op_num_threads = settings.model_inter_op_threads
 
         def session(name: str) -> Any:
-            return ort.InferenceSession(str(self.model_dir / name), options, providers=["CPUExecutionProvider"])
+            return ort.InferenceSession(str(self.model_dir / name), options, providers=providers)
 
         return {"enc": session("enc.onnx"), "erb_dec": session("erb_dec.onnx"), "df_dec": session("df_dec.onnx")}
 

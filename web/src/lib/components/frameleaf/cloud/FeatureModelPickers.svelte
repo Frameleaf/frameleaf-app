@@ -31,11 +31,13 @@
 
   type Props = {
     rows: { row: RoutedWorkload; legend?: string }[];
+    /** Show an At home / Frameleaf Cloud route toggle on the sliders. */
+    allowRouteToggle?: boolean;
     /** A person picked a blue model, or asked to, and Frameleaf Cloud isn't set up: open whatever does. */
     onNeedsCloud?: () => void;
   };
 
-  let { rows, onNeedsCloud }: Props = $props();
+  let { rows, allowRouteToggle = false, onNeedsCloud }: Props = $props();
 
   const HOME_WORK = new Set<MlWorkload>([
     MlWorkload.RestorationFaithful,
@@ -121,6 +123,7 @@
     {homeReports}
     cloudPlaceholder={loaded && !!status && !linked}
     {cloudSetUp}
+    {allowRouteToggle}
     {onNeedsCloud}
     onSaved={(choices, message) => {
       models = { ...models, choices: choicesByGroup(choices) };

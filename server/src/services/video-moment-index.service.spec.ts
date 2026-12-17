@@ -99,6 +99,7 @@ describe(VideoMomentIndexService.name, () => {
       getUnrelatedFrameDistance: vi.fn().mockResolvedValue(null),
     };
     mocks.person.getFaces.mockResolvedValue([]);
+    mocks.machineLearning.selectV3DesktopPool.mockImplementation((selection) => Promise.resolve(selection));
 
     sut = new VideoMomentIndexService(
       mocks.logger as never,

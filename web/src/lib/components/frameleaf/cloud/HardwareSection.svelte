@@ -23,7 +23,7 @@
   import Pill, { type KitTone } from '$lib/components/frameleaf/settings/kit/Pill.svelte';
   import Row from '$lib/components/frameleaf/settings/kit/Row.svelte';
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
-  import { hardwareConsequences, workerFromHardware } from '$lib/frameleaf/cloud-ml';
+  import { desktopFleetFromHardware, hardwareConsequences, workerFromHardware } from '$lib/frameleaf/cloud-ml';
   import { formatDateTime } from '$lib/frameleaf/date-format';
   import { applyDescriptionHardwarePreset } from '$lib/frameleaf/enrichment-tasks';
   import { LOCAL_DESCRIPTION_MODELS } from '$lib/frameleaf/local-models';
@@ -106,6 +106,18 @@
   onMount(() => void load());
 
   const worker = $derived(workerFromHardware(check));
+  const desktopFleet = $derived(desktopFleetFromHardware(check));
+  const rawDesktopFleet = $derived(check?.desktopFleet ?? []);
+  const awakeDesktop = $derived(desktopFleet.find((item) => !item.sleeping) ?? null);
+  const primaryDesktop = $derived(awakeDesktop ?? desktopFleet[0] ?? null);
+  const desktopVideoHost = $derived(
+    desktopFleet.find((item) => !item.sleeping && item.videoEngine) ??
+      desktopFleet.find((item) => !!item.videoEngine) ??
+      null,
+  );
+  const desktopConsequences = $derived(hardwareConsequences(worker, null));
+  const desktopForWork = (work: (typeof WORK_KINDS)[number]) =>
+    desktopConsequences.find((row) => row.workload === work)?.heaviest?.desktop ?? null;
   const found = $derived((check?.issues ?? []).map((id) => problemById(id)).filter((problem) => !!problem));
   /** Set-up problems to fix; a limit of the card (`note`) is shown as a note instead. */
   const issues = $derived(found.filter((problem) => !problem.note));
@@ -202,6 +214,19 @@
         };
       }
       default: {
+        if (primaryDesktop) {
+          return {
+            tone: awakeDesktop ? ('good' as const) : ('warn' as const),
+            icon: mdiDesktopTowerMonitor,
+            title: $t(awakeDesktop ? 'frameleaf_gpucheck_desktop_working' : 'frameleaf_gpucheck_desktop_asleep', {
+              values: { name: primaryDesktop.name },
+            }),
+            body: $t(
+              awakeDesktop ? 'frameleaf_gpucheck_desktop_working_body' : 'frameleaf_gpucheck_desktop_asleep_body',
+              { values: { desktop: primaryDesktop.name, chip: primaryDesktop.chip, when: checked } },
+            ),
+          };
+        }
         return {
           tone: 'good' as const,
           icon: mdiChip,
@@ -235,18 +260,45 @@
               value: $t('frameleaf_gpucheck_on_processor_for_now'),
               note: $t('frameleaf_gpucheck_not_reached'),
             }
-          : {
-              tone: worker.serverGpu ? 'good' : 'off',
-              value: worker.serverGpu ? $t('frameleaf_gpucheck_on_card') : $t('frameleaf_gpucheck_on_processor'),
-              // FL-1870: under 1 the server is slower than the video plays, so it is said that way round
-              // ("takes about 3 times as long"), never "0.3 times faster".
-              note:
-                speed === null || speed <= 0
-                  ? $t('frameleaf_gpucheck_not_measured')
-                  : speed < 1
-                    ? $t('frameleaf_gpucheck_video_slower', { values: { times: number(1 / speed) } })
-                    : $t('frameleaf_gpucheck_video_speed', { values: { speed: number(speed) } }),
-            }
+          : worker.serverGpu
+            ? {
+                tone: 'good',
+                value: $t('frameleaf_gpucheck_on_card'),
+                note:
+                  speed === null || speed <= 0
+                    ? $t('frameleaf_gpucheck_not_measured')
+                    : speed < 1
+                      ? $t('frameleaf_gpucheck_video_slower', { values: { times: number(1 / speed) } })
+                      : $t('frameleaf_gpucheck_video_speed', { values: { speed: number(speed) } }),
+              }
+            : desktopVideoHost
+              ? {
+                  tone: desktopVideoHost.sleeping ? 'warn' : 'good',
+                  value: $t(
+                    desktopVideoHost.sleeping
+                      ? 'frameleaf_gpucheck_on_desktop_asleep'
+                      : 'frameleaf_gpucheck_on_desktop',
+                    { values: { name: desktopVideoHost.name } },
+                  ),
+                  note: $t('frameleaf_gpucheck_desktop_coverage_note', {
+                    values: {
+                      chip: desktopVideoHost.chip,
+                      memory: desktopVideoHost.totalMemoryGb ?? desktopVideoHost.vramGb,
+                    },
+                  }),
+                }
+              : {
+                  tone: 'off',
+                  value: $t('frameleaf_gpucheck_on_processor'),
+                  // FL-1870: under 1 the server is slower than the video plays, so it is said that way round
+                  // ("takes about 3 times as long"), never "0.3 times faster".
+                  note:
+                    speed === null || speed <= 0
+                      ? $t('frameleaf_gpucheck_not_measured')
+                      : speed < 1
+                        ? $t('frameleaf_gpucheck_video_slower', { values: { times: number(1 / speed) } })
+                        : $t('frameleaf_gpucheck_video_speed', { values: { speed: number(speed) } }),
+                }
         : {
             tone: 'warn',
             value: $t('frameleaf_gpucheck_not_answering'),
@@ -269,18 +321,38 @@
               value: $t('frameleaf_gpucheck_on_processor_for_now'),
               note: $t('frameleaf_gpucheck_not_reached'),
             }
-          : {
-              tone: worker.gpu ? 'good' : 'off',
-              value: worker.gpu?.integrated
-                ? $t('frameleaf_gpucheck_on_integrated')
-                : worker.gpu
-                  ? $t('frameleaf_gpucheck_on_card')
-                  : $t('frameleaf_gpucheck_on_processor'),
-              note:
-                descriptionsPerHour === undefined || descriptionsPerHour === null
-                  ? $t('frameleaf_gpucheck_not_measured')
-                  : $t('frameleaf_gpucheck_ai_speed', { values: { count: Math.round(descriptionsPerHour) } }),
-            }),
+          : worker.gpu
+            ? {
+                tone: 'good',
+                value: worker.gpu.integrated
+                  ? $t('frameleaf_gpucheck_on_integrated')
+                  : $t('frameleaf_gpucheck_on_card'),
+                note:
+                  descriptionsPerHour === undefined || descriptionsPerHour === null
+                    ? $t('frameleaf_gpucheck_not_measured')
+                    : $t('frameleaf_gpucheck_ai_speed', { values: { count: Math.round(descriptionsPerHour) } }),
+              }
+            : primaryDesktop
+              ? {
+                  tone: awakeDesktop ? 'good' : 'warn',
+                  value: $t(awakeDesktop ? 'frameleaf_gpucheck_on_desktop' : 'frameleaf_gpucheck_on_desktop_asleep', {
+                    values: { name: primaryDesktop.name },
+                  }),
+                  note: $t('frameleaf_gpucheck_desktop_coverage_note', {
+                    values: {
+                      chip: primaryDesktop.chip,
+                      memory: primaryDesktop.totalMemoryGb ?? primaryDesktop.vramGb,
+                    },
+                  }),
+                }
+              : {
+                  tone: 'off',
+                  value: $t('frameleaf_gpucheck_on_processor'),
+                  note:
+                    descriptionsPerHour === undefined || descriptionsPerHour === null
+                      ? $t('frameleaf_gpucheck_not_measured')
+                      : $t('frameleaf_gpucheck_ai_speed', { values: { count: Math.round(descriptionsPerHour) } }),
+                }),
     };
     return [video, ai];
   });
@@ -326,10 +398,21 @@
           isAiWork(work) && aiDown ? $t('frameleaf_gpucheck_help_unknown_ai') : $t('frameleaf_gpucheck_help_unknown'),
         );
       } else if (work === 'render') {
-        parts.push($t(answer === 'works' ? 'frameleaf_gpucheck_help_export_yes' : 'frameleaf_gpucheck_help_export_no'));
+        if (answer === 'works' && !worker.serverGpu && desktopVideoHost) {
+          parts.push(
+            $t('frameleaf_gpucheck_help_export_desktop', {
+              values: { name: desktopVideoHost.name, engine: desktopVideoHost.videoEngine ?? desktopVideoHost.chip },
+            }),
+          );
+        } else {
+          parts.push(
+            $t(answer === 'works' ? 'frameleaf_gpucheck_help_export_yes' : 'frameleaf_gpucheck_help_export_no'),
+          );
+        }
       } else if (answer === 'no') {
         parts.push($t('frameleaf_gpucheck_help_needs_card'));
       } else {
+        const desktopStop = !worker.gpu ? desktopForWork(work) : null;
         if (measured?.perHour) {
           parts.push(
             $t(
@@ -339,10 +422,18 @@
               { values: { count: Math.round(measured.perHour) } },
             ),
           );
+        } else if (desktopStop) {
+          parts.push(
+            $t(desktopStop.sleeping ? 'frameleaf_gpucheck_help_desktop_sleeping' : 'frameleaf_gpucheck_help_desktop', {
+              values: { name: desktopStop.computer.name, chip: desktopStop.computer.chip },
+            }),
+          );
         } else if (isLightWork(work) && !worker.gpu) {
           parts.push($t('frameleaf_gpucheck_help_quick'));
         } else {
-          parts.push($t(answer === 'works' ? 'frameleaf_gpucheck_help_card' : 'frameleaf_gpucheck_help_processor'));
+          parts.push(
+            $t(answer === 'works' && worker.gpu ? 'frameleaf_gpucheck_help_card' : 'frameleaf_gpucheck_help_processor'),
+          );
         }
         if (answer === 'slow' && hasIssue('ml')) {
           parts.push($t('frameleaf_gpucheck_help_after_fix'));
@@ -652,7 +743,10 @@
       </Section>
     {/if}
 
-    <Section title={$t('frameleaf_gpucheck_can')} description={$t('frameleaf_gpucheck_can_description')}>
+    <Section
+      title={$t(desktopFleet.length > 0 ? 'frameleaf_gpucheck_can_together' : 'frameleaf_gpucheck_can')}
+      description={$t('frameleaf_gpucheck_can_description')}
+    >
       {#snippet action()}
         <a class="button" href={commandCenterUrl('processing', 'computers')}>
           {$t('frameleaf_computers_page_routing')}
@@ -709,6 +803,57 @@
         </Button>
       </Row>
     </Section>
+
+    {#if desktopFleet.length > 0}
+      <Section title={$t('frameleaf_gpucheck_desktops')} description={$t('frameleaf_gpucheck_desktops_description')}>
+        <ItemList>
+          {#each desktopFleet as entry (entry.id)}
+            {@const raw = rawDesktopFleet.find((d) => d.deviceId === entry.id)}
+            {@const packLabel = entry.proPack
+              ? $t('frameleaf_computers_pack_pro')
+              : raw?.proGpuPack?.available
+                ? $t('frameleaf_computers_pack_standard_pro_optional')
+                : $t('frameleaf_computers_pack_standard')}
+            <Item
+              icon={mdiDesktopTowerMonitor}
+              name={entry.name}
+              detail={[
+                entry.chip,
+                entry.totalMemoryGb
+                  ? $t('frameleaf_hardware_memory_value', { values: { gb: entry.totalMemoryGb } })
+                  : undefined,
+                entry.backend,
+                entry.videoEngine,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+              tone={entry.sleeping ? 'warn' : 'good'}
+              status={$t(entry.sleeping ? 'frameleaf_computers_state_asleep' : 'frameleaf_gpucheck_other_ready')}
+              note={[
+                packLabel,
+                raw?.installedEngines?.length ? raw.installedEngines.join(', ') : undefined,
+                entry.qualifiedWorkloads?.length
+                  ? $t('frameleaf_gpucheck_desktop_workloads', {
+                      values: { count: entry.qualifiedWorkloads.length },
+                    })
+                  : undefined,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            >
+              {#snippet action()}
+                <a
+                  class="button"
+                  href={commandCenterUrl('processing', 'computers', { computer: entry.name.toLowerCase() })}
+                >
+                  {$t('frameleaf_computers_details')}
+                </a>
+              {/snippet}
+            </Item>
+          {/each}
+        </ItemList>
+      </Section>
+    {/if}
 
     {#if check.workers?.length}
       <Section title={$t('frameleaf_gpucheck_others')} description={$t('frameleaf_gpucheck_others_description')}>

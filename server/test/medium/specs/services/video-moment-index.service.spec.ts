@@ -57,6 +57,8 @@ const setup = () => {
   storage.unlink.mockResolvedValue();
 
   const machineLearning = automock(MachineLearningRepository, { args: [{ setContext: () => {} }] });
+  machineLearning.selectBackgroundPool.mockImplementation((selection) => Promise.resolve(selection));
+  machineLearning.selectV3DesktopPool.mockImplementation((selection) => Promise.resolve(selection));
   // These SQL/privacy fixtures retain their synthetic legacy vectors without index transitions.
   machineLearning.captureClipRead.mockResolvedValue({
     assertCurrent: () => Promise.resolve(),

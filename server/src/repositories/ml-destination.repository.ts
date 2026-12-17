@@ -34,6 +34,18 @@ import {
   householdDevices,
 } from 'src/utils/desktop-assistance-policy.js';
 import {
+  DEFAULT_DESKTOP_CATEGORY_SWITCHES,
+  DESKTOP_CATEGORIES_METADATA_KEY,
+  DESKTOP_RENDER_LINK_METADATA_KEY,
+  DESKTOP_TELEMETRY_METADATA_KEY,
+  type DesktopCategorySwitches,
+  DesktopCategorySwitchesSchema,
+  type DesktopHardwareProfile,
+  DesktopHardwareProfileSchema,
+  type DesktopProGpuPackStatus,
+  type DesktopSleepState,
+} from 'src/utils/desktop-gpu-policy.js';
+import {
   desktopTranscodeClaimantDevice,
   desktopTranscodeEnabled,
   desktopTranscodesEveryone,
@@ -68,6 +80,7 @@ export type DesktopHelperRow = {
   id: string;
   name: string;
   platform: DesktopEnrollmentDto['platform'];
+  architecture?: string;
   ready: boolean;
   lastSeenAt: Date | null;
   /** FL-1484: whose account is signed in on it */
@@ -84,6 +97,16 @@ export type DesktopHelperRow = {
    * from qualifying again (null once the hold is over and it only has to qualify again).
    */
   withdrawn: Array<{ workload: 'clip' | 'face' | 'ocr'; until: Date | null }>;
+  withdrawnWorkloads?: Array<{ workload: string; until: Date | null }>;
+  hardwareProfile?: DesktopHardwareProfile | null;
+  sleeping?: boolean;
+  sleepingSince?: Date | null;
+  sleepState?: DesktopSleepState;
+  categorySwitches?: DesktopCategorySwitches;
+  proGpuPack?: DesktopProGpuPackStatus | null;
+  linkedRenderWorkerId?: string | null;
+  protocolVersion?: number;
+  qualifiedWorkloads?: string[];
 };
 export type MlCloudModelChoiceRow = Selectable<MlCloudModelChoiceTable>;
 export type MlWorkloadRouteRow = Selectable<MlWorkloadRouteTable>;
@@ -533,10 +556,19 @@ export class MlDestinationRepository {
     if (!policy.success || Object.keys(policy.data.accounts).length === 0) {
       return [];
     }
-    const { rows } = await sql<
-      Omit<DesktopHelperRow, 'household' | 'withdrawn'> & { userId: string; isAdmin: boolean }
-    >`
-      SELECT d.id, d.name, d.platform, d."userId", u."isAdmin", u.name AS "ownerName", EXISTS (
+    const { rows } = await sql<{
+      id: string;
+      name: string;
+      platform: DesktopEnrollmentDto['platform'];
+      architecture: string;
+      ready: boolean;
+      lastSeenAt: Date | null;
+      ownerName: string;
+      userId: string;
+      isAdmin: boolean;
+      qualifiedWorkloads: string[];
+    }>`
+      SELECT d.id, d.name, d.platform, d.architecture, d."userId", u."isAdmin", u.name AS "ownerName", EXISTS (
         SELECT 1 FROM desktop_worker_session w
         JOIN session p ON p.id = w."photoSessionId" AND p."userId" = d."userId"
         WHERE w."deviceId" = d.id AND w."authorizationEpoch" = d."authorizationEpoch"
@@ -548,28 +580,57 @@ export class MlDestinationRepository {
       ) AS ready, (
         SELECT max(w."lastSeenAt") FROM desktop_worker_session w
         WHERE w."deviceId" = d.id AND w."authorizationEpoch" = d."authorizationEpoch"
-      ) AS "lastSeenAt"
+      ) AS "lastSeenAt",
+      COALESCE((
+        SELECT array_agg(DISTINCT split_part(k, ':', 1))
+        FROM desktop_worker_session w, jsonb_array_elements_text(w."modelKeys") k
+        WHERE w."deviceId" = d.id AND w."authorizationEpoch" = d."authorizationEpoch"
+          AND w."revokedAt" IS NULL AND w."expiresAt" > clock_timestamp()
+          AND jsonb_typeof(w."modelKeys") = 'array'
+      ), '{}'::text[]) AS "qualifiedWorkloads"
       FROM desktop_device d JOIN "user" u ON u.id = d."userId" AND u."deletedAt" IS NULL
       WHERE d.state = 'preparing' AND d.mode = 'client-worker' AND d."revokedAt" IS NULL
       ORDER BY d.name, d.id`.execute(this.db);
     const household = householdDevices(policy.data);
-    const failures =
-      ((await new SystemMetadataRepository(this.db).get(SystemMetadataKey.FrameleafDesktopModelFailures)) as Record<
-        string,
-        { heldUntil?: string }
-      > | null) ?? {};
-    const withdrawn = (id: string) => {
-      const workloads = new Map<'clip' | 'face' | 'ocr', Date | null>();
+    const metadataRepo = new SystemMetadataRepository(this.db);
+    const [rawFailures, rawTelemetry, rawCategories, rawRenderLinks] = await Promise.all([
+      metadataRepo.get(SystemMetadataKey.FrameleafDesktopModelFailures),
+      metadataRepo.get(DESKTOP_TELEMETRY_METADATA_KEY as SystemMetadataKey),
+      metadataRepo.get(DESKTOP_CATEGORIES_METADATA_KEY as SystemMetadataKey),
+      metadataRepo.get(DESKTOP_RENDER_LINK_METADATA_KEY as SystemMetadataKey),
+    ]);
+    const failures = (rawFailures as Record<string, { heldUntil?: string }> | null) ?? {};
+    const telemetryByDevice =
+      (
+        rawTelemetry as {
+          devices?: Record<
+            string,
+            {
+              hardwareProfile?: unknown;
+              protocolVersion?: number;
+              sleepState?: DesktopSleepState;
+              sleepingSince?: string | null;
+            }
+          >;
+        } | null
+      )?.devices ?? {};
+    const categoriesByDevice = (rawCategories as { devices?: Record<string, unknown> } | null)?.devices ?? {};
+    const renderLinksByDevice =
+      (rawRenderLinks as { devices?: Record<string, { renderWorkerId?: string }> } | null)?.devices ?? {};
+    const withdrawnFor = (id: string, allowed: Set<string> | null) => {
+      const workloads = new Map<string, Date | null>();
       for (const [key, entry] of Object.entries(failures)) {
         const [device, workload] = key.split(':', 2);
-        if (device !== id || !entry.heldUntil || !['clip', 'face', 'ocr'].includes(workload)) continue;
+        if (device !== id || !entry.heldUntil) continue;
+        if (allowed && !allowed.has(workload)) continue;
         const until = new Date(entry.heldUntil);
         const held = until.getTime() > Date.now() ? until : null;
-        const known = workloads.get(workload as 'clip');
-        workloads.set(workload as 'clip', held && (!known || held > known) ? held : (known ?? held));
+        const known = workloads.get(workload);
+        workloads.set(workload, held && (!known || held > known) ? held : (known ?? held));
       }
       return [...workloads].map(([workload, until]) => ({ workload, until }));
     };
+    const legacyWorkloads = new Set(['clip', 'face', 'ocr']);
     const transcoding = await this.getDesktopConversions(
       policy.data.transcodeEnabledDevices ?? [],
       viewerId,
@@ -577,19 +638,45 @@ export class MlDestinationRepository {
     );
     return rows
       .filter((row) => desktopAccountPermitted(policy.data, row.userId, row.isAdmin))
-      .map(({ id, name, platform, ready, lastSeenAt, ownerName }) => ({
-        id,
-        name,
-        platform,
-        ready,
-        lastSeenAt,
-        ownerName,
-        household: household.has(id),
-        transcodeEnabled: desktopTranscodeEnabled(policy.data, id),
-        transcodeEveryone: desktopTranscodesEveryone(policy.data, id),
-        transcoding: transcoding.get(id) ?? null,
-        withdrawn: withdrawn(id),
-      }));
+      .map(({ id, name, platform, architecture, ready, lastSeenAt, ownerName, qualifiedWorkloads }) => {
+        const telemetry = telemetryByDevice[id];
+        const parsedProfile = telemetry?.hardwareProfile
+          ? DesktopHardwareProfileSchema.safeParse(telemetry.hardwareProfile)
+          : undefined;
+        const hardwareProfile = parsedProfile?.success ? parsedProfile.data : null;
+        const parsedCategories = DesktopCategorySwitchesSchema.safeParse(
+          categoriesByDevice[id] ?? DEFAULT_DESKTOP_CATEGORY_SWITCHES,
+        );
+        const categorySwitches = parsedCategories.success ? parsedCategories.data : DEFAULT_DESKTOP_CATEGORY_SWITCHES;
+        const sleepState: DesktopSleepState =
+          telemetry?.sleepState ?? (ready ? 'awake' : lastSeenAt ? 'sleeping' : 'offline');
+        const sleeping = sleepState === 'sleeping' || sleepState === 'offline' || !ready;
+        const sleepingSince = sleeping && telemetry?.sleepingSince ? new Date(telemetry.sleepingSince) : null;
+        return {
+          id,
+          name,
+          platform,
+          architecture,
+          ready,
+          lastSeenAt,
+          ownerName,
+          household: household.has(id),
+          transcodeEnabled: desktopTranscodeEnabled(policy.data, id),
+          transcodeEveryone: desktopTranscodesEveryone(policy.data, id),
+          transcoding: transcoding.get(id) ?? null,
+          withdrawn: withdrawnFor(id, legacyWorkloads) as DesktopHelperRow['withdrawn'],
+          withdrawnWorkloads: withdrawnFor(id, null),
+          hardwareProfile,
+          sleeping,
+          sleepingSince,
+          sleepState,
+          categorySwitches,
+          proGpuPack: hardwareProfile?.proGpuPack ?? null,
+          linkedRenderWorkerId: renderLinksByDevice[id]?.renderWorkerId ?? null,
+          protocolVersion: telemetry?.protocolVersion ?? 1,
+          qualifiedWorkloads: qualifiedWorkloads ?? [],
+        };
+      });
   }
 
   /** FL-1761: the playback copy each computer that is turned on holds a live lease for. */

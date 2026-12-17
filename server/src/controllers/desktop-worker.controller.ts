@@ -7,13 +7,19 @@ import {
   HttpCode,
   HttpStatus,
   Param,
+  ParseIntPipe,
+  PayloadTooLargeException,
   Post,
+  Put,
+  Query,
+  Req,
   Res,
   StreamableFile,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
-import type { Response } from 'express';
+import { createReadStream } from 'node:fs';
+import type { Request, Response } from 'express';
 import { Endpoint, HistoryBuilder } from 'src/decorators.js';
 import { DesktopModelInventoryDto } from 'src/dtos/desktop-model-inventory.dto.js';
 import {
@@ -27,7 +33,13 @@ import {
   DesktopWorkerHeartbeatDto,
   DesktopWorkerReadyDto,
 } from 'src/dtos/desktop-worker-job.dto.js';
-import { DesktopSessionDto, DesktopWorkerPayloadDto } from 'src/dtos/desktop-worker.dto.js';
+import {
+  DesktopArtifactUploadQueryDto,
+  DesktopArtifactUploadResponseDto,
+  DesktopRenderAdmissionResponseDto,
+  DesktopSessionDto,
+  DesktopWorkerPayloadDto,
+} from 'src/dtos/desktop-worker.dto.js';
 import { ApiTag } from 'src/enum.js';
 import { Authenticated, FileResponse } from 'src/middleware/auth.guard.js';
 import { DesktopWorkerLanGuard } from 'src/middleware/desktop-worker-lan.guard.js';
@@ -203,9 +215,83 @@ export class DesktopWorkerController {
     @Param() { id }: UUIDParamDto,
     @Res({ passthrough: true }) response: Response,
   ): Promise<StreamableFile> {
-    const input = await this.service.input(authorization, proof, id);
+    const payload = await this.service.streamInput(authorization, proof, id);
     response.setHeader('Cache-Control', 'no-store');
-    return new StreamableFile(input, { type: 'application/octet-stream', length: input.length });
+    if (payload.streamPath) {
+      return new StreamableFile(createReadStream(payload.streamPath), {
+        type: payload.mimeType ?? 'application/octet-stream',
+        length: payload.bytes,
+      });
+    }
+    const input = payload.buffer ?? Buffer.alloc(0);
+    return new StreamableFile(input, { type: payload.mimeType ?? 'application/octet-stream', length: input.length });
+  }
+
+  @Put('tasks/:id/artifacts/:sequence')
+  @UseGuards(DesktopWorkerLanGuard)
+  @HttpCode(HttpStatus.OK)
+  @Authenticated({ public: true })
+  @Endpoint({ summary: 'Upload a large binary result chunk for a desktop task', history: history() })
+  async uploadDesktopTaskArtifact(
+    @Headers('authorization') authorization: string | undefined,
+    @Headers('x-frameleaf-desktop-proof') proof: string | undefined,
+    @Param() { id }: UUIDParamDto,
+    @Param('sequence', ParseIntPipe) sequence: number,
+    @Query() query: DesktopArtifactUploadQueryDto,
+    @Req() req: Request,
+  ): Promise<DesktopArtifactUploadResponseDto> {
+    const MAX_ARTIFACT_CHUNK_BYTES = 512 * 1024 * 1024;
+    if (query.bytes > MAX_ARTIFACT_CHUNK_BYTES) {
+      req.destroy();
+      throw new PayloadTooLargeException('desktop_artifact_too_large');
+    }
+    let body: Buffer;
+    if (Buffer.isBuffer(req.body)) {
+      if (req.body.length > MAX_ARTIFACT_CHUNK_BYTES || req.body.length > query.bytes) {
+        throw new PayloadTooLargeException('desktop_artifact_too_large');
+      }
+      body = req.body;
+    } else {
+      const chunks: Buffer[] = [];
+      let totalBytes = 0;
+      for await (const chunk of req) {
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array);
+        totalBytes += buf.length;
+        if (totalBytes > MAX_ARTIFACT_CHUNK_BYTES || totalBytes > query.bytes) {
+          req.destroy();
+          throw new PayloadTooLargeException('desktop_artifact_too_large');
+        }
+        chunks.push(buf);
+      }
+      body = Buffer.concat(chunks);
+    }
+    return this.service.uploadArtifact(authorization, proof, id, sequence, query, body);
+  }
+
+  @Post('worker/resume')
+  @UseGuards(DesktopWorkerLanGuard)
+  @HttpCode(HttpStatus.OK)
+  @Authenticated({ public: true })
+  @Endpoint({ summary: 'Signal that this desktop woke up and resume deferred work', history: history() })
+  resumeDesktopWorker(
+    @Headers('authorization') authorization: string | undefined,
+    @Headers('x-frameleaf-desktop-proof') proof: string | undefined,
+    @Body() dto: DesktopWorkerPayloadDto,
+  ): Promise<DesktopWorkerAckDto> {
+    return this.service.resume(authorization, proof, dto.payload);
+  }
+
+  @Post('worker/render-admission')
+  @UseGuards(DesktopWorkerLanGuard)
+  @HttpCode(HttpStatus.OK)
+  @Authenticated({ public: true })
+  @Endpoint({ summary: 'Link and admit a desktop helper as a Studio/Restoration render worker', history: history() })
+  admitDesktopRenderWorker(
+    @Headers('authorization') authorization: string | undefined,
+    @Headers('x-frameleaf-desktop-proof') proof: string | undefined,
+    @Body() dto: DesktopWorkerPayloadDto,
+  ): Promise<DesktopRenderAdmissionResponseDto> {
+    return this.service.renderAdmission(authorization, proof, dto.payload);
   }
 
   @Post('worker/heartbeat')

@@ -5,7 +5,10 @@ import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { Endpoint, HistoryBuilder } from 'src/decorators.js';
 import { DesktopSessionDto, DesktopSessionRequestDto } from 'src/dtos/desktop-worker.dto.js';
 import {
+  DesktopAffinityConfigDto,
+  DesktopAffinityUpdateDto,
   DesktopCapabilitiesDto,
+  DesktopCategorySwitchesDto,
   DesktopDeviceDto,
   DesktopEnrollmentDto,
   DesktopHouseholdDto,
@@ -84,6 +87,41 @@ export class DesktopDeviceController {
   })
   removeDesktopHelper(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<void> {
     return this.policy.removeHelper(auth, id);
+  }
+
+  @Get('devices/:id/categories')
+  @Authenticated({ permission: false })
+  @Endpoint({ summary: 'Read enabled AI workload category switches for a desktop device', history: history() })
+  getDesktopCategorySwitches(
+    @Auth() auth: AuthDto,
+    @Param() { id }: UUIDParamDto,
+  ): Promise<DesktopCategorySwitchesDto> {
+    return this.service.getCategorySwitches(auth, id);
+  }
+
+  @Put('devices/:id/categories')
+  @Authenticated({ permission: false })
+  @Endpoint({ summary: 'Update enabled AI workload category switches for a desktop device', history: history() })
+  setDesktopCategorySwitches(
+    @Auth() auth: AuthDto,
+    @Param() { id }: UUIDParamDto,
+    @Body() dto: DesktopCategorySwitchesDto,
+  ): Promise<DesktopCategorySwitchesDto> {
+    return this.service.setCategorySwitches(auth, id, dto);
+  }
+
+  @Get('affinity')
+  @Authenticated({ permission: false })
+  @Endpoint({ summary: 'Read desktop workload affinity and asleep caption policies', history: history() })
+  getDesktopAffinity(@Auth() auth: AuthDto): Promise<DesktopAffinityConfigDto> {
+    return this.service.getAffinity(auth);
+  }
+
+  @Put('affinity')
+  @Authenticated({ permission: Permission.AdminUserUpdate, admin: true })
+  @Endpoint({ summary: 'Update desktop workload affinity and asleep caption policies', history: history() })
+  setDesktopAffinity(@Auth() auth: AuthDto, @Body() dto: DesktopAffinityUpdateDto): Promise<DesktopAffinityConfigDto> {
+    return this.service.setAffinity(auth, dto);
   }
 
   @Get('capabilities')

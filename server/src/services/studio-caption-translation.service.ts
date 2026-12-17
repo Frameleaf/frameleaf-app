@@ -52,8 +52,7 @@ export class StudioCaptionTranslationService {
     const candidates = await this.mlDestinations.resolveRoute(MlWorkload.StudioAi);
     let cloudOnly = false;
     for (const candidate of candidates) {
-      // Studio AI has no desktop assistance pool; computers at home serve it as their own destinations.
-      if (!candidate.available || candidate.desktopPool) {
+      if (!candidate.available) {
         continue;
       }
       if (candidate.source === MlProcessingSource.Cloud) {
@@ -68,9 +67,25 @@ export class StudioCaptionTranslationService {
             workload: MlWorkload.StudioAi,
             destinationId: candidate.destinationId,
             jobName: 'studio-caption-translation',
-            desktopPool: 'skip',
+            desktopPool: candidate.desktopPool ? 'only' : 'skip',
+            ownerId: auth.user.id,
           },
         );
+        if (candidate.desktopPool) {
+          if (typeof this.machineLearning.selectV3DesktopPool !== 'function') {
+            continue;
+          }
+          selection = await this.machineLearning.selectV3DesktopPool(selection, {
+            workloadKey: 'speech-translate',
+            modelName: 'm2m100-418m',
+            ownerId: auth.user.id,
+            priority: 10,
+            requireReady: true,
+          });
+          if (!selection.desktopTask) {
+            continue;
+          }
+        }
       } catch (error) {
         this.logger.warn(`Caption translation: ${candidate.destinationId} cannot take it now: ${error}`);
         continue;

@@ -28,30 +28,50 @@ class BoundingBox(TypedDict):
 
 class ModelTask(StrEnum):
     FACIAL_RECOGNITION = "facial-recognition"
+    FACE_EYE_SCORE = "face-eye-score"
     SEARCH = "clip"
     OCR = "ocr"
     IMAGE_DESCRIPTION = "image-description-tagging"
+    VIDEO_MOMENT_CAPTIONS = "video-moment-captions"
     NSFW_DETECTION = "nsfw-detection"
     SEMANTIC_MASK = "semantic-mask"
     INPAINT = "inpaint"
     TRANSCRIBE = "transcribe"
+    SPEECH_TRANSCRIBE = "speech-transcribe"
     MUSIC = "music"
+    MUSIC_GEN = "music-gen"
     SUBJECT_MATTE = "subject-matte"
     VOICE_CLEANUP = "voice-cleanup"
     TRANSLATE = "translate"
+    SPEECH_TRANSLATE = "speech-translate"
     ASSISTANT_PLAN = "assistant-plan"
     SCAN_SPLIT = "scan-split"
     PET_RECOGNITION = "pet-recognition"
+    ANIMAL_DETECT = "animal-detect"
+    ANIMAL_EMBED = "animal-embed"
     GENERATIVE_EDIT = "generative-edit"
+    RESTORATION_FAITHFUL = "restoration-faithful"
+    RESTORATION_CREATIVE = "restoration-creative"
+    PHOTO_REPAIR = "photo-repair"
+    COLOURISE = "colourise"
+    INTERPOLATION = "interpolation"
 
 
 class ModelType(StrEnum):
     CLASSIFICATION = "classification"
     DETECTION = "detection"
     RECOGNITION = "recognition"
+    EMBEDDING = "embedding"
     TEXTUAL = "textual"
     VISUAL = "visual"
     AUDIO = "audio"
+    GENERATION = "generation"
+    RESTORATION = "restoration"
+    INTERPOLATION = "interpolation"
+    SEGMENTATION = "segmentation"
+    TRANSLATION = "translation"
+    PLANNING = "planning"
+    SPLIT = "split"
 
 
 class ModelFormat(StrEnum):
@@ -211,6 +231,7 @@ class FacialRecognitionDetectionOptions(_OptionsBase):
     """Options for the facial-recognition detection task."""
 
     minScore: float | None = Field(default=None, ge=0.0, le=1.0)
+    maxFaces: int | None = Field(default=None, ge=1, le=256)
 
 
 class FacialRecognitionRecognitionOptions(_OptionsBase):
@@ -235,6 +256,7 @@ class OcrRecognitionOptions(_ClosedOptions):
     """Options for the OCR recognition task."""
 
     minScore: float | None = Field(default=None, ge=0.0, le=1.0)
+    languageVariant: str | None = Field(default=None, min_length=2, max_length=24)
 
 
 class PetDetectionOptions(_ClosedOptions):
@@ -275,7 +297,7 @@ class ImageDescriptionOptions(_OptionsBase):
 class SemanticMaskOptions(_OptionsBase):
     target: Literal["subject", "sky"] = "subject"
     # None leaves the choice to MACHINE_LEARNING_SEMANTIC_MASK_DEVICE.
-    device: Literal["cpu", "cuda"] | None = None
+    device: Literal["cpu", "cuda", "mps"] | None = None
 
 
 class SubjectMattePoint(_OptionsBase):
@@ -301,7 +323,7 @@ class SubjectMatteOptions(_OptionsBase):
     matteWidth: int = Field(default=256, ge=1, le=512)
     matteHeight: int = Field(default=256, ge=1, le=512)
     # None leaves the choice to MACHINE_LEARNING_SEMANTIC_MASK_DEVICE, as for photo masks.
-    device: Literal["cpu", "cuda"] | None = None
+    device: Literal["cpu", "cuda", "mps"] | None = None
 
 
 class InpaintOptions(_OptionsBase):
@@ -371,21 +393,34 @@ OPTIONS_VALIDATORS: dict[tuple[ModelTask, ModelType], type[BaseModel]] = {
     (ModelTask.SEARCH, ModelType.VISUAL): ClipVisualOptions,
     (ModelTask.FACIAL_RECOGNITION, ModelType.DETECTION): FacialRecognitionDetectionOptions,
     (ModelTask.FACIAL_RECOGNITION, ModelType.RECOGNITION): FacialRecognitionRecognitionOptions,
+    (ModelTask.FACE_EYE_SCORE, ModelType.DETECTION): _ClosedOptions,
     (ModelTask.OCR, ModelType.DETECTION): OcrDetectionOptions,
     (ModelTask.OCR, ModelType.RECOGNITION): OcrRecognitionOptions,
     (ModelTask.IMAGE_DESCRIPTION, ModelType.VISUAL): ImageDescriptionOptions,
+    (ModelTask.VIDEO_MOMENT_CAPTIONS, ModelType.VISUAL): ImageDescriptionOptions,
     (ModelTask.NSFW_DETECTION, ModelType.CLASSIFICATION): NsfwDetectionOptions,
+    (ModelTask.NSFW_DETECTION, ModelType.VISUAL): NsfwDetectionOptions,
     (ModelTask.SEMANTIC_MASK, ModelType.VISUAL): SemanticMaskOptions,
+    (ModelTask.SEMANTIC_MASK, ModelType.SEGMENTATION): SemanticMaskOptions,
     (ModelTask.INPAINT, ModelType.VISUAL): InpaintOptions,
     (ModelTask.TRANSCRIBE, ModelType.AUDIO): TranscribeOptions,
+    (ModelTask.SPEECH_TRANSCRIBE, ModelType.AUDIO): TranscribeOptions,
     (ModelTask.MUSIC, ModelType.AUDIO): MusicOptions,
+    (ModelTask.MUSIC_GEN, ModelType.GENERATION): _OptionsBase,
     (ModelTask.SUBJECT_MATTE, ModelType.VISUAL): SubjectMatteOptions,
+    (ModelTask.SUBJECT_MATTE, ModelType.SEGMENTATION): SubjectMatteOptions,
     (ModelTask.VOICE_CLEANUP, ModelType.AUDIO): VoiceCleanupOptions,
     (ModelTask.TRANSLATE, ModelType.TEXTUAL): TranslateOptions,
+    (ModelTask.SPEECH_TRANSLATE, ModelType.TRANSLATION): _OptionsBase,
     (ModelTask.ASSISTANT_PLAN, ModelType.TEXTUAL): AssistantPlanOptions,
+    (ModelTask.ASSISTANT_PLAN, ModelType.PLANNING): AssistantPlanOptions,
     (ModelTask.SCAN_SPLIT, ModelType.VISUAL): ScanSplitOptions,
+    (ModelTask.SCAN_SPLIT, ModelType.SPLIT): ScanSplitOptions,
     (ModelTask.PET_RECOGNITION, ModelType.DETECTION): PetDetectionOptions,
     (ModelTask.PET_RECOGNITION, ModelType.RECOGNITION): _ClosedOptions,
+    (ModelTask.ANIMAL_DETECT, ModelType.DETECTION): PetDetectionOptions,
+    (ModelTask.ANIMAL_EMBED, ModelType.EMBEDDING): _ClosedOptions,
+    (ModelTask.GENERATIVE_EDIT, ModelType.GENERATION): _OptionsBase,
 }
 
 

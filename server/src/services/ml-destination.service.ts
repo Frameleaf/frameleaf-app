@@ -37,6 +37,11 @@ import {
   SystemMetadataKey,
 } from 'src/enum.js';
 import { BaseService } from 'src/services/base.service.js';
+import {
+  DEFAULT_DESKTOP_AFFINITY_CONFIG,
+  DESKTOP_AFFINITY_METADATA_KEY,
+  DesktopAffinityConfigSchema,
+} from 'src/utils/desktop-gpu-policy.js';
 import { CloudConnectionState, CloudMlGatewayDeps, resolveCloudGateway } from 'src/utils/frameleaf-cloud-gateway.js';
 import {
   CloudErrorCode,
@@ -703,17 +708,21 @@ export class MlDestinationService extends BaseService {
 
   /** FL-456: the processing order, the workloads with a list of their own, and what each place can do now. */
   async getProcessingOrder(): Promise<MlProcessingOrderResponseDto> {
-    const [order, rows, stored, desktops, config] = await Promise.all([
+    const [order, rows, stored, desktops, config, behaviour, rawAffinity] = await Promise.all([
       this.mlDestinationRepository.getProcessingOrder(),
       this.mlDestinationRepository.getAll(),
       this.mlDestinationRepository.getRouteStates(),
       this.mlDestinationRepository.getDesktopCounts(),
       this.getConfig({ withCache: true }),
+      this.systemMetadataRepository.get(SystemMetadataKey.MlUnavailableBehaviour),
+      this.systemMetadataRepository.get(DESKTOP_AFFINITY_METADATA_KEY as SystemMetadataKey),
     ]);
-    const behaviour = await this.systemMetadataRepository.get(SystemMetadataKey.MlUnavailableBehaviour);
+    const affinityParsed = DesktopAffinityConfigSchema.safeParse(rawAffinity ?? DEFAULT_DESKTOP_AFFINITY_CONFIG);
+    const storedBehaviour = behaviour?.whenUnavailable ?? 'wait';
     return {
       order: order.order,
-      whenUnavailable: behaviour?.whenUnavailable ?? 'wait',
+      whenUnavailable: storedBehaviour === 'fallback' ? 'wait' : storedBehaviour,
+      unavailableMode: storedBehaviour,
       workloads: Object.values(MlWorkload).flatMap((workload) => {
         const storedRoute = stored.find((route) => route.workload === workload);
         return followsMainOrder(order, workload, storedRoute)
@@ -721,14 +730,16 @@ export class MlDestinationService extends BaseService {
           : [{ workload, sources: sourcesFor(order, workload, { storedRoute, destinations: rows }) }];
       }),
       sources: processingSourceStatuses(rows, desktops, config.frameleafCloud.cloudMl.enabled),
+      affinity: affinityParsed.success ? affinityParsed.data : DEFAULT_DESKTOP_AFFINITY_CONFIG,
     };
   }
 
   /** FL-456: save the main processing order. Every workload without a list of its own follows it. */
   async setProcessingOrder(dto: MlProcessingOrderUpdateDto): Promise<MlProcessingOrderResponseDto> {
     await this.mlDestinationRepository.setProcessingOrder(ML_PROCESSING_ORDER_DEFAULT_SCOPE, dto.order);
-    if (dto.whenUnavailable) {
-      const whenUnavailable = dto.whenUnavailable;
+    const nextBehaviour = dto.unavailableMode ?? dto.whenUnavailable;
+    if (nextBehaviour) {
+      const whenUnavailable = nextBehaviour;
       // the same lock as the "computer isn't answering" notice, which writes this setting too
       await this.databaseRepository.withLock(DatabaseLock.SystemConfigUpdate, async () => {
         const stored = await this.systemMetadataRepository.get(SystemMetadataKey.MlUnavailableBehaviour);
@@ -737,6 +748,20 @@ export class MlDestinationService extends BaseService {
           whenUnavailable,
         });
       });
+    }
+    if (dto.affinity) {
+      const rawAffinity = await this.systemMetadataRepository.get(DESKTOP_AFFINITY_METADATA_KEY as SystemMetadataKey);
+      const current = DesktopAffinityConfigSchema.safeParse(rawAffinity ?? DEFAULT_DESKTOP_AFFINITY_CONFIG);
+      const base = current.success ? current.data : DEFAULT_DESKTOP_AFFINITY_CONFIG;
+      const next = DesktopAffinityConfigSchema.parse({
+        ...base,
+        ...dto.affinity,
+        workloads: {
+          ...base.workloads,
+          ...dto.affinity.workloads,
+        },
+      });
+      await this.systemMetadataRepository.set(DESKTOP_AFFINITY_METADATA_KEY as SystemMetadataKey, next as never);
     }
     return this.getProcessingOrder();
   }

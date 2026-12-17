@@ -3,6 +3,7 @@ import z from 'zod';
 import type { MlEndpoint } from 'src/repositories/machine-learning.repository.js';
 import { MlDestinationKind } from 'src/enum.js';
 import { assetSourceSnapshotSchema } from 'src/utils/asset-source-authority.js';
+import { DESKTOP_V3_WORKLOAD_KEYS, DesktopV3WorkloadKeySchema } from 'src/utils/desktop-gpu-policy.js';
 import { canonicalJson } from 'src/utils/object.js';
 
 const route = {
@@ -64,6 +65,30 @@ export const desktopMlDisclosureSchema = z.discriminatedUnion('version', [
     workload: z.literal('guest-face'),
     modelKey: z.string().regex(/^face:[a-f0-9]{64}$/),
     face,
+  }),
+  // Protocol v3 dynamic workloads & server-only media-grant path authority (SPEC §2.2.E: never sent to Desktop).
+  z.strictObject({
+    ...route,
+    version: z.literal(6),
+    workload: DesktopV3WorkloadKeySchema,
+    modelKey: z.string().regex(new RegExp(`^(${DESKTOP_V3_WORKLOAD_KEYS.join('|')}):[a-f0-9]{64}$`)),
+    source: assetSourceSnapshotSchema.optional(),
+    job: z.strictObject({ id: z.uuid(), token: z.uuid() }).optional(),
+    inputGrant: z
+      .strictObject({
+        kind: z.literal('media-grant'),
+        fileSha256: z.string().regex(/^[a-f0-9]{64}$/),
+        bytes: z
+          .number()
+          .int()
+          .min(1)
+          .max(2 * 1024 * 1024 * 1024),
+        mimeType: z.string().min(1).max(128),
+        path: z.string().min(1).max(4096),
+        expiresAt: z.iso.datetime(),
+      })
+      .optional(),
+    metadata: z.record(z.string(), z.unknown()).optional(),
   }),
 ]);
 export type DesktopMlDisclosure = z.infer<typeof desktopMlDisclosureSchema>;

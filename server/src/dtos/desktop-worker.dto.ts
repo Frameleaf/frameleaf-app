@@ -1,6 +1,9 @@
 import { createZodDto } from 'nestjs-zod';
 import { createHash } from 'node:crypto';
 import z from 'zod';
+import { DesktopDeviceCapabilitySchema } from 'src/dtos/desktop.dto.js';
+import { MediaOperationKindSchema } from 'src/enum.js';
+import { DesktopHardwareProfileSchema } from 'src/utils/desktop-gpu-policy.js';
 
 const signature = z
   .string()
@@ -15,6 +18,9 @@ export const DesktopSessionRequestSchema = z.strictObject({
   requestId: z.uuidv4(),
   timestamp,
   signature,
+  protocolVersion: z.number().int().min(1).max(3).optional(),
+  hardwareProfile: DesktopHardwareProfileSchema.optional(),
+  capabilities: z.array(DesktopDeviceCapabilitySchema).max(8).optional(),
 });
 export class DesktopSessionRequestDto extends createZodDto(DesktopSessionRequestSchema) {}
 export class DesktopSessionDto extends createZodDto(
@@ -25,6 +31,7 @@ export class DesktopSessionDto extends createZodDto(
     expiresAt: z.iso.datetime(),
     scopes: z.array(z.enum(['library-inference']).meta({ id: 'DesktopWorkerScope' })),
     modelKeys: z.array(z.string()),
+    protocolVersion: z.number().int().min(1).max(3).optional(),
   }),
 ) {}
 export const DesktopWorkerProofSchema = z.strictObject({
@@ -35,7 +42,35 @@ export const DesktopWorkerProofSchema = z.strictObject({
 });
 export type DesktopWorkerProof = z.infer<typeof DesktopWorkerProofSchema>;
 export class DesktopWorkerPayloadDto extends createZodDto(
-  z.strictObject({ payload: z.string().max(4 * 1024 * 1024) }),
+  z.strictObject({ payload: z.string().max(12 * 1024 * 1024) }),
+) {}
+export class DesktopRenderAdmissionResponseDto extends createZodDto(
+  z.object({
+    renderWorkerId: z.uuid(),
+    enrollmentSecret: z.string().min(1),
+    destination: z.literal('lan'),
+    kinds: z.array(MediaOperationKindSchema),
+  }),
+) {}
+export class DesktopArtifactUploadQueryDto extends createZodDto(
+  z.object({
+    sha256: z.string().regex(/^[a-f0-9]{64}$/),
+    bytes: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(512 * 1024 * 1024),
+    artifactId: z.uuid().optional(),
+  }),
+) {}
+export class DesktopArtifactUploadResponseDto extends createZodDto(
+  z.object({
+    accepted: z.literal(true),
+    artifactId: z.uuid(),
+    sequence: z.number().int().min(0),
+    sha256: z.string().regex(/^[a-f0-9]{64}$/),
+    bytes: z.number().int().min(1),
+  }),
 ) {}
 export const desktopSessionMessage = (serverId: string, accountId: string, request: DesktopSessionRequestDto): string =>
   [

@@ -439,11 +439,35 @@ describe('a Frameleaf Desktop computer as a place (FL-1762)', () => {
     ownOrders: [{ workload: MlWorkload.Clip, sources: [MlProcessingSource.Desktops] }],
   });
 
-  it('is offered only for the work a desktop can take', () => {
-    expect(choicesFor('search', ready)).toContain(DESKTOPS);
-    expect(choicesFor('faces', ready)).toContain(DESKTOPS);
-    expect(choicesFor('ocr', ready)).toContain(DESKTOPS);
-    expect(choicesFor('descriptions', ready)).not.toContain(DESKTOPS);
+  it('is offered for all Desktop GPU Expansion v3 workloads when a helper is connected', () => {
+    const allV3 = facts({
+      ownOrders: [],
+      desktopHelpers: 1,
+      destinations: [
+        {
+          ...server,
+          workloads: [
+            MlWorkload.Clip,
+            MlWorkload.Face,
+            MlWorkload.Ocr,
+            MlWorkload.Enrichment,
+            MlWorkload.PetRecognition,
+            MlWorkload.Upscale,
+            MlWorkload.RestorationFaithful,
+            MlWorkload.StudioAi,
+            MlWorkload.Interpolation,
+          ],
+        },
+      ],
+    });
+    expect(choicesFor('search', allV3)).toContain(DESKTOPS);
+    expect(choicesFor('faces', allV3)).toContain(DESKTOPS);
+    expect(choicesFor('ocr', allV3)).toContain(DESKTOPS);
+    expect(choicesFor('descriptions', allV3)).toContain(DESKTOPS);
+    expect(choicesFor('upscale', allV3)).toContain(DESKTOPS);
+    expect(choicesFor('restoration', allV3)).toContain(DESKTOPS);
+    expect(choicesFor('studio', allV3)).toContain(DESKTOPS);
+    expect(choicesFor('interpolation', allV3)).toContain(DESKTOPS);
   });
 
   it('is not offered without a helper, an order to save it in, or this server to take work through', () => {
@@ -492,5 +516,32 @@ describe('a Frameleaf Desktop computer as a place (FL-1762)', () => {
     const writes = routeWrites({ faces: DESKTOPS }, {}, ready);
     expect(writes.desktops).toEqual([MlWorkload.Face]);
     expect(writes.routes).toEqual([]);
+  });
+
+  it('offers Desktops for Pro GPU workloads (upscale, enhance, interpolation) even on a CPU-only NAS without local Pro GPU workloads', () => {
+    const cpuNas = destination({
+      id: 'srv',
+      name: 'CPU NAS',
+      kind: MlDestinationKind.Local,
+      workloads: [MlWorkload.Clip],
+    });
+    const nasFacts = facts({
+      destinations: [cpuNas],
+      routes: routes({ [MlWorkload.Clip]: 'srv' }),
+      ownOrders: [{ workload: MlWorkload.Upscale, sources: [MlProcessingSource.Local] }],
+      desktopHelpers: 1,
+    });
+
+    expect(choicesFor('upscale', nasFacts)).toContain(DESKTOPS);
+    expect(choicesFor('restoration', nasFacts)).toContain(DESKTOPS);
+    expect(choicesFor('interpolation', nasFacts)).toContain(DESKTOPS);
+    // Non-Pro-GPU workload without local capability still does not offer Desktops
+    const noLocalSearch = facts({
+      destinations: [destination({ id: 'srv', kind: MlDestinationKind.Local, workloads: [] })],
+      routes: [],
+      ownOrders: [],
+      desktopHelpers: 1,
+    });
+    expect(choicesFor('search', noLocalSearch)).not.toContain(DESKTOPS);
   });
 });

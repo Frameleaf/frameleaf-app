@@ -1,6 +1,10 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { type Kysely, sql } from 'kysely';
+import { InjectKysely } from 'nestjs-kysely';
 import { createHash, randomBytes } from 'node:crypto';
 import { Readable } from 'node:stream';
+import z from 'zod';
+import type { DB } from 'src/schema/index.js';
 import { OnEvent } from 'src/decorators.js';
 import {
   DesktopTranscodeClaimDto,
@@ -18,11 +22,19 @@ import { StorageRepository } from 'src/repositories/storage.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { DesktopWorkerAuthService } from 'src/services/desktop-worker-auth.service.js';
 import {
+  DESKTOP_TRANSCODE_HW_FAILURE_CODE,
   DESKTOP_TRANSCODE_LEASE_MS,
   DESKTOP_TRANSCODE_PRESENCE_KEY,
   desktopTranscodeMaxOutputBytes,
   desktopTranscodeStagingFolder,
+  stripDesktopHardwareTranscodeArgsToSoftware,
+  validateDesktopHardwareTranscodeArgs,
 } from 'src/utils/desktop-transcode.js';
+
+const DesktopTranscodeFailureExtendedSchema = z.object({
+  claimToken: DesktopTranscodeFailureSchema.shape.claimToken,
+  code: z.union([DesktopTranscodeFailureSchema.shape.code, z.literal(DESKTOP_TRANSCODE_HW_FAILURE_CODE)]),
+});
 import { FileDownloadResponse } from 'src/utils/file.js';
 import { isLockedPath } from 'src/utils/locked-read.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
@@ -44,6 +56,7 @@ const leaseLost = () => new ForbiddenException('desktop_lease_invalid');
 @Injectable()
 export class DesktopTranscodeService {
   private presence = new Map<string, number>();
+  private softwareFallbackOps = new Set<string>();
   private timer?: ReturnType<typeof setInterval>;
 
   constructor(
@@ -53,6 +66,7 @@ export class DesktopTranscodeService {
     private assets: AssetRepository,
     private metadata: SystemMetadataRepository,
     private storage: StorageRepository,
+    @Optional() @InjectKysely() private db?: Kysely<DB>,
   ) {}
 
   @OnEvent({ name: 'AppBootstrap', workers: [FrameleafWorker.Microservices] })
@@ -69,6 +83,7 @@ export class DesktopTranscodeService {
   /** Removes uploaded files whose conversion ended without its job cleaning up. */
   async sweepStaged() {
     for (const { id, ownerId } of await this.repository.listFinishedStaged(100)) {
+      this.softwareFallbackOps.delete(id);
       try {
         await this.storage.unlinkDir(desktopTranscodeStagingFolder(ownerId, id), { recursive: true, force: true });
         await this.repository.clearStaged(id);
@@ -84,12 +99,24 @@ export class DesktopTranscodeService {
     const owner = operation?.workerOwnerId ?? (await this.repository.ownerOf(grant));
     if (owner) await this.notePresent(grant.deviceId, owner);
     if (!operation) return { task: null };
-    const { sourceBytes, command } = operation.snapshot as TranscodeSnapshot;
+    const { sourceBytes, command, expected } = operation.snapshot as TranscodeSnapshot & {
+      expected?: { videoCodec?: string | null };
+    };
+    const finalCommand = this.softwareFallbackOps.has(operation.id)
+      ? stripDesktopHardwareTranscodeArgsToSoftware(command, expected?.videoCodec)
+      : command;
+    const validation = validateDesktopHardwareTranscodeArgs([
+      ...finalCommand.inputOptions,
+      ...finalCommand.outputOptions,
+    ]);
+    const safeCommand = validation.ok
+      ? finalCommand
+      : stripDesktopHardwareTranscodeArgsToSoftware(finalCommand, expected?.videoCodec);
     return {
       task: {
         id: operation.id,
         claimToken: operation.claimToken!,
-        ...command,
+        ...safeCommand,
         sourceBytes,
         maxOutputBytes: desktopTranscodeMaxOutputBytes(sourceBytes),
         expiresAt: new Date(operation.claimExpiresAt as unknown as string).toISOString(),
@@ -193,12 +220,14 @@ export class DesktopTranscodeService {
       async () => {
         if (!(await this.repository.getByUploadToken(id, hash))) throw leaseLost();
       },
-      (artifact) =>
-        this.repository.stageResult(id, claimToken, hash, {
+      (artifact) => {
+        this.softwareFallbackOps.delete(id);
+        return this.repository.stageResult(id, claimToken, hash, {
           outputPath: artifact.outputPath,
           checksum: artifact.outputChecksum.toString('hex'),
           sizeInBytes: artifact.sizeInBytes,
-        }),
+        });
+      },
     );
     return { accepted };
   }
@@ -211,15 +240,32 @@ export class DesktopTranscodeService {
     payload: string,
   ): Promise<DesktopWorkerAckDto> {
     const grant = await this.auth.authenticate(authorization, proof, `transcode-fail:${id}`, payload);
-    const { claimToken, code } = this.parse(DesktopTranscodeFailureSchema, payload);
-    if (!(await this.repository.getClaimed(grant, id, claimToken))) return { accepted: false };
+    const { claimToken, code } = this.parse(DesktopTranscodeFailureExtendedSchema, payload);
+    const claimed = await this.repository.getClaimed(grant, id, claimToken);
+    if (!claimed) return { accepted: false };
+    const isHardwareFallback = code === DESKTOP_TRANSCODE_HW_FAILURE_CODE;
+    if (isHardwareFallback) {
+      this.softwareFallbackOps.add(id);
+      const snap = claimed.snapshot as (TranscodeSnapshot & { expected?: { videoCodec?: string | null } }) | undefined;
+      if (snap?.command && this.db) {
+        const swCommand = stripDesktopHardwareTranscodeArgsToSoftware(snap.command, snap.expected?.videoCodec);
+        await sql`UPDATE media_operation SET snapshot = jsonb_set(snapshot, '{command}', ${JSON.stringify(swCommand)}::text::jsonb) WHERE id = ${id}::uuid AND "claimToken" = ${claimToken}::uuid`
+          .execute(this.db)
+          .catch(() => {});
+      }
+    } else {
+      this.softwareFallbackOps.delete(id);
+    }
     const outcome = await this.operations.fail(
       id,
       claimToken,
-      { error: `The desktop could not convert this video (${code})`, errorCode: `desktop_transcode_${code}` },
-      { retry: false, requireActiveClaim: true },
+      {
+        error: `The desktop could not convert this video (${code})`,
+        errorCode: `desktop_transcode_${code}`,
+      },
+      { retry: isHardwareFallback, requireActiveClaim: true },
     );
-    return { accepted: outcome === 'failed' };
+    return { accepted: outcome === 'failed' || outcome === 'retrying' };
   }
 
   private parse<T>(schema: { safeParse: (value: unknown) => { success: boolean; data?: T } }, payload: string): T {

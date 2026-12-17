@@ -525,7 +525,11 @@ it('accepts an explicit protocol 1 on the inventory and answers it as protocol 1
   expect(response.status).toBe(200);
   expect(response.body.protocolVersion).toBe(1);
   expect(JSON.stringify(response.body)).not.toContain('profiles');
-  expect((await post('/desktop/worker/models', 'models', raw.replace(':1}', ':3}'))).status).toBe(400);
+  const v3Response = await post('/desktop/worker/models', 'models', raw.replace(':1}', ':3}'));
+  expect(v3Response.status).toBe(200);
+  expect(v3Response.body.protocolVersion).toBe(2);
+  expect(v3Response.body.v3ProtocolVersion).toBe(3);
+  expect((await post('/desktop/worker/models', 'models', raw.replace(':1}', ':4}'))).status).toBe(400);
 });
 
 it('challenges only the keys the inventory lists: a face or OCR key no task will use is refused', async () => {

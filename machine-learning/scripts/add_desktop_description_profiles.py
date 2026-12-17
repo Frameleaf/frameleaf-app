@@ -35,8 +35,18 @@ from pathlib import Path
 PROVIDER = "CPUExecutionProvider"
 TASK = "image-description-tagging"
 # Memory floor (measured peak resident memory plus 25%, rounded up to a quarter GiB) and the deadline of one
-# description, per model. The 7B's floor is what a 16 GB computer can still offer while idle.
-LIMITS = {"Qwen3.5-4B": (8.0, 120), "Qwen2.5-VL-7B-Instruct": (11.75, 300)}
+# description, per model across the full Phase 1-4 VLM ladder.
+LIMITS = {
+    "Qwen2.5-VL-3B-Instruct": (6.0, 90),
+    "Qwen3.5-4B": (8.0, 120),
+    "gemma-4-E4B": (8.0, 120),
+    "Qwen2.5-VL-7B-Instruct": (11.75, 300),
+    "Qwen3.5-9B": (12.0, 300),
+    "gemma-4-12B": (16.0, 360),
+    "Qwen3.5-27B": (24.0, 480),
+    "Qwen3.5-35B-A3B": (24.0, 480),
+    "Qwen2.5-VL-32B-Instruct": (32.0, 600),
+}
 
 
 def canonical(value: object) -> str:

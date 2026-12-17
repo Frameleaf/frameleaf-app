@@ -6,6 +6,14 @@
 
 Parquet rows need `image_id`, `image` ({"bytes": ...}) and `mean_score`. Run with
 `uv run --with pyarrow python scripts/build-aesthetic-head.py ...` from machine-learning/.
+
+Aesthetic-head fallback contract: `server/src/utils/aesthetic-head.ts` loads only
+AVA-qualified heads from `server/resources/aesthetic-heads/<modelName>.json`. When a CLIP /
+SigLIP2 model (such as `ViT-L-16-SigLIP2-384__webli`, `ViT-SO400M-16-SigLIP2-512__webli`,
+`ViT-gopt-16-SigLIP2-384__webli`, `nllb-clip-large-siglip__v1`, or
+`XLM-Roberta-Large-ViT-H-14__frozen_laion5b_s13b_b90k`) has no qualified head JSON file yet,
+`getAestheticHead(modelName)` returns `null` and Best Photos falls back to Library v1 quality
+scoring rather than shipping unverified weights.
 """
 
 import argparse
@@ -38,15 +46,17 @@ def visual_producer(model_name: str, model_sha: str) -> str:
 def embed(args: argparse.Namespace) -> None:
     import pyarrow.parquet as pq
 
-    from frameleaf_ml.models.clip.visual import OpenClipVisualEncoder
+    from frameleaf_ml.models import from_model_type
     from frameleaf_ml.models.constants import SUPPORTED_PROVIDERS
+    from frameleaf_ml.schemas import ModelTask, ModelType
 
     SUPPORTED_PROVIDERS[:] = ["CPUExecutionProvider"]  # the NAS producer; other providers round differently
 
-    encoder = OpenClipVisualEncoder(args.model, cache_dir=args.cache / args.model)
+    encoder = from_model_type(args.model, ModelType.VISUAL, ModelTask.SEARCH, cache_dir=args.cache / args.model)
     encoder.load()
-    if encoder.session.session.get_providers() != ["CPUExecutionProvider"]:
-        raise SystemExit(f"Run with only the CPU provider, not {encoder.session.session.get_providers()}")
+    session_providers = encoder.session.session.get_providers()
+    if session_providers != ["CPUExecutionProvider"]:
+        raise SystemExit(f"Run with only the CPU provider, not {session_providers}")
     model_sha = hashlib.sha256(encoder.model_path.read_bytes()).hexdigest()
     producer = visual_producer(args.model, model_sha)
     if args.images:

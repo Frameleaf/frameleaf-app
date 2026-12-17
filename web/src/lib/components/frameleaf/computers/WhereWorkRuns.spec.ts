@@ -3,9 +3,10 @@ import {
   CloudRouteMode,
   MediaOperationKind,
   MlDestinationKind,
-  MlWhenUnavailable,
   MlProcessingSource,
   MlProcessingSourceState,
+  MlUnavailableMode,
+  MlWhenUnavailable,
   MlWorkload,
   MlWorkerReadiness,
   StartWith,
@@ -378,6 +379,7 @@ describe('Where work runs (FL-364)', () => {
           workloads: [],
           sources,
           whenUnavailable: mlProcessingOrderUpdateDto.whenUnavailable ?? MlWhenUnavailable.Wait,
+          unavailableMode: mlProcessingOrderUpdateDto.unavailableMode,
         }),
       );
       sdkMock.getMlWorkloadRoutes.mockResolvedValue({
@@ -444,9 +446,44 @@ describe('Where work runs (FL-364)', () => {
       await fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
       await waitFor(() =>
         expect(sdkMock.setMlProcessingOrder).toHaveBeenCalledWith({
-          mlProcessingOrderUpdateDto: { order, whenUnavailable: MlWhenUnavailable.Stop },
+          mlProcessingOrderUpdateDto: {
+            order,
+            whenUnavailable: MlWhenUnavailable.Stop,
+            unavailableMode: MlUnavailableMode.Stop,
+          },
         }),
       );
+    });
+
+    it('reads and saves the 3-way fallback unavailableMode cleanly', async () => {
+      sdkMock.listMlDestinations.mockResolvedValue([server, office] as never);
+      sdkMock.getMlProcessingOrder.mockResolvedValue({
+        order,
+        workloads: [],
+        sources,
+        whenUnavailable: MlWhenUnavailable.Wait,
+        unavailableMode: MlUnavailableMode.Wait,
+      });
+      sdkMock.getWorkerInventory.mockResolvedValue({
+        entries: [entry({}), entry({ id: 'office', name: 'Office PC', kind: 'lan' })],
+        machineLearningEnabled: true,
+      } as never);
+      render(WhereWorkRuns, { part: 'everyday' });
+
+      const group = await screen.findByRole('group', { name: 'When a computer at home isn’t answering' });
+      const fallbackBtn = within(group).getByRole('button', { name: 'Let this server help meanwhile' });
+      await fireEvent.click(fallbackBtn);
+      await fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+      await waitFor(() =>
+        expect(sdkMock.setMlProcessingOrder).toHaveBeenCalledWith({
+          mlProcessingOrderUpdateDto: {
+            order,
+            whenUnavailable: MlWhenUnavailable.Wait,
+            unavailableMode: MlUnavailableMode.Fallback,
+          },
+        }),
+      );
+      expect(fallbackBtn).toHaveAttribute('aria-pressed', 'true');
     });
   });
 });

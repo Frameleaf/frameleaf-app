@@ -51,7 +51,7 @@ class FaceLandmarker(InferenceModel):
     depends = []
     identity = (ModelType.DETECTION, ModelTask.FACIAL_RECOGNITION)
 
-    def __init__(self, **model_kwargs: Any) -> None:
+    def __init__(self, model_name: str = LANDMARK_REPO, **model_kwargs: Any) -> None:
         super().__init__(LANDMARK_REPO, **model_kwargs, model_format=ModelFormat.ONNX)
 
     @property

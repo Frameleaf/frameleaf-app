@@ -159,6 +159,22 @@ export class WorkerInventoryService {
         transcodeEveryone: desktop.transcodeEveryone,
         transcoding: desktop.transcoding,
         withdrawn: desktop.withdrawn.map(({ workload, until }) => ({ workload, until: iso(until) })),
+        ...(desktop.withdrawnWorkloads
+          ? {
+              withdrawnWorkloads: desktop.withdrawnWorkloads.map(({ workload, until }) => ({
+                workload,
+                until: iso(until),
+              })),
+            }
+          : {}),
+        ...(desktop.hardwareProfile !== undefined ? { hardwareProfile: desktop.hardwareProfile } : {}),
+        ...(desktop.sleeping !== undefined ? { sleeping: desktop.sleeping } : {}),
+        ...(desktop.sleepingSince !== undefined ? { sleepingSince: iso(desktop.sleepingSince) } : {}),
+        ...(desktop.sleepState !== undefined ? { sleepState: desktop.sleepState } : {}),
+        ...(desktop.categorySwitches !== undefined ? { categorySwitches: desktop.categorySwitches } : {}),
+        ...(desktop.proGpuPack !== undefined ? { proGpuPack: desktop.proGpuPack } : {}),
+        ...(desktop.linkedRenderWorkerId !== undefined ? { linkedRenderWorkerId: desktop.linkedRenderWorkerId } : {}),
+        ...(desktop.protocolVersion !== undefined ? { protocolVersion: desktop.protocolVersion } : {}),
       })),
       libraryRoutes: Object.values(MlWorkload)
         .filter((workload) => LIBRARY_ML_WORKLOADS.includes(workload))

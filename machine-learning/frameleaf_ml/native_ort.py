@@ -21,6 +21,28 @@ PROVIDERS = (
     "MIGraphXExecutionProvider",
     # FL-1001: any DirectX 12 GPU (AMD, Intel, NVIDIA) on a Windows desktop, from the onnxruntime-directml wheel.
     "DmlExecutionProvider",
+    "nv_tensorrt_rtx",
+)
+
+QWEN_PROVIDERS = (
+    "CPUExecutionProvider",
+    "MetalExecutionProvider",
+    "CUDAExecutionProvider",
+    "VulkanExecutionProvider",
+    "CoreMLExecutionProvider",
+    "OpenVINOExecutionProvider",
+)
+
+PRO_GPU_PROVIDERS = (
+    "ProGpuCuda",
+    "ProGpuMps",
+)
+
+DESKTOP_PROVIDERS = (
+    *PROVIDERS,
+    "MetalExecutionProvider",
+    "VulkanExecutionProvider",
+    *PRO_GPU_PROVIDERS,
 )
 
 

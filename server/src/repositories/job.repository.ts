@@ -775,6 +775,10 @@ export class JobRepository {
   wakeLockedDeferrals(ids: string[]) {
     return this.store.wakeDeferred(ids, 'locked-key-unavailable');
   }
+  /** Desktop GPU wake-on-reconnect: wake jobs waiting for an unavailable ML destination or desktop helper. */
+  wakeDestinationDeferrals(queues?: readonly QueueName[]): Promise<number> {
+    return this.store.wakeDeferredByReason('destination-unavailable', queues);
+  }
   /** FL-1480: whether work the overnight run that started at `startedAt` queued on this queue is still to be done. */
   nightHasLiveWork(name: QueueName, startedAt: string): Promise<boolean> {
     return this.store.nightHasLiveWork(name, startedAt);

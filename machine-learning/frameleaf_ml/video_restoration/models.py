@@ -124,6 +124,20 @@ PHOTO_WEIGHT_ROLES: dict[str, frozenset[str]] = {
 }
 # Decimal on purpose: cards sold as 8 GB report slightly under 8 GiB (8188 MiB, for example).
 ANY_NVIDIA_MIN_VRAM_BYTES = 8_000_000_000
+
+# Phase 4 Pro GPU Pack VRAM / unified-memory floors (MiB) surfaced in catalogue & capabilities metadata.
+PRO_GPU_VRAM_FLOORS_MB: dict[str, int] = {
+    "RealESRGAN_x4plus": 4_000,
+    "GFPGANv1.4": 4_000,
+    "HAT_SRx4": 6_000,
+    "lama-photo-repair": 4_000,
+    "ddcolor": 4_000,
+    "rife-4.25": 4_000,
+    "RealBasicVSR_x4": 8_000,
+    "SeedVR2-3B": 8_000,
+    "SeedVR2-7B": 15_000,
+    "Qwen-Image-2.1": 15_000,
+}
 # A runtime exits with this when it refuses its input for a reason the person should read.
 RUNTIME_REFUSED_INPUT_EXIT = 65
 # FL-955: tells the colourise runtime the owner chose to replace a hand-tinted print's colours.

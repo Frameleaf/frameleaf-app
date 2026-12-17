@@ -15,32 +15,174 @@
    */
   import { goto } from '$app/navigation';
   import Button from '$lib/components/frameleaf/Button.svelte';
-  import FeatureModelPickers from '$lib/components/frameleaf/cloud/FeatureModelPickers.svelte';
+  import ModelSlider from '$lib/components/frameleaf/cloud/ModelSlider.svelte';
   import { getCloudManager } from '$lib/managers/get-cloud-manager.svelte';
   import KitPage from '$lib/components/frameleaf/settings/kit/KitPage.svelte';
   import Pill, { type KitTone } from '$lib/components/frameleaf/settings/kit/Pill.svelte';
   import Row from '$lib/components/frameleaf/settings/kit/Row.svelte';
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
+  import Switch from '$lib/components/frameleaf/settings/kit/Switch.svelte';
+  import {
+    benchmarkFor,
+    cloudConsentNeeded,
+    desktopFleetFromHardware,
+    workerFromHardware,
+    workerGpu,
+  } from '$lib/frameleaf/cloud-ml';
+  import { liveCloudStops, loadCloudModelData } from '$lib/frameleaf/cloud-models';
   import { canRunStudioWork } from '$lib/frameleaf/computers';
+  import { GENERIC_CLOUD_STOP, type RouteMode } from '$lib/frameleaf/gpu-model-catalog';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
-  import { getRenderWorkerCompatibility, type RenderWorkerCompatibilityResponseDto } from '@frameleaf/sdk';
+  import { getSystemConfigDraft } from '$lib/frameleaf/system-config-draft.svelte';
+  import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
+  import {
+    CloudMlConnection,
+    CloudMlModelGroup,
+    CloudRouteMode,
+    getCloudMlStatus,
+    getHardwareCheck,
+    getRenderWorkerCompatibility,
+    setCloudMlModelChoice,
+    type CloudMlModelDto,
+    type CloudMlStatusResponseDto,
+    type HardwareCheckResponseDto,
+    type RenderWorkerCompatibilityResponseDto,
+  } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiChevronRight } from '@mdi/js';
   import { onMount } from 'svelte';
   import { t } from 'svelte-i18n';
 
   let compatibility = $state<RenderWorkerCompatibilityResponseDto | null>(null);
+  let hardware = $state<HardwareCheckResponseDto | null>(null);
+  let cloudStatus = $state<CloudMlStatusResponseDto | null>(null);
+  let cloudCatalog = $state<CloudMlModelDto[] | null>(null);
   let failed = $state(false);
 
+  const disabled = $derived(featureFlagsManager.value.configFile);
+  const settingsDraft = getSystemConfigDraft();
+  type SpeechDraft = { modelName: string };
+  type StudioAudioDraft = { translateCaptions: boolean; voiceCleanup: boolean; movieMusic: boolean };
+  const mlDraft = $derived(
+    settingsDraft?.draft.machineLearning as
+      | (NonNullable<typeof settingsDraft>['draft']['machineLearning'] & {
+          speech?: SpeechDraft;
+          studioAudio?: StudioAudioDraft;
+        })
+      | undefined,
+  );
+  const cloudRouting = $derived(settingsDraft?.draft.frameleafCloud?.cloudMl?.routing);
+
+  const speechModelName = $derived(mlDraft?.speech?.modelName ?? 'whisper-small');
+  const setSpeechModel = (id: string) => {
+    if (!mlDraft) {
+      return;
+    }
+    const clean = id.replace(/@1$/, '');
+    if (!mlDraft.speech) {
+      mlDraft.speech = { modelName: clean };
+    } else {
+      mlDraft.speech.modelName = clean;
+    }
+  };
+  const studioAudio = $derived(
+    mlDraft?.studioAudio ?? { translateCaptions: true, voiceCleanup: true, movieMusic: true },
+  );
+  const setStudioAudioField = (key: keyof StudioAudioDraft, value: boolean) => {
+    if (!mlDraft) {
+      return;
+    }
+    if (!mlDraft.studioAudio) {
+      mlDraft.studioAudio = { translateCaptions: true, voiceCleanup: true, movieMusic: true, [key]: value };
+    } else {
+      mlDraft.studioAudio[key] = value;
+    }
+  };
+
+  const readSafe = async <T,>(fn: () => Promise<T>): Promise<T | null> => {
+    try {
+      return (await fn()) ?? null;
+    } catch {
+      return null;
+    }
+  };
+  const loadCloud = async () => {
+    const nextStatus = await readSafe(getCloudMlStatus);
+    cloudStatus = nextStatus;
+    if (nextStatus) {
+      const models = await loadCloudModelData(nextStatus);
+      cloudCatalog = models.catalog;
+    }
+  };
+
   onMount(() => {
-    getRenderWorkerCompatibility()
-      .then((answer) => (compatibility = answer))
+    void Promise.resolve(getRenderWorkerCompatibility())
+      .then((answer) => {
+        if (answer) {
+          compatibility = answer;
+        } else {
+          failed = true;
+        }
+      })
       .catch(() => (failed = true));
+    void Promise.resolve(getHardwareCheck())
+      .then((answer) => {
+        if (answer) {
+          hardware = answer;
+        }
+      })
+      .catch(() => {});
+    void loadCloud();
   });
+
+  let setupsSeen = getCloudManager.setups;
+  $effect(() => {
+    if (getCloudManager.setups !== setupsSeen) {
+      setupsSeen = getCloudManager.setups;
+      void loadCloud();
+    }
+  });
+
+  const worker = $derived(workerFromHardware(hardware));
+  const benchmark = $derived(benchmarkFor(hardware));
+  const desktopFleet = $derived(desktopFleetFromHardware(hardware));
+  const primaryDesktop = $derived(desktopFleet[0] ?? null);
+  const cloudSetUp = $derived(
+    cloudStatus?.connection === CloudMlConnection.Ready && cloudStatus.enabled && !cloudConsentNeeded(cloudStatus),
+  );
+  const speechCloudStops = $derived(
+    liveCloudStops('studio', CloudMlModelGroup.Transcription, cloudCatalog, $t('frameleaf_enhance_model_cloud')),
+  );
+
+  const speechRoute = $derived<RouteMode>(
+    cloudRouting?.studio === CloudRouteMode.Cloud
+      ? 'cloud'
+      : cloudRouting?.studio === CloudRouteMode.Local
+        ? 'local'
+        : 'both',
+  );
+  const setSpeechRoute = (next: 'local' | 'both' | 'cloud') => {
+    if (!cloudRouting) {
+      return;
+    }
+    cloudRouting.studio =
+      next === 'cloud' ? CloudRouteMode.Cloud : next === 'local' ? CloudRouteMode.Local : CloudRouteMode.Both;
+    if (next === 'cloud' && !cloudSetUp) {
+      getCloudManager.open('processing');
+    }
+  };
 
   const exportState = $derived.by((): { tone: KitTone; text: string } => {
     const can = canRunStudioWork(compatibility, 'export');
     if (can === true) {
+      if (primaryDesktop?.videoEngine) {
+        return {
+          tone: 'good',
+          text: $t('frameleaf_editing_studio_ready_hw', {
+            values: { engine: primaryDesktop.videoEngine, computer: primaryDesktop.name },
+          }),
+        };
+      }
       return { tone: 'good', text: $t('frameleaf_editing_studio_ready') };
     }
     if (can === false) {
@@ -75,6 +217,64 @@
   </Section>
 
   <Section title={$t('frameleaf_editing_models')} description={$t('frameleaf_editing_models_help')}>
-    <FeatureModelPickers rows={[{ row: 'studio' }]} onNeedsCloud={() => getCloudManager.open('processing')} />
+    {#if mlDraft}
+      <ModelSlider
+        workload="studio"
+        value={speechModelName.includes('@') ? speechModelName : `${speechModelName}@1`}
+        gpu={workerGpu(worker, 'studio')}
+        {desktopFleet}
+        {benchmark}
+        cpuProfile={worker.cpuProfile}
+        route={speechRoute}
+        cloudStops={speechCloudStops}
+        routeToggle={cloudRouting ? { onChange: setSpeechRoute } : null}
+        label={$t('frameleaf_editing_studio_speech_model')}
+        tiered
+        {disabled}
+        onChange={(id, state) => {
+          if (id === GENERIC_CLOUD_STOP) {
+            setSpeechRoute('cloud');
+            return;
+          }
+          if (state.runsOn === 'cloud') {
+            setSpeechRoute('cloud');
+            if (state.twin && cloudSetUp) {
+              void Promise.resolve(
+                setCloudMlModelChoice({
+                  group: CloudMlModelGroup.Transcription,
+                  cloudMlModelChoiceUpdateDto: { modelId: id },
+                }),
+              ).catch(() => {});
+            }
+            return;
+          }
+          setSpeechModel(id);
+        }}
+      />
+      <Row label={$t('frameleaf_editing_studio_translate')} help={$t('frameleaf_editing_studio_translate_help')}>
+        <Switch
+          label={$t('frameleaf_editing_studio_translate')}
+          checked={studioAudio.translateCaptions}
+          held={disabled}
+          onChange={(value) => setStudioAudioField('translateCaptions', value)}
+        />
+      </Row>
+      <Row label={$t('frameleaf_editing_studio_cleanup')} help={$t('frameleaf_editing_studio_cleanup_help')}>
+        <Switch
+          label={$t('frameleaf_editing_studio_cleanup')}
+          checked={studioAudio.voiceCleanup}
+          held={disabled}
+          onChange={(value) => setStudioAudioField('voiceCleanup', value)}
+        />
+      </Row>
+      <Row label={$t('frameleaf_editing_studio_music')} help={$t('frameleaf_editing_studio_music_help')}>
+        <Switch
+          label={$t('frameleaf_editing_studio_music')}
+          checked={studioAudio.movieMusic}
+          held={disabled}
+          onChange={(value) => setStudioAudioField('movieMusic', value)}
+        />
+      </Row>
+    {/if}
   </Section>
 </KitPage>

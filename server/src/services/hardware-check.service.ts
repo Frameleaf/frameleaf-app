@@ -16,6 +16,7 @@ import {
 import { MlDestinationRow } from 'src/repositories/ml-destination.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import { RENDER_WORKER_STALE_MS } from 'src/services/worker-inventory.service.js';
+import { loadDesktopV3ModelCatalogue } from 'src/utils/desktop-model-catalogue.js';
 import { evaluateApprovedRenderSession } from 'src/utils/gpu-working-budget-policy.js';
 import {
   ContainerTest,
@@ -120,6 +121,7 @@ export class HardwareCheckService extends BaseService {
 
   async getCheck(): Promise<HardwareCheckResponseDto> {
     const stored = await this.systemMetadataRepository.get(SystemMetadataKey.HardwareCheck);
+    const desktopFleet = await this.buildDesktopFleet();
     if (
       stored &&
       'findings' in stored &&
@@ -128,7 +130,7 @@ export class HardwareCheckService extends BaseService {
       typeof stored.benchmarkScope === 'string'
     ) {
       const { benchmarkScope: _scope, ...result } = stored;
-      return result;
+      return { ...result, desktopFleet };
     }
     return this.runCheck();
   }
@@ -209,10 +211,11 @@ export class HardwareCheckService extends BaseService {
 
   private async check(embeddings: number, source: MeasurementSource): Promise<Omit<HardwareCheck, 'benchmark'>> {
     const { destinations, machineLearning } = source;
-    const [serverFacts, mlReport, workers] = await Promise.all([
+    const [serverFacts, mlReport, workers, desktopFleet] = await Promise.all([
       this.hardwareProbeRepository.readServer(),
       this.readMlContainer(destinations),
       this.readWorkers(destinations),
+      this.buildDesktopFleet(),
     ]);
     const embedding = await this.timeEmbeddings(
       embeddings,
@@ -229,7 +232,62 @@ export class HardwareCheckService extends BaseService {
       issues: [...new Set(findings.map((finding) => finding.id))],
       findings,
       workers,
+      desktopFleet,
     };
+  }
+
+  private async buildDesktopFleet(): Promise<HardwareCheckResponseDto['desktopFleet']> {
+    const helpers = await this.mlDestinationRepository.getDesktopHelpers().catch(() => []);
+    const catalogueByKey = new Map(
+      loadDesktopV3ModelCatalogue().profiles.map((profile) => [profile.modelKey, profile]),
+    );
+    return helpers.map((helper) => {
+      const profile = helper.hardwareProfile;
+      const gpus = profile?.gpus ?? [];
+      const backends = [...new Set(gpus.map((gpu) => gpu.backend))];
+      const defaultProvider = gpus[0]?.backend ?? null;
+      return {
+        deviceId: helper.id,
+        name: helper.name,
+        platform: helper.platform,
+        architecture: (profile?.architecture ?? (helper.architecture === 'arm64' ? 'aarch64' : 'x86_64')) as
+          'arm64' | 'aarch64' | 'x86_64',
+        ready: helper.ready,
+        sleeping: helper.sleeping ?? !helper.ready,
+        sleepingSince: helper.sleepingSince ? new Date(helper.sleepingSince).toISOString() : null,
+        sleepState: helper.sleepState,
+        lastSeenAt: helper.lastSeenAt ? new Date(helper.lastSeenAt).toISOString() : null,
+        cpuModel: profile?.cpuModel ?? null,
+        cpuCores: profile?.cpuCores ?? null,
+        systemMemoryBytes: profile?.systemMemoryBytes ?? null,
+        unifiedMemoryBytes: profile?.unifiedMemoryBytes ?? null,
+        gpus,
+        backends,
+        installedEngines: profile?.installedEngines ?? [],
+        hardwareEncoders: profile?.hardwareEncoders ?? [],
+        proGpuPack: helper.proGpuPack ?? profile?.proGpuPack ?? null,
+        runtimeEpoch: profile?.runtimeEpoch ?? null,
+        catalogueEpoch: profile?.catalogueEpoch ?? null,
+        qualifiedWorkloads: (helper.qualifiedWorkloads ?? []).map((entry) => {
+          const matched = catalogueByKey.get(entry);
+          if (matched) {
+            return {
+              workload: matched.workload,
+              modelName: matched.modelName,
+              provider: defaultProvider,
+              perHour: null,
+            };
+          }
+          const [workload, remainder] = entry.includes(':') ? entry.split(':', 2) : [entry, ''];
+          return {
+            workload,
+            modelName: remainder || null,
+            provider: defaultProvider,
+            perHour: null,
+          };
+        }),
+      };
+    });
   }
 
   /** The ML container of this server: the first enabled local destination, as the settings probe it. */

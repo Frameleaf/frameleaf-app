@@ -393,10 +393,34 @@ export const SETTINGS_LEAF_COVERAGE: readonly SettingsLeafCoverage[] = Object.fr
   },
   // FL-422: Editing & playback › Edited masters and AI restoration.
   {
+    pattern: 'editing.restoration.interpolationModel',
+    kind: 'control',
+    file: 'src/lib/components/frameleaf/settings/editing/AiRestoration.svelte',
+    evidence: 'restoration.interpolationModel',
+  },
+  {
+    pattern: 'editing.restoration.restorationModel',
+    kind: 'control',
+    file: 'src/lib/components/frameleaf/settings/editing/AiRestoration.svelte',
+    evidence: 'restoration.restorationModel',
+  },
+  {
+    pattern: 'editing.restoration.smoothMotionEnabled',
+    kind: 'control',
+    file: 'src/lib/components/frameleaf/settings/editing/AiRestoration.svelte',
+    evidence: 'restoration.smoothMotionEnabled',
+  },
+  {
     pattern: 'editing.restoration.style',
     kind: 'control',
     file: 'src/lib/components/frameleaf/settings/editing/AiRestoration.svelte',
     evidence: 'restoration.style',
+  },
+  {
+    pattern: 'editing.restoration.upscaleModel',
+    kind: 'control',
+    file: 'src/lib/components/frameleaf/settings/editing/AiRestoration.svelte',
+    evidence: 'restoration.upscaleModel',
   },
   {
     pattern: 'editing.trimMode',
@@ -911,9 +935,8 @@ export const SETTINGS_LEAF_COVERAGE: readonly SettingsLeafCoverage[] = Object.fr
   },
   {
     pattern: 'machineLearning.eyeScores.enabled',
-    // FL-863: on by default; no settings switch yet
-    kind: 'api-only',
-    file: '../server/src/services/person.service.ts',
+    kind: 'control',
+    file: 'src/lib/components/frameleaf/settings/intelligence/Faces.svelte',
     evidence: 'eyeScores.enabled',
   },
   {
@@ -1156,6 +1179,36 @@ export const SETTINGS_LEAF_COVERAGE: readonly SettingsLeafCoverage[] = Object.fr
     kind: 'control',
     file: 'src/lib/components/frameleaf/settings/intelligence/TextInPhotos.svelte',
     evidence: 'ocr.modelName',
+  },
+  {
+    pattern: 'machineLearning.petRecognition.enabled',
+    kind: 'control',
+    file: 'src/lib/components/frameleaf/settings/intelligence/Faces.svelte',
+    evidence: 'petRecognition.enabled',
+  },
+  {
+    pattern: 'machineLearning.speech.modelName',
+    kind: 'control',
+    file: 'src/lib/components/frameleaf/settings/editing/StudioStatus.svelte',
+    evidence: 'speech.modelName',
+  },
+  {
+    pattern: 'machineLearning.studioAudio.movieMusic',
+    kind: 'control',
+    file: 'src/lib/components/frameleaf/settings/editing/StudioStatus.svelte',
+    evidence: 'movieMusic',
+  },
+  {
+    pattern: 'machineLearning.studioAudio.translateCaptions',
+    kind: 'control',
+    file: 'src/lib/components/frameleaf/settings/editing/StudioStatus.svelte',
+    evidence: 'translateCaptions',
+  },
+  {
+    pattern: 'machineLearning.studioAudio.voiceCleanup',
+    kind: 'control',
+    file: 'src/lib/components/frameleaf/settings/editing/StudioStatus.svelte',
+    evidence: 'voiceCleanup',
   },
   {
     pattern: 'machineLearning.urls',

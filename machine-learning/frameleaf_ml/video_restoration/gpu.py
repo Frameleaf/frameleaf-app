@@ -6,6 +6,7 @@ used. Every failure degrades to "no GPU" or "not measured", never to a guess.
 """
 
 import logging
+import platform
 import subprocess
 import threading
 from types import TracebackType
@@ -54,6 +55,11 @@ def parse_gpu_query(output: str) -> list[GpuDescription]:
 def query_gpus() -> list[GpuDescription]:
     output = _run_smi(["--query-gpu=name,memory.total,driver_version", "--format=csv,noheader,nounits"])
     return parse_gpu_query(output) if output is not None else []
+
+
+def has_mps_accelerator() -> bool:
+    """True when running on Apple Silicon macOS with Metal/MPS unified memory."""
+    return platform.system() == "Darwin" and platform.machine() == "arm64"
 
 
 def parse_memory_used(output: str) -> int | None:

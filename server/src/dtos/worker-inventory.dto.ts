@@ -12,6 +12,12 @@ import {
   WorkerCredentialStateSchema,
   WorkerInventorySourceSchema,
 } from 'src/enum.js';
+import {
+  DesktopCategorySwitchesSchema,
+  DesktopHardwareProfileSchema,
+  DesktopProGpuPackStatusSchema,
+  DesktopSleepStateSchema,
+} from 'src/utils/desktop-gpu-policy.js';
 
 /**
  * The worker inventory (FL-72): every machine-learning, restoration and render endpoint with
@@ -131,6 +137,23 @@ const WorkerDesktopHelperSchema = z
       )
       .optional()
       .describe('Work taken away from it after it failed that work three times in a row'),
+    withdrawnWorkloads: z
+      .array(
+        z.object({
+          workload: z.string(),
+          until: z.string().meta({ format: 'date-time' }).nullable(),
+        }),
+      )
+      .optional()
+      .describe('Dynamic protocol v3 withdrawn workloads'),
+    hardwareProfile: DesktopHardwareProfileSchema.nullable().optional(),
+    sleeping: z.boolean().optional(),
+    sleepingSince: z.string().meta({ format: 'date-time' }).nullable().optional(),
+    sleepState: DesktopSleepStateSchema.optional(),
+    categorySwitches: DesktopCategorySwitchesSchema.optional(),
+    proGpuPack: DesktopProGpuPackStatusSchema.nullable().optional(),
+    linkedRenderWorkerId: z.string().nullable().optional(),
+    protocolVersion: z.number().int().optional(),
   })
   .meta({ id: 'WorkerDesktopHelperDto' });
 

@@ -67,16 +67,38 @@ export const equivalentDesktopModelKeys = (modelKey: string): readonly string[] 
         ]),
       ];
   } else if (inCatalogue && modelKey.startsWith('description:')) {
-    const own = signature(catalogue, modelKey);
-    if (own)
+    const currentProfile = catalogue.profiles.find((item) => item.modelKey === modelKey);
+    if (currentProfile)
       keys = [
         ...new Set([
           modelKey,
           ...catalogue.profiles
-            .filter((item) => item.workload === 'description' && signature(catalogue, item.modelKey) === own)
+            .filter((item) => item.workload === 'description' && item.modelName === currentProfile.modelName)
             .map((item) => item.modelKey),
         ]),
       ];
+  } else if (inCatalogue) {
+    const currentProfile = catalogue.profiles.find((item) => item.modelKey === modelKey);
+    if (
+      currentProfile &&
+      currentProfile.spec.protocolVersion === 3 &&
+      currentProfile.workload !== 'face' &&
+      currentProfile.workload !== 'ocr'
+    ) {
+      keys = [
+        ...new Set([
+          modelKey,
+          ...catalogue.profiles
+            .filter(
+              (item) =>
+                item.spec.protocolVersion === 3 &&
+                item.workload === currentProfile.workload &&
+                item.modelName === currentProfile.modelName,
+            )
+            .map((item) => item.modelKey),
+        ]),
+      ];
+    }
   }
   const frozen = Object.freeze(keys);
   if (inCatalogue) equivalents.set(modelKey, frozen);

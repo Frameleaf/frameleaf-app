@@ -44,12 +44,18 @@ it.each(['ocr', 'face'] as const)('selects the released %s identity and revalida
   expect(new Set(currentVariants.map((profile) => profile.runtimeSourceRevision)).size).toBe(8);
   expect(select().modelKey).toBe(current.modelKey);
   if (workload === 'ocr') {
-    expect(() =>
-      desktopOcrProfile({ ...defaults.machineLearning.ocr, minDetectionScore: 0.6 }, current.modelKey),
-    ).toThrow('desktop_pool_model_unavailable');
+    expect(desktopOcrProfile({ ...defaults.machineLearning.ocr, minDetectionScore: 0.6 }).modelName).toBe(
+      defaults.machineLearning.ocr.modelName,
+    );
+    expect(() => desktopOcrProfile({ ...defaults.machineLearning.ocr, modelName: 'unknown-ocr-model' })).toThrow(
+      'desktop_pool_model_unavailable',
+    );
   } else {
+    expect(desktopFaceProfile({ ...defaults.machineLearning.facialRecognition, minScore: 0.8 }).modelName).toBe(
+      defaults.machineLearning.facialRecognition.modelName,
+    );
     expect(() =>
-      desktopFaceProfile({ ...defaults.machineLearning.facialRecognition, minScore: 0.8 }, current.modelKey),
+      desktopFaceProfile({ ...defaults.machineLearning.facialRecognition, modelName: 'unknown-face-model' }),
     ).toThrow('desktop_pool_model_unavailable');
   }
   for (const profile of profiles) expect(select(profile.modelKey).modelKey).toBe(profile.modelKey);

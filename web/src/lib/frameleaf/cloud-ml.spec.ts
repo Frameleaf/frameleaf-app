@@ -199,7 +199,13 @@ describe('where each job runs (FL-159 §3.2)', () => {
       expect(workloadRoute(undefined, row.id)).toBe('local');
       expect(workloadRoute({ descriptions: 'cloud' }, row.id)).toBe(row.id === 'descriptions' ? 'cloud' : 'local');
     }
-    expect(mlWorkloads.filter((row) => !row.cloud).map((row) => row.id)).toEqual(['search', 'faces', 'ocr', 'render']);
+    expect(mlWorkloads.filter((row) => !row.cloud).map((row) => row.id)).toEqual([
+      'search',
+      'faces',
+      'ocr',
+      'locked',
+      'render',
+    ]);
   });
 
   it('without a usable GPU restoration cannot run here, and nothing moves to the cloud on its own', () => {

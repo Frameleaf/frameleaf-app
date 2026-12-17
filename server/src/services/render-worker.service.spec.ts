@@ -2913,6 +2913,109 @@ describe(RenderWorkerService.name, () => {
       );
     });
 
+    it.each([MediaOperationKind.Restoration, MediaOperationKind.RestorationPreview, MediaOperationKind.QuickEdit])(
+      'uploads and completes whole-export artifact (sequence 0) for %s',
+      async (kind) => {
+        const op = operationStub({
+          id: randomUUID(),
+          kind,
+          projectId: null,
+          revisionId: null,
+          assetId: 'asset-src-1',
+          status: MediaOperationStatus.Rendering,
+          claimToken: 'claim-1',
+          claimedBy: workerA.id,
+          claimExpiresAt: new Date(Date.now() + 600_000),
+          snapshot: { engineDigest: 'engine-1' },
+          settings: { scale: 2 },
+        });
+        mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-src-1']));
+        vi.mocked(workers.getClaimed).mockResolvedValue(op as never);
+        const inputDigest = createHash('sha256')
+          .update(
+            JSON.stringify({
+              id: op.id,
+              kind: op.kind,
+              revisionId: null,
+              assetId: 'asset-src-1',
+              inputs: [
+                {
+                  inputId: 'source',
+                  kind: 'library-asset',
+                  resourceId: 'asset-src-1',
+                  checksum: null,
+                },
+              ],
+            }),
+          )
+          .digest('hex');
+        const install = vi.fn(async (_role, _artifact, check: () => Promise<void>) => {
+          await check();
+          return true;
+        });
+        vi.mocked(operations.withExportArtifact).mockImplementation(async (_binding, action) =>
+          action(
+            {
+              inputDigest,
+              sequence: 0,
+              state: MediaOperationCheckpointState.Pending,
+              chunkKey: 'chunk-0',
+              outputPath: null,
+              outputChecksum: null,
+              sizeInBytes: null,
+            } as never,
+            install,
+          ),
+        );
+
+        const uploadRes = await sut.uploadArtifact(
+          SESSION_A,
+          op.id,
+          0,
+          'claim-1',
+          { chunkKey: 'chunk-0', checksum: output.checksum, sizeInBytes: output.sizeInBytes },
+          Readable.from([bytes]),
+        );
+        expect(uploadRes.accepted).toBe(true);
+        const stagedPath = (install.mock.calls[0][1] as { outputPath: string }).outputPath;
+
+        vi.mocked(workers.getClaimed).mockResolvedValue({ ...op, status: MediaOperationStatus.Validating } as never);
+        vi.mocked(operations.getCheckpoints).mockResolvedValue([
+          {
+            inputDigest,
+            sequence: 0,
+            state: MediaOperationCheckpointState.Complete,
+            chunkKey: 'chunk-0',
+            outputPath: stagedPath,
+            outputChecksum: Buffer.from(output.checksum, 'hex'),
+            sizeInBytes: output.sizeInBytes,
+          },
+        ] as never);
+
+        const completeRes = await sut.complete(SESSION_A, op.id, {
+          claimToken: 'claim-1',
+          resultAssetId: null,
+          artifactSequence: 0,
+        });
+        expect(completeRes).toEqual({ accepted: true, refusal: null });
+        expect(operations.complete).toHaveBeenLastCalledWith(
+          op.id,
+          'claim-1',
+          {
+            resultAssetId: null,
+            result: {
+              artifactSequence: 0,
+              outputPath: stagedPath,
+              checksum: output.checksum,
+              sizeInBytes: output.sizeInBytes,
+            },
+          },
+          undefined,
+          true,
+        );
+      },
+    );
+
     it("lists only this worker's remote references and refuses to acknowledge another's", async () => {
       studioExports.listRemoteReferences.mockResolvedValue([
         {

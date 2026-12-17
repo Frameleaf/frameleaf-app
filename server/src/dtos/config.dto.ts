@@ -387,7 +387,27 @@ const RestorationStyleSchema = z
  */
 const editingDefaults = {
   trimMode: VideoTrimMode.Precise,
-  restoration: { style: RestorationStyle.Faithful },
+  restoration: {
+    style: RestorationStyle.Faithful,
+    upscaleModel: null as string | null,
+    restorationModel: null as string | null,
+    interpolationModel: null as string | null,
+    smoothMotionEnabled: true,
+  },
+};
+
+const petRecognitionDefaults = {
+  enabled: false,
+};
+
+const speechDefaults = {
+  modelName: 'whisper-small',
+};
+
+const studioAudioDefaults = {
+  translateCaptions: false,
+  voiceCleanup: false,
+  movieMusic: false,
 };
 
 /** FL-488: in-app help. The help articles are always there; Ask Frameleaf can be turned off. */
@@ -990,7 +1010,20 @@ const AdminConfigEditingSchema = z
     trimMode: VideoTrimModeSchema.describe(
       'How a trim that names no mode is cut, and where the video editor starts a new trim. Fast stream-copies only when the trim is the only change',
     ).meta({ visibility: User }),
-    restoration: z.object({ style: RestorationStyleSchema }).meta({ id: 'AdminConfigEditingRestorationDto' }),
+    restoration: z
+      .object({
+        style: RestorationStyleSchema,
+        upscaleModel: z.string().nullable().optional().describe('Preferred Desktop/Cloud upscale model'),
+        restorationModel: z.string().nullable().optional().describe('Preferred Desktop/Cloud restoration model'),
+        interpolationModel: z.string().nullable().optional().describe('Preferred Desktop/Cloud interpolation model'),
+        smoothMotionEnabled: z
+          .boolean()
+          .default(true)
+          .optional()
+          .describe('Enable Smooth motion video frame interpolation')
+          .meta({ visibility: User }),
+      })
+      .meta({ id: 'AdminConfigEditingRestorationDto' }),
   })
   .meta({ id: 'AdminConfigEditingDto' });
 
@@ -1276,6 +1309,26 @@ const AdminConfigSchemaWithVisibility = z
           })
           .meta({ id: 'AdminConfigVideoUnderstandingDto' })
           .default({ enabled: false }),
+        petRecognition: z
+          .object({
+            enabled: configBool.describe('Detect and cluster pets/animals on Desktop or local ML'),
+          })
+          .meta({ id: 'AdminConfigPetRecognitionDto' })
+          .default(petRecognitionDefaults),
+        speech: z
+          .object({
+            modelName: z.string().describe('Speech transcription model stop name'),
+          })
+          .meta({ id: 'AdminConfigSpeechDto' })
+          .default(speechDefaults),
+        studioAudio: z
+          .object({
+            translateCaptions: configBool.describe('Enable M2M100 Studio caption translation'),
+            voiceCleanup: configBool.describe('Enable DeepFilterNet3 Studio voice cleanup'),
+            movieMusic: configBool.describe('Enable MusicGen background music for movies'),
+          })
+          .meta({ id: 'AdminConfigStudioAudioDto' })
+          .default(studioAudioDefaults),
       })
       .meta({ id: 'AdminConfigMachineLearningDto' }),
     map: z
@@ -2077,6 +2130,9 @@ export const defaults = Object.freeze<SystemConfig>({
     imageDescription: imageDescriptionDefaults,
     nsfwDetection: nsfwDetectionDefaults,
     videoUnderstanding: { enabled: false },
+    petRecognition: petRecognitionDefaults,
+    speech: speechDefaults,
+    studioAudio: studioAudioDefaults,
   },
   map: {
     enabled: true,

@@ -32955,6 +32955,104 @@
         "x-immich-state": "Alpha"
       }
     },
+    "/desktop/affinity": {
+      "get": {
+        "operationId": "getDesktopAffinity",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesktopAffinityConfigDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Read desktop workload affinity and asleep caption policies",
+        "tags": [
+          "Server"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.2.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.2.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-state": "Alpha"
+      },
+      "put": {
+        "operationId": "setDesktopAffinity",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DesktopAffinityUpdateDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesktopAffinityConfigDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Update desktop workload affinity and asleep caption policies",
+        "tags": [
+          "Server"
+        ],
+        "x-immich-admin-only": true,
+        "x-immich-history": [
+          {
+            "version": "v3.2.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.2.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "adminUser.update",
+        "x-immich-state": "Alpha"
+      }
+    },
     "/desktop/capabilities": {
       "get": {
         "operationId": "getDesktopCapabilities",
@@ -33202,6 +33300,124 @@
         "x-immich-state": "Alpha"
       }
     },
+    "/desktop/devices/{id}/categories": {
+      "get": {
+        "operationId": "getDesktopCategorySwitches",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesktopCategorySwitchesDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Read enabled AI workload category switches for a desktop device",
+        "tags": [
+          "Server"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.2.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.2.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-state": "Alpha"
+      },
+      "put": {
+        "operationId": "setDesktopCategorySwitches",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DesktopCategorySwitchesDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesktopCategorySwitchesDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Update enabled AI workload category switches for a desktop device",
+        "tags": [
+          "Server"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.2.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.2.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-state": "Alpha"
+      }
+    },
     "/desktop/devices/{id}/household": {
       "put": {
         "operationId": "setDesktopHousehold",
@@ -33428,6 +33644,101 @@
           }
         ],
         "x-immich-permission": "adminUser.update",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/desktop/tasks/{id}/artifacts/{sequence}": {
+      "put": {
+        "operationId": "uploadDesktopTaskArtifact",
+        "parameters": [
+          {
+            "name": "artifactId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "bytes",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 536870912,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "sequence",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "sha256",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-frameleaf-desktop-proof",
+            "in": "header",
+            "description": "Canonical base64 installation-signed worker request proof. Photo sessions are not accepted.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesktopArtifactUploadResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Upload a large binary result chunk for a desktop task",
+        "tags": [
+          "Server"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.2.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.2.0",
+            "state": "Alpha"
+          }
+        ],
         "x-immich-state": "Alpha"
       }
     },
@@ -34542,6 +34853,122 @@
           }
         ],
         "summary": "Register ready desktop models directly for inference without qualification challenges",
+        "tags": [
+          "Server"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.2.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.2.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/desktop/worker/render-admission": {
+      "post": {
+        "operationId": "admitDesktopRenderWorker",
+        "parameters": [
+          {
+            "name": "x-frameleaf-desktop-proof",
+            "in": "header",
+            "description": "Canonical base64 installation-signed worker request proof. Photo sessions are not accepted.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DesktopWorkerPayloadDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesktopRenderAdmissionResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Link and admit a desktop helper as a Studio/Restoration render worker",
+        "tags": [
+          "Server"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.2.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.2.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/desktop/worker/resume": {
+      "post": {
+        "operationId": "resumeDesktopWorker",
+        "parameters": [
+          {
+            "name": "x-frameleaf-desktop-proof",
+            "in": "header",
+            "description": "Canonical base64 installation-signed worker request proof. Photo sessions are not accepted.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DesktopWorkerPayloadDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesktopWorkerAckDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Signal that this desktop woke up and resume deferred work",
         "tags": [
           "Server"
         ],
@@ -92686,7 +93113,11 @@
             "$ref": "#/components/schemas/AdminConfigEditingDto",
             "default": {
               "restoration": {
-                "style": "faithful"
+                "interpolationModel": null,
+                "restorationModel": null,
+                "smoothMotionEnabled": true,
+                "style": "faithful",
+                "upscaleModel": null
               },
               "trimMode": "precise"
             }
@@ -92919,8 +93350,28 @@
       },
       "AdminConfigEditingRestorationDto": {
         "properties": {
+          "interpolationModel": {
+            "description": "Preferred Desktop/Cloud interpolation model",
+            "nullable": true,
+            "type": "string"
+          },
+          "restorationModel": {
+            "description": "Preferred Desktop/Cloud restoration model",
+            "nullable": true,
+            "type": "string"
+          },
+          "smoothMotionEnabled": {
+            "default": true,
+            "description": "Enable Smooth motion video frame interpolation",
+            "type": "boolean"
+          },
           "style": {
             "$ref": "#/components/schemas/RestorationStyle"
+          },
+          "upscaleModel": {
+            "description": "Preferred Desktop/Cloud upscale model",
+            "nullable": true,
+            "type": "string"
           }
         },
         "required": [
@@ -94503,6 +94954,18 @@
           "ocr": {
             "$ref": "#/components/schemas/AdminConfigOcrDto"
           },
+          "petRecognition": {
+            "$ref": "#/components/schemas/AdminConfigPetRecognitionDto"
+          },
+          "speech": {
+            "$ref": "#/components/schemas/AdminConfigSpeechDto",
+            "default": {
+              "modelName": "whisper-small"
+            }
+          },
+          "studioAudio": {
+            "$ref": "#/components/schemas/AdminConfigStudioAudioDto"
+          },
           "urls": {
             "description": "ML service URLs",
             "items": {
@@ -94939,6 +95402,18 @@
         ],
         "type": "object"
       },
+      "AdminConfigPetRecognitionDto": {
+        "properties": {
+          "enabled": {
+            "description": "Detect and cluster pets/animals on Desktop or local ML",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "type": "object"
+      },
       "AdminConfigReverseGeocodingDto": {
         "properties": {
           "enabled": {
@@ -95256,6 +95731,18 @@
         ],
         "type": "object"
       },
+      "AdminConfigSpeechDto": {
+        "properties": {
+          "modelName": {
+            "description": "Speech transcription model stop name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "modelName"
+        ],
+        "type": "object"
+      },
       "AdminConfigStorageTemplateDto": {
         "properties": {
           "enabled": {
@@ -95289,6 +95776,28 @@
         },
         "required": [
           "percent"
+        ],
+        "type": "object"
+      },
+      "AdminConfigStudioAudioDto": {
+        "properties": {
+          "movieMusic": {
+            "description": "Enable MusicGen background music for movies",
+            "type": "boolean"
+          },
+          "translateCaptions": {
+            "description": "Enable M2M100 Studio caption translation",
+            "type": "boolean"
+          },
+          "voiceCleanup": {
+            "description": "Enable DeepFilterNet3 Studio voice cleanup",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "movieMusic",
+          "translateCaptions",
+          "voiceCleanup"
         ],
         "type": "object"
       },
@@ -122315,7 +122824,7 @@
             "type": "string"
           },
           "modelKey": {
-            "pattern": "^(clip|ocr|face|description):[a-f0-9]{64}$",
+            "pattern": "^(clip|ocr|face|description|face-eye-score|animal-detect|animal-embed|nsfw-detection|inpaint|scan-split|video-moment-captions|subject-matte|voice-cleanup|music-gen|speech-transcribe|speech-translate|assistant-plan|restoration-faithful|restoration-creative|photo-repair|colourise|interpolation|generative-edit|semantic-mask):[a-f0-9]{64}$",
             "type": "string"
           },
           "qualifiedAt": {
@@ -122354,12 +122863,103 @@
         ],
         "type": "object"
       },
+      "DesktopAffinityConfigDto": {
+        "properties": {
+          "descriptionsAsleepMode": {
+            "$ref": "#/components/schemas/DesktopDescriptionsAsleepMode",
+            "default": "wait"
+          },
+          "liveClipTextFallbackMs": {
+            "default": 2000,
+            "maximum": 15000,
+            "minimum": 250,
+            "type": "integer"
+          },
+          "workloads": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DesktopAffinityMode"
+            },
+            "default": {},
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "DesktopAffinityMode": {
+        "enum": [
+          "prefer-desktop-with-server-fallback",
+          "desktop-gpu-only-wait",
+          "server-only",
+          "cloud",
+          "ask-each-time"
+        ],
+        "type": "string"
+      },
+      "DesktopAffinityUpdateDto": {
+        "properties": {
+          "descriptionsAsleepMode": {
+            "$ref": "#/components/schemas/DesktopDescriptionsAsleepMode",
+            "default": "wait"
+          },
+          "liveClipTextFallbackMs": {
+            "default": 2000,
+            "maximum": 15000,
+            "minimum": 250,
+            "type": "integer"
+          },
+          "workloads": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DesktopAffinityMode"
+            },
+            "default": {},
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
       "DesktopArchitecture": {
         "enum": [
           "arm64",
           "x86_64"
         ],
         "type": "string"
+      },
+      "DesktopArtifactUploadResponseDto": {
+        "properties": {
+          "accepted": {
+            "enum": [
+              true
+            ],
+            "type": "boolean"
+          },
+          "artifactId": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "bytes": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "sequence": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sha256": {
+            "pattern": "^[a-f0-9]{64}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "accepted",
+          "artifactId",
+          "bytes",
+          "sequence",
+          "sha256"
+        ],
+        "type": "object"
       },
       "DesktopCapabilitiesDto": {
         "properties": {
@@ -122374,10 +122974,16 @@
                 ],
                 "type": "boolean"
               },
+              "hardwareTranscode": {
+                "type": "boolean"
+              },
               "nativeHost": {
                 "enum": [
                   false
                 ],
+                "type": "boolean"
+              },
+              "renderAdmission": {
                 "type": "boolean"
               },
               "sources": {
@@ -122385,6 +122991,12 @@
                   false
                 ],
                 "type": "boolean"
+              },
+              "supportedWorkloads": {
+                "items": {
+                  "$ref": "#/components/schemas/DesktopV3WorkloadKey"
+                },
+                "type": "array"
               },
               "worker": {
                 "enum": [
@@ -122402,6 +123014,9 @@
                 "enum": [
                   true
                 ],
+                "type": "boolean"
+              },
+              "workerProtocolV3": {
                 "type": "boolean"
               },
               "workerSession": {
@@ -122445,6 +123060,46 @@
           "serverId"
         ],
         "type": "object"
+      },
+      "DesktopCategorySwitchesDto": {
+        "properties": {
+          "ai": {
+            "default": true,
+            "type": "boolean"
+          },
+          "descriptions": {
+            "default": true,
+            "type": "boolean"
+          },
+          "restoration": {
+            "default": true,
+            "type": "boolean"
+          },
+          "speech": {
+            "default": true,
+            "type": "boolean"
+          },
+          "studio": {
+            "default": true,
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "DesktopDescriptionsAsleepMode": {
+        "enum": [
+          "wait",
+          "upgrade"
+        ],
+        "type": "string"
+      },
+      "DesktopDeviceCapability": {
+        "enum": [
+          "ml",
+          "transcode",
+          "render"
+        ],
+        "type": "string"
       },
       "DesktopDeviceDto": {
         "properties": {
@@ -122532,6 +123187,182 @@
           "architecture": {
             "$ref": "#/components/schemas/DesktopArchitecture"
           },
+          "capabilities": {
+            "items": {
+              "$ref": "#/components/schemas/DesktopDeviceCapability"
+            },
+            "maxItems": 8,
+            "type": "array"
+          },
+          "hardwareProfile": {
+            "properties": {
+              "architecture": {
+                "$ref": "#/components/schemas/DesktopHardwareProfileArchitecture"
+              },
+              "catalogueEpoch": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "nullable": true,
+                "type": "integer"
+              },
+              "cpuCores": {
+                "maximum": 512,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "cpuModel": {
+                "maxLength": 256,
+                "nullable": true,
+                "type": "string"
+              },
+              "gpus": {
+                "default": [],
+                "items": {
+                  "properties": {
+                    "backend": {
+                      "$ref": "#/components/schemas/DesktopGpuBackend"
+                    },
+                    "computeCapability": {
+                      "maxLength": 64,
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "driverVersion": {
+                      "maxLength": 120,
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "integrated": {
+                      "type": "boolean"
+                    },
+                    "name": {
+                      "maxLength": 200,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "vendor": {
+                      "$ref": "#/components/schemas/DesktopGpuVendor"
+                    },
+                    "vramBytes": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "nullable": true,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "vendor",
+                    "name",
+                    "vramBytes",
+                    "integrated",
+                    "driverVersion",
+                    "backend"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 16,
+                "type": "array"
+              },
+              "hardwareEncoders": {
+                "default": [],
+                "items": {
+                  "$ref": "#/components/schemas/DesktopHardwareEncoder"
+                },
+                "maxItems": 24,
+                "type": "array"
+              },
+              "installedEngines": {
+                "default": [],
+                "items": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 32,
+                "type": "array"
+              },
+              "platform": {
+                "$ref": "#/components/schemas/DesktopHardwareProfilePlatform"
+              },
+              "proGpuPack": {
+                "properties": {
+                  "available": {
+                    "type": "boolean"
+                  },
+                  "backend": {
+                    "allOf": [
+                      {
+                        "$ref": "#/components/schemas/DesktopProGpuPackBackend"
+                      }
+                    ],
+                    "nullable": true
+                  },
+                  "error": {
+                    "maxLength": 512,
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "installed": {
+                    "type": "boolean"
+                  },
+                  "version": {
+                    "maxLength": 128,
+                    "nullable": true,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "available",
+                  "installed",
+                  "backend",
+                  "version",
+                  "error"
+                ],
+                "type": "object"
+              },
+              "reportedAt": {
+                "maxLength": 64,
+                "type": "string"
+              },
+              "runtimeEpoch": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "nullable": true,
+                "type": "integer"
+              },
+              "schemaVersion": {
+                "default": 1,
+                "enum": [
+                  1
+                ],
+                "type": "number"
+              },
+              "sleepState": {
+                "$ref": "#/components/schemas/DesktopSleepState"
+              },
+              "systemMemoryBytes": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "unifiedMemoryBytes": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "nullable": true,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "platform",
+              "architecture",
+              "cpuCores",
+              "systemMemoryBytes",
+              "unifiedMemoryBytes",
+              "proGpuPack",
+              "reportedAt"
+            ],
+            "type": "object"
+          },
           "installationId": {
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
@@ -122550,7 +123381,7 @@
             "$ref": "#/components/schemas/DesktopPlatform"
           },
           "protocolVersion": {
-            "maximum": 1,
+            "maximum": 3,
             "minimum": 1,
             "type": "integer"
           },
@@ -122590,6 +123421,285 @@
         "enum": [
           "administrators",
           "account-approved"
+        ],
+        "type": "string"
+      },
+      "DesktopFleetArchitecture": {
+        "enum": [
+          "arm64",
+          "aarch64",
+          "x86_64"
+        ],
+        "type": "string"
+      },
+      "DesktopFleetDeviceDto": {
+        "properties": {
+          "architecture": {
+            "$ref": "#/components/schemas/DesktopFleetArchitecture"
+          },
+          "backends": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DesktopGpuBackend"
+            },
+            "type": "array"
+          },
+          "catalogueEpoch": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "nullable": true,
+            "type": "integer"
+          },
+          "cpuCores": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "nullable": true,
+            "type": "integer"
+          },
+          "cpuModel": {
+            "nullable": true,
+            "type": "string"
+          },
+          "deviceId": {
+            "type": "string"
+          },
+          "gpus": {
+            "default": [],
+            "items": {
+              "properties": {
+                "backend": {
+                  "$ref": "#/components/schemas/DesktopGpuBackend"
+                },
+                "computeCapability": {
+                  "maxLength": 64,
+                  "nullable": true,
+                  "type": "string"
+                },
+                "driverVersion": {
+                  "maxLength": 120,
+                  "nullable": true,
+                  "type": "string"
+                },
+                "integrated": {
+                  "type": "boolean"
+                },
+                "name": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "vendor": {
+                  "$ref": "#/components/schemas/DesktopGpuVendor"
+                },
+                "vramBytes": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "nullable": true,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "vendor",
+                "name",
+                "vramBytes",
+                "integrated",
+                "driverVersion",
+                "backend"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "hardwareEncoders": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DesktopHardwareEncoder"
+            },
+            "type": "array"
+          },
+          "installedEngines": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "lastSeenAt": {
+            "nullable": true,
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "platform": {
+            "$ref": "#/components/schemas/DesktopHardwareProfilePlatform"
+          },
+          "proGpuPack": {
+            "nullable": true,
+            "properties": {
+              "available": {
+                "type": "boolean"
+              },
+              "backend": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/DesktopProGpuPackBackend"
+                  }
+                ],
+                "nullable": true
+              },
+              "error": {
+                "maxLength": 512,
+                "nullable": true,
+                "type": "string"
+              },
+              "installed": {
+                "type": "boolean"
+              },
+              "version": {
+                "maxLength": 128,
+                "nullable": true,
+                "type": "string"
+              }
+            },
+            "required": [
+              "available",
+              "installed",
+              "backend",
+              "version",
+              "error"
+            ],
+            "type": "object"
+          },
+          "qualifiedWorkloads": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DesktopFleetWorkloadEstimateDto"
+            },
+            "type": "array"
+          },
+          "ready": {
+            "type": "boolean"
+          },
+          "runtimeEpoch": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "nullable": true,
+            "type": "integer"
+          },
+          "sleepState": {
+            "$ref": "#/components/schemas/DesktopSleepState"
+          },
+          "sleeping": {
+            "type": "boolean"
+          },
+          "sleepingSince": {
+            "nullable": true,
+            "type": "string"
+          },
+          "systemMemoryBytes": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "nullable": true,
+            "type": "integer"
+          },
+          "unifiedMemoryBytes": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "nullable": true,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "architecture",
+          "deviceId",
+          "lastSeenAt",
+          "name",
+          "platform",
+          "ready",
+          "sleeping"
+        ],
+        "type": "object"
+      },
+      "DesktopFleetWorkloadEstimateDto": {
+        "properties": {
+          "modelName": {
+            "nullable": true,
+            "type": "string"
+          },
+          "perHour": {
+            "format": "double",
+            "nullable": true,
+            "type": "number"
+          },
+          "provider": {
+            "nullable": true,
+            "type": "string"
+          },
+          "workload": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "modelName",
+          "provider",
+          "workload"
+        ],
+        "type": "object"
+      },
+      "DesktopGpuBackend": {
+        "enum": [
+          "metal",
+          "cuda",
+          "vulkan",
+          "rocm",
+          "openvino",
+          "directml",
+          "cpu"
+        ],
+        "type": "string"
+      },
+      "DesktopGpuVendor": {
+        "enum": [
+          "apple",
+          "nvidia",
+          "amd",
+          "intel",
+          "other"
+        ],
+        "type": "string"
+      },
+      "DesktopHardwareEncoder": {
+        "enum": [
+          "h264_videotoolbox",
+          "hevc_videotoolbox",
+          "h264_nvenc",
+          "hevc_nvenc",
+          "av1_nvenc",
+          "h264_qsv",
+          "hevc_qsv",
+          "av1_qsv",
+          "h264_vaapi",
+          "hevc_vaapi",
+          "av1_vaapi",
+          "h264_amf",
+          "hevc_amf",
+          "av1_amf"
+        ],
+        "type": "string"
+      },
+      "DesktopHardwareProfileArchitecture": {
+        "enum": [
+          "aarch64",
+          "x86_64"
+        ],
+        "type": "string"
+      },
+      "DesktopHardwareProfilePlatform": {
+        "enum": [
+          "macos",
+          "windows",
+          "linux"
         ],
         "type": "string"
       },
@@ -122674,6 +123784,72 @@
             "pattern": "^[a-f0-9]{40}$",
             "type": "string"
           },
+          "v3ProtocolVersion": {
+            "maximum": 3,
+            "minimum": 3,
+            "type": "integer"
+          },
+          "v3Provider": {
+            "type": "string"
+          },
+          "v3Workloads": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "affinityMode": {
+                  "$ref": "#/components/schemas/DesktopAffinityMode"
+                },
+                "concurrency": {
+                  "maximum": 9007199254740991,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "modelKeys": {
+                  "items": {
+                    "pattern": "^(clip|ocr|face|description|face-eye-score|animal-detect|animal-embed|nsfw-detection|inpaint|scan-split|video-moment-captions|subject-matte|voice-cleanup|music-gen|speech-transcribe|speech-translate|assistant-plan|restoration-faithful|restoration-creative|photo-repair|colourise|interpolation|generative-edit|semantic-mask):[a-f0-9]{64}$",
+                    "type": "string"
+                  },
+                  "maxItems": 32,
+                  "type": "array"
+                },
+                "modelNames": {
+                  "items": {
+                    "maxLength": 512,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "maxItems": 32,
+                  "type": "array"
+                },
+                "proGpuPackRequired": {
+                  "type": "boolean"
+                },
+                "profiles": {
+                  "items": {
+                    "additionalProperties": {},
+                    "type": "object"
+                  },
+                  "maxItems": 32,
+                  "type": "array"
+                },
+                "state": {
+                  "$ref": "#/components/schemas/DesktopV3ModelAvailabilityState"
+                },
+                "workload": {
+                  "$ref": "#/components/schemas/DesktopV3WorkloadKey"
+                }
+              },
+              "required": [
+                "workload",
+                "state",
+                "modelNames",
+                "modelKeys"
+              ],
+              "type": "object"
+            },
+            "maxItems": 32,
+            "type": "array"
+          },
           "workloads": {
             "items": {
               "additionalProperties": false,
@@ -122744,6 +123920,13 @@
         ],
         "type": "string"
       },
+      "DesktopProGpuPackBackend": {
+        "enum": [
+          "cuda",
+          "mps"
+        ],
+        "type": "string"
+      },
       "DesktopQualificationChallengeDto": {
         "additionalProperties": false,
         "properties": {
@@ -122771,7 +123954,7 @@
             "type": "string"
           },
           "modelKey": {
-            "pattern": "^(clip|ocr|face|description):[a-f0-9]{64}$",
+            "pattern": "^(clip|ocr|face|description|face-eye-score|animal-detect|animal-embed|nsfw-detection|inpaint|scan-split|video-moment-captions|subject-matte|voice-cleanup|music-gen|speech-transcribe|speech-translate|assistant-plan|restoration-faithful|restoration-creative|photo-repair|colourise|interpolation|generative-edit|semantic-mask):[a-f0-9]{64}$",
             "type": "string"
           },
           "reportSha256": {
@@ -122794,6 +123977,38 @@
           "modelKey",
           "reportSha256",
           "specJson"
+        ],
+        "type": "object"
+      },
+      "DesktopRenderAdmissionResponseDto": {
+        "properties": {
+          "destination": {
+            "enum": [
+              "lan"
+            ],
+            "type": "string"
+          },
+          "enrollmentSecret": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "kinds": {
+            "items": {
+              "$ref": "#/components/schemas/MediaOperationKind"
+            },
+            "type": "array"
+          },
+          "renderWorkerId": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "destination",
+          "enrollmentSecret",
+          "kinds",
+          "renderWorkerId"
         ],
         "type": "object"
       },
@@ -122821,6 +124036,11 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "protocolVersion": {
+            "maximum": 3,
+            "minimum": 1,
+            "type": "integer"
           },
           "scopes": {
             "items": {
@@ -122851,10 +124071,191 @@
       "DesktopSessionRequestDto": {
         "additionalProperties": false,
         "properties": {
+          "capabilities": {
+            "items": {
+              "$ref": "#/components/schemas/DesktopDeviceCapability"
+            },
+            "maxItems": 8,
+            "type": "array"
+          },
           "deviceId": {
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
             "type": "string"
+          },
+          "hardwareProfile": {
+            "properties": {
+              "architecture": {
+                "$ref": "#/components/schemas/DesktopHardwareProfileArchitecture"
+              },
+              "catalogueEpoch": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "nullable": true,
+                "type": "integer"
+              },
+              "cpuCores": {
+                "maximum": 512,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "cpuModel": {
+                "maxLength": 256,
+                "nullable": true,
+                "type": "string"
+              },
+              "gpus": {
+                "default": [],
+                "items": {
+                  "properties": {
+                    "backend": {
+                      "$ref": "#/components/schemas/DesktopGpuBackend"
+                    },
+                    "computeCapability": {
+                      "maxLength": 64,
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "driverVersion": {
+                      "maxLength": 120,
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "integrated": {
+                      "type": "boolean"
+                    },
+                    "name": {
+                      "maxLength": 200,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "vendor": {
+                      "$ref": "#/components/schemas/DesktopGpuVendor"
+                    },
+                    "vramBytes": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "nullable": true,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "vendor",
+                    "name",
+                    "vramBytes",
+                    "integrated",
+                    "driverVersion",
+                    "backend"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 16,
+                "type": "array"
+              },
+              "hardwareEncoders": {
+                "default": [],
+                "items": {
+                  "$ref": "#/components/schemas/DesktopHardwareEncoder"
+                },
+                "maxItems": 24,
+                "type": "array"
+              },
+              "installedEngines": {
+                "default": [],
+                "items": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 32,
+                "type": "array"
+              },
+              "platform": {
+                "$ref": "#/components/schemas/DesktopHardwareProfilePlatform"
+              },
+              "proGpuPack": {
+                "properties": {
+                  "available": {
+                    "type": "boolean"
+                  },
+                  "backend": {
+                    "allOf": [
+                      {
+                        "$ref": "#/components/schemas/DesktopProGpuPackBackend"
+                      }
+                    ],
+                    "nullable": true
+                  },
+                  "error": {
+                    "maxLength": 512,
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "installed": {
+                    "type": "boolean"
+                  },
+                  "version": {
+                    "maxLength": 128,
+                    "nullable": true,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "available",
+                  "installed",
+                  "backend",
+                  "version",
+                  "error"
+                ],
+                "type": "object"
+              },
+              "reportedAt": {
+                "maxLength": 64,
+                "type": "string"
+              },
+              "runtimeEpoch": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "nullable": true,
+                "type": "integer"
+              },
+              "schemaVersion": {
+                "default": 1,
+                "enum": [
+                  1
+                ],
+                "type": "number"
+              },
+              "sleepState": {
+                "$ref": "#/components/schemas/DesktopSleepState"
+              },
+              "systemMemoryBytes": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "unifiedMemoryBytes": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "nullable": true,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "platform",
+              "architecture",
+              "cpuCores",
+              "systemMemoryBytes",
+              "unifiedMemoryBytes",
+              "proGpuPack",
+              "reportedAt"
+            ],
+            "type": "object"
+          },
+          "protocolVersion": {
+            "maximum": 3,
+            "minimum": 1,
+            "type": "integer"
           },
           "requestId": {
             "format": "uuid",
@@ -122880,6 +124281,21 @@
           "timestamp"
         ],
         "type": "object"
+      },
+      "DesktopSleepState": {
+        "enum": [
+          "awake",
+          "paused",
+          "sleeping",
+          "offline"
+        ],
+        "type": "string"
+      },
+      "DesktopTaskInputGrantKind": {
+        "enum": [
+          "media-grant"
+        ],
+        "type": "string"
       },
       "DesktopTranscodeClaimDto": {
         "properties": {
@@ -122982,6 +124398,47 @@
         ],
         "type": "object"
       },
+      "DesktopV3ModelAvailabilityState": {
+        "enum": [
+          "eligible",
+          "disabled",
+          "pinned",
+          "legacy",
+          "unavailable",
+          "unsupported",
+          "pro-gpu-required"
+        ],
+        "type": "string"
+      },
+      "DesktopV3WorkloadKey": {
+        "enum": [
+          "clip",
+          "ocr",
+          "face",
+          "description",
+          "face-eye-score",
+          "animal-detect",
+          "animal-embed",
+          "nsfw-detection",
+          "inpaint",
+          "scan-split",
+          "video-moment-captions",
+          "subject-matte",
+          "voice-cleanup",
+          "music-gen",
+          "speech-transcribe",
+          "speech-translate",
+          "assistant-plan",
+          "restoration-faithful",
+          "restoration-creative",
+          "photo-repair",
+          "colourise",
+          "interpolation",
+          "generative-edit",
+          "semantic-mask"
+        ],
+        "type": "string"
+      },
       "DesktopWithdrawnWorkload": {
         "enum": [
           "clip",
@@ -123049,6 +124506,40 @@
               "inputBase64": {
                 "type": "string"
               },
+              "inputGrant": {
+                "properties": {
+                  "bytes": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "expiresAt": {
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+                    "type": "string"
+                  },
+                  "fileSha256": {
+                    "pattern": "^[a-f0-9]{64}$",
+                    "type": "string"
+                  },
+                  "kind": {
+                    "$ref": "#/components/schemas/DesktopTaskInputGrantKind"
+                  },
+                  "mimeType": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "fileSha256",
+                  "bytes",
+                  "mimeType",
+                  "expiresAt"
+                ],
+                "type": "object"
+              },
               "inputKind": {
                 "$ref": "#/components/schemas/DesktopInputKind"
               },
@@ -123067,6 +124558,16 @@
                 "minLength": 1,
                 "type": "string"
               },
+              "priority": {
+                "maximum": 100,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "protocolVersion": {
+                "maximum": 3,
+                "minimum": 1,
+                "type": "integer"
+              },
               "qualificationExpiresAt": {
                 "format": "date-time",
                 "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
@@ -123076,6 +124577,10 @@
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
                 "type": "string"
+              },
+              "runtimeOptions": {
+                "additionalProperties": {},
+                "type": "object"
               },
               "sessionId": {
                 "format": "uuid",
@@ -123154,6 +124659,40 @@
                 "inputBase64": {
                   "type": "string"
                 },
+                "inputGrant": {
+                  "properties": {
+                    "bytes": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "expiresAt": {
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+                      "type": "string"
+                    },
+                    "fileSha256": {
+                      "pattern": "^[a-f0-9]{64}$",
+                      "type": "string"
+                    },
+                    "kind": {
+                      "$ref": "#/components/schemas/DesktopTaskInputGrantKind"
+                    },
+                    "mimeType": {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "fileSha256",
+                    "bytes",
+                    "mimeType",
+                    "expiresAt"
+                  ],
+                  "type": "object"
+                },
                 "inputKind": {
                   "$ref": "#/components/schemas/DesktopInputKind"
                 },
@@ -123172,6 +124711,16 @@
                   "minLength": 1,
                   "type": "string"
                 },
+                "priority": {
+                  "maximum": 100,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "protocolVersion": {
+                  "maximum": 3,
+                  "minimum": 1,
+                  "type": "integer"
+                },
                 "qualificationExpiresAt": {
                   "format": "date-time",
                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
@@ -123181,6 +124730,10 @@
                   "format": "uuid",
                   "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
                   "type": "string"
+                },
+                "runtimeOptions": {
+                  "additionalProperties": {},
+                  "type": "object"
                 },
                 "sessionId": {
                   "format": "uuid",
@@ -123243,7 +124796,7 @@
         "additionalProperties": false,
         "properties": {
           "payload": {
-            "maxLength": 4194304,
+            "maxLength": 12582912,
             "type": "string"
           }
         },
@@ -131098,6 +132651,13 @@
           },
           "checkedAt": {
             "type": "string"
+          },
+          "desktopFleet": {
+            "description": "Paired Frameleaf Desktop GPUs, memory, engines, Pro packs, and qualified workloads",
+            "items": {
+              "$ref": "#/components/schemas/DesktopFleetDeviceDto"
+            },
+            "type": "array"
           },
           "findings": {
             "description": "The same problems per container, with what their fix names",
@@ -151889,6 +153449,29 @@
       },
       "MlProcessingOrderResponseDto": {
         "properties": {
+          "affinity": {
+            "description": "Per-workload Desktop GPU affinity and asleep caption policies",
+            "properties": {
+              "descriptionsAsleepMode": {
+                "$ref": "#/components/schemas/DesktopDescriptionsAsleepMode",
+                "default": "wait"
+              },
+              "liveClipTextFallbackMs": {
+                "default": 2000,
+                "maximum": 15000,
+                "minimum": 250,
+                "type": "integer"
+              },
+              "workloads": {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/DesktopAffinityMode"
+                },
+                "default": {},
+                "type": "object"
+              }
+            },
+            "type": "object"
+          },
           "order": {
             "description": "The places processing tries, first to last, for every workload without a list of its own",
             "items": {
@@ -151903,6 +153486,9 @@
               "$ref": "#/components/schemas/MlProcessingSourceStatusDto"
             },
             "type": "array"
+          },
+          "unavailableMode": {
+            "$ref": "#/components/schemas/MlUnavailableMode"
           },
           "whenUnavailable": {
             "$ref": "#/components/schemas/MlWhenUnavailable"
@@ -151925,6 +153511,28 @@
       },
       "MlProcessingOrderUpdateDto": {
         "properties": {
+          "affinity": {
+            "properties": {
+              "descriptionsAsleepMode": {
+                "$ref": "#/components/schemas/DesktopDescriptionsAsleepMode",
+                "default": "wait"
+              },
+              "liveClipTextFallbackMs": {
+                "default": 2000,
+                "maximum": 15000,
+                "minimum": 250,
+                "type": "integer"
+              },
+              "workloads": {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/DesktopAffinityMode"
+                },
+                "default": {},
+                "type": "object"
+              }
+            },
+            "type": "object"
+          },
           "order": {
             "description": "The places to try, first to last; each of this server, your computers and Frameleaf Cloud once",
             "items": {
@@ -151932,6 +153540,9 @@
             },
             "maxItems": 3,
             "type": "array"
+          },
+          "unavailableMode": {
+            "$ref": "#/components/schemas/MlUnavailableMode"
           },
           "whenUnavailable": {
             "$ref": "#/components/schemas/MlWhenUnavailable"
@@ -152095,8 +153706,17 @@
         ],
         "type": "object"
       },
+      "MlUnavailableMode": {
+        "description": "When a computer at home isn't answering: wait until it wakes up; fallback to let this server help meanwhile; or stop and tell administrators.",
+        "enum": [
+          "wait",
+          "fallback",
+          "stop"
+        ],
+        "type": "string"
+      },
       "MlWhenUnavailable": {
-        "description": "When a computer at home isn't answering: wait, and start when it is back; or stop, so its work can be sent elsewhere. Administrators are told either way.",
+        "description": "When a computer at home isn't answering, jobs can wait until it is back or stop and tell administrators.",
         "enum": [
           "wait",
           "stop"
@@ -210975,6 +212595,11 @@
       },
       "UserConfigEditingRestorationDto": {
         "properties": {
+          "smoothMotionEnabled": {
+            "default": true,
+            "description": "Enable Smooth motion video frame interpolation",
+            "type": "boolean"
+          },
           "style": {
             "$ref": "#/components/schemas/RestorationStyle"
           }
@@ -213969,6 +215594,201 @@
       },
       "WorkerDesktopHelperDto": {
         "properties": {
+          "categorySwitches": {
+            "properties": {
+              "ai": {
+                "default": true,
+                "type": "boolean"
+              },
+              "descriptions": {
+                "default": true,
+                "type": "boolean"
+              },
+              "restoration": {
+                "default": true,
+                "type": "boolean"
+              },
+              "speech": {
+                "default": true,
+                "type": "boolean"
+              },
+              "studio": {
+                "default": true,
+                "type": "boolean"
+              }
+            },
+            "type": "object"
+          },
+          "hardwareProfile": {
+            "nullable": true,
+            "properties": {
+              "architecture": {
+                "$ref": "#/components/schemas/DesktopHardwareProfileArchitecture"
+              },
+              "catalogueEpoch": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "nullable": true,
+                "type": "integer"
+              },
+              "cpuCores": {
+                "maximum": 512,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "cpuModel": {
+                "maxLength": 256,
+                "nullable": true,
+                "type": "string"
+              },
+              "gpus": {
+                "default": [],
+                "items": {
+                  "properties": {
+                    "backend": {
+                      "$ref": "#/components/schemas/DesktopGpuBackend"
+                    },
+                    "computeCapability": {
+                      "maxLength": 64,
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "driverVersion": {
+                      "maxLength": 120,
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "integrated": {
+                      "type": "boolean"
+                    },
+                    "name": {
+                      "maxLength": 200,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "vendor": {
+                      "$ref": "#/components/schemas/DesktopGpuVendor"
+                    },
+                    "vramBytes": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "nullable": true,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "vendor",
+                    "name",
+                    "vramBytes",
+                    "integrated",
+                    "driverVersion",
+                    "backend"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 16,
+                "type": "array"
+              },
+              "hardwareEncoders": {
+                "default": [],
+                "items": {
+                  "$ref": "#/components/schemas/DesktopHardwareEncoder"
+                },
+                "maxItems": 24,
+                "type": "array"
+              },
+              "installedEngines": {
+                "default": [],
+                "items": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 32,
+                "type": "array"
+              },
+              "platform": {
+                "$ref": "#/components/schemas/DesktopHardwareProfilePlatform"
+              },
+              "proGpuPack": {
+                "properties": {
+                  "available": {
+                    "type": "boolean"
+                  },
+                  "backend": {
+                    "allOf": [
+                      {
+                        "$ref": "#/components/schemas/DesktopProGpuPackBackend"
+                      }
+                    ],
+                    "nullable": true
+                  },
+                  "error": {
+                    "maxLength": 512,
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "installed": {
+                    "type": "boolean"
+                  },
+                  "version": {
+                    "maxLength": 128,
+                    "nullable": true,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "available",
+                  "installed",
+                  "backend",
+                  "version",
+                  "error"
+                ],
+                "type": "object"
+              },
+              "reportedAt": {
+                "maxLength": 64,
+                "type": "string"
+              },
+              "runtimeEpoch": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "nullable": true,
+                "type": "integer"
+              },
+              "schemaVersion": {
+                "default": 1,
+                "enum": [
+                  1
+                ],
+                "type": "number"
+              },
+              "sleepState": {
+                "$ref": "#/components/schemas/DesktopSleepState"
+              },
+              "systemMemoryBytes": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "unifiedMemoryBytes": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "nullable": true,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "platform",
+              "architecture",
+              "cpuCores",
+              "systemMemoryBytes",
+              "unifiedMemoryBytes",
+              "proGpuPack",
+              "reportedAt"
+            ],
+            "type": "object"
+          },
           "household": {
             "description": "Works on everyone's photos at home, not only its own account's",
             "type": "boolean"
@@ -213983,6 +215803,10 @@
             "nullable": true,
             "type": "string"
           },
+          "linkedRenderWorkerId": {
+            "nullable": true,
+            "type": "string"
+          },
           "name": {
             "type": "string"
           },
@@ -213993,9 +215817,62 @@
           "platform": {
             "$ref": "#/components/schemas/DesktopPlatform"
           },
+          "proGpuPack": {
+            "nullable": true,
+            "properties": {
+              "available": {
+                "type": "boolean"
+              },
+              "backend": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/DesktopProGpuPackBackend"
+                  }
+                ],
+                "nullable": true
+              },
+              "error": {
+                "maxLength": 512,
+                "nullable": true,
+                "type": "string"
+              },
+              "installed": {
+                "type": "boolean"
+              },
+              "version": {
+                "maxLength": 128,
+                "nullable": true,
+                "type": "string"
+              }
+            },
+            "required": [
+              "available",
+              "installed",
+              "backend",
+              "version",
+              "error"
+            ],
+            "type": "object"
+          },
+          "protocolVersion": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
           "ready": {
             "description": "Online now (seen within the last few minutes) with a current qualification, so it can take AI work now",
             "type": "boolean"
+          },
+          "sleepState": {
+            "$ref": "#/components/schemas/DesktopSleepState"
+          },
+          "sleeping": {
+            "type": "boolean"
+          },
+          "sleepingSince": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
           },
           "transcodeEnabled": {
             "description": "Makes playback copies of videos",
@@ -214026,6 +215903,27 @@
                 },
                 "workload": {
                   "$ref": "#/components/schemas/DesktopWithdrawnWorkload"
+                }
+              },
+              "required": [
+                "workload",
+                "until"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "withdrawnWorkloads": {
+            "description": "Dynamic protocol v3 withdrawn workloads",
+            "items": {
+              "properties": {
+                "until": {
+                  "format": "date-time",
+                  "nullable": true,
+                  "type": "string"
+                },
+                "workload": {
+                  "type": "string"
                 }
               },
               "required": [

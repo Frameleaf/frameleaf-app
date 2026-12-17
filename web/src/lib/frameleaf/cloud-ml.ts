@@ -13,12 +13,14 @@ import {
   isHttpError,
   type CloudMlStatusResponseDto,
   type CloudMlWalletDto,
+  type DesktopFleetDeviceDto,
   type HardwareCheckResponseDto,
 } from '@frameleaf/sdk';
 import type { Translations } from 'svelte-i18n';
 import { formatDateTime as displayDateTime } from '$lib/frameleaf/date-format';
 import {
   bandFor,
+  desktopUsableVramGb,
   estimateCost,
   gpuProfileFor,
   ladderFor,
@@ -27,6 +29,7 @@ import {
   minVramGb,
   workloadUnits,
   type Benchmark,
+  type DesktopGpuCandidate,
   type DetectedGpu,
   type GpuProfileId,
   type LadderWorkload,
@@ -241,7 +244,7 @@ export const cloudAdmission = (
 
 /** The kinds of work that can be routed; the config keys of `frameleafCloud.cloudMl.routing`. */
 export type RoutedWorkload = 'descriptions' | 'upscale' | 'restoration' | 'studio' | 'interpolation';
-export type WorkloadRowId = RoutedWorkload | 'search' | 'faces' | 'ocr' | 'render';
+export type WorkloadRowId = RoutedWorkload | 'search' | 'faces' | 'ocr' | 'locked' | 'render';
 
 export type WorkloadRow = {
   id: WorkloadRowId;
@@ -267,6 +270,7 @@ export const mlWorkloads: readonly WorkloadRow[] = Object.freeze([
   { id: 'faces', cloud: false, localGb: 2, index: true },
   { id: 'ocr', cloud: false, localGb: 2 },
   { id: 'descriptions', cloud: true, localGb: 8 },
+  { id: 'locked', cloud: false, localGb: 2 },
   { id: 'upscale', cloud: true, localGb: 6 },
   { id: 'restoration', cloud: true, localGb: 12 },
   { id: 'studio', cloud: true, localGb: 4 },
@@ -303,11 +307,93 @@ export const isRoutedWorkload = (id: string): id is RoutedWorkload =>
 export const workloadRoute = (routing: Partial<Record<RoutedWorkload, RouteMode>> | undefined, id: WorkloadRowId) =>
   isRoutedWorkload(id) ? (routing?.[id] ?? 'local') : 'local';
 
+export type HardwareDesktopFleetEntry = DesktopFleetDeviceDto & {
+  id?: string;
+  sleepingSince?: string | null;
+};
+
+const BYTES_PER_GB = 1024 ** 3;
+
+const formatBackendName = (backend: string | undefined, engines: readonly string[] = []): string => {
+  if (backend === 'metal' || engines.some((e) => e.includes('coreml') || e.includes('metal'))) {
+    return 'Metal & CoreML';
+  }
+  if (backend === 'cuda' || engines.some((e) => e.includes('cuda') || e.includes('tensorrt'))) {
+    return 'CUDA';
+  }
+  if (backend === 'rocm' || engines.some((e) => e.includes('rocm') || e.includes('migraphx'))) {
+    return 'ROCm';
+  }
+  if (backend === 'openvino') {
+    return 'OpenVINO';
+  }
+  if (backend === 'vulkan') {
+    return 'Vulkan';
+  }
+  if (backend === 'directml') {
+    return 'DirectML';
+  }
+  return backend ? backend.toUpperCase() : 'GPU';
+};
+
+const formatVideoEngine = (encoders: readonly string[] = []): string | null => {
+  if (encoders.some((e) => e.includes('videotoolbox'))) {
+    return 'VideoToolbox';
+  }
+  if (encoders.some((e) => e.includes('nvenc'))) {
+    return 'NVENC';
+  }
+  if (encoders.some((e) => e.includes('qsv'))) {
+    return 'Quick Sync';
+  }
+  if (encoders.some((e) => e.includes('vaapi'))) {
+    return 'VA-API';
+  }
+  if (encoders.some((e) => e.includes('amf'))) {
+    return 'AMF';
+  }
+  return null;
+};
+
+/** Normalises `HardwareCheckResponseDto.desktopFleet` into GPU candidates for slider banding. */
+export const desktopFleetFromHardware = (check: HardwareCheckResponseDto | null | undefined): DesktopGpuCandidate[] => {
+  const fleet = (check?.desktopFleet ?? []) as readonly HardwareDesktopFleetEntry[];
+  if (fleet.length === 0) {
+    return [];
+  }
+  return fleet
+    .map((device): DesktopGpuCandidate | null => {
+      const primaryGpu = device.gpus?.[0];
+      const vramGb = desktopUsableVramGb(device);
+      if (!primaryGpu && vramGb <= 0) {
+        return null;
+      }
+      const totalBytes = device.unifiedMemoryBytes ?? primaryGpu?.vramBytes ?? device.systemMemoryBytes ?? null;
+      const totalMemoryGb = totalBytes && totalBytes > 0 ? Math.round(totalBytes / BYTES_PER_GB) : null;
+      return {
+        id: device.deviceId ?? device.id ?? device.name,
+        name: device.name,
+        chip: primaryGpu?.name ?? device.name,
+        vramGb,
+        totalMemoryGb,
+        unifiedMemory: !!device.unifiedMemoryBytes,
+        backend: formatBackendName(primaryGpu?.backend, device.installedEngines ?? []),
+        videoEngine: formatVideoEngine(device.hardwareEncoders ?? []),
+        proPack: !!device.proGpuPack?.installed,
+        sleeping: !!device.sleeping || !device.ready,
+        lastSeenAt: device.lastSeenAt ?? device.sleepingSince ?? null,
+        qualifiedWorkloads: device.qualifiedWorkloads?.map((entry) => entry.workload),
+      };
+    })
+    .filter((entry): entry is DesktopGpuCandidate => entry !== null);
+};
+
 /** This server's workers as the hardware check found them: the ML container and the server container. */
 export type LocalWorker = {
   gpu: DetectedGpu | null;
   serverGpu: DetectedGpu | null;
   cpuProfile: GpuProfileId;
+  desktopFleet?: readonly DesktopGpuCandidate[];
 };
 
 const detected = (
@@ -328,11 +414,15 @@ const detected = (
 };
 
 /** The GPU each container can actually use, from the Hardware & GPU check (null = processor only). */
-export const workerFromHardware = (check: HardwareCheckResponseDto | null | undefined): LocalWorker => ({
-  gpu: detected(check?.ml),
-  serverGpu: detected(check?.server),
-  cpuProfile: 'cpu8',
-});
+export const workerFromHardware = (check: HardwareCheckResponseDto | null | undefined): LocalWorker => {
+  const desktopFleet = desktopFleetFromHardware(check);
+  return {
+    gpu: detected(check?.ml),
+    serverGpu: detected(check?.server),
+    cpuProfile: 'cpu8',
+    ...(desktopFleet.length > 0 && { desktopFleet }),
+  };
+};
 
 /** The GPU a workload runs on locally: Studio export uses the server container, the rest the ML container. */
 export const workerGpu = (worker: LocalWorker | null, workload: LadderWorkload | WorkloadRowId) => {
@@ -487,6 +577,7 @@ export const hardwareConsequences = (worker: LocalWorker, benchmark: Benchmark |
       cpuProfile: worker.cpuProfile,
       route: 'both',
       benchmark,
+      desktopFleet: worker.desktopFleet ?? [],
     });
     const local = states.filter((entry) => entry.runsOn === 'local');
     return {

@@ -1,12 +1,25 @@
-import type { MachineLearningConfig } from 'src/config.js';
-import type { DesktopModelAvailability } from 'src/dtos/desktop-model-inventory.dto.js';
+import type { MachineLearningConfig, SystemConfig } from 'src/config.js';
+import type { DesktopModelAvailability, DesktopV3ModelAvailability } from 'src/dtos/desktop-model-inventory.dto.js';
 import type { DesktopClipSpaces } from 'src/utils/desktop-clip-space.js';
-import type { DesktopModelCatalogue } from 'src/utils/desktop-model-catalogue.js';
+import type {
+  DesktopModelCatalogue,
+  DesktopV3ModelCatalogue,
+  DesktopV3ModelProfile,
+} from 'src/utils/desktop-model-catalogue.js';
 import { desktopInventoryWorkloads } from 'src/dtos/desktop-model-inventory.dto.js';
 import { MlWorkload } from 'src/enum.js';
 import { findDesktopClipSpace } from 'src/utils/desktop-clip-space.js';
 import { descriptionEntries, desktopDescriptionModel } from 'src/utils/desktop-description.js';
 import { faceEntries } from 'src/utils/desktop-face.js';
+import {
+  DESKTOP_V3_WORKLOAD_KEYS,
+  type DesktopAffinityConfig,
+  type DesktopCategorySwitches,
+  type DesktopHardwareProfile,
+  type DesktopV3WorkloadKey,
+  PRO_GPU_WORKLOAD_KEYS,
+  isDesktopWorkloadCategoryEnabled,
+} from 'src/utils/desktop-gpu-policy.js';
 import { desktopImageModelKey } from 'src/utils/desktop-model-catalogue.js';
 import { ocrEntries } from 'src/utils/desktop-ocr.js';
 import { canonicalJson } from 'src/utils/object.js';
@@ -88,3 +101,217 @@ export const selectDesktopModelInventory = ({
     } else if (keys.length !== 1) return result('unsupported');
     return result('eligible', keys);
   });
+
+const matchingProfilesForV3Workload = (
+  workload: DesktopV3WorkloadKey,
+  config: SystemConfig,
+  catalogue: DesktopV3ModelCatalogue | DesktopModelCatalogue,
+  provider: string,
+  runtimeSourceRevision: string,
+): { enabled: boolean; modelNames: string[]; profiles: DesktopV3ModelProfile[] } => {
+  const v3Catalogue = catalogue as DesktopV3ModelCatalogue;
+  const ml = config.machineLearning;
+  const byWorkload = (nameFilter?: string) =>
+    v3Catalogue.profiles.filter(
+      (item) =>
+        item.workload === workload &&
+        item.spec.provider === provider &&
+        item.runtimeSourceRevision === runtimeSourceRevision &&
+        (nameFilter === undefined || item.modelName === nameFilter),
+    );
+
+  switch (workload) {
+    case 'clip': {
+      const profiles = byWorkload(ml.clip.modelName);
+      return { enabled: ml.enabled && ml.clip.enabled, modelNames: [ml.clip.modelName], profiles };
+    }
+    case 'ocr': {
+      const profiles = byWorkload(ml.ocr.modelName);
+      return { enabled: ml.enabled && ml.ocr.enabled, modelNames: [ml.ocr.modelName], profiles };
+    }
+    case 'face': {
+      const profiles = byWorkload(ml.facialRecognition.modelName);
+      return {
+        enabled: ml.enabled && ml.facialRecognition.enabled,
+        modelNames: [ml.facialRecognition.modelName],
+        profiles,
+      };
+    }
+    case 'description': {
+      const mapped = desktopDescriptionModel(ml.imageDescription.modelName);
+      const profiles = mapped ? byWorkload(mapped) : [];
+      return {
+        enabled: ml.enabled && ml.imageDescription.enabled,
+        modelNames: [ml.imageDescription.modelName],
+        profiles,
+      };
+    }
+    case 'face-eye-score': {
+      const profiles = byWorkload();
+      return {
+        enabled: ml.enabled && ml.facialRecognition.enabled && ml.eyeScores.enabled,
+        modelNames: [...new Set(profiles.map((item) => item.modelName))],
+        profiles,
+      };
+    }
+    case 'animal-detect':
+    case 'animal-embed': {
+      const profiles = byWorkload();
+      return {
+        enabled: ml.enabled && (ml.petRecognition?.enabled ?? false),
+        modelNames: [...new Set(profiles.map((item) => item.modelName))],
+        profiles,
+      };
+    }
+    case 'nsfw-detection': {
+      const profiles = byWorkload();
+      return {
+        enabled: ml.enabled && ml.nsfwDetection.enabled,
+        modelNames: [ml.nsfwDetection.modelName],
+        profiles,
+      };
+    }
+    case 'video-moment-captions': {
+      const profiles = byWorkload();
+      return {
+        enabled: ml.enabled && ml.videoUnderstanding.enabled,
+        modelNames: [...new Set(profiles.map((item) => item.modelName))],
+        profiles,
+      };
+    }
+    case 'speech-transcribe': {
+      const configured = ml.speech?.modelName ?? 'whisper-small';
+      const profiles = byWorkload(configured);
+      const resolved = profiles.length > 0 ? profiles : byWorkload();
+      return {
+        enabled: ml.enabled,
+        modelNames: resolved.length > 0 ? [...new Set(resolved.map((item) => item.modelName))] : [configured],
+        profiles: resolved,
+      };
+    }
+    case 'speech-translate': {
+      const profiles = byWorkload();
+      return {
+        enabled: ml.enabled && (ml.studioAudio?.translateCaptions ?? false),
+        modelNames: [...new Set(profiles.map((item) => item.modelName))],
+        profiles,
+      };
+    }
+    case 'voice-cleanup': {
+      const profiles = byWorkload();
+      return {
+        enabled: ml.enabled && (ml.studioAudio?.voiceCleanup ?? false),
+        modelNames: [...new Set(profiles.map((item) => item.modelName))],
+        profiles,
+      };
+    }
+    case 'music-gen': {
+      const profiles = byWorkload();
+      return {
+        enabled: ml.enabled && (ml.studioAudio?.movieMusic ?? false),
+        modelNames: [...new Set(profiles.map((item) => item.modelName))],
+        profiles,
+      };
+    }
+    default: {
+      const profiles = byWorkload();
+      return {
+        enabled: true,
+        modelNames: [...new Set(profiles.map((item) => item.modelName))],
+        profiles,
+      };
+    }
+  }
+};
+
+export const selectDesktopV3ModelInventory = ({
+  config,
+  catalogue,
+  spaces,
+  provider,
+  runtimeSourceRevision,
+  categorySwitches,
+  affinity,
+  hardwareProfile,
+}: {
+  config: SystemConfig;
+  catalogue: DesktopV3ModelCatalogue | DesktopModelCatalogue;
+  spaces: DesktopClipSpaces;
+  provider: string;
+  runtimeSourceRevision: string;
+  categorySwitches?: DesktopCategorySwitches;
+  affinity?: DesktopAffinityConfig;
+  hardwareProfile?: DesktopHardwareProfile | null;
+}): DesktopV3ModelAvailability[] => {
+  const hasProGpuPack = hardwareProfile?.proGpuPack.installed ?? false;
+  return DESKTOP_V3_WORKLOAD_KEYS.map((workload) => {
+    const affinityMode = affinity?.workloads?.[workload];
+    const proGpuPackRequired = PRO_GPU_WORKLOAD_KEYS.has(workload);
+    const matched = matchingProfilesForV3Workload(workload, config, catalogue, provider, runtimeSourceRevision);
+    const modelNames = matched.modelNames.filter((name) => name.length > 0 && name.length <= 512).slice(0, 32);
+
+    if (!matched.enabled || !isDesktopWorkloadCategoryEnabled(categorySwitches, workload)) {
+      return {
+        workload,
+        state: 'disabled',
+        modelNames,
+        modelKeys: [],
+        ...(affinityMode ? { affinityMode } : {}),
+        proGpuPackRequired,
+      };
+    }
+
+    if (affinityMode === 'server-only' || affinityMode === 'cloud') {
+      return {
+        workload,
+        state: 'disabled',
+        modelNames,
+        modelKeys: [],
+        affinityMode,
+        proGpuPackRequired,
+      };
+    }
+
+    if (proGpuPackRequired && !hasProGpuPack) {
+      return {
+        workload,
+        state: 'pro-gpu-required',
+        modelNames,
+        modelKeys: [],
+        ...(affinityMode ? { affinityMode } : {}),
+        proGpuPackRequired: true,
+      };
+    }
+
+    let profiles = matched.profiles;
+    if (workload === 'clip' && profiles.length > 0) {
+      const space = findDesktopClipSpace(spaces, profiles[0].modelKey);
+      if (space) {
+        const wantedKeys = new Set([space.visualModelKey, ...space.textModelKeys]);
+        profiles = profiles.filter((item) => wantedKeys.has(item.modelKey));
+      }
+    }
+
+    const modelKeys = profiles.map((item) => item.modelKey).slice(0, 32);
+    if (modelKeys.length === 0) {
+      return {
+        workload,
+        state: 'unsupported',
+        modelNames,
+        modelKeys: [],
+        ...(affinityMode ? { affinityMode } : {}),
+        proGpuPackRequired,
+      };
+    }
+
+    return {
+      workload,
+      state: 'eligible',
+      modelNames,
+      modelKeys,
+      profiles: profiles.slice(0, 32) as unknown as Record<string, unknown>[],
+      ...(affinityMode ? { affinityMode } : {}),
+      proGpuPackRequired,
+    };
+  });
+};

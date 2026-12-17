@@ -3,16 +3,29 @@
  * of its views, so a pick survives switching Everyday and Advanced or opening a computer's details, which
  * draw the table afresh.
  */
-import type { MlProcessingSource, MlWhenUnavailable, StartWith } from '@frameleaf/sdk';
+import type {
+  DesktopAffinityMode as SdkDesktopAffinityMode,
+  MlProcessingSource,
+  MlUnavailableMode,
+  StartWith,
+} from '@frameleaf/sdk';
 import type { WorkKind } from '$lib/frameleaf/work-places';
 import type { Follower, RouteChoice } from '$lib/frameleaf/work-routes';
+
+export type { DesktopAffinityMode } from '@frameleaf/sdk';
+
+export type DesktopAffinityEntry = {
+  mode: SdkDesktopAffinityMode;
+  desktopAsleepCaptions?: 'wait' | 'upgrade';
+};
 
 export class WorkRunsDraft {
   picked = $state<Partial<Record<Exclude<WorkKind, 'render'>, RouteChoice>>>({});
   followers = $state<Partial<Record<Follower, RouteChoice>>>({});
   suggest = $state<StartWith>();
   order = $state<MlProcessingSource[]>();
-  when = $state<MlWhenUnavailable>();
+  when = $state<MlUnavailableMode>();
+  lockedAffinity = $state<SdkDesktopAffinityMode>();
 
   clear() {
     this.picked = {};
@@ -20,5 +33,6 @@ export class WorkRunsDraft {
     this.order = undefined;
     this.when = undefined;
     this.suggest = undefined;
+    this.lockedAffinity = undefined;
   }
 }

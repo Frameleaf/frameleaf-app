@@ -1081,7 +1081,17 @@ export const selectMlDestination = async (
     photoOperation: request.photoOperation,
     generative: request.generative,
   });
-  if (!preflight.admitted && preflight.refusal !== MlAdmissionRefusal.DestinationUnhealthy) {
+  const desktopPoolOnlyHome =
+    request.desktopPool === 'only' && [MlDestinationKind.Local, MlDestinationKind.Lan].includes(destination.kind);
+  const bypassPreflightForDesktopPool =
+    !preflight.admitted &&
+    desktopPoolOnlyHome &&
+    [MlAdmissionRefusal.DestinationUnhealthy, MlAdmissionRefusal.WorkloadNotAllowed].includes(preflight.refusal);
+  if (
+    !preflight.admitted &&
+    preflight.refusal !== MlAdmissionRefusal.DestinationUnhealthy &&
+    !bypassPreflightForDesktopPool
+  ) {
     throw new MlDestinationRefusedError(preflight.refusal, request.workload, destination.id, preflight.detail);
   }
 
@@ -1108,10 +1118,22 @@ export const selectMlDestination = async (
         // Accounting must never fail the inference that already happened.
       });
   };
+  const isLegacyPool =
+    [MlWorkload.Clip, MlWorkload.Ocr, MlWorkload.Face].includes(request.workload) ||
+    (request.workload === MlWorkload.Enrichment && !!request.description);
+  const isV3Pool =
+    [
+      MlWorkload.StudioAi,
+      MlWorkload.PetRecognition,
+      MlWorkload.RestorationFaithful,
+      MlWorkload.RestorationCreative,
+      MlWorkload.Interpolation,
+      MlWorkload.Upscale,
+    ].includes(request.workload) ||
+    (request.workload === MlWorkload.Enrichment && request.desktopPool === 'only');
   const poolEligible =
     !!selectBackgroundPool &&
-    ([MlWorkload.Clip, MlWorkload.Ocr, MlWorkload.Face].includes(request.workload) ||
-      (request.workload === MlWorkload.Enrichment && !!request.description)) &&
+    (isLegacyPool || isV3Pool) &&
     [MlDestinationKind.Local, MlDestinationKind.Lan].includes(destination.kind);
   if (poolEligible && request.desktopPool !== 'skip') {
     // Desktop capacity is admitted by its own qualification; NAS backend health is irrelevant to it. A desktop
@@ -1126,12 +1148,37 @@ export const selectMlDestination = async (
         cloudModelId: null,
         record,
       },
-      { requireReady: true },
+      { requireReady: true, ...(request.ownerId && { ownerId: request.ownerId }) },
     );
-    if (pool.desktopClip || pool.desktopOcr || pool.desktopFace || pool.desktopDescription) {
+    if (pool.desktopClip || pool.desktopOcr || pool.desktopFace || pool.desktopDescription || pool.desktopTask) {
       await assertAuthority();
       return pool;
     }
+    if (isV3Pool && request.desktopPool === 'only') {
+      return {
+        destinationId: destination.id,
+        kind: destination.kind,
+        workload: request.workload,
+        endpoint: endpoint as MlEndpoint,
+        cloudModelId: null,
+        record,
+      };
+    }
+  }
+  if (
+    isV3Pool &&
+    request.desktopPool === 'only' &&
+    !selectBackgroundPool &&
+    [MlDestinationKind.Local, MlDestinationKind.Lan].includes(destination.kind)
+  ) {
+    return {
+      destinationId: destination.id,
+      kind: destination.kind,
+      workload: request.workload,
+      endpoint: endpoint as MlEndpoint,
+      cloudModelId: null,
+      record,
+    };
   }
   if (request.desktopPool === 'only') {
     // FL-456: the order reached the person's computers and none of them can take this job now.

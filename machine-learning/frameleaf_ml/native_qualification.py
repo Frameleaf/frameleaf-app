@@ -95,7 +95,7 @@ class StagedModel(Contract):
 
 
 class ModelBindingSpec(Contract):
-    protocol_version: int = Field(ge=1, le=1)
+    protocol_version: int = Field(ge=1, le=3)
     model_key: str = Field(min_length=1, max_length=256)
     models: list[StagedModel] = Field(min_length=1, max_length=64)
     entries: dict[str, Any]
@@ -103,10 +103,10 @@ class ModelBindingSpec(Contract):
 
 
 class QualificationSpec(ModelBindingSpec):
-    engine: Literal["onnx", "qwen-gguf"] = "onnx"
+    engine: Literal["onnx", "qwen-gguf", "whisper", "ctranslate2", "torch", "pro-gpu"] = "onnx"
     provider: str
     fixture_file: str
-    fixture_kind: str = Field(pattern=r"^(image|text)$")
+    fixture_kind: str = Field(pattern=r"^(image|text|audio|video)$")
     fixture_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     expected_output: dict[str, Any]
     min_memory_bytes: int = Field(ge=1, le=2**63 - 1)
@@ -194,13 +194,21 @@ def accelerator_present(provider: str, facts: dict[str, Any]) -> bool:
     """
     if provider == "CPUExecutionProvider":
         return True
-    if provider == "CUDAExecutionProvider":
-        return bool(facts["gpus"])
+    if provider in {"CUDAExecutionProvider", "nv_tensorrt_rtx", "ProGpuCuda"}:
+        return bool(facts.get("gpus"))
     if provider == "OpenVINOExecutionProvider":
         return any(str(device).upper().startswith("GPU") for device in facts.get("openvinoDevices", []))
     if provider == "DmlExecutionProvider":
         # A hardware DirectX 12 adapter; Windows' software renderer is excluded when the facts are taken.
         return bool(facts.get("directxAdapters"))
+    if provider in {"MetalExecutionProvider", "ProGpuMps"}:
+        return bool(facts.get("appleSilicon")) or (
+            facts.get("system") == "Darwin" and facts.get("architecture") == "arm64"
+        )
+    if provider == "VulkanExecutionProvider":
+        return bool(facts.get("gpus")) or bool(facts.get("directxAdapters")) or bool(facts.get("vulkanDevices"))
+    if provider == "MIGraphXExecutionProvider":
+        return bool(facts.get("rocmDevices"))
     return False
 
 
@@ -239,24 +247,85 @@ def verify_models(
     Bound requests call this twice each, so by default a file hash or ONNX check is reused while
     the file is unchanged (see `cache_hashes`). Qualification passes `reuse_checks=False`.
     """
+    from frameleaf_ml.main import get_entries
     from frameleaf_ml.models import from_model_type
     from frameleaf_ml.native_runtime import library_entries
     from frameleaf_ml.staging import cache_hashes, verify_staged
 
-    entries = library_entries(orjson.dumps(spec.entries).decode())
+    entries = (
+        library_entries(orjson.dumps(spec.entries).decode())
+        if spec.protocol_version == 1
+        else get_entries(orjson.dumps(spec.entries).decode())
+    )
     selected = {(entry["name"], entry["task"], entry["type"]): entry for group in entries for entry in group}
     if len(selected) != len(spec.models) or set(selected) != {
         (item.name, item.task, item.type) for item in spec.models
     }:
         raise ValueError("native_model_binding_mismatch")
-    models = []
+    allowed_tasks = (
+        {ModelTask.SEARCH, ModelTask.FACIAL_RECOGNITION, ModelTask.OCR}
+        if spec.protocol_version == 1
+        else {
+            ModelTask.SEARCH,
+            ModelTask.FACIAL_RECOGNITION,
+            ModelTask.FACE_EYE_SCORE,
+            ModelTask.OCR,
+            ModelTask.NSFW_DETECTION,
+            ModelTask.PET_RECOGNITION,
+            ModelTask.ANIMAL_DETECT,
+            ModelTask.ANIMAL_EMBED,
+            ModelTask.INPAINT,
+            ModelTask.SCAN_SPLIT,
+            ModelTask.SUBJECT_MATTE,
+            ModelTask.VOICE_CLEANUP,
+            ModelTask.MUSIC,
+            ModelTask.MUSIC_GEN,
+            ModelTask.TRANSCRIBE,
+            ModelTask.SPEECH_TRANSCRIBE,
+            ModelTask.TRANSLATE,
+            ModelTask.SPEECH_TRANSLATE,
+            ModelTask.SEMANTIC_MASK,
+            ModelTask.GENERATIVE_EDIT,
+            ModelTask.RESTORATION_FAITHFUL,
+            ModelTask.RESTORATION_CREATIVE,
+            ModelTask.PHOTO_REPAIR,
+            ModelTask.COLOURISE,
+            ModelTask.INTERPOLATION,
+        }
+    )
+    pro_gpu_tasks = {
+        ModelTask.RESTORATION_FAITHFUL,
+        ModelTask.RESTORATION_CREATIVE,
+        ModelTask.PHOTO_REPAIR,
+        ModelTask.COLOURISE,
+        ModelTask.INTERPOLATION,
+    }
+    engine = getattr(spec, "engine", "onnx")
+    models: list[InferenceModel] = []
     for item in spec.models:
-        if item.task not in {ModelTask.SEARCH, ModelTask.FACIAL_RECOGNITION, ModelTask.OCR}:
+        if item.task not in allowed_tasks:
             raise ValueError("native_engine_qualification_not_supported")
+        if engine == "pro-gpu" or item.task in pro_gpu_tasks:
+            model_dir = (cache_dir / item.task.value / item.name).resolve()
+            if not model_dir.is_relative_to(cache_dir.resolve()):
+                raise ValueError("native_cache_directory_invalid")
+            actual = (
+                verify_staged(model_dir, reuse=reuse_checks)
+                if require_staged
+                else cache_hashes(model_dir, reuse=reuse_checks)
+            )
+            if decisive_files(actual) != decisive_files(item.artifacts):
+                raise ValueError("native_staged_hash_mismatch")
+            continue
         model = from_model_type(
             item.name, item.type, item.task, **selected[(item.name, item.task, item.type)]["options"]
         )
-        if model.model_name != item.name:
+        if item.task == ModelTask.SCAN_SPLIT:
+            models.append(model)
+            continue
+        if model.model_name != item.name and not (
+            item.name == "parakeet-tdt-0.6b-v3" and model.model_name == "parakeet-tdt-06b-v3"
+        ):
             raise ValueError("native_model_name_not_canonical")
         if not model.cache_dir.resolve().is_relative_to(cache_dir.resolve()):
             raise ValueError("native_cache_directory_invalid")
@@ -267,12 +336,15 @@ def verify_models(
         )
         if decisive_files(actual) != decisive_files(item.artifacts):
             raise ValueError("native_staged_hash_mismatch")
-        if model.model_path.suffix != ".onnx":
+        if engine == "onnx":
+            if model.model_path.suffix != ".onnx":
+                raise ValueError("native_engine_qualification_not_supported")
+            if reuse_checks:
+                _validate_external_weights_once(model.model_path, model.cache_dir, decisive_files(item.artifacts))
+            else:
+                validate_external_weights(model.model_path, model.cache_dir, decisive_files(item.artifacts))
+        elif engine not in {"whisper", "ctranslate2", "torch"}:
             raise ValueError("native_engine_qualification_not_supported")
-        if reuse_checks:
-            _validate_external_weights_once(model.model_path, model.cache_dir, decisive_files(item.artifacts))
-        else:
-            validate_external_weights(model.model_path, model.cache_dir, decisive_files(item.artifacts))
         models.append(model)
     return entries, models
 
@@ -326,7 +398,9 @@ async def qualify(
         build = None
         for _ in range(2):
             start = perf_counter()
-            output, observed_build = await predict_qwen(cache_dir, qwen_model, data, binary)
+            output, observed_build = await predict_qwen(
+                cache_dir, qwen_model, data, binary, provider=spec.provider, resident=False
+            )
             samples.append((perf_counter() - start) * 1000)
             compare_output(output, spec.expected_output)
             if build is not None and observed_build != build:
@@ -335,8 +409,9 @@ async def qualify(
             verify_qwen(spec, cache_dir)
         if binary_sha256() != binary or snapshot()["fingerprint"] != before["fingerprint"]:
             raise ValueError("native_runtime_or_driver_changed")
+        qwen_state = "ready-cpu" if spec.provider == "CPUExecutionProvider" else "ready-accelerator"
         return {
-            "protocolVersion": 1,
+            "protocolVersion": spec.protocol_version,
             "engine": "qwen-gguf",
             "modelKey": spec.model_key,
             "bindingSha256": spec_sha256,
@@ -344,7 +419,7 @@ async def qualify(
             "fixtureSha256": spec.fixture_sha256,
             "runtimeFingerprint": before["fingerprint"],
             "runtime": before["facts"],
-            "state": "ready-cpu",
+            "state": qwen_state,
             "reason": None,
             "provider": spec.provider,
             "qwenExecution": {"build": build, "binarySha256": binary, "coldMilliseconds": samples},
@@ -415,7 +490,7 @@ async def qualify(
                 state, reason = "ready-mixed", None
             completed = True
             return {
-                "protocolVersion": 1,
+                "protocolVersion": spec.protocol_version,
                 "modelKey": spec.model_key,
                 "bindingSha256": spec_sha256,
                 "preprocessingSha256": spec.preprocessing_sha256,

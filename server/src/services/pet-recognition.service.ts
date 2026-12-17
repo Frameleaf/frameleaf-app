@@ -375,6 +375,14 @@ export class PetRecognitionService {
         },
         { workload: MlWorkload.PetRecognition, destinationId, jobId: asset.id, jobName: JobName.PetRecognition },
       );
+      if (typeof this.machineLearningRepository.selectV3DesktopPool === 'function') {
+        selection = await this.machineLearningRepository.selectV3DesktopPool(selection, {
+          workloadKey: 'animal-embed',
+          modelName: PET_IDENTITY_MODEL,
+          jobId: asset.id,
+          requireReady: true,
+        });
+      }
     } catch (error) {
       if (error instanceof MlDestinationRefusedError || error instanceof MlDestinationNotFoundError) {
         this.logger.warn(`Pet recognition for ${asset.id} refused: ${error.message}`);

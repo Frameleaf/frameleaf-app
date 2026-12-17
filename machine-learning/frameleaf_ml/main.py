@@ -1383,11 +1383,13 @@ async def run_inference(
                 raise HTTPException(400, "Inpainting needs a mask")
             inputs.append(mask)
         for dep in model.depends:
-            try:
-                inputs.append(outputs[dep])
-            except KeyError:
+            dep_output = outputs.get(dep)
+            if dep_output is None and dep == (ModelType.DETECTION, ModelTask.PET_RECOGNITION):
+                dep_output = outputs.get((ModelType.DETECTION, ModelTask.ANIMAL_DETECT))
+            if dep_output is None:
                 message = f"Task {entry['task']} of type {entry['type']} depends on output of {dep}"
                 raise HTTPException(400, message)
+            inputs.append(dep_output)
         model = await load(model)
         # Share the model_cache-managed FaceLandmarker loaded via load_pool/download_lock so concurrent
         # /predict (eyeScores=true) and /face-eye-scores requests never race on the landmark cache directory

@@ -456,3 +456,85 @@ async def test_model_load_failure_does_not_retain_decoded_audio_in_its_traceback
         )
     assert failure.value.status_code == 503
     assert references and references[0]() is None
+
+
+def test_expanded_speech_models_pin_whisper_large_v3_and_parakeet_tdt() -> None:
+    whisper = get_transcribe_model_file("whisper-large-v3")
+    assert whisper is not None and whisper.gpu is True
+    assert "audio/model.bin" in dict(whisper.files)
+    assert all(len(sha) == 64 for _, sha in whisper.files)
+
+    parakeet = get_transcribe_model_file("parakeet-tdt-0.6b-v3")
+    assert parakeet is not None and parakeet.gpu is True
+    files = dict(parakeet.files)
+    assert {"nemo128.onnx", "encoder-model.int8.onnx", "decoder_joint-model.int8.onnx", "vocab.txt"} <= set(files)
+    assert all(len(sha) == 64 for sha in files.values())
+
+
+def test_parakeet_tdt_streams_info_and_decoded_words_and_supports_25_languages(tmp_path: Path) -> None:
+    vocab = {0: "\u2581hello", 1: "\u2581world", 2: "<blk>"}
+
+    class FakePre:
+        def get_inputs(self):
+            return [SimpleNamespace(name="audio_signal"), SimpleNamespace(name="length")]
+
+        def run(self, _names, feed):
+            n = int(feed["length"][0])
+            return np.zeros((1, 80, max(1, n // 160)), dtype=np.float32), np.array([2], dtype=np.int64)
+
+    class FakeEnc:
+        def get_inputs(self):
+            return [SimpleNamespace(name="audio_signal"), SimpleNamespace(name="length")]
+
+        def run(self, _names, _feed):
+            return np.zeros((1, 512, 2), dtype=np.float32), np.array([2], dtype=np.int64)
+
+    class FakeDec:
+        def __init__(self) -> None:
+            self.step = 0
+
+        def run(self, _names, _feed):
+            # vocab_size=3, duration buckets=[0, 1] -> step=1 advances t by 1
+            logits = np.full((1, 1, 5), -10.0, dtype=np.float32)
+            if self.step == 0:
+                logits[0, 0, 0] = 10.0  # "▁hello"
+                logits[0, 0, 4] = 10.0  # step=1
+            elif self.step == 1:
+                logits[0, 0, 1] = 10.0  # "▁world"
+                logits[0, 0, 4] = 10.0  # step=1
+            else:
+                logits[0, 0, 2] = 10.0  # "<blk>"
+                logits[0, 0, 4] = 10.0
+            self.step += 1
+            s1 = np.zeros((2, 1, 640), dtype=np.float32)
+            s2 = np.zeros((2, 1, 640), dtype=np.float32)
+            return [logits, None, s1, s2]
+
+    model = TranscribeModel("parakeet-tdt-0.6b-v3", cache_dir=tmp_path)
+    model.session = {  # type: ignore[assignment]
+        "kind": "parakeet",
+        "preprocessor": FakePre(),
+        "encoder": FakeEnc(),
+        "decoder": FakeDec(),
+        "vocab": vocab,
+        "blank_id": 2,
+    }
+    model.loaded = True
+
+    assert {"en", "fr", "de", "es", "pl", "uk"} <= model.languages
+    assert len(model.languages) == 25
+
+    events = list(model.stream(np.zeros(16000, dtype=np.float32), language="en", wordTimestamps=True))
+    assert events[0]["type"] == "info"
+    assert events[0]["model"] == "parakeet-tdt-0.6b-v3"
+    assert events[0]["duration"] == 1.0
+    assert events[1]["type"] == "segment"
+    assert events[1]["text"] == "hello world"
+    assert [w["text"] for w in events[1]["words"]] == [" hello", " world"]
+
+    model.session["decoder"] = FakeDec()  # type: ignore[index]
+    no_words = list(model.stream(np.zeros(16000, dtype=np.float32), wordTimestamps=False))
+    assert no_words[1]["words"] == []
+
+    empty_events = list(model.stream(np.zeros(0, dtype=np.float32)))
+    assert len(empty_events) == 1 and empty_events[0]["duration"] == 0.0

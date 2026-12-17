@@ -2,15 +2,30 @@ import { ConflictException, ForbiddenException, Injectable, NotFoundException } 
 import { createPublicKey, verify } from 'node:crypto';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import {
+  DesktopAffinityConfigDto,
+  DesktopAffinityUpdateDto,
   DesktopCapabilitiesDto,
+  DesktopCategorySwitchesDto,
   DesktopDeviceDto,
   DesktopEnrollmentDto,
   DesktopEnrollmentSchema,
   enrollmentMessage,
 } from 'src/dtos/desktop.dto.js';
+import { SystemMetadataKey } from 'src/enum.js';
 import { DesktopDeviceRepository, DesktopDeviceRow } from 'src/repositories/desktop-device.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { DesktopAssistancePolicyService } from 'src/services/desktop-assistance-policy.service.js';
+import {
+  DEFAULT_DESKTOP_AFFINITY_CONFIG,
+  DEFAULT_DESKTOP_CATEGORY_SWITCHES,
+  DESKTOP_AFFINITY_METADATA_KEY,
+  DESKTOP_CATEGORIES_METADATA_KEY,
+  DESKTOP_RENDER_LINK_METADATA_KEY,
+  DESKTOP_TELEMETRY_METADATA_KEY,
+  DESKTOP_V3_WORKLOAD_KEYS,
+  DesktopAffinityConfigSchema,
+  DesktopCategorySwitchesSchema,
+} from 'src/utils/desktop-gpu-policy.js';
 import { stableServerId } from 'src/utils/frameleaf-server-identity.js';
 
 @Injectable()
@@ -43,6 +58,10 @@ export class DesktopDeviceService {
         workerConcurrentLeases: true,
         sources: false,
         nativeHost: false,
+        workerProtocolV3: true,
+        renderAdmission: true,
+        hardwareTranscode: true,
+        supportedWorkloads: [...DESKTOP_V3_WORKLOAD_KEYS],
       },
     };
   }
@@ -80,7 +99,95 @@ export class DesktopDeviceService {
     });
     if (!row) throw new ConflictException('desktop_identity_revoked_or_changed');
     if (auth.user.isAdmin && dto.mode === 'client-worker') await this.policy.enable(auth.user.id);
+    if ((dto.hardwareProfile || dto.protocolVersion > 1) && this.systemMetadataRepository?.setEntry) {
+      await this.systemMetadataRepository.setEntry(
+        DESKTOP_TELEMETRY_METADATA_KEY as SystemMetadataKey,
+        'devices',
+        row.id,
+        {
+          protocolVersion: dto.protocolVersion,
+          sleepState: dto.hardwareProfile?.sleepState ?? 'awake',
+          sleepingSince: null,
+          updatedAt: new Date().toISOString(),
+          ...(dto.hardwareProfile ? { hardwareProfile: dto.hardwareProfile } : {}),
+        },
+      );
+    }
+    if (
+      (dto.capabilities?.includes('render') || dto.hardwareProfile?.proGpuPack.installed) &&
+      this.systemMetadataRepository?.setEntry
+    ) {
+      await this.systemMetadataRepository.setEntry(
+        DESKTOP_RENDER_LINK_METADATA_KEY as SystemMetadataKey,
+        'devices',
+        row.id,
+        {
+          requestedAt: new Date().toISOString(),
+          capabilities: dto.capabilities ?? ['render'],
+        },
+      );
+    }
     return this.map(row);
+  }
+
+  async getCategorySwitches(auth: AuthDto, deviceId: string): Promise<DesktopCategorySwitchesDto> {
+    this.requirePhotoSession(auth);
+    const devices = await this.repository.list(auth.user.id);
+    if (!auth.user.isAdmin && devices.every((device) => device.id !== deviceId)) {
+      throw new NotFoundException('Desktop device not found');
+    }
+    const stored = (await this.systemMetadataRepository.get(DESKTOP_CATEGORIES_METADATA_KEY as SystemMetadataKey)) as {
+      devices?: Record<string, unknown>;
+    } | null;
+    const parsed = DesktopCategorySwitchesSchema.safeParse(
+      stored?.devices?.[deviceId] ?? DEFAULT_DESKTOP_CATEGORY_SWITCHES,
+    );
+    return parsed.success ? parsed.data : DEFAULT_DESKTOP_CATEGORY_SWITCHES;
+  }
+
+  async setCategorySwitches(
+    auth: AuthDto,
+    deviceId: string,
+    dto: DesktopCategorySwitchesDto,
+  ): Promise<DesktopCategorySwitchesDto> {
+    this.requirePhotoSession(auth);
+    const devices = await this.repository.list(auth.user.id);
+    if (!auth.user.isAdmin && devices.every((device) => device.id !== deviceId)) {
+      throw new NotFoundException('Desktop device not found');
+    }
+    const parsed = DesktopCategorySwitchesSchema.parse(dto);
+    await this.systemMetadataRepository.setEntry(
+      DESKTOP_CATEGORIES_METADATA_KEY as SystemMetadataKey,
+      'devices',
+      deviceId,
+      parsed,
+    );
+    return parsed;
+  }
+
+  async getAffinity(auth: AuthDto): Promise<DesktopAffinityConfigDto> {
+    this.requirePhotoSession(auth);
+    const stored = await this.systemMetadataRepository.get(DESKTOP_AFFINITY_METADATA_KEY as SystemMetadataKey);
+    const parsed = DesktopAffinityConfigSchema.safeParse(stored ?? DEFAULT_DESKTOP_AFFINITY_CONFIG);
+    return parsed.success ? parsed.data : DEFAULT_DESKTOP_AFFINITY_CONFIG;
+  }
+
+  async setAffinity(auth: AuthDto, dto: DesktopAffinityUpdateDto): Promise<DesktopAffinityConfigDto> {
+    this.requirePhotoSession(auth);
+    if (!auth.user.isAdmin) {
+      throw new ForbiddenException('desktop_admin_required');
+    }
+    const current = await this.getAffinity(auth);
+    const next = DesktopAffinityConfigSchema.parse({
+      ...current,
+      ...dto,
+      workloads: {
+        ...current.workloads,
+        ...dto.workloads,
+      },
+    });
+    await this.systemMetadataRepository.set(DESKTOP_AFFINITY_METADATA_KEY as SystemMetadataKey, next as never);
+    return next;
   }
 
   async list(auth: AuthDto): Promise<DesktopDeviceDto[]> {

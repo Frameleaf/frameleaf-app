@@ -61,6 +61,15 @@
 .ms-stop.is-gpu .ms-band {
   background: var(--ms-green);
 }
+.ms-stop.is-sleeping .ms-band {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--ms-green),
+    var(--ms-green) 5px,
+    color-mix(in srgb, var(--ms-green) 58%, var(--fl-panel)) 5px,
+    color-mix(in srgb, var(--ms-green) 58%, var(--fl-panel)) 9px
+  );
+}
 .ms-stop.is-cloud .ms-band {
   background: var(--ms-blue);
 }
@@ -188,6 +197,71 @@
 .ms-readout.is-cloud > svg {
   color: var(--ms-blue);
 }
+.ms-readout.is-asleep {
+  border-inline-start-color: var(--fl-warning);
+}
+.ms-readout.is-asleep > svg {
+  color: var(--fl-warning);
+}
+.ms-readout-body {
+  display: grid;
+  gap: var(--fl-space-half);
+  min-width: 0;
+}
+.ms-readout-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--fl-space-1) var(--fl-space-2);
+}
+.ms-params {
+  font-size: var(--fl-font-micro);
+  color: var(--fl-muted);
+  font-variant-numeric: tabular-nums;
+}
+.ms-readout-line {
+  color: var(--fl-text);
+}
+.ms-head-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--fl-space-2) var(--fl-space-3);
+}
+.ms-head-row .ms-legend {
+  margin-bottom: 0;
+}
+.ms-route-toggle {
+  display: inline-flex;
+  flex-wrap: wrap;
+  padding: var(--fl-space-half);
+  border-radius: var(--fl-radius-control);
+  background: var(--fl-raised);
+  border: 1px solid var(--fl-border);
+  gap: var(--fl-space-half);
+}
+.ms-route-toggle button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--fl-space-1);
+  padding: var(--fl-space-1) var(--fl-space-3);
+  border: 0;
+  border-radius: calc(var(--fl-radius-control) - 2px);
+  background: transparent;
+  color: var(--fl-muted);
+  font-size: var(--fl-font-micro);
+  font-weight: 500;
+  cursor: pointer;
+}
+.ms-route-toggle button.is-on {
+  background: var(--fl-panel);
+  color: var(--fl-text);
+  font-weight: 600;
+}
+.ms-route-toggle button.is-on.is-cloud {
+  color: var(--ms-blue);
+}
 .ms-key,
 .ms-reasons {
   display: flex;
@@ -257,11 +331,33 @@
   font-size: var(--fl-font-micro);
 }
 /* The quality word stays when the names go on a narrow track, so it is outside .ms-stop-name. */
+.ms-rail {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-self: stretch;
+  height: 18px;
+}
+.ms-rail .ms-band {
+  width: 100%;
+}
+.ms-rail .ms-knob {
+  top: 0;
+}
+.ms-stop:first-child .ms-rail .ms-band {
+  border-radius: var(--fl-radius-pill) 0 0 var(--fl-radius-pill);
+}
+.ms-stop:last-child .ms-rail .ms-band {
+  border-radius: 0 var(--fl-radius-pill) var(--fl-radius-pill) 0;
+}
 .ms-tier {
   font-size: var(--fl-font-small);
   font-weight: 600;
   color: var(--fl-text);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
 }
 .ms-stop.is-readonly {
   cursor: default;
