@@ -8,6 +8,7 @@ import { parentPort } from 'node:worker_threads';
 import sharp from 'sharp';
 import { automaticSharpMaxBytes, automaticSharpWorkers, sharpConfiguration } from 'src/queue/sharp-configuration.js';
 import { SharpProcessPool, imageWorkerEnvironment } from 'src/queue/sharp-pool.js';
+import { SharpResourceLimitError } from 'src/queue/sharp-protocol.js';
 import { operationExecution } from 'src/utils/execution-signal.js';
 
 vi.mock('node:worker_threads', async (original) => ({
@@ -369,5 +370,13 @@ describe(imageWorkerEnvironment.name, () => {
       MAGICK_DISK_LIMIT: '4GiB',
     });
     expect(imageWorkerEnvironment({ MAGICK_MEMORY_LIMIT: '256MiB' }).MAGICK_MEMORY_LIMIT).toBe('256MiB');
+  });
+});
+
+describe(SharpResourceLimitError.name, () => {
+  it('does not double-prefix messages already formatted by the worker', () => {
+    const inner = new SharpResourceLimitError('HDR rendition exceeds the combined surface budget');
+    expect(inner.message).toBe('Sharp resource limit: HDR rendition exceeds the combined surface budget');
+    expect(new SharpResourceLimitError(inner.message).message).toBe(inner.message);
   });
 });

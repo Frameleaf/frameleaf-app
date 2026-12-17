@@ -1092,7 +1092,7 @@ export class MediaService extends BaseService {
       outputs = await this.mediaRepository.generateHdrRenditions(
         asset.originalPath,
         [
-          { path: files[0].path, size: image.preview.size },
+          { path: files[0].path, size: image.preview.size, fit: true },
           { path: files[1].path, fit: true },
         ],
         undefined,
