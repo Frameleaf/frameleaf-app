@@ -1745,8 +1745,8 @@ export class AssetRepository {
       // FL-195 follow-up: Studio exports whose last locked source this was unlock with it, unless the
       // owner locked them directly. They are not part of what this unlock returns: the caller reviews
       // and checks exactly the group it asked for.
-      await releaseDerivedResults(tx, unlockedIds);
-      await releaseDisallowedLockedAlbumCovers(tx, unlockedIds);
+      const releasedDerived = await releaseDerivedResults(tx, unlockedIds);
+      await releaseDisallowedLockedAlbumCovers(tx, [...unlockedIds, ...releasedDerived]);
     }
     return unlocked;
   }

@@ -79,7 +79,12 @@ const albumThumbnailAssetId = (eb: ExpressionBuilder<DB, 'album'>, options: Sync
   const ownerCanSeeLocked = options.revealLockedOwnerId
     ? sql<boolean>`exists (select 1 from asset as cover_owner where cover_owner.id = ${coverRef} and cover_owner."ownerId" = ${options.revealLockedOwnerId}::uuid)`
     : sql<boolean>`false`;
-  const substitute = sharedViewerAlbumCover(eb, 'public.asset_best_photo_score', options);
+  const substitute = sharedViewerAlbumCover(
+    eb,
+    'public.asset_best_photo_score',
+    { viewerUserRef: sql.ref('album_users.userId') },
+    options,
+  );
   return sql<string | null>`case
     when ${coverRef} is null then null
     when ${isOwner} then
@@ -335,6 +340,64 @@ class AlbumSync extends BaseSync {
           ),
         ]),
     };
+  }
+  getOwnedLockedCoverTreeUpserts(options: SyncQueryOptions) {
+    const { query, eventId } = this.treeQuery(options);
+    return query
+      .where('album_users.role', '=', AlbumUserRole.Owner)
+      .where('album.albumThumbnailAssetId', 'is not', null)
+      .where(lockedAssetIdExists(sql.ref('album.albumThumbnailAssetId')))
+      .where(eventId, '<', options.nowId)
+      .$if(!!options.ack, (qb) =>
+        options.ack!.extraId
+          ? qb.where(
+              sql<boolean>`(${eventId}, album.id) <= (${options.ack!.updateId}::uuid, ${options.ack!.extraId}::uuid)`,
+            )
+          : qb.where(eventId, '<=', options.ack!.updateId),
+      )
+      .orderBy(eventId, 'asc')
+      .orderBy('album.id', 'asc')
+      .stream();
+  }
+  getOwnedLockedCoverUpserts(options: SyncQueryOptions, includeOwner = false) {
+    const userId = options.userId;
+    return this.db
+      .selectFrom('album')
+      .where('album.updateId', '<', options.nowId)
+      .$if(!!options.ack, (qb) => qb.where('album.updateId', '<=', options.ack!.updateId))
+      .distinctOn(['album.id', 'album.updateId'])
+      .leftJoin('album_user as album_users', 'album.id', 'album_users.albumId')
+      .where('album_users.userId', '=', userId)
+      .where('album_users.role', '=', AlbumUserRole.Owner)
+      .where(personalAlbumScopePredicate(userId, sql.ref('album.id')))
+      .where('album.deletedAt', 'is', null)
+      .where('album.albumThumbnailAssetId', 'is not', null)
+      .where(lockedAssetIdExists(sql.ref('album.albumThumbnailAssetId')))
+      .select((eb) => [
+        'album.id',
+        'album.albumName as name',
+        'album.description',
+        'album.createdAt',
+        'album.updatedAt',
+        albumThumbnailAssetId(eb as unknown as ExpressionBuilder<DB, 'album'>, options),
+        'album.isActivityEnabled',
+        'album.order',
+        'album.updateId',
+      ])
+      .$if(includeOwner, (qb) =>
+        qb.select((eb) =>
+          eb
+            .selectFrom('album_user as album_owner')
+            .select('album_owner.userId')
+            .whereRef('album_owner.albumId', '=', 'album.id')
+            .where('album_owner.role', '=', AlbumUserRole.Owner)
+            .limit(1)
+            .as('ownerId'),
+        ),
+      )
+      .orderBy('album.updateId', 'asc')
+      .orderBy('album.id', 'asc')
+      .stream();
   }
   @GenerateSql({ params: [dummyQueryOptions], stream: true })
   getTreeUpserts(options: SyncQueryOptions) {

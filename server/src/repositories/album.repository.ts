@@ -39,6 +39,7 @@ import {
 } from 'src/utils/album-folders.js';
 import { type SubAlbumAccessChange, reconcileSubAlbumAccess } from 'src/utils/album-subtree.js';
 import {
+  type SharedViewerCoverScope,
   albumCoverReplacement,
   albumNewestCover,
   bestPhotoRank,
@@ -1996,6 +1997,7 @@ export class AlbumRepository {
    */
   async getSharedViewerCoverSubstitutes(
     albumIds: string[],
+    scope: SharedViewerCoverScope,
     options: HiddenContentQueryOptions = {},
   ): Promise<Map<string, string | null>> {
     const uniqueIds = [...new Set(albumIds)];
@@ -2006,7 +2008,7 @@ export class AlbumRepository {
     const rows = await this.db
       .selectFrom('album')
       .select('album.id')
-      .select((eb) => sharedViewerAlbumCover(eb, scores, options).as('coverAssetId'))
+      .select((eb) => sharedViewerAlbumCover(eb, scores, scope, options).as('coverAssetId'))
       .where('album.id', '=', anyUuid(uniqueIds))
       .execute();
     return new Map(rows.map(({ id, coverAssetId }) => [id, coverAssetId ?? null]));

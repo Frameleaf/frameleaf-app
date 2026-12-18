@@ -154,3 +154,45 @@ it('closes the album iterator on client disconnect without pulling another row',
   expect(closed).toBe(true);
   expect(chunks.map((line) => JSON.parse(line).type)).toEqual([SyncEntityType.AlbumV1]);
 });
+
+it('replays owned Locked-cover album rows when PIN elevation changes across V2 syncs', async () => {
+  const { sut, mocks, album, chunks, response } = setup();
+  const replayed = {
+    id: 'locked-album',
+    updateId: 'old-update',
+    description: null,
+    name: 'Private',
+    thumbnailAssetId: 'locked-cover-id',
+  };
+  Object.assign(album, {
+    getUpserts: vi.fn(function* () {}),
+    getOwnedLockedCoverUpserts: vi.fn(function* () {
+      yield replayed;
+    }),
+  });
+  mocks.syncCheckpoint.getAll.mockResolvedValue([
+    { type: SyncEntityType.AlbumV2, ack: `${SyncEntityType.AlbumV2}|ack-1` },
+  ]);
+  mocks.syncCheckpoint.upsertAll.mockResolvedValue(undefined);
+  const elevatedAuth = {
+    ...authStub.user1,
+    session: { ...authStub.user1.session!, hasElevatedPermission: true },
+  };
+
+  await sut.stream(elevatedAuth, response, { types: [SyncRequestType.AlbumsV2] });
+
+  expect(chunks.map((line) => JSON.parse(line))).toEqual([
+    {
+      type: SyncEntityType.AlbumV2,
+      ack: 'AlbumV2|ack-1',
+      data: { id: 'locked-album', description: '', name: 'Private', thumbnailAssetId: 'locked-cover-id' },
+    },
+    { type: SyncEntityType.SyncCompleteV1, ack: 'SyncCompleteV1|now-id', data: {} },
+  ]);
+  expect(mocks.syncCheckpoint.upsertAll).toHaveBeenCalledWith([
+    expect.objectContaining({
+      type: 'FrameleafAlbumLockedCoverElevationV1',
+      ack: 'FrameleafAlbumLockedCoverElevationV1|now-id|1',
+    }),
+  ]);
+});

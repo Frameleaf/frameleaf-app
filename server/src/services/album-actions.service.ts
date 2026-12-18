@@ -114,25 +114,26 @@ export class AlbumActionsService extends BaseService {
       asAlbumKind(target.kind) === AlbumKind.Space ||
       (target.albumUsers?.length ?? 0) > 1 ||
       (target.sharedLinks?.length ?? 0) > 0;
+    let targetCover = target.albumThumbnailAssetId;
     if (shown.length > 0) {
+      targetCover ??=
+        (await albums.firstCoverCandidate(auth, shown, {
+          ownerId: spaceOwnerId(target),
+          shared: targetIsShared,
+        })) ?? null;
       await this.albumRepository.update(
         targetAlbumId,
         {
           id: targetAlbumId,
           updatedAt: new Date(),
-          albumThumbnailAssetId:
-            target.albumThumbnailAssetId ??
-            (await albums.firstCoverCandidate(auth, shown, {
-              ownerId: spaceOwnerId(target),
-              shared: targetIsShared,
-            })),
+          albumThumbnailAssetId: targetCover ?? undefined,
         },
         auth.user.id,
       );
     }
     if (added.length > 0) {
       const targetNeedsCoverRepair =
-        (!target.albumThumbnailAssetId && shown.length === 0) ||
+        !targetCover ||
         (!!target.albumThumbnailAssetId &&
           shown.length > 0 &&
           (await this.assetRepository.getLockedAssetIds([target.albumThumbnailAssetId]))?.has(

@@ -1,4 +1,4 @@
-import { Expression, ExpressionBuilder, Kysely, sql } from 'kysely';
+import { type Expression, type ExpressionBuilder, type Kysely, sql } from 'kysely';
 import type { JobRepository } from 'src/repositories/job.repository.js';
 import type { PersonRepository } from 'src/repositories/person.repository.js';
 import { BEST_PHOTOS_MIN_SCORE } from 'src/dtos/best-photos.dto.js';
@@ -11,7 +11,8 @@ import {
   isInAlbumOrDescendant,
   isOwnedByAlbumOwner,
 } from 'src/utils/album-cover.js';
-import { anyUuid, hiddenAssetIdExists, nsfwAssetIdExists } from 'src/utils/database.js';
+import { sharedAlbumIds } from 'src/utils/album-subtree.js';
+import { anyUuid, asUuid, hiddenAssetIdExists, nsfwAssetIdExists } from 'src/utils/database.js';
 import { type HiddenContentQueryOptions, everyOwnersRules } from 'src/utils/hidden-content.js';
 import { isLockedAssetId, isUnlockedAsset } from 'src/utils/locked-state.js';
 import { archivedAllowedInPeople } from 'src/utils/people-visibility.js';
@@ -171,13 +172,62 @@ export const albumCoverReplacement = (eb: ExpressionBuilder<DB, 'album'>, scores
     .limit(sql.lit(1));
 
 /**
+ * Viewer-authorized album scope for selecting a substitute cover when the stored cover is withheld.
+ * Never admits descendant albums outside the viewer's own read grant.
+ */
+export type SharedViewerCoverScope =
+  | { viewerUserId: string }
+  | { viewerUserRef: Expression<unknown> }
+  | { sharedLinkOwnerId: string; includeSubAlbums: boolean };
+
+const isInSharedViewerAlbumScope = (scope: SharedViewerCoverScope) => {
+  if ('sharedLinkOwnerId' in scope) {
+    if (!scope.includeSubAlbums) {
+      return sql<boolean>`album_asset."albumId" = album.id`;
+    }
+    return sql<boolean>`album_asset."albumId" in ${sharedAlbumIds(sql.ref('album.id'), asUuid(scope.sharedLinkOwnerId))}`;
+  }
+  const viewer = 'viewerUserRef' in scope ? scope.viewerUserRef : asUuid(scope.viewerUserId);
+  return sql<boolean>`(
+    album_asset."albumId" = album.id
+    or exists (
+      select 1
+      from album_closure as cover_scope_closure
+      inner join album as cover_scope_album on cover_scope_album.id = cover_scope_closure.id_descendant
+      where cover_scope_closure.id_ancestor = album.id
+        and cover_scope_closure.id_descendant = album_asset."albumId"
+        and cover_scope_album."deletedAt" is null
+        and not cover_scope_album."isLocked"
+        and (
+          exists (
+            select 1
+            from album_user as cover_scope_member
+            where cover_scope_member."albumId" = cover_scope_album.id
+              and cover_scope_member."userId" = ${viewer}
+          )
+          or exists (
+            select 1
+            from shared_space_album as cover_scope_space_link
+            inner join album_user as cover_scope_space_member
+              on cover_scope_space_member."albumId" = cover_scope_space_link."albumId"
+            where cover_scope_space_link."linkedAlbumId" = cover_scope_album.id
+              and cover_scope_space_member."userId" = ${viewer}
+          )
+        )
+    )
+  )`;
+};
+
+/**
  * Safe substitute cover shown ONLY in a shared viewer's response (another album/space member or
  * shared-link visitor) when the album's stored cover is Locked, sensitive, or hidden by rules:
- * never Locked, never sensitive, never hidden-rule restricted; uses the same weighted ranking.
+ * restricted to albums the viewer can read, never Locked, never sensitive, never hidden-rule
+ * restricted; uses the same weighted ranking.
  */
 export const sharedViewerAlbumCover = (
   eb: ExpressionBuilder<DB, 'album'>,
   scores: BestPhotoScoreTable,
+  scope: SharedViewerCoverScope,
   options: HiddenContentQueryOptions = {},
 ) => {
   const hidden = hiddenAssetIdExists(sql.ref('asset.id'), {
@@ -189,7 +239,7 @@ export const sharedViewerAlbumCover = (
     .selectFrom('album_asset')
     .innerJoin('asset', 'asset.id', 'album_asset.assetId')
     .select('album_asset.assetId')
-    .where(isInAlbumOrDescendant(sql.ref('album.id')))
+    .where(isInSharedViewerAlbumScope(scope))
     .where('asset.deletedAt', 'is', null)
     .where(isUnlockedAsset())
     .where(isNotSensitive(sql.ref('asset.id')))
@@ -249,11 +299,20 @@ const inAlbumOrAncestors = (eb: ExpressionBuilder<DB, 'album'>, albumIds: string
     ),
   ]);
 
+const isFollowsNewestAlbum = (eb: ExpressionBuilder<DB, 'album'>) =>
+  eb.exists(
+    eb
+      .selectFrom(sql.table('public.album_cover_follows_newest').as('newest'))
+      .select(sql.lit(1).as('1'))
+      .where(sql.ref('newest.albumId'), '=', sql.ref('album.id')),
+  );
+
 /**
- * Write-time cover assignment for repositories that insert into `album_asset` directly (smart albums,
- * classification rules, imports, captures, Connect uploads): assigns a weighted cover to any album in
- * `albumIds` (or its ancestor collections) that currently has no cover, and updates `coverFollowsNewest`
- * albums in the same scope. Safe to run inside the caller's transaction.
+ * Write-time cover assignment and repair for repositories that mutate `album_asset` directly (smart
+ * albums, classification rules, imports, captures, Connect uploads): assigns missing covers, repairs
+ * invalid/departed covers or Locked covers whose album dropped to <= 80% Locked (while preserving
+ * valid manual covers), and refreshes `coverFollowsNewest` albums in `albumIds` and their ancestor
+ * collections. Safe to run inside the caller's transaction.
  */
 export const assignMissingAlbumCovers = async (db: Kysely<DB>, albumIds: string[]): Promise<void> => {
   const uniqueIds = [...new Set(albumIds)];
@@ -264,14 +323,7 @@ export const assignMissingAlbumCovers = async (db: Kysely<DB>, albumIds: string[
     .updateTable('album')
     .set((eb) => ({ albumThumbnailAssetId: albumNewestCover(eb) }))
     .where((eb) => inAlbumOrAncestors(eb, uniqueIds))
-    .where((eb) =>
-      eb.exists(
-        eb
-          .selectFrom(sql.table('public.album_cover_follows_newest').as('newest'))
-          .select(sql.lit(1).as('1'))
-          .where(sql.ref('newest.albumId'), '=', sql.ref('album.id')),
-      ),
-    )
+    .where((eb) => isFollowsNewestAlbum(eb))
     .where((eb) => eb('album.albumThumbnailAssetId', 'is distinct from', albumNewestCover(eb)))
     .execute();
 
@@ -280,8 +332,25 @@ export const assignMissingAlbumCovers = async (db: Kysely<DB>, albumIds: string[
     .updateTable('album')
     .set((eb) => ({ albumThumbnailAssetId: albumCoverReplacement(eb, scores) }))
     .where((eb) => inAlbumOrAncestors(eb, uniqueIds))
-    .where('album.albumThumbnailAssetId', 'is', null)
-    .where((eb) => eb.exists(albumCoverCandidates(eb).select(sql`1`.as('1'))))
+    .where((eb) => eb.not(isFollowsNewestAlbum(eb)))
+    .where((eb) =>
+      eb.or([
+        eb.and([
+          eb('album.albumThumbnailAssetId', 'is', null),
+          eb.exists(albumCoverCandidates(eb).select(sql`1`.as('1'))),
+        ]),
+        eb.and([
+          eb('album.albumThumbnailAssetId', 'is not', null),
+          eb.not(
+            eb.exists(
+              albumCoverCandidates(eb)
+                .select(sql`1`.as('1'))
+                .whereRef('album_asset.assetId', '=', 'album.albumThumbnailAssetId'),
+            ),
+          ),
+        ]),
+      ]),
+    )
     .execute();
 };
 
@@ -319,7 +388,12 @@ export const releaseDisallowedLockedAlbumCovers = async (db: Kysely<DB>, assetId
   const scores = await getBestPhotoScoreTable(db);
   await db
     .updateTable('album')
-    .set((eb) => ({ albumThumbnailAssetId: albumCoverReplacement(eb, scores) }))
+    .set((eb) => ({
+      albumThumbnailAssetId: sql<string | null>`case
+        when ${isFollowsNewestAlbum(eb)} then (${albumNewestCover(eb)})
+        else (${albumCoverReplacement(eb, scores)})
+      end`,
+    }))
     .where('album.albumThumbnailAssetId', 'is not', null)
     .where(isLockedAssetId(sql.ref('album.albumThumbnailAssetId')))
     .where((eb) => eb.not(albumAllowsLockedCover(sql.ref('album.id'))))

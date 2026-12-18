@@ -248,9 +248,8 @@ export class SharedLinkService extends BaseService {
 
       const listed = await this.withAlbumListing(auth, sharedLink);
       await this.recordSharedLink(auth, AccountEventAction.SharedLinkCreated, listed);
-      return mapSharedLink(listed, {
+      return this.mapSharedLink(auth, listed, {
         stripAssetMetadata: false,
-        externalDomain: await this.externalDomain(),
         stats: emptySharedLinkStats(),
       });
     } catch (error) {
@@ -693,7 +692,11 @@ export class SharedLinkService extends BaseService {
         .map((sub) => sub.id);
       const substitutes =
         needsSub.length > 0
-          ? ((await this.albumRepository.getSharedViewerCoverSubstitutes(needsSub, visitorOptions)) ?? new Map())
+          ? ((await this.albumRepository.getSharedViewerCoverSubstitutes(
+              needsSub,
+              { sharedLinkOwnerId: enriched.userId, includeSubAlbums: true },
+              visitorOptions,
+            )) ?? new Map())
           : new Map<string, string | null>();
       enriched = {
         ...enriched,
@@ -737,7 +740,11 @@ export class SharedLinkService extends BaseService {
         new Set<string>();
       if (isLockedCover || nsfwThumbnailIds.has(albumThumbnailAssetId)) {
         const substitutes =
-          (await this.albumRepository.getSharedViewerCoverSubstitutes([album.id], visitorOptions)) ?? new Map();
+          (await this.albumRepository.getSharedViewerCoverSubstitutes(
+            [album.id],
+            { sharedLinkOwnerId: sharedLink.userId, includeSubAlbums: Boolean(sharedLink.includeSubAlbums) },
+            visitorOptions,
+          )) ?? new Map();
         return {
           ...sharedLink,
           album: { ...album, albumThumbnailAssetId: substitutes.get(album.id) ?? null },

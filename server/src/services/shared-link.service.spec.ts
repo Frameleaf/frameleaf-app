@@ -1691,5 +1691,21 @@ describe(SharedLinkService.name, () => {
       expect(mocks.sharedLink.recordView).not.toHaveBeenCalled();
       expect(mocks.sharedLink.recordDownload).not.toHaveBeenCalled();
     });
+
+    it('hides a Locked album cover from the create response when the owner session is not elevated', async () => {
+      const album = AlbumFactory.from({ albumThumbnailAssetId: 'locked-cover-id' }).albumUser().build();
+      const created = SharedLinkFactory.create({
+        type: SharedLinkType.Album,
+        userId: authStub.user1.user.id,
+        albumId: album.id,
+      });
+      mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set([album.id]));
+      mocks.sharedLink.create.mockResolvedValue(getForSharedLink(created));
+      mocks.sharedLink.getAll.mockResolvedValue([listed({ ...created, album })]);
+      mocks.asset.getLockedAssetOwners.mockResolvedValue(new Map([['locked-cover-id', authStub.user1.user.id]]));
+
+      const response = await sut.create(authStub.user1, { type: SharedLinkType.Album, albumId: album.id });
+      expect(response.album?.albumThumbnailAssetId).toBeNull();
+    });
   });
 });

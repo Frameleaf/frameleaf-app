@@ -314,11 +314,11 @@ export class CaptureRepository {
   }
 
   private async targets(tx: Transaction<DB>, auth: AuthDto, dto: CaptureCommitDto) {
-    const album = await this.writableAlbums(tx, auth)
-      .select('album.id')
-      .where('album.id', '=', dto.albumId)
-      .forShare()
-      .executeTakeFirst();
+    // Asset captures may update album.albumThumbnailAssetId inside this transaction; taking
+    // FOR NO KEY UPDATE up front prevents a FOR SHARE -> FOR NO KEY UPDATE upgrade deadlock
+    // between concurrent captures to the same album.
+    const albumQuery = this.writableAlbums(tx, auth).select('album.id').where('album.id', '=', dto.albumId);
+    const album = await (dto.bookmark ? albumQuery.forShare() : albumQuery.forNoKeyUpdate()).executeTakeFirst();
     if (!album) throw new NotFoundException('Capture destination unavailable');
     const ids = [...new Set(dto.tagIds)].toSorted();
     if (ids.length > 0) {

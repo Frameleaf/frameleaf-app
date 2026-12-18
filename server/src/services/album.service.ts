@@ -952,7 +952,7 @@ export class AlbumService extends BaseService {
             .map(({ id, isVideo }) => ({ id, isVideo })),
         }))
         .filter((section) => section.count > 0),
-      albums: children
+      albums: (await this.filterFolderChildCovers(auth, children, isOwner))
         .map((child) => ({
           albumId: child.albumId,
           name: subfolderOf(child.folderPath, link.folderPath),
@@ -1637,21 +1637,22 @@ export class AlbumService extends BaseService {
         asAlbumKind(album.kind) === AlbumKind.Space ||
         (album.albumUsers?.length ?? 0) > 1 ||
         (album.sharedLinks?.length ?? 0) > 0;
+      let cover = album.albumThumbnailAssetId;
       if (shown.length > 0) {
+        cover ??=
+          (await this.firstCoverCandidate(auth, shown, { ownerId: spaceOwnerId(album), shared: isShared })) ?? null;
         await this.albumRepository.update(
           id,
           {
             id,
             updatedAt: new Date(),
-            albumThumbnailAssetId:
-              album.albumThumbnailAssetId ??
-              (await this.firstCoverCandidate(auth, shown, { ownerId: spaceOwnerId(album), shared: isShared })),
+            albumThumbnailAssetId: cover ?? undefined,
           },
           auth.user.id,
         );
       }
       const needsCoverRepair =
-        (!album.albumThumbnailAssetId && shown.length === 0) ||
+        !cover ||
         (!!album.albumThumbnailAssetId &&
           shown.length > 0 &&
           (await this.assetRepository.getLockedAssetIds([album.albumThumbnailAssetId]))?.has(
@@ -1758,21 +1759,22 @@ export class AlbumService extends BaseService {
         asAlbumKind(album.kind) === AlbumKind.Space ||
         (album.albumUsers?.length ?? 0) > 1 ||
         (album.sharedLinks?.length ?? 0) > 0;
+      let cover = album.albumThumbnailAssetId;
       if (shown.length > 0) {
+        cover ??=
+          (await this.firstCoverCandidate(auth, shown, { ownerId: spaceOwnerId(album), shared: isShared })) ?? null;
         await this.albumRepository.update(
           albumId,
           {
             id: albumId,
             updatedAt: new Date(),
-            albumThumbnailAssetId:
-              album.albumThumbnailAssetId ??
-              (await this.firstCoverCandidate(auth, shown, { ownerId: spaceOwnerId(album), shared: isShared })),
+            albumThumbnailAssetId: cover ?? undefined,
           },
           auth.user.id,
         );
       }
       const needsCoverRepair =
-        (!album.albumThumbnailAssetId && shown.length === 0) ||
+        !cover ||
         (!!album.albumThumbnailAssetId &&
           shown.length > 0 &&
           (await this.assetRepository.getLockedAssetIds([album.albumThumbnailAssetId]))?.has(
@@ -2340,7 +2342,11 @@ export class AlbumService extends BaseService {
 
     const substitutes =
       needsSubstituteIds.length > 0
-        ? ((await this.albumRepository.getSharedViewerCoverSubstitutes(needsSubstituteIds, options)) ?? new Map())
+        ? ((await this.albumRepository.getSharedViewerCoverSubstitutes(
+            needsSubstituteIds,
+            { viewerUserId: auth.user.id },
+            options,
+          )) ?? new Map())
         : new Map<string, string | null>();
 
     return albums.map((album) => {
@@ -2361,6 +2367,70 @@ export class AlbumService extends BaseService {
         return { ...album, albumThumbnailAssetId: substitutes.get(album.id) ?? null };
       }
       return album;
+    });
+  }
+
+  private async filterFolderChildCovers<T extends { albumId: string; coverAssetId: string | null }>(
+    auth: AuthDto,
+    children: T[],
+    isOwner: boolean,
+  ): Promise<T[]> {
+    const coverIds = children.map(({ coverAssetId }) => coverAssetId).filter((id): id is string => !!id);
+    if (coverIds.length === 0) {
+      return children;
+    }
+    const lockedOwners = (await this.assetRepository.getLockedAssetOwners(coverIds)) ?? new Map<string, string>();
+    const options = this.nsfwOptions(auth);
+    if (isOwner) {
+      const elevatedOwnerId = getLockedOwnerId(auth);
+      const checkHidden =
+        !!options.excludeNsfw ||
+        !!options.hiddenContent ||
+        !!options.onlyHiddenContent ||
+        options.othersRulesViewerId !== undefined;
+      const hiddenIds = checkHidden
+        ? ((await this.assetRepository.getHiddenContentAssetIds(coverIds, options)) ?? new Set<string>())
+        : new Set<string>();
+      return children.map((child) => {
+        const coverId = child.coverAssetId;
+        if (!coverId) {
+          return child;
+        }
+        const lockedOwner = lockedOwners.get(coverId);
+        if (lockedOwner !== undefined) {
+          return elevatedOwnerId === auth.user.id && lockedOwner === auth.user.id
+            ? child
+            : { ...child, coverAssetId: null };
+        }
+        return hiddenIds.has(coverId) ? { ...child, coverAssetId: null } : child;
+      });
+    }
+    const sharedHiddenIds =
+      (await this.assetRepository.getHiddenContentAssetIds(coverIds, {
+        ...options,
+        excludeNsfw: true,
+        ...everyOwnersRules,
+      })) ?? new Set<string>();
+    const needsSubstituteIds = children
+      .filter(
+        (child) =>
+          !!child.coverAssetId && (lockedOwners.has(child.coverAssetId) || sharedHiddenIds.has(child.coverAssetId)),
+      )
+      .map((child) => child.albumId);
+    const substitutes =
+      needsSubstituteIds.length > 0
+        ? ((await this.albumRepository.getSharedViewerCoverSubstitutes(
+            needsSubstituteIds,
+            { viewerUserId: auth.user.id },
+            options,
+          )) ?? new Map())
+        : new Map<string, string | null>();
+    return children.map((child) => {
+      const coverId = child.coverAssetId;
+      if (!coverId || (!lockedOwners.has(coverId) && !sharedHiddenIds.has(coverId))) {
+        return child;
+      }
+      return { ...child, coverAssetId: substitutes.get(child.albumId) ?? null };
     });
   }
 

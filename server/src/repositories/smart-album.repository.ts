@@ -229,6 +229,7 @@ export class SmartAlbumRepository {
           .where('albumId', '=', smartAlbum.albumId)
           .where('assetId', '=', assetId)
           .execute();
+        await assignMissingAlbumCovers(trx, [smartAlbum.albumId]);
       }
       {
         await trx
@@ -510,7 +511,7 @@ export class SmartAlbumRepository {
           .onConflict((oc) => oc.doNothing())
           .execute();
       }
-      if (added.length > 0) {
+      if (added.length > 0 || stale.length > 0) {
         await assignMissingAlbumCovers(trx, [rule.albumId]);
       }
     });

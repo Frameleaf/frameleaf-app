@@ -4465,6 +4465,7 @@ describe(AlbumService.name, () => {
       expect(sharedView.albumThumbnailAssetId).toBe(safeCoverId);
       expect(mocks.album.getSharedViewerCoverSubstitutes).toHaveBeenCalledWith(
         [album.id],
+        { viewerUserId: member.id },
         expect.objectContaining({ othersRulesViewerId: member.id }),
       );
     });
@@ -4579,6 +4580,41 @@ describe(AlbumService.name, () => {
       ]);
       const app = { ...authStub.admin, oauthApp: { id: 'app' } } as never;
       await expect(sut.getFolders(app, albumId)).resolves.toMatchObject({ albums: [] });
+    });
+
+    it('hides Locked child folder covers from non-elevated owners and substitutes for shared members', async () => {
+      const saved = link();
+      const childAlbumId = newUuid();
+      const lockedCoverId = newUuid();
+      const safeCoverId = newUuid();
+      mocks.access.album.checkOwnerAccess.mockImplementation((_userId, ids) => Promise.resolve(new Set(ids)));
+      mocks.access.album.checkSharedAlbumAccess.mockImplementation((_userId, ids) => Promise.resolve(new Set(ids)));
+      mocks.album.getFolderAlbumLink.mockResolvedValue(saved);
+      mocks.album.getFolderAlbumChildren.mockResolvedValue([
+        { albumId: childAlbumId, folderPath: `${saved.folderPath}/Private`, coverAssetId: lockedCoverId, count: 6 },
+      ]);
+      mocks.asset.getLockedAssetOwners.mockResolvedValue(new Map([[lockedCoverId, authStub.admin.user.id]]));
+      mocks.album.getSharedViewerCoverSubstitutes.mockResolvedValue(new Map([[childAlbumId, safeCoverId]]));
+
+      // Non-elevated owner receives null
+      const lockedOwnerResult = await sut.getFolders(authStub.admin, albumId);
+      expect(lockedOwnerResult.albums[0].coverAssetId).toBeNull();
+
+      // Elevated owner sees their own locked cover
+      const unlockedOwnerResult = await sut.getFolders(
+        { ...authStub.admin, session: { ...authStub.admin.session!, hasElevatedPermission: true } },
+        albumId,
+      );
+      expect(unlockedOwnerResult.albums[0].coverAssetId).toBe(lockedCoverId);
+
+      // Shared viewer gets the safe substitute
+      const sharedMemberResult = await sut.getFolders(authStub.user1, albumId);
+      expect(sharedMemberResult.albums[0].coverAssetId).toBe(safeCoverId);
+      expect(mocks.album.getSharedViewerCoverSubstitutes).toHaveBeenCalledWith(
+        [childAlbumId],
+        { viewerUserId: authStub.user1.user.id },
+        expect.any(Object),
+      );
     });
 
     it('asks for no sync when no folder gets or loses an album inside', async () => {

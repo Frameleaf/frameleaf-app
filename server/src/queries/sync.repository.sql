@@ -261,15 +261,39 @@ select
           inner join "asset" on "asset"."id" = "album_asset"."assetId"
         where
           (
-            album_asset."albumId" = "album"."id"
+            album_asset."albumId" = album.id
             or exists (
               select
                 1
               from
-                album_closure ac
+                album_closure as cover_scope_closure
+                inner join album as cover_scope_album on cover_scope_album.id = cover_scope_closure.id_descendant
               where
-                ac.id_ancestor = "album"."id"
-                and ac.id_descendant = album_asset."albumId"
+                cover_scope_closure.id_ancestor = album.id
+                and cover_scope_closure.id_descendant = album_asset."albumId"
+                and cover_scope_album."deletedAt" is null
+                and not cover_scope_album."isLocked"
+                and (
+                  exists (
+                    select
+                      1
+                    from
+                      album_user as cover_scope_member
+                    where
+                      cover_scope_member."albumId" = cover_scope_album.id
+                      and cover_scope_member."userId" = "album_users"."userId"
+                  )
+                  or exists (
+                    select
+                      1
+                    from
+                      shared_space_album as cover_scope_space_link
+                      inner join album_user as cover_scope_space_member on cover_scope_space_member."albumId" = cover_scope_space_link."albumId"
+                    where
+                      cover_scope_space_link."linkedAlbumId" = cover_scope_album.id
+                      and cover_scope_space_member."userId" = "album_users"."userId"
+                  )
+                )
             )
           )
           and "asset"."deletedAt" is null
@@ -1046,15 +1070,39 @@ select
           inner join "asset" on "asset"."id" = "album_asset"."assetId"
         where
           (
-            album_asset."albumId" = "album"."id"
+            album_asset."albumId" = album.id
             or exists (
               select
                 1
               from
-                album_closure ac
+                album_closure as cover_scope_closure
+                inner join album as cover_scope_album on cover_scope_album.id = cover_scope_closure.id_descendant
               where
-                ac.id_ancestor = "album"."id"
-                and ac.id_descendant = album_asset."albumId"
+                cover_scope_closure.id_ancestor = album.id
+                and cover_scope_closure.id_descendant = album_asset."albumId"
+                and cover_scope_album."deletedAt" is null
+                and not cover_scope_album."isLocked"
+                and (
+                  exists (
+                    select
+                      1
+                    from
+                      album_user as cover_scope_member
+                    where
+                      cover_scope_member."albumId" = cover_scope_album.id
+                      and cover_scope_member."userId" = "album_users"."userId"
+                  )
+                  or exists (
+                    select
+                      1
+                    from
+                      shared_space_album as cover_scope_space_link
+                      inner join album_user as cover_scope_space_member on cover_scope_space_member."albumId" = cover_scope_space_link."albumId"
+                    where
+                      cover_scope_space_link."linkedAlbumId" = cover_scope_album.id
+                      and cover_scope_space_member."userId" = "album_users"."userId"
+                  )
+                )
             )
           )
           and "asset"."deletedAt" is null
@@ -1856,15 +1904,39 @@ select distinct
           inner join "asset" on "asset"."id" = "album_asset"."assetId"
         where
           (
-            album_asset."albumId" = "album"."id"
+            album_asset."albumId" = album.id
             or exists (
               select
                 1
               from
-                album_closure ac
+                album_closure as cover_scope_closure
+                inner join album as cover_scope_album on cover_scope_album.id = cover_scope_closure.id_descendant
               where
-                ac.id_ancestor = "album"."id"
-                and ac.id_descendant = album_asset."albumId"
+                cover_scope_closure.id_ancestor = album.id
+                and cover_scope_closure.id_descendant = album_asset."albumId"
+                and cover_scope_album."deletedAt" is null
+                and not cover_scope_album."isLocked"
+                and (
+                  exists (
+                    select
+                      1
+                    from
+                      album_user as cover_scope_member
+                    where
+                      cover_scope_member."albumId" = cover_scope_album.id
+                      and cover_scope_member."userId" = "album_users"."userId"
+                  )
+                  or exists (
+                    select
+                      1
+                    from
+                      shared_space_album as cover_scope_space_link
+                      inner join album_user as cover_scope_space_member on cover_scope_space_member."albumId" = cover_scope_space_link."albumId"
+                    where
+                      cover_scope_space_link."linkedAlbumId" = cover_scope_album.id
+                      and cover_scope_space_member."userId" = "album_users"."userId"
+                  )
+                )
             )
           )
           and "asset"."deletedAt" is null
@@ -2474,15 +2546,39 @@ select distinct
           inner join "asset" on "asset"."id" = "album_asset"."assetId"
         where
           (
-            album_asset."albumId" = "album"."id"
+            album_asset."albumId" = album.id
             or exists (
               select
                 1
               from
-                album_closure ac
+                album_closure as cover_scope_closure
+                inner join album as cover_scope_album on cover_scope_album.id = cover_scope_closure.id_descendant
               where
-                ac.id_ancestor = "album"."id"
-                and ac.id_descendant = album_asset."albumId"
+                cover_scope_closure.id_ancestor = album.id
+                and cover_scope_closure.id_descendant = album_asset."albumId"
+                and cover_scope_album."deletedAt" is null
+                and not cover_scope_album."isLocked"
+                and (
+                  exists (
+                    select
+                      1
+                    from
+                      album_user as cover_scope_member
+                    where
+                      cover_scope_member."albumId" = cover_scope_album.id
+                      and cover_scope_member."userId" = "album_users"."userId"
+                  )
+                  or exists (
+                    select
+                      1
+                    from
+                      shared_space_album as cover_scope_space_link
+                      inner join album_user as cover_scope_space_member on cover_scope_space_member."albumId" = cover_scope_space_link."albumId"
+                    where
+                      cover_scope_space_link."linkedAlbumId" = cover_scope_album.id
+                      and cover_scope_space_member."userId" = "album_users"."userId"
+                  )
+                )
             )
           )
           and "asset"."deletedAt" is null

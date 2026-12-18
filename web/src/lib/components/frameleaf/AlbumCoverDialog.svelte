@@ -4,12 +4,14 @@
   import { rovingFocus } from '$lib/frameleaf/roving-focus';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import EmptyRow from '$lib/components/frameleaf/EmptyRow.svelte';
+  import { authManager } from '$lib/managers/auth-manager.svelte';
   import { handleUpdateAlbumInfo } from '$lib/services/album.service';
   import { getAssetMediaUrl } from '$lib/utils';
   import {
     AssetMediaSize,
     AssetVisibility,
     searchAssets,
+    searchAssetStatistics,
     type AlbumResponseDto,
     type AssetResponseDto,
   } from '@frameleaf/sdk';
@@ -34,11 +36,12 @@
     album: AlbumResponseDto;
     /** Albums whose items may be used: the album and every album nested under it. */
     albumIds: string[];
+    currentUserId?: string;
     open?: boolean;
     onUpdated: (album: AlbumResponseDto) => void;
   }
 
-  let { album, albumIds, open = $bindable(false), onUpdated }: Props = $props();
+  let { album, albumIds, currentUserId, open = $bindable(false), onUpdated }: Props = $props();
 
   const PAGE = 120;
 
@@ -66,11 +69,63 @@
       );
       const byId = new Map(pages.flatMap((page) => page.assets.items).map((asset) => [asset.id, asset]));
       const all = [...byId.values()];
-      const lockedCount = all.filter((asset) => asset.visibility === AssetVisibility.Locked).length;
-      // Locked photos may be chosen as a cover only when strictly more than 80% of the album's
-      // items are Locked (the server enforces the exact ratio and owner-only elevated visibility).
-      const allowsLocked = lockedCount * 5 > all.length * 4;
-      assets = (allowsLocked ? all : all.filter((asset) => asset.visibility !== AssetVisibility.Locked)).slice(0, PAGE);
+      const viewerId = currentUserId ?? (authManager.isAuthenticated ? authManager.user.id : undefined);
+      const isAlbumOwner = !!viewerId && album.ownerId === viewerId;
+      let allowsLocked = false;
+      let candidates = all;
+      if (isAlbumOwner) {
+        const hasMore = pages.some((page) => Boolean(page.assets.nextPage));
+        if (hasMore) {
+          const [totalStats, lockedStats] = await Promise.all([
+            searchAssetStatistics({ statisticsSearchDto: { filter: { albumIds: { any: albumIds } } } }),
+            searchAssetStatistics({
+              statisticsSearchDto: {
+                filter: { albumIds: { any: albumIds }, visibility: { eq: AssetVisibility.Locked } },
+              },
+            }).catch(() => ({ total: 0 })),
+          ]);
+          const total = totalStats?.total ?? all.length;
+          const lockedTotal = lockedStats?.total ?? 0;
+          // Locked photos may be chosen as a cover only when strictly more than 80% of the album's
+          // items are Locked (the server enforces the exact ratio and owner-only elevated visibility).
+          allowsLocked = lockedTotal * 5 > total * 4;
+          if (allowsLocked) {
+            const lockedOnFirstPage = all.filter(
+              (asset) => asset.visibility === AssetVisibility.Locked && asset.ownerId === album.ownerId,
+            );
+            if (lockedOnFirstPage.length < Math.min(lockedTotal, PAGE)) {
+              const lockedPage = await searchAssets({
+                metadataSearchDto: {
+                  filter: { albumIds: { any: albumIds }, visibility: { eq: AssetVisibility.Locked } },
+                  size: PAGE,
+                },
+              }).catch(() => null);
+              if (lockedPage?.assets.items.length) {
+                const merged = new Map<string, AssetResponseDto>();
+                for (const asset of lockedPage.assets.items) {
+                  if (asset.ownerId === album.ownerId) {
+                    merged.set(asset.id, asset);
+                  }
+                }
+                for (const asset of all) {
+                  if (!merged.has(asset.id)) {
+                    merged.set(asset.id, asset);
+                  }
+                }
+                candidates = [...merged.values()];
+              }
+            }
+          }
+        } else {
+          const lockedCount = all.filter((asset) => asset.visibility === AssetVisibility.Locked).length;
+          allowsLocked = lockedCount * 5 > all.length * 4;
+        }
+      }
+      assets = (
+        allowsLocked
+          ? candidates.filter((asset) => asset.visibility !== AssetVisibility.Locked || asset.ownerId === album.ownerId)
+          : candidates.filter((asset) => asset.visibility !== AssetVisibility.Locked)
+      ).slice(0, PAGE);
     } catch {
       failed = true;
     } finally {
