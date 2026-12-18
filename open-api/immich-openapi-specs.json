@@ -74123,6 +74123,40 @@
         "x-immich-state": "Stable"
       }
     },
+    "/stacks/auto-stack/run": {
+      "post": {
+        "description": "Queue automatic stacking for the signed-in account using its current automatic stacking preferences (bursts, quick retakes, RAW+JPEG pairs, and filename suffixes).",
+        "operationId": "runAutoStack",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Run automatic stacking",
+        "tags": [
+          "Stacks"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "stack.create"
+      }
+    },
     "/stacks/{id}": {
       "delete": {
         "description": "Delete a specific stack by its ID.",
@@ -110746,6 +110780,14 @@
         ],
         "type": "object"
       },
+      "AutoStackRawJpegPrimary": {
+        "description": "Which copy sits on top of an automatic RAW + JPEG stack: jpeg (default) or raw",
+        "enum": [
+          "jpeg",
+          "raw"
+        ],
+        "type": "string"
+      },
       "AutoStackResponse": {
         "properties": {
           "ask": {
@@ -110755,6 +110797,25 @@
           "enabled": {
             "description": "Whether bursts and quick retakes stack themselves, best photo on top",
             "type": "boolean"
+          },
+          "filenameSuffixes": {
+            "description": "Filename suffixes before the extension stacked with their base photo, such as _edited or -Edit",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "preferSuffixOnTop": {
+            "description": "Whether a suffix-matched copy such as _edited sits on top of its base photo",
+            "type": "boolean"
+          },
+          "rawJpeg": {
+            "description": "Whether RAW and JPEG/HEIC copies that share a filename stem stack themselves automatically",
+            "type": "boolean"
+          },
+          "rawJpegPrimary": {
+            "description": "Which copy sits on top of an automatic RAW + JPEG stack: jpeg (default) or raw",
+            "type": "string"
           }
         },
         "required": [
@@ -110772,6 +110833,27 @@
           "enabled": {
             "description": "Whether bursts and quick retakes stack themselves, best photo on top",
             "type": "boolean"
+          },
+          "filenameSuffixes": {
+            "description": "Filename suffixes before the extension to stack with their base photo, such as _edited or -Edit. Empty turns suffix stacking off",
+            "items": {
+              "maxLength": 40,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 20,
+            "type": "array"
+          },
+          "preferSuffixOnTop": {
+            "description": "Whether a suffix-matched copy such as _edited sits on top of its base photo",
+            "type": "boolean"
+          },
+          "rawJpeg": {
+            "description": "Whether RAW and JPEG/HEIC copies that share a filename stem stack themselves automatically",
+            "type": "boolean"
+          },
+          "rawJpegPrimary": {
+            "$ref": "#/components/schemas/AutoStackRawJpegPrimary"
           }
         },
         "type": "object"

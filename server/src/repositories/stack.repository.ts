@@ -18,6 +18,7 @@ import {
 } from 'src/repositories/icloud-edit-transaction.js';
 import { DB } from 'src/schema/index.js';
 import { StackTable } from 'src/schema/tables/stack.table.js';
+import { AUTO_STACK_PAIR_VERSION, AUTO_STACK_VERSION } from 'src/utils/auto-stack.js';
 import {
   asUuid,
   getHiddenContentFilter,
@@ -49,6 +50,24 @@ export type AutoStackScores = {
   aestheticScore: number | null;
   /** The worst eyes in the photo: min over its faces of the lower of eyes open and eye sharpness. */
   eyeScore: number | null;
+};
+
+/** An unstacked photo eligible for automatic RAW+JPEG or filename-suffix pairing. */
+export type AutoStackPairCandidate = {
+  id: string;
+  originalFileName: string;
+  originalPath: string;
+  fileCreatedAt: Date;
+  libraryId: string | null;
+  /** Same library, visibility and lock: only photos that share it may stack together. */
+  partitionKey: string;
+};
+
+/** An existing automatic RAW+JPEG or filename-suffix stack whose primary the owner has not overridden. */
+export type AutoStackPairStack = {
+  id: string;
+  primaryAssetId: string;
+  assets: Array<{ id: string; originalFileName: string; fileCreatedAt: Date }>;
 };
 
 /**
@@ -673,7 +692,31 @@ export class StackRepository {
     return rows;
   }
 
-  /** FL-953: the owner's automatic stacks whose top photo automatic stacking still picks (the owner has not). */
+  /**
+   * Unstacked images eligible for automatic RAW+JPEG and filename-suffix pairing. Same library, visibility
+   * and lock only (partition), never a partner copy, never a photo the owner previously unstacked. Unlike
+   * burst detection, EXIF make/model are not required so edited exports and stripped-EXIF pairs still match.
+   */
+  @GenerateSql({ params: [DummyValue.UUID] })
+  async getAutoStackPairCandidates(ownerId: string): Promise<AutoStackPairCandidate[]> {
+    const { rows } = await sql<AutoStackPairCandidate>`
+      SELECT a.id, a."originalFileName", a."originalPath", a."fileCreatedAt", a."libraryId",
+        concat_ws(':', a."libraryId", a.visibility, ${isLocked('a')}) AS "partitionKey"
+      FROM asset a
+      WHERE a."ownerId" = ${ownerId}::uuid
+        AND a.type = ${AssetType.Image}
+        AND a.status = ${AssetStatus.Active}
+        AND a."deletedAt" IS NULL
+        AND a."stackId" IS NULL
+        AND a.visibility <> ${AssetVisibility.Hidden}
+        AND NOT EXISTS (SELECT 1 FROM auto_stack_exclusion x WHERE x."assetId" = a.id)
+        AND NOT EXISTS (SELECT 1 FROM asset_origin o WHERE o."assetId" = a.id)
+      ORDER BY a."fileCreatedAt", a.id
+    `.execute(this.db);
+    return rows;
+  }
+
+  /** FL-953: the owner's automatic burst stacks whose top photo automatic stacking still picks (the owner has not). */
   @GenerateSql({ params: [DummyValue.UUID] })
   async getAutoPickedStacks(
     ownerId: string,
@@ -682,7 +725,27 @@ export class StackRepository {
       SELECT st.id, st."primaryAssetId", json_agg(a.id ORDER BY a."fileCreatedAt", a.id) AS "assetIds"
       FROM stack st
       JOIN asset a ON a."stackId" = st.id AND a."deletedAt" IS NULL
-      WHERE st."ownerId" = ${ownerId}::uuid AND st."isAutomatic" AND st."autoVersion" IS NOT NULL
+      WHERE st."ownerId" = ${ownerId}::uuid AND st."isAutomatic" AND st."autoVersion" = ${AUTO_STACK_VERSION}
+      GROUP BY st.id
+    `.execute(this.db);
+    return rows;
+  }
+
+  /** The owner's automatic RAW+JPEG / suffix stacks whose top photo automatic stacking still picks. */
+  @GenerateSql({ params: [DummyValue.UUID] })
+  async getAutoPairStacks(ownerId: string): Promise<AutoStackPairStack[]> {
+    const { rows } = await sql<AutoStackPairStack>`
+      SELECT st.id, st."primaryAssetId",
+        json_agg(
+          json_build_object(
+            'id', a.id,
+            'originalFileName', a."originalFileName",
+            'fileCreatedAt', a."fileCreatedAt"
+          ) ORDER BY a."fileCreatedAt", a.id
+        ) AS assets
+      FROM stack st
+      JOIN asset a ON a."stackId" = st.id AND a."deletedAt" IS NULL
+      WHERE st."ownerId" = ${ownerId}::uuid AND st."isAutomatic" AND st."autoVersion" = ${AUTO_STACK_PAIR_VERSION}
       GROUP BY st.id
     `.execute(this.db);
     return rows;

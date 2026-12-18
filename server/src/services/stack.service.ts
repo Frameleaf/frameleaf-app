@@ -2,7 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/com
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { BulkIdsDto } from 'src/dtos/asset-ids.response.dto.js';
 import { StackCreateDto, StackResponseDto, StackSearchDto, StackUpdateDto, mapStack } from 'src/dtos/stack.dto.js';
-import { AssetVisibility, Permission } from 'src/enum.js';
+import { AssetVisibility, JobName, Permission } from 'src/enum.js';
 import { BaseService } from 'src/services/base.service.js';
 import { type HiddenContentQueryOptions, getHiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import { type LockedVisibilityOptions, getLockedVisibilityOptions } from 'src/utils/locked-visibility.js';
@@ -117,6 +117,10 @@ export class StackService extends BaseService {
     else await this.eventRepository.emit('StackUpdate', { stackId: id, userId: auth.user.id });
 
     return mapStack(updatedStack, { auth });
+  }
+
+  async runAutoStack(auth: AuthDto): Promise<void> {
+    await this.jobRepository.queue({ name: JobName.AutoStack, data: { userId: auth.user.id } });
   }
 
   async delete(auth: AuthDto, id: string): Promise<void> {

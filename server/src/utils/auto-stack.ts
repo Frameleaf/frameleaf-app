@@ -1,10 +1,263 @@
-import type { AutoStackCandidate, AutoStackScores } from 'src/repositories/stack.repository.js';
+import type { AutoStackCandidate, AutoStackPairCandidate, AutoStackScores } from 'src/repositories/stack.repository.js';
 import { groupBursts } from 'src/utils/assistant-action.js';
+import { mimeTypes } from 'src/utils/mime-types.js';
 
-/** FL-953: the pick rule recorded on each automatic stack (`stack.autoVersion`). */
+/** FL-953: the pick rule recorded on each automatic burst stack (`stack.autoVersion`). */
 export const AUTO_STACK_VERSION = 1;
+/** Automatic RAW+JPEG and filename-suffix pair stacks (`stack.autoVersion`). */
+export const AUTO_STACK_PAIR_VERSION = 2;
 /** Frames of one chain whose CLIP embeddings are less alike than this are different shots. */
 export const AUTO_STACK_SIMILARITY = 0.92;
+/** Maximum capture-time difference when pairing same-stem files outside a shared external-library directory. */
+export const AUTO_STACK_PAIR_GAP_MS = 5000;
+
+export const AUTO_STACK_RAW_JPEG_PRIMARIES = ['jpeg', 'raw'] as const;
+export type AutoStackRawJpegPrimary = (typeof AUTO_STACK_RAW_JPEG_PRIMARIES)[number];
+
+export const DEFAULT_AUTO_STACK_SUFFIXES = ['_edited', '-Edit', '-Enhanced-NR', '_HDR', '_PANO'] as const;
+export const MAX_AUTO_STACK_SUFFIXES = 20;
+export const MAX_AUTO_STACK_SUFFIX_LENGTH = 40;
+
+export interface AutoStackPairOptions {
+  rawJpeg: boolean;
+  rawJpegPrimary: AutoStackRawJpegPrimary;
+  filenameSuffixes: readonly string[];
+  preferSuffixOnTop: boolean;
+}
+
+export interface AutoStackPairMember {
+  id: string;
+  originalFileName: string;
+  fileCreatedAt: Date;
+}
+
+export interface AutoStackPairGroup {
+  primaryAssetId: string;
+  assetIds: string[];
+}
+
+/** Trim, drop empty/invalid entries (path separators or null bytes), deduplicate case-insensitively, and cap count. */
+export const normalizeAutoStackSuffixes = (suffixes: readonly string[]): string[] => {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of suffixes) {
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.length > MAX_AUTO_STACK_SUFFIX_LENGTH || /[/\\\0]/.test(trimmed)) {
+      continue;
+    }
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    result.push(trimmed);
+    if (result.length >= MAX_AUTO_STACK_SUFFIXES) {
+      break;
+    }
+  }
+  return result;
+};
+
+const splitStem = (fileName: string): string => {
+  const base = fileName.split(/[/\\]/).pop() ?? fileName;
+  const dot = base.lastIndexOf('.');
+  return dot > 0 ? base.slice(0, dot) : base;
+};
+
+const parentDirOf = (filePath: string): string => {
+  const normalized = filePath.replaceAll('\\', '/');
+  const slash = normalized.lastIndexOf('/');
+  return slash !== -1 ? normalized.slice(0, slash) : '';
+};
+
+interface SuffixMatch {
+  baseStem: string;
+  suffixIndex: number;
+}
+
+const matchSuffix = (
+  stem: string,
+  normalizedSuffixes: readonly { lower: string; index: number }[],
+): SuffixMatch | null => {
+  const lower = stem.toLowerCase();
+  for (const entry of normalizedSuffixes) {
+    if (lower.length > entry.lower.length && lower.endsWith(entry.lower)) {
+      return { baseStem: stem.slice(0, stem.length - entry.lower.length), suffixIndex: entry.index };
+    }
+  }
+  return null;
+};
+
+const prepareSuffixes = (suffixes: readonly string[]) =>
+  normalizeAutoStackSuffixes(suffixes)
+    .map((value, index) => ({ lower: value.toLowerCase(), index }))
+    // Longest suffix first so e.g. `-Enhanced-NR` matches before `-NR`.
+    .sort((a, b) => b.lower.length - a.lower.length || a.index - b.index);
+
+/**
+ * Pick the top photo of an automatic RAW+JPEG or filename-suffix pair stack.
+ * When `preferSuffixOnTop` is enabled, suffix-matched derived copies beat base copies; otherwise (or among
+ * base copies) `rawJpegPrimary` chooses between RAW and non-RAW. Ties break by earliest capture time, then id.
+ */
+export const pickPairPrimary = (
+  members: readonly AutoStackPairMember[],
+  options: Pick<AutoStackPairOptions, 'rawJpegPrimary' | 'filenameSuffixes' | 'preferSuffixOnTop'>,
+): string => {
+  const prepared = prepareSuffixes(options.filenameSuffixes);
+  const ranked = members.map((member) => {
+    const stem = splitStem(member.originalFileName);
+    const suffix = prepared.length > 0 ? matchSuffix(stem, prepared) : null;
+    const isRaw = mimeTypes.isRaw(member.originalFileName);
+    const isDerived = suffix !== null;
+    const derivedRank = options.preferSuffixOnTop ? (isDerived ? 0 : 1) : isDerived ? 1 : 0;
+    const formatRank = options.rawJpegPrimary === 'raw' ? (isRaw ? 0 : 1) : isRaw ? 1 : 0;
+    const suffixOrder = suffix ? suffix.suffixIndex : Number.MAX_SAFE_INTEGER;
+    return {
+      id: member.id,
+      takenAt: new Date(member.fileCreatedAt).getTime(),
+      derivedRank,
+      formatRank,
+      suffixOrder,
+    };
+  });
+
+  ranked.sort(
+    (a, b) =>
+      a.derivedRank - b.derivedRank ||
+      a.formatRank - b.formatRank ||
+      a.suffixOrder - b.suffixOrder ||
+      a.takenAt - b.takenAt ||
+      a.id.localeCompare(b.id),
+  );
+  return ranked[0].id;
+};
+
+/**
+ * Pair unstacked photos into automatic stacks by:
+ * 1. RAW + non-RAW files sharing the same filename stem (`rawJpeg`), and/or
+ * 2. Filename-suffix variants (e.g. `IMG_1234_edited.jpg` paired with `IMG_1234.jpg` / `IMG_1234.CR3`).
+ *
+ * Candidates only pair within the same `partitionKey` (same library, visibility and lock state) and only
+ * when taken within `AUTO_STACK_PAIR_GAP_MS` of another member, or (for external libraries) stored in the
+ * exact same parent directory. Never groups plain duplicate non-RAW files with identical stems and no suffix.
+ */
+export const groupAutoStackPairs = (
+  candidates: readonly AutoStackPairCandidate[],
+  options: AutoStackPairOptions,
+): AutoStackPairGroup[] => {
+  const prepared = prepareSuffixes(options.filenameSuffixes);
+  if (!options.rawJpeg && prepared.length === 0) {
+    return [];
+  }
+
+  type Annotated = {
+    candidate: AutoStackPairCandidate;
+    takenAt: number;
+    parentDir: string;
+    isExternal: boolean;
+    isRaw: boolean;
+    hasSuffix: boolean;
+    bucketKey: string;
+  };
+
+  const buckets = new Map<string, Annotated[]>();
+  for (const candidate of candidates) {
+    const stem = splitStem(candidate.originalFileName);
+    if (!stem) {
+      continue;
+    }
+    const suffix = prepared.length > 0 ? matchSuffix(stem, prepared) : null;
+    const baseStem = (suffix ? suffix.baseStem : stem).toLowerCase();
+    const bucketKey = `${candidate.partitionKey}\0${baseStem}`;
+    const entry: Annotated = {
+      candidate,
+      takenAt: new Date(candidate.fileCreatedAt).getTime(),
+      parentDir: parentDirOf(candidate.originalPath),
+      isExternal: candidate.libraryId !== null,
+      isRaw: mimeTypes.isRaw(candidate.originalFileName),
+      hasSuffix: suffix !== null,
+      bucketKey,
+    };
+    const list = buckets.get(bucketKey);
+    if (list) list.push(entry);
+    else buckets.set(bucketKey, [entry]);
+  }
+
+  const results: AutoStackPairGroup[] = [];
+  for (const entries of buckets.values()) {
+    if (entries.length < 2) {
+      continue;
+    }
+
+    // Union-Find clustering within the same (partitionKey, baseStem) bucket:
+    // connect items within AUTO_STACK_PAIR_GAP_MS or sharing the exact same external-library directory.
+    const parent = entries.map((_, index) => index);
+    const find = (index: number): number => {
+      while (parent[index] !== index) {
+        parent[index] = parent[parent[index]];
+        index = parent[index];
+      }
+      return index;
+    };
+    const union = (a: number, b: number) => {
+      const ra = find(a);
+      const rb = find(b);
+      if (ra !== rb) parent[rb] = ra;
+    };
+
+    const byTime = entries
+      .map((entry, index) => ({ entry, index }))
+      .sort((a, b) => a.entry.takenAt - b.entry.takenAt || a.entry.candidate.id.localeCompare(b.entry.candidate.id));
+    for (let i = 1; i < byTime.length; i++) {
+      if (byTime[i].entry.takenAt - byTime[i - 1].entry.takenAt <= AUTO_STACK_PAIR_GAP_MS) {
+        union(byTime[i - 1].index, byTime[i].index);
+      }
+    }
+
+    const byDir = new Map<string, number>();
+    for (let i = 0; i < entries.length; i++) {
+      if (!entries[i].isExternal || !entries[i].parentDir) continue;
+      const first = byDir.get(entries[i].parentDir);
+      if (first === undefined) byDir.set(entries[i].parentDir, i);
+      else union(first, i);
+    }
+
+    const clusters = new Map<number, Annotated[]>();
+    for (let i = 0; i < entries.length; i++) {
+      const root = find(i);
+      const cluster = clusters.get(root);
+      if (cluster) cluster.push(entries[i]);
+      else clusters.set(root, [entries[i]]);
+    }
+
+    for (const cluster of clusters.values()) {
+      if (cluster.length < 2) continue;
+
+      const hasBase = cluster.some((item) => !item.hasSuffix);
+      const hasSuffix = cluster.some((item) => item.hasSuffix);
+      const hasRaw = cluster.some((item) => item.isRaw);
+      const hasNonRaw = cluster.some((item) => !item.isRaw);
+
+      const qualifiesByRawJpeg = options.rawJpeg && hasRaw && hasNonRaw && hasBase;
+      const qualifiesBySuffix = prepared.length > 0 && hasBase && hasSuffix;
+      if (!qualifiesByRawJpeg && !qualifiesBySuffix) {
+        continue;
+      }
+
+      // If RAW+JPEG pairing is off, keep only the suffix variants and base items (don't pair base RAW+JPEG alone,
+      // already enforced above since qualifiesBySuffix requires hasSuffix).
+      const sorted = [...cluster].sort((a, b) => a.takenAt - b.takenAt || a.candidate.id.localeCompare(b.candidate.id));
+      const members = sorted.map(({ candidate }) => candidate);
+      const primaryAssetId = pickPairPrimary(members, options);
+      results.push({
+        primaryAssetId,
+        assetIds: [primaryAssetId, ...members.filter((m) => m.id !== primaryAssetId).map((m) => m.id)],
+      });
+    }
+  }
+
+  return results;
+};
 
 /**
  * FL-953: the automatic stacks to make from these candidates, as asset ids, earliest first. Within one

@@ -37,6 +37,19 @@ export class StackController {
     return this.service.create(auth, dto);
   }
 
+  @Post('auto-stack/run')
+  @Authenticated({ permission: Permission.StackCreate })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Endpoint({
+    summary: 'Run automatic stacking',
+    description:
+      'Queue automatic stacking for the signed-in account using its current automatic stacking preferences (bursts, quick retakes, RAW+JPEG pairs, and filename suffixes).',
+    history: new HistoryBuilder().added('v3'),
+  })
+  runAutoStack(@Auth() auth: AuthDto): Promise<void> {
+    return this.service.runAutoStack(auth);
+  }
+
   @Delete()
   @Authenticated({ permission: Permission.StackDelete })
   @HttpCode(HttpStatus.NO_CONTENT)

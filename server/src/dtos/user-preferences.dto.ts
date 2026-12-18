@@ -4,6 +4,12 @@ import z from 'zod';
 import { HistoryBuilder } from 'src/decorators.js';
 import { AssetOrderSchema, DownloadFormatSchema, UserAvatarColorSchema } from 'src/enum.js';
 import { SIDEBAR_SECTIONS } from 'src/types.js';
+import {
+  AUTO_STACK_RAW_JPEG_PRIMARIES,
+  MAX_AUTO_STACK_SUFFIXES,
+  MAX_AUTO_STACK_SUFFIX_LENGTH,
+  normalizeAutoStackSuffixes,
+} from 'src/utils/auto-stack.js';
 import { DUPLICATE_KEEP_RULES } from 'src/utils/duplicate-keep-rules.js';
 import { NotificationLocalePreferencesSchema } from 'src/utils/notification-locale.js';
 import { OCCASION_REGION_SETTINGS } from 'src/utils/occasions.js';
@@ -105,11 +111,40 @@ const RatingsUpdateSchema = z
   .optional()
   .meta({ id: 'RatingsUpdate' });
 
-// FL-953: bursts and quick retakes stack themselves
+// FL-953: bursts, quick retakes, RAW+JPEG pairs and filename-suffix variants stack themselves
+const AutoStackRawJpegPrimarySchema = z
+  .enum(AUTO_STACK_RAW_JPEG_PRIMARIES)
+  .describe('Which copy sits on top of an automatic RAW + JPEG stack: jpeg (default) or raw')
+  .meta({ id: 'AutoStackRawJpegPrimary' });
+
 const AutoStackUpdateSchema = z
   .object({
     enabled: z.boolean().optional().describe('Whether bursts and quick retakes stack themselves, best photo on top'),
     ask: z.boolean().optional().describe('Whether to ask once to turn automatic stacking on (accounts from before it)'),
+    rawJpeg: z
+      .boolean()
+      .optional()
+      .describe('Whether RAW and JPEG/HEIC copies that share a filename stem stack themselves automatically'),
+    rawJpegPrimary: AutoStackRawJpegPrimarySchema.optional(),
+    filenameSuffixes: z
+      .array(
+        z
+          .string()
+          .trim()
+          .min(1)
+          .max(MAX_AUTO_STACK_SUFFIX_LENGTH)
+          .refine((value) => !/[/\\\0]/.test(value), 'Suffix cannot contain path separators'),
+      )
+      .max(MAX_AUTO_STACK_SUFFIXES)
+      .transform((values) => normalizeAutoStackSuffixes(values))
+      .optional()
+      .describe(
+        'Filename suffixes before the extension to stack with their base photo, such as _edited or -Edit. Empty turns suffix stacking off',
+      ),
+    preferSuffixOnTop: z
+      .boolean()
+      .optional()
+      .describe('Whether a suffix-matched copy such as _edited sits on top of its base photo'),
   })
   .optional()
   .meta({ id: 'AutoStackUpdate' });
@@ -646,6 +681,24 @@ const AutoStackResponseSchema = z
   .object({
     enabled: z.boolean().describe('Whether bursts and quick retakes stack themselves, best photo on top'),
     ask: z.boolean().describe('Whether to ask once to turn automatic stacking on (accounts from before it)'),
+    // always sent; optional in the schema so clients built before RAW+JPEG/suffix stacking keep compiling
+    rawJpeg: z
+      .boolean()
+      .optional()
+      .describe('Whether RAW and JPEG/HEIC copies that share a filename stem stack themselves automatically'),
+    // a plain string in the response: a new choice must not break a strict decoder
+    rawJpegPrimary: z
+      .string()
+      .optional()
+      .describe('Which copy sits on top of an automatic RAW + JPEG stack: jpeg (default) or raw'),
+    filenameSuffixes: z
+      .array(z.string())
+      .optional()
+      .describe('Filename suffixes before the extension stacked with their base photo, such as _edited or -Edit'),
+    preferSuffixOnTop: z
+      .boolean()
+      .optional()
+      .describe('Whether a suffix-matched copy such as _edited sits on top of its base photo'),
   })
   .meta({ id: 'AutoStackResponse' });
 

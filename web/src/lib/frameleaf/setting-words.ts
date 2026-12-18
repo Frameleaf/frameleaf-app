@@ -426,6 +426,16 @@ export const PREFERENCE_WORDS: Readonly<Record<string, Words>> = Object.freeze({
   ...toolWords,
   // FL-953: a tool with no sidebar entry
   'autoStack.enabled': { label: 'frameleaf_prefs_tools_autostack' },
+  'autoStack.rawJpeg': { label: 'frameleaf_prefs_tools_autostack_raw_jpeg' },
+  'autoStack.rawJpegPrimary': {
+    label: 'frameleaf_prefs_tools_autostack_raw_jpeg_primary',
+    values: {
+      jpeg: 'frameleaf_prefs_tools_autostack_primary_jpeg',
+      raw: 'frameleaf_prefs_tools_autostack_primary_raw',
+    },
+  },
+  'autoStack.filenameSuffixes': { label: 'frameleaf_prefs_tools_autostack_suffixes' },
+  'autoStack.preferSuffixOnTop': { label: 'frameleaf_prefs_tools_autostack_prefer_suffix' },
   'cast.gCastEnabled': { label: 'frameleaf_prefs_tools_cast' },
   'clients.enabled': { label: 'frameleaf_prefs_tools_clients' },
   'lockedPin.relockMinutes': {

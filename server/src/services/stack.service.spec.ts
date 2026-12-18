@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { AssetVisibility } from 'src/enum.js';
+import { AssetVisibility, JobName } from 'src/enum.js';
 import { StackService } from 'src/services/stack.service.js';
 import { AssetFactory } from 'test/factories/asset.factory.js';
 import { AuthFactory } from 'test/factories/auth.factory.js';
@@ -19,6 +19,16 @@ describe(StackService.name, () => {
 
   it('should be defined', () => {
     expect(sut).toBeDefined();
+  });
+
+  describe('runAutoStack', () => {
+    it('queues automatic stacking for the signed-in account', async () => {
+      await sut.runAutoStack(authStub.user1);
+      expect(mocks.job.queue).toHaveBeenCalledWith({
+        name: JobName.AutoStack,
+        data: { userId: authStub.user1.user.id },
+      });
+    });
   });
 
   describe('search', () => {

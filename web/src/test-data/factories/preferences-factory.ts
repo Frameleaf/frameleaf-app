@@ -80,6 +80,10 @@ export const preferencesFactory = Sync.makeFactory<UserPreferencesResponseDto>({
   autoStack: {
     enabled: false,
     ask: false,
+    rawJpeg: true,
+    rawJpegPrimary: 'jpeg',
+    filenameSuffixes: ['_edited', '-Edit', '-Enhanced-NR', '_HDR', '_PANO'],
+    preferSuffixOnTop: true,
   },
   sharedLinks: {
     enabled: false,

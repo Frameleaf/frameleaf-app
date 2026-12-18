@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { SAVED_SEARCH_MAX_COUNT, type UserPreferencesUpdateDto } from 'src/dtos/user-preferences.dto.js';
 import { AssetOrder, UserMetadataKey } from 'src/enum.js';
 import { DeepPartial, SIDEBAR_SECTIONS, SavedSearch, UserMetadataItem, UserPreferences } from 'src/types.js';
+import { DEFAULT_AUTO_STACK_SUFFIXES } from 'src/utils/auto-stack.js';
 import { DecimalSize } from 'src/utils/bytes.js';
 import { emptySuppressionPreferences } from 'src/utils/hidden-content.js';
 import { getKeysDeep } from 'src/utils/misc.js';
@@ -202,6 +203,10 @@ const getDefaultPreferences = (): FrameleafUserPreferences => {
     autoStack: {
       enabled: true,
       ask: false,
+      rawJpeg: true,
+      rawJpegPrimary: 'jpeg',
+      filenameSuffixes: [...DEFAULT_AUTO_STACK_SUFFIXES],
+      preferSuffixOnTop: true,
     },
     // FL-1484: AI work on this person's photos may use Frameleaf Cloud where Computers sends it.
     cloudProcessing: {

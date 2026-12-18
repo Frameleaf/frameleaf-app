@@ -2135,12 +2135,36 @@ export const PREFERENCE_LEAF_COVERAGE: readonly SettingsLeafCoverage[] = Object.
     file: 'src/routes/(user)/user-settings/FeatureSettings.svelte',
     evidence: 'ratings.enabled',
   },
-  // FL-953: the Tools switch, and the one-time question an account from before automatic stacking answers
+  // FL-953: the Tools switch, its RAW+JPEG / filename-suffix options, and the one-time question
   {
     pattern: 'autoStack.enabled',
     kind: 'control',
     file: 'src/routes/(user)/user-settings/FeatureSettings.svelte',
     evidence: 'autoStack.enabled',
+  },
+  {
+    pattern: 'autoStack.rawJpeg',
+    kind: 'control',
+    file: 'src/routes/(user)/user-settings/FeatureSettings.svelte',
+    evidence: 'autoStack.rawJpeg',
+  },
+  {
+    pattern: 'autoStack.rawJpegPrimary',
+    kind: 'control',
+    file: 'src/routes/(user)/user-settings/FeatureSettings.svelte',
+    evidence: 'autoStack.rawJpegPrimary',
+  },
+  {
+    pattern: 'autoStack.filenameSuffixes',
+    kind: 'control',
+    file: 'src/routes/(user)/user-settings/FeatureSettings.svelte',
+    evidence: 'autoStack.filenameSuffixes',
+  },
+  {
+    pattern: 'autoStack.preferSuffixOnTop',
+    kind: 'control',
+    file: 'src/routes/(user)/user-settings/FeatureSettings.svelte',
+    evidence: 'autoStack.preferSuffixOnTop',
   },
   {
     pattern: 'autoStack.ask',

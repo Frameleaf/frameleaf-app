@@ -1266,6 +1266,22 @@
   "preferences.autoStack.enabled": {
     "type": "boolean"
   },
+  "preferences.autoStack.filenameSuffixes": {
+    "type": "array"
+  },
+  "preferences.autoStack.preferSuffixOnTop": {
+    "type": "boolean"
+  },
+  "preferences.autoStack.rawJpeg": {
+    "type": "boolean"
+  },
+  "preferences.autoStack.rawJpegPrimary": {
+    "type": "string",
+    "enum": [
+      "jpeg",
+      "raw"
+    ]
+  },
   "preferences.avatar.color": {
     "type": "string",
     "enum": [
