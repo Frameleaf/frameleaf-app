@@ -110,7 +110,7 @@ describe('face detection and eye-score selections', () => {
     const { asset: unedited } = await ctx.newAsset({ ownerId: user.id });
     for (const { id } of [editedOnly, unedited]) {
       await ctx.newJobStatus({ assetId: id });
-      await ctx.newFace({ assetId: id });
+      await ctx.newAssetFace({ assetId: id });
     }
     await ctx.newAssetFile({
       assetId: editedOnly.id,
