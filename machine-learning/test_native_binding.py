@@ -264,3 +264,48 @@ def test_direct_binding_validates_request_and_caches_entries(tmp_path: Path, mon
         binding.resolve(spec["entries"], "image")
     with pytest.raises(ValueError, match="report_invalid"):
         module.NativeBinding.load_direct(spec_path, tmp_path, "CUDAExecutionProvider")
+
+
+@pytest.mark.asyncio
+async def test_binding_set_preload_quarantines_single_broken_binding(tmp_path: Path) -> None:
+    def make_binding(key: str, model_name: str, should_fail: bool) -> module.NativeBinding:
+        spec = module.QualificationSpec.model_validate(
+            {
+                "protocolVersion": 1,
+                "modelKey": key,
+                "provider": "CPUExecutionProvider",
+                "models": [
+                    {"name": model_name, "task": "clip", "type": "textual", "artifacts": {"model.onnx": "a" * 64}}
+                ],
+                "entries": {"clip": {"textual": {"modelName": model_name}}},
+                "preprocessingSha256": "b" * 64,
+                "fixtureFile": "fixture.txt",
+                "fixtureKind": "text",
+                "fixtureSha256": "c" * 64,
+                "expectedOutput": {"clip": "[1,2]"},
+                "minMemoryBytes": 10,
+            }
+        )
+        b = module.NativeBinding(spec, tmp_path, "d" * 64)
+        b._resolved_entries = ([], [])
+
+        async def _preload() -> None:
+            if should_fail:
+                raise ValueError("native_qwen_inventory_invalid")
+
+        b.preload = _preload  # type: ignore[method-assign]
+        return b
+
+    good = make_binding("clip:good", "good-model", should_fail=False)
+    broken = make_binding("description:broken", "broken-model", should_fail=True)
+    binding_set = module.NativeBindingSet([good, broken])
+
+    await binding_set.preload()
+    assert binding_set.failed_bindings == {"description:broken": "native_qwen_inventory_invalid"}
+    assert binding_set.matched_binding(good.spec.entries, "text") is good
+    assert binding_set.matched_binding(broken.spec.entries, "text") is None
+
+    # If every binding fails, preload must still surface the failure.
+    all_broken = module.NativeBindingSet([make_binding("description:only", "only-broken", should_fail=True)])
+    with pytest.raises(ValueError, match="native_qwen_inventory_invalid"):
+        await all_broken.preload()

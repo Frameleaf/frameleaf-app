@@ -370,9 +370,8 @@ export const selectDesktopV3ModelInventory = ({
     }
 
     const routeWorkload = getMlWorkloadForDesktopKey(workload);
-    const explicitlyDesktopAffinity =
-      affinityMode === 'desktop-gpu-only-wait' || affinityMode === 'prefer-desktop-with-server-fallback';
-    if (routedWorkloads !== undefined && !routedWorkloads.has(routeWorkload) && !explicitlyDesktopAffinity) {
+    const explicitlyDesktopOnly = affinityMode === 'desktop-gpu-only-wait';
+    if (routedWorkloads !== undefined && !routedWorkloads.has(routeWorkload) && !explicitlyDesktopOnly) {
       return {
         workload,
         state: 'pinned',

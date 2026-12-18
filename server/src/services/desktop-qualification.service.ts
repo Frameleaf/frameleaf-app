@@ -53,6 +53,7 @@ import { selectDesktopModelInventory, selectDesktopV3ModelInventory } from 'src/
 import { DesktopQualificationReceipt } from 'src/utils/desktop-qualification.js';
 import { logDesktopNotAccepted, logDesktopRefusals } from 'src/utils/desktop-refusal-log.js';
 import { desktopRuntimeMinimumEpoch, verifyDesktopRuntimeAttestation } from 'src/utils/desktop-runtime-attestation.js';
+import { isCloudOnly } from 'src/utils/ml-destination.js';
 import { sourcesFor } from 'src/utils/ml-processing-order.js';
 import { canonicalJson } from 'src/utils/object.js';
 
@@ -108,8 +109,12 @@ export class DesktopQualificationService {
     const hasEnabledLocal = destinations.some(
       (destination) => destination.kind === MlDestinationKind.Local && destination.enabled,
     );
+    const cloudMl = config.frameleafCloud?.cloudMl;
     const routed = new Set<MlWorkload>();
     for (const workload of Object.values(MlWorkload)) {
+      if (cloudMl && isCloudOnly(cloudMl, workload)) {
+        continue;
+      }
       const storedRoute = storedRoutes.find((route) => route.workload === workload);
       const sources = sourcesFor(
         order,
@@ -118,12 +123,15 @@ export class DesktopQualificationService {
           storedRoute: storedRoute && { destinationId: storedRoute.destinationId, origin: storedRoute.origin },
           destinations,
         },
-        config.frameleafCloud?.cloudMl,
+        cloudMl,
       );
-      if (
-        sources[0] === MlProcessingSource.Desktops ||
-        (!hasEnabledLocal && sources.includes(MlProcessingSource.Desktops))
-      ) {
+      if (sources.length === 0) {
+        continue;
+      }
+      const effectiveFirst = hasEnabledLocal
+        ? sources[0]
+        : sources.find((source) => source !== MlProcessingSource.Local);
+      if (effectiveFirst === MlProcessingSource.Desktops) {
         routed.add(workload);
       }
     }

@@ -153,3 +153,59 @@ it('only serves workloads explicitly routed to computers when processing order r
   expect(v3.workloads.find((item) => item.workload === MlWorkload.Face)?.state).toBe('eligible');
   expect(v3.workloads.find((item) => item.workload === MlWorkload.Ocr)?.state).toBe('pinned');
 });
+
+it('excludes Cloud-only workloads (e.g. descriptions on Frameleaf Cloud) and Nowhere routes even when Desktops is first', async () => {
+  const { MlDestinationKind, MlProcessingSource } = await import('src/enum.js');
+  const configWithCloudDescriptions = structuredClone(defaults);
+  configWithCloudDescriptions.machineLearning.imageDescription.enabled = true;
+  configWithCloudDescriptions.machineLearning.imageDescription.modelName = 'Qwen/Qwen2.5-VL-7B-Instruct';
+  configWithCloudDescriptions.frameleafCloud.cloudMl.enabled = true;
+  configWithCloudDescriptions.frameleafCloud.cloudMl.routing.descriptions = 'cloud';
+  vi.mocked(getConfig).mockResolvedValue(configWithCloudDescriptions);
+
+  const mlDestinations = {
+    getProcessingOrder: vi.fn().mockResolvedValue({
+      order: [MlProcessingSource.Desktops, MlProcessingSource.Local, MlProcessingSource.Cloud],
+      overrides: {
+        [MlWorkload.Clip]: [MlProcessingSource.Desktops],
+        [MlWorkload.Face]: [MlProcessingSource.Desktops],
+        [MlWorkload.Ocr]: [],
+        [MlWorkload.StudioAi]: [MlProcessingSource.Local],
+      },
+    }),
+    getAll: vi.fn().mockResolvedValue([
+      {
+        id: 'local-1',
+        kind: MlDestinationKind.Local,
+        enabled: true,
+        workloads: Object.values(MlWorkload),
+      },
+    ]),
+    getRouteStates: vi.fn().mockResolvedValue([]),
+  };
+  const serviceWithCloudDescriptions = new DesktopQualificationService(
+    auth as never,
+    {} as never,
+    {} as never,
+    { get: vi.fn().mockResolvedValue(null), setEntry: vi.fn().mockResolvedValue(undefined) } as never,
+    {} as never,
+    workers as never,
+    policies as never,
+    {} as never,
+    mlDestinations as never,
+  );
+  const v3 = await serviceWithCloudDescriptions.inventory(
+    'token',
+    'proof',
+    JSON.stringify({
+      provider: 'CPUExecutionProvider',
+      runtimeSourceRevision: 'f2c451a6bf71ca3f3aec986e07f0852937268e2f',
+      protocolVersion: 3,
+    }),
+  );
+  expect(v3.v3Workloads?.find((item) => item.workload === 'description')?.state).toBe('pinned');
+  expect(v3.v3Workloads?.find((item) => item.workload === 'ocr')?.state).toBe('pinned');
+  expect(v3.v3Workloads?.find((item) => item.workload === 'speech-transcribe')?.state).toBe('pinned');
+  expect(v3.v3Workloads?.find((item) => item.workload === 'clip')?.state).toBe('eligible');
+  expect(v3.v3Workloads?.find((item) => item.workload === 'face')?.state).toBe('eligible');
+});

@@ -152,6 +152,8 @@ def verify_qwen(spec: "QualificationSpec", cache: Path) -> str:
             f"models--frameleaf--{model}/refs/main",
             f"models--frameleaf--{raw_name.replace('/', '--')}/refs/main",
             "LICENSE",
+            "README.md",
+            ".gitattributes",
         }
         if item.task != ASSISTANT_PLAN_TASK or item.type not in {"planning", "textual"}:
             raise ValueError("native_qwen_inventory_invalid")
@@ -172,12 +174,14 @@ def verify_qwen(spec: "QualificationSpec", cache: Path) -> str:
         item = spec.models[0]
         expected_task = VIDEO_MOMENT_TASK if VIDEO_MOMENT_TASK in spec.entries else TASK
         required = ARTIFACTS
-        # Beside the GGUF pair: the mirror's ref (the snapshot every catalogue profile names) and its licence.
+        # Beside the GGUF pair: the mirror's ref (the snapshot every catalogue profile names) and repo metadata.
         allowed = {
             *ARTIFACTS,
             f"models--frameleaf--{model}/refs/main",
             f"models--frameleaf--{raw_name.replace('/', '--')}/refs/main",
             "LICENSE",
+            "README.md",
+            ".gitattributes",
         }
         if item.task not in {TASK, VIDEO_MOMENT_TASK, expected_task} or item.type != "visual":
             raise ValueError("native_qwen_inventory_invalid")
