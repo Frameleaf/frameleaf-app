@@ -130,6 +130,8 @@ export class BestPhotosRepository {
     const query = (this.db as Kysely<any>)
       .selectFrom(`${scoreSchema}.asset_best_photo_score as asset_best_photo_score`)
       .innerJoin('public.asset as asset', 'asset.id', 'asset_best_photo_score.assetId')
+      .leftJoin('public.stack as stack', 'stack.id', 'asset.stackId')
+      .leftJoin('public.asset_exif as asset_exif', 'asset_exif.assetId', 'asset.id')
       .where('asset_best_photo_score.ownerId', '=', asUuid(options.ownerId))
       .where('asset.ownerId', '=', asUuid(options.ownerId))
       .where(libraryScopePredicate(LibraryScope.Personal))
@@ -139,6 +141,10 @@ export class BestPhotosRepository {
         sql.lit(AssetVisibility.Timeline),
         ...(options.includeArchived ? [sql.lit(AssetVisibility.Archive)] : []),
       ])
+      // Only include the primary (best-of-burst) photo from a stack so bursts do not flood Best Photos.
+      .where((eb: any) => eb.or([eb('asset.stackId', 'is', null), eb('stack.primaryAssetId', '=', eb.ref('asset.id'))]))
+      // Explicitly rejected photos (rating < 0) never surface as Best Photos.
+      .where((eb: any) => eb.or([eb('asset_exif.rating', 'is', null), eb('asset_exif.rating', '>=', 0)]))
       // FL-195: the owner's own marks and detections rank like any other item in an unlocked session
       .where(revealedLockScope(options.revealLockedOwnerId, 'asset'))
       .where('asset.type', 'in', [sql.lit(AssetType.Image), sql.lit(AssetType.Video)])

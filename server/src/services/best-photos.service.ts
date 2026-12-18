@@ -50,25 +50,85 @@ type BestPhotoAssetRow = Awaited<ReturnType<BestPhotosRepository['getBestPhotos'
 
 const clamp = (value: number, min = 0, max = 1) => Math.min(max, Math.max(min, value));
 
-const isScreenshotLike = (fileName: string) =>
-  /\b(screen ?shot|screen capture|scan|document|receipt|invoice)\b/i.test(fileName);
+const SCREENSHOT_FILE_NAME_REGEX =
+  /screen[ _-]?shot|screen[ _-]?capture|screen[ _-]?record|bildschirmfoto|bildschirmaufnahme|captura de pantalla|grabación de pantalla|capture d.[ée]cran|enregistrement de l.écran|schermafbeelding|schermata|スクリーンショット|屏幕截图|截屏|스크린샷/i;
 
-// Subject bump for recognizable people: up to two faces count, so a crowd
+const DOCUMENT_FILE_NAME_REGEX = /\b(scan|document|receipt|invoice)\b/i;
+
+const isScreenshotAsset = (
+  asset: Pick<BestPhotoScoringAsset, 'originalFileName' | 'make' | 'model' | 'mediaKinds' | 'faceCount'>,
+) => {
+  const kinds = asset.mediaKinds ?? [];
+  if (kinds.includes('screenshot') || kinds.includes('screen-recording')) {
+    return true;
+  }
+  if (SCREENSHOT_FILE_NAME_REGEX.test(asset.originalFileName)) {
+    return true;
+  }
+  // iOS and desktop tools save screenshots/graphics as camera-less PNGs (matches `isScreenshotAsset` in database.ts;
+  // leaves camera-less PNG portraits with faces alone, matching Tidy Up's rule).
+  const isPng = /\.png$/i.test(asset.originalFileName);
+  const hasCamera = Boolean(asset.make?.trim() || asset.model?.trim());
+  return isPng && !hasCamera && (asset.faceCount ?? 0) === 0;
+};
+
+const isDocumentAsset = (
+  asset: Pick<BestPhotoScoringAsset, 'originalFileName' | 'ocrBoxCount' | 'ocrCharCount' | 'prominentFaceCount'>,
+) => {
+  if (DOCUMENT_FILE_NAME_REGEX.test(asset.originalFileName)) {
+    return true;
+  }
+  const prominentFaces = asset.prominentFaceCount ?? 0;
+  if (prominentFaces > 0) {
+    return false;
+  }
+  const ocrBoxes = asset.ocrBoxCount ?? 0;
+  const ocrChars = asset.ocrCharCount ?? 0;
+  return ocrBoxes >= 10 || ocrChars >= 150;
+};
+
+// Subject bump for recognizable people: up to two prominent faces count, so a crowd
 // shot does not outrank a portrait. A photo with no faces can still reach
-// BEST_PHOTOS_MIN_SCORE on image quality alone.
+// BEST_PHOTOS_MIN_SCORE on aesthetics and optical quality alone.
 const FACE_COUNT_CAP = 2;
-const PER_FACE_WEIGHT = 0.2;
+const PER_FACE_WEIGHT = 0.15;
+const CLOSED_EYES_THRESHOLD = 0.35;
+const SOFT_EYES_THRESHOLD = 0.25;
+const NON_PHOTO_SCORE_CAP = 0.35;
+const REJECTED_SCORE_CAP = 0.15;
+const ONE_STAR_SCORE_CAP = 0.35;
+const TWO_STAR_SCORE_CAP = 0.65;
 
-/** Image quality 0–1 from the preview's statistics. Ranges were measured on 2026-11-13 over 301 library
- * photos and 29 full-size camera files at preview size: sharpness 1 is the 10th percentile and 6 the 99th,
- * contrast 20–65 and entropy 5–7.5 span ordinary photos, and brightness is fine within 45 of mid-grey.
- * With 12 MP originals about 1–3% of photos clear BEST_PHOTOS_MIN_SCORE, the rest spread below it.
- * FL-978: this is aesthetic score version 1, kept for models without a learned head (`aesthetic-head.ts`). */
-const imageQualityOf = ({ mean, contrast, entropy, sharpness }: ImageQuality) =>
-  0.5 * clamp((sharpness - 1) / 5) +
-  0.2 * clamp(1 - Math.max(0, Math.abs(mean - 120) - 45) / 60) +
-  0.15 * clamp((contrast - 20) / 45) +
-  0.15 * clamp((entropy - 5) / 2.5);
+/**
+ * Optical photo quality 0–1 from the preview's statistics (exposure, contrast, entropy, sharpness).
+ * Sharpness saturates at 4.5 (rather than 6.0) so high-ISO noise, dense foliage, and sharp text do not
+ * outrank clean photographs; when a prominent sharp-eyed portrait is detected, eye sharpness protects
+ * shallow-depth-of-field bokeh from being penalized.
+ */
+const opticalQualityOf = (
+  { mean, contrast, entropy, sharpness }: ImageQuality,
+  sharpPortraitEyeSharpness: number | null = null,
+) => {
+  const rawSharpness = clamp((sharpness - 0.7) / 3.8);
+  const sharpnessScore =
+    sharpPortraitEyeSharpness !== null
+      ? Math.max(clamp((sharpness - 0.5) / 2.5), sharpPortraitEyeSharpness)
+      : rawSharpness;
+  const exposureScore = clamp(1 - Math.max(0, Math.abs(mean - 120) - 45) / 60);
+  const contrastScore = clamp((contrast - 15) / 45);
+  const entropyScore = clamp((entropy - 4) / 3.2);
+  return 0.4 * sharpnessScore + 0.25 * exposureScore + 0.2 * contrastScore + 0.15 * entropyScore;
+};
+
+/** Penalty for severe optical defects (blur, pitch black, blown highlights, flat/blank frames). */
+const opticalDefectPenaltyOf = ({ mean, contrast, entropy, sharpness }: ImageQuality, hasSharpPortrait: boolean) => {
+  const blurPenalty = !hasSharpPortrait && sharpness < 1 ? clamp((1 - sharpness) / 0.8) * 0.35 : 0;
+  const darkPenalty = mean < 35 ? clamp((35 - mean) / 25) * 0.3 : 0;
+  const blownPenalty = mean > 225 ? clamp((mean - 225) / 25) * 0.3 : 0;
+  const flatPenalty =
+    contrast < 14 || entropy < 3.5 ? Math.max(clamp((14 - contrast) / 14), clamp((3.5 - entropy) / 3.5)) * 0.3 : 0;
+  return Math.min(0.55, blurPenalty + darkPenalty + blownPenalty + flatPenalty);
+};
 
 // Video frame sampling. Videos are scored by extracting a handful of frames
 // (via the same ffmpeg thumbnail path used for video previews) and running
@@ -358,7 +418,7 @@ export class BestPhotosService {
           );
           await this.mediaRepository.transcode(video.originalPath, framePath, command);
           const quality = await this.mediaRepository.measureImageQuality(framePath);
-          const frameScore = imageQualityOf(quality);
+          const frameScore = opticalQualityOf(quality);
           sampledFrames.push({ timestampMs: Math.round(timestamp * 1000), frameScore });
           if (!best || frameScore > best.frameScore) {
             best = { timestamp, quality, frameScore };
@@ -385,6 +445,7 @@ export class BestPhotosService {
       best.quality,
       asset.width ?? video.videoStream.width,
       asset.height ?? video.videoStream.height,
+      await this.learnedAesthetic(asset),
     );
 
     return {
@@ -424,10 +485,31 @@ export class BestPhotosService {
     learned: LearnedAesthetic | null = null,
   ): BestPhotoScoreUpsert {
     const { thumbnailScore } = quality;
-    const imageQuality = imageQualityOf(quality);
+    const mediaKinds = asset.mediaKinds ?? [];
+    const faceCount = asset.faceCount ?? 0;
+    const prominentFaceCount = asset.prominentFaceCount ?? 0;
+    const minEyesOpen = asset.minEyesOpen ?? null;
+    const minEyeSharpness = asset.minEyeSharpness ?? null;
+    const ocrBoxCount = asset.ocrBoxCount ?? 0;
+    const ocrCharCount = asset.ocrCharCount ?? 0;
+    const rating = asset.rating ?? null;
+
+    const isScreenshot = isScreenshotAsset(asset);
+    const isDocument = isDocumentAsset(asset);
+    const hasModerateText = prominentFaceCount === 0 && !isDocument && (ocrBoxCount >= 6 || ocrCharCount >= 80);
+    const screenshotPenalty = isScreenshot || isDocument ? 0.25 : hasModerateText ? 0.1 : 0;
+
+    const hasSharpPortrait =
+      (prominentFaceCount > 0 || mediaKinds.includes('portrait')) &&
+      minEyeSharpness !== null &&
+      minEyeSharpness >= 0.45 &&
+      (minEyesOpen === null || minEyesOpen >= CLOSED_EYES_THRESHOLD);
+
+    const opticalQuality = opticalQualityOf(quality, hasSharpPortrait ? minEyeSharpness : null);
+    const opticalDefectPenalty = opticalDefectPenaltyOf(quality, hasSharpPortrait);
+
     const pixels = Math.max(0, (width ?? 0) * (height ?? 0));
     const tinyPenalty = pixels > 0 && pixels < 500_000 ? 0.2 : 0;
-    const screenshotPenalty = isScreenshotLike(asset.originalFileName) ? 0.2 : 0;
 
     // technicalScore keeps its version 1 formula: Tidy up's "Accidental shots" cutoffs (0.1–0.22) are set
     // against it, and it only falls that low for black, blank or tiny frames.
@@ -438,11 +520,79 @@ export class BestPhotosService {
 
     // 8 MP and up counts as full resolution: a 12 MP phone photo is not a lesser photo than a 24 MP one.
     const resolutionScore = clamp((Math.sqrt(pixels) - 700) / 2100);
-    const subjectScore = clamp(0.6 + Math.min(asset.faceCount, FACE_COUNT_CAP) * PER_FACE_WEIGHT - screenshotPenalty);
-    const aestheticScore = clamp((learned?.score ?? imageQuality) - screenshotPenalty);
+
+    // Eye-aware and framing-aware subject score.
+    let subjectBase = 0.65;
+    let portraitDefectPenalty = 0;
+    if (faceCount > 0) {
+      const effectiveFaces = prominentFaceCount > 0 ? Math.min(prominentFaceCount, FACE_COUNT_CAP) : 0;
+      subjectBase = effectiveFaces > 0 ? 0.65 + effectiveFaces * PER_FACE_WEIGHT : 0.68;
+
+      if (minEyesOpen !== null) {
+        if (minEyesOpen < CLOSED_EYES_THRESHOLD) {
+          const blinkSeverity = clamp((CLOSED_EYES_THRESHOLD - minEyesOpen) / CLOSED_EYES_THRESHOLD);
+          subjectBase -= 0.45 * blinkSeverity;
+          portraitDefectPenalty = Math.max(portraitDefectPenalty, 0.22 * Math.max(0.65, blinkSeverity));
+        } else if (minEyesOpen < 0.6) {
+          subjectBase -= 0.1;
+        } else if (minEyesOpen >= 0.7) {
+          subjectBase += 0.05;
+        }
+      }
+
+      if (minEyeSharpness !== null) {
+        if (minEyeSharpness < SOFT_EYES_THRESHOLD) {
+          const softSeverity = clamp((SOFT_EYES_THRESHOLD - minEyeSharpness) / SOFT_EYES_THRESHOLD);
+          subjectBase -= 0.35 * softSeverity;
+          portraitDefectPenalty = Math.max(portraitDefectPenalty, 0.2 * Math.max(0.65, softSeverity));
+        } else if (minEyeSharpness >= 0.55) {
+          subjectBase += 0.08;
+        }
+      }
+
+      if (mediaKinds.includes('portrait') && portraitDefectPenalty === 0) {
+        subjectBase += 0.05;
+      }
+    } else if (mediaKinds.includes('panorama') || mediaKinds.includes('long-exposure')) {
+      subjectBase += 0.05;
+    }
+
+    const subjectScore = clamp(subjectBase - screenshotPenalty);
+    const aestheticScore = clamp((learned?.score ?? opticalQuality) - screenshotPenalty);
     const diversityScore = 0.5;
 
-    const score = clamp(0.75 * aestheticScore + 0.1 * resolutionScore + 0.15 * subjectScore - tinyPenalty);
+    // Subtle craft & user-curation boost only for technically sound, non-junk photos so Best Photos remains
+    // a discovery surface rather than a duplicate of Favourites.
+    let curationBoost = 0;
+    if (!isScreenshot && !isDocument && opticalDefectPenalty === 0 && portraitDefectPenalty === 0) {
+      if (rating === 5) curationBoost += 0.04;
+      else if (rating === 4) curationBoost += 0.02;
+      if (asset.isFavorite) curationBoost += 0.02;
+      if (asset.isEdited) curationBoost += 0.015;
+      curationBoost = Math.min(0.06, curationBoost);
+    }
+
+    let score = clamp(
+      0.7 * aestheticScore +
+        0.12 * opticalQuality +
+        0.08 * resolutionScore +
+        0.1 * subjectScore +
+        curationBoost -
+        tinyPenalty -
+        opticalDefectPenalty -
+        portraitDefectPenalty,
+    );
+
+    if (isScreenshot || isDocument) {
+      score = Math.min(score, NON_PHOTO_SCORE_CAP);
+    }
+    if (rating !== null && rating < 0) {
+      score = Math.min(score, REJECTED_SCORE_CAP);
+    } else if (rating === 1) {
+      score = Math.min(score, ONE_STAR_SCORE_CAP);
+    } else if (rating === 2) {
+      score = Math.min(score, TWO_STAR_SCORE_CAP);
+    }
 
     return {
       assetId: asset.id,
@@ -457,14 +607,25 @@ export class BestPhotosService {
       metadata: {
         thumbnailScore,
         normalizedThumbnailScore,
-        imageQuality,
+        imageQuality: opticalQuality,
+        opticalQuality,
+        opticalDefectPenalty,
+        portraitDefectPenalty,
+        curationBoost,
         brightness: quality.mean,
         contrast: quality.contrast,
         entropy: quality.entropy,
         sharpness: quality.sharpness,
         resolutionScore,
         pixels,
-        faceCount: asset.faceCount,
+        faceCount,
+        prominentFaceCount,
+        minEyesOpen,
+        minEyeSharpness,
+        ocrBoxCount,
+        ocrCharCount,
+        isScreenshot,
+        isDocument,
         screenshotPenalty,
         tinyPenalty,
         aestheticScoreVersion: learned ? AESTHETIC_HEAD_SCORE_VERSION : 1,

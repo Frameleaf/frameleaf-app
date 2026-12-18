@@ -4,7 +4,9 @@ import { AssetResponseSchema } from 'src/dtos/asset-response.dto.js';
 import { stringToBool } from 'src/validation.js';
 
 // 2: the score is calibrated so 1–3% of photos reach BEST_PHOTOS_MIN_SCORE (version 1 topped out at 0.89)
-export const BEST_PHOTO_SCORE_VERSION = 2;
+// 3: combines learned aesthetics with optical quality (sharpness, exposure, contrast), eye-open/eye-sharpness
+//    portrait scoring, screenshot/document/OCR/rejected gating, and automatic upgrade from earlier versions.
+export const BEST_PHOTO_SCORE_VERSION = 3;
 
 /**
  * A photo is marked as a Best Photo from this score up. The same threshold as the Best Photos card on

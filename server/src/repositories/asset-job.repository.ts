@@ -6,6 +6,7 @@ import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { ProcessingFailureActionDto, ProcessingFailureQueryDto } from 'src/dtos/processing-failure.dto.js';
 import { columns } from 'src/database.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
+import { BEST_PHOTO_SCORE_VERSION } from 'src/dtos/best-photos.dto.js';
 import {
   AssetFileType,
   AssetMetadataKey,
@@ -1007,7 +1008,10 @@ export class AssetJobRepository {
           qb.where((eb) =>
             eb.not(
               eb.exists(
-                eb.selectFrom('asset_best_photo_score').whereRef('asset_best_photo_score.assetId', '=', 'asset.id'),
+                eb
+                  .selectFrom('asset_best_photo_score')
+                  .whereRef('asset_best_photo_score.assetId', '=', 'asset.id')
+                  .where('asset_best_photo_score.scoreVersion', '>=', BEST_PHOTO_SCORE_VERSION),
               ),
             ),
           ),
@@ -1076,6 +1080,7 @@ export class AssetJobRepository {
   getForBestPhotoScoring(id: string) {
     return this.db
       .selectFrom('asset')
+      .leftJoin('asset_exif', 'asset.id', 'asset_exif.assetId')
       .where(libraryScopePredicate(LibraryScope.Personal))
       .select((eb) => [
         'asset.id',
@@ -1087,23 +1092,106 @@ export class AssetJobRepository {
         'asset.originalFileName',
         'asset.width',
         'asset.height',
+        'asset.isFavorite',
+        'asset.isEdited',
+        'asset_exif.make',
+        'asset_exif.model',
+        'asset_exif.mediaKinds',
+        'asset_exif.rating',
         withFilePath(eb, AssetFileType.Preview).as('previewFile'),
         sql<number>`(
-          select count(*)
+          select count(*)::int
           from asset_face
           where asset_face."assetId" = asset.id
             and asset_face."deletedAt" is null
             and asset_face."isVisible" is true
         )`.as('faceCount'),
+        sql<number>`(
+          select count(*)::int
+          from asset_face
+          where asset_face."assetId" = asset.id
+            and asset_face."deletedAt" is null
+            and asset_face."isVisible" is true
+            and asset_face."imageWidth" > 0
+            and asset_face."imageHeight" > 0
+            and ((asset_face."boundingBoxX2" - asset_face."boundingBoxX1")::double precision
+              * (asset_face."boundingBoxY2" - asset_face."boundingBoxY1")::double precision)
+              >= 0.012 * asset_face."imageWidth"::double precision * asset_face."imageHeight"::double precision
+        )`.as('prominentFaceCount'),
+        sql<number | null>`coalesce(
+          (
+            select min(asset_face."eyesOpen")::double precision
+            from asset_face
+            where asset_face."assetId" = asset.id
+              and asset_face."deletedAt" is null
+              and asset_face."isVisible" is true
+              and asset_face."eyesOpen" is not null
+              and asset_face."imageWidth" > 0
+              and asset_face."imageHeight" > 0
+              and ((asset_face."boundingBoxX2" - asset_face."boundingBoxX1")::double precision
+                * (asset_face."boundingBoxY2" - asset_face."boundingBoxY1")::double precision)
+                >= 0.012 * asset_face."imageWidth"::double precision * asset_face."imageHeight"::double precision
+          ),
+          (
+            select min(asset_face."eyesOpen")::double precision
+            from asset_face
+            where asset_face."assetId" = asset.id
+              and asset_face."deletedAt" is null
+              and asset_face."isVisible" is true
+              and asset_face."eyesOpen" is not null
+          )
+        )`.as('minEyesOpen'),
+        sql<number | null>`coalesce(
+          (
+            select min(asset_face."eyeSharpness")::double precision
+            from asset_face
+            where asset_face."assetId" = asset.id
+              and asset_face."deletedAt" is null
+              and asset_face."isVisible" is true
+              and asset_face."eyeSharpness" is not null
+              and asset_face."imageWidth" > 0
+              and asset_face."imageHeight" > 0
+              and ((asset_face."boundingBoxX2" - asset_face."boundingBoxX1")::double precision
+                * (asset_face."boundingBoxY2" - asset_face."boundingBoxY1")::double precision)
+                >= 0.012 * asset_face."imageWidth"::double precision * asset_face."imageHeight"::double precision
+          ),
+          (
+            select min(asset_face."eyeSharpness")::double precision
+            from asset_face
+            where asset_face."assetId" = asset.id
+              and asset_face."deletedAt" is null
+              and asset_face."isVisible" is true
+              and asset_face."eyeSharpness" is not null
+          )
+        )`.as('minEyeSharpness'),
+        sql<number>`(
+          select count(*)::int
+          from asset_ocr
+          where asset_ocr."assetId" = asset.id
+            and asset_ocr."isVisible" is true
+            and asset_ocr."textScore" >= 0.5
+        )`.as('ocrBoxCount'),
+        sql<number>`(
+          select coalesce(sum(length(trim(asset_ocr.text))), 0)::int
+          from asset_ocr
+          where asset_ocr."assetId" = asset.id
+            and asset_ocr."isVisible" is true
+            and asset_ocr."textScore" >= 0.5
+        )`.as('ocrCharCount'),
         // FL-978: the visual search embedding feeds the learned aesthetic head
         eb
           .selectFrom('smart_search')
           .select('smart_search.embedding')
           .whereRef('smart_search.assetId', '=', 'asset.id')
           .as('embedding'),
-        // FL-1827: a photo with a score is not scored again
+        // FL-1827: a photo scored at the current version is not scored again unless Recalculate asks
         eb
-          .exists(eb.selectFrom('asset_best_photo_score').whereRef('asset_best_photo_score.assetId', '=', 'asset.id'))
+          .exists(
+            eb
+              .selectFrom('asset_best_photo_score')
+              .whereRef('asset_best_photo_score.assetId', '=', 'asset.id')
+              .where('asset_best_photo_score.scoreVersion', '>=', BEST_PHOTO_SCORE_VERSION),
+          )
           .as('scored'),
       ])
       .where('asset.id', '=', id)

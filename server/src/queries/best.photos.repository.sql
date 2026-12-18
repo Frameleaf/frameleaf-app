@@ -26,6 +26,8 @@ select
 from
   "public"."asset_best_photo_score" as "asset_best_photo_score"
   inner join "public"."asset" as "asset" on "asset"."id" = "asset_best_photo_score"."assetId"
+  left join "public"."stack" as "stack" on "stack"."id" = "asset"."stackId"
+  left join "public"."asset_exif" as "asset_exif" on "asset_exif"."assetId" = "asset"."id"
 where
   "asset_best_photo_score"."ownerId" = $1::uuid
   and "asset"."ownerId" = $2::uuid
@@ -33,6 +35,14 @@ where
   and "asset"."deletedAt" is null
   and "asset"."status" = 'active'
   and "asset"."visibility" in ('timeline')
+  and (
+    "asset"."stackId" is null
+    or "stack"."primaryAssetId" = "asset"."id"
+  )
+  and (
+    "asset_exif"."rating" is null
+    or "asset_exif"."rating" >= $5
+  )
   and not exists (
     select
       1
@@ -42,7 +52,7 @@ where
       asset_lock."assetId" = "asset"."id"
   )
   and "asset"."type" in ('IMAGE', 'VIDEO')
-  and "asset_best_photo_score"."score" >= $5
+  and "asset_best_photo_score"."score" >= $6
 select
   "asset".*,
   exists (
@@ -67,6 +77,8 @@ select
 from
   "public"."asset_best_photo_score" as "asset_best_photo_score"
   inner join "public"."asset" as "asset" on "asset"."id" = "asset_best_photo_score"."assetId"
+  left join "public"."stack" as "stack" on "stack"."id" = "asset"."stackId"
+  left join "public"."asset_exif" as "asset_exif" on "asset_exif"."assetId" = "asset"."id"
 where
   "asset_best_photo_score"."ownerId" = $1::uuid
   and "asset"."ownerId" = $2::uuid
@@ -74,6 +86,14 @@ where
   and "asset"."deletedAt" is null
   and "asset"."status" = 'active'
   and "asset"."visibility" in ('timeline')
+  and (
+    "asset"."stackId" is null
+    or "stack"."primaryAssetId" = "asset"."id"
+  )
+  and (
+    "asset_exif"."rating" is null
+    or "asset_exif"."rating" >= $5
+  )
   and not exists (
     select
       1
@@ -83,11 +103,11 @@ where
       asset_lock."assetId" = "asset"."id"
   )
   and "asset"."type" in ('IMAGE', 'VIDEO')
-  and "asset_best_photo_score"."score" >= $5
+  and "asset_best_photo_score"."score" >= $6
 order by
   "asset_best_photo_score"."score" desc,
   "asset"."fileCreatedAt" desc
 limit
-  $6
-offset
   $7
+offset
+  $8
