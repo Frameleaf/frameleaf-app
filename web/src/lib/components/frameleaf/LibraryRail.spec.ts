@@ -181,6 +181,7 @@ describe('LibraryRail', () => {
     const { container } = render(LibraryRail);
     const group = container.querySelector<HTMLElement>('.fl-phone-sections')!;
     expect(within(group).getByRole('link', { name: 'Boards' })).toHaveAttribute('href', '/pro');
+    expect(within(group).queryByRole('link', { name: 'Clients' })).not.toBeInTheDocument();
     expect(within(group).getByRole('link', { name: 'Studio' })).toHaveAttribute('href', Route.studioProjects());
     expect(within(group).getByRole('link', { name: 'Activity' })).toHaveAttribute('href', Route.activity());
     expect(within(group).queryByRole('link', { name: 'Library' })).not.toBeInTheDocument();
@@ -188,6 +189,16 @@ describe('LibraryRail', () => {
     await fireEvent.click(within(group).getByRole('button', { name: 'Help' }));
     expect(helpPanel.open).toBe(true);
     helpPanel.open = false;
+  });
+
+  it('filters the phone menu sections according to topNav preferences', () => {
+    authManager.setPreferences(preferencesFactory.build({ topNav: { boards: false, clients: true, studio: false } }));
+    const { container } = render(LibraryRail);
+    const group = container.querySelector<HTMLElement>('.fl-phone-sections')!;
+    expect(within(group).queryByRole('link', { name: 'Boards' })).not.toBeInTheDocument();
+    expect(within(group).getByRole('link', { name: 'Clients' })).toHaveAttribute('href', Route.photography());
+    expect(within(group).queryByRole('link', { name: 'Studio' })).not.toBeInTheDocument();
+    expect(within(group).getByRole('link', { name: 'Activity' })).toHaveAttribute('href', Route.activity());
   });
 
   it('uses the shared Design hierarchy and keeps Pro context on album/create links', async () => {

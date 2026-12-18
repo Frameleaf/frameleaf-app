@@ -318,25 +318,24 @@ describe('TopBar chrome (September 24)', () => {
       .getAllByRole('link')
       .map((link) => link.textContent?.trim());
 
-  it('shows Clients among the sections before the account starts it (FL-1806)', async () => {
+  it('hides Clients from the top bar by default while keeping Boards and Studio visible', async () => {
     sdkMock.getAuthStatus.mockResolvedValue(authStatus(false) as never);
     authManager.setPreferences(preferencesFactory.build({ clients: { enabled: false } }));
     const view = render(TopBarTestHarness);
 
-    expect(sectionNames()).toEqual([
-      en.library,
-      en.frameleaf_pro_title,
-      en.frameleaf_photography,
-      en.frameleaf_studio_title,
-      en.activity,
-    ]);
+    expect(sectionNames()).toEqual([en.library, en.frameleaf_pro_title, en.frameleaf_studio_title, en.activity]);
     await waitFor(() => expect(sdkMock.getAuthStatus).toHaveBeenCalled());
     view.unmount();
   });
 
-  it('puts Clients between Boards and Studio once started, current on its pages', async () => {
+  it('puts Clients between Boards and Studio when shown in topNav, current on its pages', async () => {
     sdkMock.getAuthStatus.mockResolvedValue(authStatus(false) as never);
-    authManager.setPreferences(preferencesFactory.build({ clients: { enabled: true } }));
+    authManager.setPreferences(
+      preferencesFactory.build({
+        clients: { enabled: true },
+        topNav: { boards: true, clients: true, studio: true },
+      }),
+    );
     app.page.url = new URL('http://localhost/photography');
     const view = render(TopBarTestHarness);
 
@@ -349,6 +348,20 @@ describe('TopBar chrome (September 24)', () => {
     ]);
     expect(screen.getByRole('link', { name: en.frameleaf_photography })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('link', { name: en.frameleaf_photography })).toHaveAttribute('href', '/photography');
+    await waitFor(() => expect(sdkMock.getAuthStatus).toHaveBeenCalled());
+    view.unmount();
+  });
+
+  it('hides Boards, Clients and Studio when turned off in topNav while keeping Library and Activity', async () => {
+    sdkMock.getAuthStatus.mockResolvedValue(authStatus(false) as never);
+    authManager.setPreferences(
+      preferencesFactory.build({
+        topNav: { boards: false, clients: false, studio: false },
+      }),
+    );
+    const view = render(TopBarTestHarness);
+
+    expect(sectionNames()).toEqual([en.library, en.activity]);
     await waitFor(() => expect(sdkMock.getAuthStatus).toHaveBeenCalled());
     view.unmount();
   });

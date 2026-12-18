@@ -391,6 +391,15 @@
           {@render toggle($t('frameleaf_words_sidebar_pets'), undefined, draft['pets.sidebarWeb'], (value) =>
             change('pets.sidebarWeb', value),
           )}
+          {@render toggle($t('frameleaf_words_top_nav_boards'), undefined, draft['topNav.boards'], (value) =>
+            change('topNav.boards', value),
+          )}
+          {@render toggle($t('frameleaf_words_top_nav_clients'), undefined, draft['topNav.clients'], (value) =>
+            change('topNav.clients', value),
+          )}
+          {@render toggle($t('frameleaf_words_top_nav_studio'), undefined, draft['topNav.studio'], (value) =>
+            change('topNav.studio', value),
+          )}
         </div>
       {:else if section === 'preferences'}
         <div class="ap-fields">

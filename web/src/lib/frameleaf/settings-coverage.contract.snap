@@ -1647,6 +1647,15 @@
   "preferences.tags.sidebarWeb": {
     "type": "boolean"
   },
+  "preferences.topNav.boards": {
+    "type": "boolean"
+  },
+  "preferences.topNav.clients": {
+    "type": "boolean"
+  },
+  "preferences.topNav.studio": {
+    "type": "boolean"
+  },
   "preferences.trash.reuploadUntil": {
     "type": "string"
   },

@@ -480,6 +480,15 @@ const SidebarUpdateSchema = z
   .optional()
   .meta({ id: 'SidebarUpdate' });
 
+const TopNavUpdateSchema = z
+  .object({
+    boards: z.boolean().optional().describe('Whether the top navigation bar shows Boards'),
+    clients: z.boolean().optional().describe('Whether the top navigation bar shows Clients'),
+    studio: z.boolean().optional().describe('Whether the top navigation bar shows Studio'),
+  })
+  .optional()
+  .meta({ id: 'TopNavUpdate' });
+
 const LIBRARY_VIEW_GROUPS = new Set(['none', 'day', 'month', 'year']);
 
 /** FL-1398: the Library View menu's choices. Stored only; every client applies them itself. */
@@ -585,6 +594,7 @@ const UserPreferencesUpdateSchema = z
     pets: PetsUpdateSchema,
     bestPhotos: BestPhotosUpdateSchema,
     sidebar: SidebarUpdateSchema,
+    topNav: TopNavUpdateSchema,
     lockedPin: LockedPinUpdateSchema,
     savedSearches: SavedSearchesUpdateSchema.meta(new HistoryBuilder().added('v3.2.0').getExtensions()),
     duplicates: DuplicatesUpdateSchema,
@@ -889,6 +899,14 @@ const SidebarResponseSchema = z
   })
   .meta({ id: 'SidebarResponse' });
 
+const TopNavResponseSchema = z
+  .object({
+    boards: z.boolean().describe('Whether the top navigation bar shows Boards'),
+    clients: z.boolean().describe('Whether the top navigation bar shows Clients'),
+    studio: z.boolean().describe('Whether the top navigation bar shows Studio'),
+  })
+  .meta({ id: 'TopNavResponse' });
+
 const LibraryViewResponseSchema = z
   .object({
     scrubber: z.boolean().describe('Whether the Timeline shows the year scrubber'),
@@ -959,6 +977,8 @@ const UserPreferencesResponseSchema = z
     // always sent; optional in the schema so clients built before FL-1886 keep compiling
     bestPhotos: BestPhotosResponseSchema.optional(),
     sidebar: SidebarResponseSchema.optional(),
+    // always sent; optional in the schema so clients built before topNav preferences existed keep compiling
+    topNav: TopNavResponseSchema.optional(),
     // always sent; optional in the schema so older clients keep compiling (FL-517)
     lockedPin: LockedPinResponseSchema.optional(),
     // always sent; optional in the schema so clients built before FL-49 keep compiling

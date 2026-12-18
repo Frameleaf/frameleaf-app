@@ -2313,6 +2313,24 @@ export const PREFERENCE_LEAF_COVERAGE: readonly SettingsLeafCoverage[] = Object.
     evidence: 'sidebar.${id}',
   },
   {
+    pattern: 'topNav.boards',
+    kind: 'control',
+    file: 'src/routes/(user)/user-settings/FeatureSettings.svelte',
+    evidence: 'topNav.${key}',
+  },
+  {
+    pattern: 'topNav.clients',
+    kind: 'control',
+    file: 'src/routes/(user)/user-settings/FeatureSettings.svelte',
+    evidence: 'topNav.${key}',
+  },
+  {
+    pattern: 'topNav.studio',
+    kind: 'control',
+    file: 'src/routes/(user)/user-settings/FeatureSettings.svelte',
+    evidence: 'topNav.${key}',
+  },
+  {
     pattern: 'savedSearches',
     kind: 'control',
     file: 'src/lib/components/frameleaf/RailSavedSearches.svelte',
