@@ -4708,6 +4708,14 @@ export type AutoStackResponse = {
     ask: boolean;
     /** Whether bursts and quick retakes stack themselves, best photo on top */
     enabled: boolean;
+    /** Filename suffixes before the extension stacked with their base photo, such as _edited or -Edit */
+    filenameSuffixes?: string[];
+    /** Whether a suffix-matched copy such as _edited sits on top of its base photo */
+    preferSuffixOnTop?: boolean;
+    /** Whether RAW and JPEG/HEIC copies that share a filename stem stack themselves automatically */
+    rawJpeg?: boolean;
+    /** Which copy sits on top of an automatic RAW + JPEG stack: jpeg (default) or raw */
+    rawJpegPrimary?: string;
 };
 export type BackupSkipDeletedResponse = {
     /** Whether photos and videos you permanently delete are refused when uploaded again */
@@ -5018,6 +5026,13 @@ export type AutoStackUpdate = {
     ask?: boolean;
     /** Whether bursts and quick retakes stack themselves, best photo on top */
     enabled?: boolean;
+    /** Filename suffixes before the extension to stack with their base photo, such as _edited or -Edit. Empty turns suffix stacking off */
+    filenameSuffixes?: string[];
+    /** Whether a suffix-matched copy such as _edited sits on top of its base photo */
+    preferSuffixOnTop?: boolean;
+    /** Whether RAW and JPEG/HEIC copies that share a filename stem stack themselves automatically */
+    rawJpeg?: boolean;
+    rawJpegPrimary?: AutoStackRawJpegPrimary;
 };
 export type AvatarUpdate = {
     color?: UserAvatarColor;
@@ -47735,6 +47750,15 @@ export function createStack({ stackCreateDto }: {
     })));
 }
 /**
+ * Run automatic stacking
+ */
+export function runAutoStack(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText("/stacks/auto-stack/run", {
+        ...opts,
+        method: "POST"
+    }));
+}
+/**
  * Delete a stack
  */
 export function deleteStack({ id }: {
@@ -53362,6 +53386,10 @@ export enum SidebarSection {
     Shared = "shared",
     Explore = "explore",
     Albums = "albums"
+}
+export enum AutoStackRawJpegPrimary {
+    Jpeg = "jpeg",
+    Raw = "raw"
 }
 export enum DownloadFormat {
     Original = "original",

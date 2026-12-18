@@ -4,13 +4,21 @@ import { OnJob } from 'src/decorators.js';
 import { JobName, JobStatus, QueueName } from 'src/enum.js';
 import { BaseService } from 'src/services/base.service.js';
 import { ASSISTANT_BURST_GAP_MS } from 'src/utils/assistant-action.js';
-import { AUTO_STACK_VERSION, groupAutoStacks, pickBestFrame } from 'src/utils/auto-stack.js';
+import {
+  AUTO_STACK_PAIR_VERSION,
+  AUTO_STACK_VERSION,
+  groupAutoStackPairs,
+  groupAutoStacks,
+  pickBestFrame,
+  pickPairPrimary,
+} from 'src/utils/auto-stack.js';
 import { getPreferences } from 'src/utils/preferences.js';
 
 /**
- * FL-953: bursts and quick retakes stack themselves, the best frame on top. Each account's run makes the new
- * stacks, puts the best frame on top of the automatic stacks whose top the owner has not chosen (scores arrive
- * after the stack is made), or, with the setting off, removes the automatic stacks and nothing else.
+ * FL-953: bursts, quick retakes, RAW+JPEG pairs and filename-suffix variants stack themselves. Each account's
+ * run pairs RAW+JPEG and suffix variants first (respecting the owner's cover preference), then stacks bursts
+ * and quick retakes with the best frame on top, updates automatic stacks whose top the owner has not chosen,
+ * or, with the setting off, removes the automatic stacks and nothing else.
  */
 @Injectable()
 export class AutoStackService extends BaseService {
@@ -33,6 +41,60 @@ export class AutoStackService extends BaseService {
         );
       }
       return JobStatus.Success;
+    }
+
+    const pairOptions = {
+      rawJpeg: autoStack.rawJpeg,
+      rawJpegPrimary: autoStack.rawJpegPrimary,
+      filenameSuffixes: autoStack.filenameSuffixes,
+      preferSuffixOnTop: autoStack.preferSuffixOnTop,
+    };
+
+    if (pairOptions.rawJpeg || pairOptions.filenameSuffixes.length > 0) {
+      const pairGroups = groupAutoStackPairs(
+        await this.stackRepository.getAutoStackPairCandidates(userId),
+        pairOptions,
+      );
+      for (const { assetIds } of pairGroups) {
+        try {
+          let stackId: string | undefined;
+          await this.write(
+            async (capture) => {
+              const stack = await this.stackRepository.createAutomatic(
+                userId,
+                assetIds,
+                AUTO_STACK_PAIR_VERSION,
+                capture,
+              );
+              stackId = stack?.id;
+            },
+            async () => {
+              if (stackId) await this.eventRepository.emit('StackCreate', { stackId, userId });
+            },
+          );
+        } catch (error) {
+          this.logger.warn(
+            `Automatic pair stack skipped for ${userId}: ${error instanceof Error ? error.message : error}`,
+          );
+        }
+      }
+    }
+
+    for (const stack of await this.stackRepository.getAutoPairStacks(userId)) {
+      if (stack.assets.length < 2) continue;
+      try {
+        const primary = pickPairPrimary(stack.assets, pairOptions);
+        if (primary !== stack.primaryAssetId) {
+          await this.write(
+            (capture) => this.stackRepository.setAutoPrimary(stack.id, userId, primary, capture),
+            () => this.eventRepository.emit('StackUpdate', { stackId: stack.id, userId }),
+          );
+        }
+      } catch (error) {
+        this.logger.warn(
+          `Automatic pair pick skipped for ${stack.id}: ${error instanceof Error ? error.message : error}`,
+        );
+      }
     }
 
     const groups = groupAutoStacks(await this.stackRepository.getAutoStackCandidates(userId, ASSISTANT_BURST_GAP_MS));

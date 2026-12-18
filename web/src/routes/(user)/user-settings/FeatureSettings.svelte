@@ -27,7 +27,7 @@
   import OwnPreferencesForm from '$lib/components/frameleaf/settings/OwnPreferencesForm.svelte';
   import SpokenWordsSettings from '$lib/components/frameleaf/settings/intelligence/SpokenWordsSettings.svelte';
   import MySmartAlbums from '$lib/components/frameleaf/settings/intelligence/MySmartAlbums.svelte';
-  import type { AccountPreferenceKey } from '$lib/frameleaf/account-preferences';
+  import { isDraftDirty, type AccountPreferenceKey } from '$lib/frameleaf/account-preferences';
   import {
     OCCASION_REGIONS,
     occasionRegionHelp,
@@ -49,7 +49,7 @@
   import { browserTimeZone } from '$lib/frameleaf/time-zones';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
-  import { getMemoryOccasions, listPushDevices, type SidebarSection } from '@frameleaf/sdk';
+  import { getMemoryOccasions, listPushDevices, runAutoStack, type SidebarSection } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import {
     mdiAccountGroupOutline,
@@ -145,6 +145,10 @@
     'people.includeArchived',
     'ratings.enabled',
     'autoStack.enabled',
+    'autoStack.rawJpeg',
+    'autoStack.rawJpegPrimary',
+    'autoStack.filenameSuffixes',
+    'autoStack.preferSuffixOnTop',
     'sharedLinks.enabled',
     'sharedLinks.sidebarWeb',
     'tags.enabled',
@@ -346,6 +350,49 @@
   const occasionRegion = $derived(
     resolveOccasionRegion(draft['memories.occasionRegion'], authManager.preferences?.notifications?.locale),
   );
+
+  const AUTO_STACK_KEYS: readonly AccountPreferenceKey[] = [
+    'autoStack.enabled',
+    'autoStack.rawJpeg',
+    'autoStack.rawJpegPrimary',
+    'autoStack.filenameSuffixes',
+    'autoStack.preferSuffixOnTop',
+  ];
+  const autoStackDirty = $derived(isDraftDirty(store.baseline, draft, AUTO_STACK_KEYS) || store.saving);
+  let autoStackRunState = $state<'idle' | 'running' | 'queued' | 'error'>('idle');
+  const suffixText = $derived(draft['autoStack.filenameSuffixes'].join(', '));
+  const parseSuffixes = (raw: string): string[] => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const part of raw.split(',')) {
+      const trimmed = part.trim();
+      if (!trimmed || trimmed.length > 40 || /[/\\\0]/.test(trimmed)) {
+        continue;
+      }
+      const key = trimmed.toLowerCase();
+      if (seen.has(key)) {
+        continue;
+      }
+      seen.add(key);
+      out.push(trimmed);
+      if (out.length >= 20) {
+        break;
+      }
+    }
+    return out;
+  };
+  const triggerAutoStack = async () => {
+    if (autoStackRunState === 'running' || autoStackDirty) {
+      return;
+    }
+    autoStackRunState = 'running';
+    try {
+      await runAutoStack();
+      autoStackRunState = 'queued';
+    } catch {
+      autoStackRunState = 'error';
+    }
+  };
 </script>
 
 <OwnPreferencesForm {store}>
@@ -468,6 +515,83 @@
                       value={String(draft['people.minimumFaces'])}
                       onChange={(value) => store.set('people.minimumFaces', Number(value))}
                     />
+                  </Row>
+                </details>
+              {:else if row.id === 'autostack' && draft['autoStack.enabled']}
+                <details class="options">
+                  <summary>{$t('frameleaf_prefs_tools_autostack_options')}</summary>
+                  <Row
+                    label={$t('frameleaf_prefs_tools_autostack_raw_jpeg')}
+                    help={$t('frameleaf_prefs_tools_autostack_raw_jpeg_help')}
+                  >
+                    <Switch
+                      label={$t('frameleaf_prefs_tools_autostack_raw_jpeg')}
+                      checked={draft['autoStack.rawJpeg']}
+                      onChange={(value) => store.set('autoStack.rawJpeg', value)}
+                    />
+                  </Row>
+                  {#if draft['autoStack.rawJpeg']}
+                    <Row
+                      label={$t('frameleaf_prefs_tools_autostack_raw_jpeg_primary')}
+                      help={$t('frameleaf_prefs_tools_autostack_raw_jpeg_primary_help')}
+                    >
+                      <SegmentedControl
+                        label={$t('frameleaf_prefs_tools_autostack_raw_jpeg_primary')}
+                        options={[
+                          { value: 'jpeg', label: $t('frameleaf_prefs_tools_autostack_primary_jpeg') },
+                          { value: 'raw', label: $t('frameleaf_prefs_tools_autostack_primary_raw') },
+                        ]}
+                        value={draft['autoStack.rawJpegPrimary']}
+                        onChange={(value) => store.set('autoStack.rawJpegPrimary', value === 'raw' ? 'raw' : 'jpeg')}
+                      />
+                    </Row>
+                  {/if}
+                  <Row
+                    label={$t('frameleaf_prefs_tools_autostack_suffixes')}
+                    help={$t('frameleaf_prefs_tools_autostack_suffixes_help')}
+                  >
+                    <input
+                      type="text"
+                      class="suffix-input"
+                      aria-label={$t('frameleaf_prefs_tools_autostack_suffixes')}
+                      value={suffixText}
+                      placeholder="_edited, -Edit, _HDR, _PANO"
+                      onchange={(event) =>
+                        store.set('autoStack.filenameSuffixes', parseSuffixes(event.currentTarget.value))}
+                    />
+                  </Row>
+                  {#if draft['autoStack.filenameSuffixes'].length > 0}
+                    <Row
+                      label={$t('frameleaf_prefs_tools_autostack_prefer_suffix')}
+                      help={$t('frameleaf_prefs_tools_autostack_prefer_suffix_help')}
+                    >
+                      <Switch
+                        label={$t('frameleaf_prefs_tools_autostack_prefer_suffix')}
+                        checked={draft['autoStack.preferSuffixOnTop']}
+                        onChange={(value) => store.set('autoStack.preferSuffixOnTop', value)}
+                      />
+                    </Row>
+                  {/if}
+                  <Row
+                    label={$t('frameleaf_prefs_tools_autostack_run')}
+                    help={autoStackDirty
+                      ? $t('frameleaf_prefs_tools_autostack_run_save_first')
+                      : autoStackRunState === 'queued'
+                        ? $t('frameleaf_prefs_tools_autostack_run_queued')
+                        : autoStackRunState === 'error'
+                          ? $t('frameleaf_prefs_tools_autostack_run_error')
+                          : $t('frameleaf_prefs_tools_autostack_run_help')}
+                  >
+                    <Button
+                      disabled={autoStackDirty || autoStackRunState === 'running'}
+                      onclick={() => void triggerAutoStack()}
+                    >
+                      {$t(
+                        autoStackRunState === 'running'
+                          ? 'frameleaf_prefs_tools_autostack_running'
+                          : 'frameleaf_prefs_tools_autostack_run_button',
+                      )}
+                    </Button>
                   </Row>
                 </details>
               {/if}
@@ -745,5 +869,15 @@
     font-size: var(--fl-font-small);
     font-weight: 600;
     cursor: pointer;
+  }
+  .suffix-input {
+    width: min(100%, 300px);
+    min-height: 36px;
+    padding: 0 var(--fl-space-3);
+    border: 1px solid var(--fl-border);
+    border-radius: var(--fl-radius-control);
+    background: var(--fl-raised);
+    color: var(--fl-text);
+    font-size: 13px;
   }
 </style>

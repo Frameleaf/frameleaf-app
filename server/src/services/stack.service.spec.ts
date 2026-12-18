@@ -1,5 +1,5 @@
-import { BadRequestException } from '@nestjs/common';
-import { AssetVisibility } from 'src/enum.js';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { AssetVisibility, JobName, Permission } from 'src/enum.js';
 import { StackService } from 'src/services/stack.service.js';
 import { AssetFactory } from 'test/factories/asset.factory.js';
 import { AuthFactory } from 'test/factories/auth.factory.js';
@@ -19,6 +19,35 @@ describe(StackService.name, () => {
 
   it('should be defined', () => {
     expect(sut).toBeDefined();
+  });
+
+  describe('runAutoStack', () => {
+    it('queues automatic stacking for the signed-in account', async () => {
+      await sut.runAutoStack(authStub.user1);
+      expect(mocks.job.queue).toHaveBeenCalledWith({
+        name: JobName.AutoStack,
+        data: { userId: authStub.user1.user.id },
+      });
+    });
+
+    it('rejects an API key that lacks stack.update or asset.update', async () => {
+      const auth = AuthFactory.from()
+        .apiKey({ permissions: [Permission.StackCreate] })
+        .build();
+      await expect(sut.runAutoStack(auth)).rejects.toBeInstanceOf(ForbiddenException);
+      expect(mocks.job.queue).not.toHaveBeenCalled();
+    });
+
+    it('allows an API key with stack.create, stack.update, and asset.update', async () => {
+      const auth = AuthFactory.from()
+        .apiKey({ permissions: [Permission.StackCreate, Permission.StackUpdate, Permission.AssetUpdate] })
+        .build();
+      await sut.runAutoStack(auth);
+      expect(mocks.job.queue).toHaveBeenCalledWith({
+        name: JobName.AutoStack,
+        data: { userId: auth.user.id },
+      });
+    });
   });
 
   describe('search', () => {

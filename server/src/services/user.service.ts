@@ -303,8 +303,16 @@ export class UserService extends BaseService {
       await this.eventRepository.emit('LockedRulesChanged', { userId: auth.user.id });
     }
     await this.recordPreferenceHistory(auth, previous, updated);
-    // FL-953: turned on, bursts stack now; turned off, the automatic stacks (and only those) are removed
-    if (previous.autoStack.enabled !== updated.autoStack.enabled) {
+    // FL-953: turned on (or rules changed while on), stack now; turned off, automatic stacks (and only those) are removed
+    const autoStackRulesChanged =
+      previous.autoStack.rawJpeg !== updated.autoStack.rawJpeg ||
+      previous.autoStack.rawJpegPrimary !== updated.autoStack.rawJpegPrimary ||
+      previous.autoStack.preferSuffixOnTop !== updated.autoStack.preferSuffixOnTop ||
+      !isEqual(previous.autoStack.filenameSuffixes, updated.autoStack.filenameSuffixes);
+    if (
+      previous.autoStack.enabled !== updated.autoStack.enabled ||
+      (updated.autoStack.enabled && autoStackRulesChanged)
+    ) {
       await this.jobRepository.queue({ name: JobName.AutoStack, data: { userId: auth.user.id } });
     }
     this.websocketRepository.clientSend('on_speech_index_change', auth.user.id);

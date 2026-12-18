@@ -9,15 +9,17 @@ describe(AutoStackService.name, () => {
   let sut: AutoStackService;
   let mocks: ServiceMocks;
 
-  const setting = (enabled: boolean) =>
+  const setting = (enabled: boolean, extra: Record<string, unknown> = {}) =>
     mocks.user.getMetadata.mockResolvedValue([
-      { key: UserMetadataKey.Preferences, value: { autoStack: { enabled } } },
+      { key: UserMetadataKey.Preferences, value: { autoStack: { enabled, ...extra } } },
     ] as never);
 
   beforeEach(() => {
     ({ sut, mocks } = newTestService(AutoStackService));
     mocks.stack.getAutoStackCandidates.mockResolvedValue([]);
+    mocks.stack.getAutoStackPairCandidates.mockResolvedValue([]);
     mocks.stack.getAutoPickedStacks.mockResolvedValue([]);
+    mocks.stack.getAutoPairStacks.mockResolvedValue([]);
     mocks.stack.createAutomatic.mockResolvedValue({ id: 'stack-1' });
     mocks.stack.setAutoPrimary.mockResolvedValue(true);
     mocks.stack.deleteAll.mockResolvedValue();
@@ -89,6 +91,59 @@ describe(AutoStackService.name, () => {
     await expect(sut.handleAutoStack({ userId })).resolves.toBe(JobStatus.Success);
 
     expect(mocks.stack.createAutomatic).toHaveBeenCalledTimes(2);
+  });
+
+  it('pairs RAW+JPEG and suffix-matched photos with autoVersion 2 respecting primary preference', async () => {
+    setting(true, { rawJpeg: true, rawJpegPrimary: 'raw', filenameSuffixes: ['_edited'], preferSuffixOnTop: true });
+    mocks.stack.getAutoStackPairCandidates.mockResolvedValue([
+      {
+        id: 'raw-1',
+        originalFileName: 'IMG_1001.CR3',
+        originalPath: '/upload/IMG_1001.CR3',
+        fileCreatedAt: at(0),
+        libraryId: null,
+        partitionKey: ':timeline:false',
+      },
+      {
+        id: 'jpg-1',
+        originalFileName: 'IMG_1001.JPG',
+        originalPath: '/upload/IMG_1001.JPG',
+        fileCreatedAt: at(0),
+        libraryId: null,
+        partitionKey: ':timeline:false',
+      },
+    ]);
+
+    await sut.handleAutoStack({ userId });
+
+    expect(mocks.stack.createAutomatic).toHaveBeenCalledWith(userId, ['raw-1', 'jpg-1'], 2, expect.any(Function));
+    expect(mocks.event.emit).toHaveBeenCalledWith('StackCreate', { stackId: 'stack-1', userId });
+  });
+
+  it('updates existing automatic pair stack primary when rawJpegPrimary changes', async () => {
+    setting(true, { rawJpegPrimary: 'raw' });
+    mocks.stack.getAutoPairStacks.mockResolvedValue([
+      {
+        id: 'pair-stack-1',
+        primaryAssetId: 'jpg-1',
+        assets: [
+          { id: 'jpg-1', originalFileName: 'IMG_1001.JPG', fileCreatedAt: at(0) },
+          { id: 'raw-1', originalFileName: 'IMG_1001.CR3', fileCreatedAt: at(0) },
+        ],
+      },
+    ]);
+
+    await sut.handleAutoStack({ userId });
+
+    expect(mocks.stack.setAutoPrimary).toHaveBeenCalledWith('pair-stack-1', userId, 'raw-1', expect.any(Function));
+  });
+
+  it('skips pair candidate query when rawJpeg is off and filenameSuffixes is empty', async () => {
+    setting(true, { rawJpeg: false, filenameSuffixes: [] });
+
+    await sut.handleAutoStack({ userId });
+
+    expect(mocks.stack.getAutoStackPairCandidates).not.toHaveBeenCalled();
   });
 
   it('removes only automatic stacks when the setting is off, without remembering them as unstacked', async () => {

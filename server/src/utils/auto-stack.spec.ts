@@ -1,5 +1,13 @@
-import type { AutoStackCandidate, AutoStackScores } from 'src/repositories/stack.repository.js';
-import { autoStackScore, groupAutoStacks, pickBestFrame } from 'src/utils/auto-stack.js';
+import type { AutoStackCandidate, AutoStackPairCandidate, AutoStackScores } from 'src/repositories/stack.repository.js';
+import {
+  DEFAULT_AUTO_STACK_SUFFIXES,
+  autoStackScore,
+  groupAutoStackPairs,
+  groupAutoStacks,
+  normalizeAutoStackSuffixes,
+  pickBestFrame,
+  pickPairPrimary,
+} from 'src/utils/auto-stack.js';
 
 const at = (seconds: number) => new Date(Date.UTC(2026, 11, 5, 12, 0, 0) + seconds * 1000);
 const frame = (id: string, seconds: number, extra: Partial<AutoStackCandidate> = {}): AutoStackCandidate => ({
@@ -10,6 +18,20 @@ const frame = (id: string, seconds: number, extra: Partial<AutoStackCandidate> =
   prevSimilarity: 0.98,
   ...extra,
 });
+const pair = (
+  id: string,
+  originalFileName: string,
+  seconds = 0,
+  extra: Partial<AutoStackPairCandidate> = {},
+): AutoStackPairCandidate => ({
+  id,
+  originalFileName,
+  originalPath: `/upload/${originalFileName}`,
+  fileCreatedAt: at(seconds),
+  libraryId: null,
+  partitionKey: ':timeline:false',
+  ...extra,
+});
 const scores = (id: string, seconds: number, extra: Partial<AutoStackScores> = {}): AutoStackScores => ({
   id,
   fileCreatedAt: at(seconds),
@@ -17,6 +39,140 @@ const scores = (id: string, seconds: number, extra: Partial<AutoStackScores> = {
   aestheticScore: null,
   eyeScore: null,
   ...extra,
+});
+
+describe(normalizeAutoStackSuffixes.name, () => {
+  it('trims, drops empty or path-separator values, deduplicates case-insensitively and caps count', () => {
+    expect(
+      normalizeAutoStackSuffixes([' _edited ', '-Edit', '_EDITED', '', 'bad/path', String.raw`bad\path`, '  ', '-HDR']),
+    ).toEqual(['_edited', '-Edit', '-HDR']);
+  });
+});
+
+describe(pickPairPrimary.name, () => {
+  const defaultOpts = {
+    rawJpegPrimary: 'jpeg' as const,
+    filenameSuffixes: [...DEFAULT_AUTO_STACK_SUFFIXES],
+    preferSuffixOnTop: true,
+  };
+
+  it('prefers JPEG/HEIC over RAW by default and RAW over JPEG when rawJpegPrimary is raw', () => {
+    const members = [
+      { id: 'raw-1', originalFileName: 'IMG_1001.CR3', fileCreatedAt: at(0) },
+      { id: 'jpg-1', originalFileName: 'IMG_1001.JPG', fileCreatedAt: at(1) },
+    ];
+    expect(pickPairPrimary(members, defaultOpts)).toBe('jpg-1');
+    expect(pickPairPrimary(members, { ...defaultOpts, rawJpegPrimary: 'raw' })).toBe('raw-1');
+  });
+
+  it('prefers suffix-matched edited copies on top when preferSuffixOnTop is true, and base copy when false', () => {
+    const members = [
+      { id: 'raw-1', originalFileName: 'IMG_1001.CR3', fileCreatedAt: at(0) },
+      { id: 'jpg-1', originalFileName: 'IMG_1001.JPG', fileCreatedAt: at(0) },
+      { id: 'edit-1', originalFileName: 'IMG_1001_edited.JPG', fileCreatedAt: at(2) },
+    ];
+    expect(pickPairPrimary(members, defaultOpts)).toBe('edit-1');
+    expect(pickPairPrimary(members, { ...defaultOpts, preferSuffixOnTop: false })).toBe('jpg-1');
+    expect(pickPairPrimary(members, { ...defaultOpts, preferSuffixOnTop: false, rawJpegPrimary: 'raw' })).toBe('raw-1');
+  });
+});
+
+describe(groupAutoStackPairs.name, () => {
+  const defaultOpts = {
+    rawJpeg: true,
+    rawJpegPrimary: 'jpeg' as const,
+    filenameSuffixes: [...DEFAULT_AUTO_STACK_SUFFIXES],
+    preferSuffixOnTop: true,
+  };
+
+  it('pairs RAW+JPEG with the same filename stem and puts JPEG on top by default', () => {
+    expect(groupAutoStackPairs([pair('raw', 'IMG_1234.CR3', 0), pair('jpg', 'IMG_1234.JPG', 1)], defaultOpts)).toEqual([
+      { primaryAssetId: 'jpg', assetIds: ['jpg', 'raw'] },
+    ]);
+  });
+
+  it('pairs same-stem RAW+JPEG even when their shared stem ends with a configured suffix', () => {
+    expect(groupAutoStackPairs([pair('raw', 'IMG_HDR.CR3', 0), pair('jpg', 'IMG_HDR.JPG', 0)], defaultOpts)).toEqual([
+      { primaryAssetId: 'jpg', assetIds: ['jpg', 'raw'] },
+    ]);
+  });
+
+  it('puts RAW on top when rawJpegPrimary is raw', () => {
+    expect(
+      groupAutoStackPairs([pair('raw', 'DSC0001.ARW', 0), pair('heic', 'DSC0001.HEIC', 0)], {
+        ...defaultOpts,
+        rawJpegPrimary: 'raw',
+      }),
+    ).toEqual([{ primaryAssetId: 'raw', assetIds: ['raw', 'heic'] }]);
+  });
+
+  it('combines RAW, JPEG, and suffix-matched edited copy into one stack', () => {
+    expect(
+      groupAutoStackPairs(
+        [pair('raw', 'IMG_1234.DNG', 0), pair('jpg', 'IMG_1234.JPG', 0), pair('edit', 'IMG_1234-Edit.jpg', 2)],
+        defaultOpts,
+      ),
+    ).toEqual([{ primaryAssetId: 'edit', assetIds: ['edit', 'jpg', 'raw'] }]);
+  });
+
+  it('pairs files in the same external-library directory even when edited copy has a later timestamp', () => {
+    const ext = { libraryId: 'lib-1', partitionKey: 'lib-1:timeline:false' };
+    expect(
+      groupAutoStackPairs(
+        [
+          pair('raw', 'IMG_5555.NEF', 0, { ...ext, originalPath: '/photos/2026/trip/IMG_5555.NEF' }),
+          pair('edit', 'IMG_5555-Enhanced-NR.jpg', 86_400, {
+            ...ext,
+            originalPath: '/photos/2026/trip/IMG_5555-Enhanced-NR.jpg',
+          }),
+        ],
+        defaultOpts,
+      ),
+    ).toEqual([{ primaryAssetId: 'edit', assetIds: ['edit', 'raw'] }]);
+  });
+
+  it('never pairs unrelated same-name photos taken far apart in internal uploads or different folders', () => {
+    expect(
+      groupAutoStackPairs([pair('raw', 'IMG_0001.CR3', 0), pair('jpg', 'IMG_0001.JPG', 3600)], defaultOpts),
+    ).toEqual([]);
+  });
+
+  it('never stacks plain duplicate non-RAW files without a configured suffix', () => {
+    expect(groupAutoStackPairs([pair('a', 'IMG_0001.JPG', 0), pair('b', 'IMG_0001.PNG', 0)], defaultOpts)).toEqual([]);
+  });
+
+  it('never mixes partitions (libraries, visibility, or Locked with normal)', () => {
+    expect(
+      groupAutoStackPairs(
+        [
+          pair('raw', 'IMG_1234.CR3', 0, { partitionKey: ':timeline:false' }),
+          pair('jpg', 'IMG_1234.JPG', 0, { partitionKey: ':locked:true' }),
+        ],
+        defaultOpts,
+      ),
+    ).toEqual([]);
+  });
+
+  it('respects disabling rawJpeg while keeping suffix stacking active, and vice versa', () => {
+    expect(
+      groupAutoStackPairs([pair('raw', 'IMG_1234.CR3', 0), pair('jpg', 'IMG_1234.JPG', 0)], {
+        ...defaultOpts,
+        rawJpeg: false,
+      }),
+    ).toEqual([]);
+    expect(
+      groupAutoStackPairs([pair('base', 'IMG_1234.JPG', 0), pair('edit', 'IMG_1234_edited.JPG', 1)], {
+        ...defaultOpts,
+        rawJpeg: false,
+      }),
+    ).toEqual([{ primaryAssetId: 'edit', assetIds: ['edit', 'base'] }]);
+    expect(
+      groupAutoStackPairs([pair('base', 'IMG_1234.JPG', 0), pair('edit', 'IMG_1234_edited.JPG', 1)], {
+        ...defaultOpts,
+        filenameSuffixes: [],
+      }),
+    ).toEqual([]);
+  });
 });
 
 describe(groupAutoStacks.name, () => {

@@ -63,8 +63,12 @@ export type AccountPreferencesDraft = {
   'tags.enabled': boolean;
   'tags.sidebarWeb': boolean;
   'ratings.enabled': boolean;
-  /** FL-953: bursts and quick retakes stack themselves, best photo on top. */
+  /** FL-953: bursts, quick retakes, RAW+JPEG pairs and filename-suffix variants stack themselves. */
   'autoStack.enabled': boolean;
+  'autoStack.rawJpeg': boolean;
+  'autoStack.rawJpegPrimary': 'jpeg' | 'raw';
+  'autoStack.filenameSuffixes': string[];
+  'autoStack.preferSuffixOnTop': boolean;
   'cast.gCastEnabled': boolean;
   /** Administrator only. */
   'cast.adminDisabled': boolean;
@@ -237,6 +241,10 @@ export const createDefaultDraft = (): AccountPreferencesDraft => ({
   // D6 (owner, 2026-10-16): star ratings are on by default.
   'ratings.enabled': true,
   'autoStack.enabled': true,
+  'autoStack.rawJpeg': true,
+  'autoStack.rawJpegPrimary': 'jpeg',
+  'autoStack.filenameSuffixes': ['_edited', '-Edit', '-Enhanced-NR', '_HDR', '_PANO'],
+  'autoStack.preferSuffixOnTop': true,
   'cast.gCastEnabled': false,
   'cast.adminDisabled': false,
   'recentlyAdded.sidebarWeb': true,
@@ -310,6 +318,16 @@ export const draftFromPreferences = (preferences: UserPreferencesResponseDto): A
   'tags.sidebarWeb': preferences.tags.sidebarWeb,
   'ratings.enabled': preferences.ratings.enabled,
   'autoStack.enabled': preferences.autoStack?.enabled ?? true,
+  'autoStack.rawJpeg': preferences.autoStack?.rawJpeg ?? true,
+  'autoStack.rawJpegPrimary': preferences.autoStack?.rawJpegPrimary === 'raw' ? 'raw' : 'jpeg',
+  'autoStack.filenameSuffixes': preferences.autoStack?.filenameSuffixes ?? [
+    '_edited',
+    '-Edit',
+    '-Enhanced-NR',
+    '_HDR',
+    '_PANO',
+  ],
+  'autoStack.preferSuffixOnTop': preferences.autoStack?.preferSuffixOnTop ?? true,
   'cast.gCastEnabled': preferences.cast.gCastEnabled,
   'cast.adminDisabled': preferences.cast.adminDisabled,
   'recentlyAdded.sidebarWeb': preferences.recentlyAdded.sidebarWeb,

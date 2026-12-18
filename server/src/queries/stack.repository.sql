@@ -381,6 +381,55 @@ FROM
 WHERE
   a.id = ANY ($1::uuid[])
 
+-- StackRepository.getAutoStackPairCandidates
+SELECT
+  a.id,
+  a."originalFileName",
+  a."originalPath",
+  a."fileCreatedAt",
+  a."libraryId",
+  concat_ws(
+    ':',
+    a."libraryId",
+    a.visibility,
+    exists (
+      select
+        1
+      from
+        asset_lock
+      where
+        asset_lock."assetId" = "a"."id"
+    )
+  ) AS "partitionKey"
+FROM
+  asset a
+WHERE
+  a."ownerId" = $1::uuid
+  AND a.type = $2
+  AND a.status = $3
+  AND a."deletedAt" IS NULL
+  AND a."stackId" IS NULL
+  AND a.visibility <> $4
+  AND NOT EXISTS (
+    SELECT
+      1
+    FROM
+      auto_stack_exclusion x
+    WHERE
+      x."assetId" = a.id
+  )
+  AND NOT EXISTS (
+    SELECT
+      1
+    FROM
+      asset_origin o
+    WHERE
+      o."assetId" = a.id
+  )
+ORDER BY
+  a."fileCreatedAt",
+  a.id
+
 -- StackRepository.getAutoPickedStacks
 SELECT
   st.id,
@@ -398,7 +447,35 @@ FROM
 WHERE
   st."ownerId" = $1::uuid
   AND st."isAutomatic"
-  AND st."autoVersion" IS NOT NULL
+  AND st."autoVersion" = $2
+GROUP BY
+  st.id
+
+-- StackRepository.getAutoPairStacks
+SELECT
+  st.id,
+  st."primaryAssetId",
+  json_agg(
+    json_build_object(
+      'id',
+      a.id,
+      'originalFileName',
+      a."originalFileName",
+      'fileCreatedAt',
+      a."fileCreatedAt"
+    )
+    ORDER BY
+      a."fileCreatedAt",
+      a.id
+  ) AS assets
+FROM
+  stack st
+  JOIN asset a ON a."stackId" = st.id
+  AND a."deletedAt" IS NULL
+WHERE
+  st."ownerId" = $1::uuid
+  AND st."isAutomatic"
+  AND st."autoVersion" = $2
 GROUP BY
   st.id
 

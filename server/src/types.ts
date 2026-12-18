@@ -1994,10 +1994,14 @@ export type UserPreferences = {
   ratings: {
     enabled: boolean;
   };
-  /** FL-953: bursts and quick retakes stack themselves; `ask` shows the one-time question to accounts from before it. */
+  /** FL-953: bursts, quick retakes, RAW+JPEG pairs and suffix variants stack themselves; `ask` shows the one-time question to accounts from before it. */
   autoStack: {
     enabled: boolean;
     ask: boolean;
+    rawJpeg: boolean;
+    rawJpegPrimary: 'jpeg' | 'raw';
+    filenameSuffixes: string[];
+    preferSuffixOnTop: boolean;
   };
   /** FL-1484: false keeps AI work on this person's photos at home, never on Frameleaf Cloud */
   cloudProcessing: {
