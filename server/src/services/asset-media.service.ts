@@ -1995,6 +1995,7 @@ export class AssetMediaService extends BaseService {
     }
 
     await this.albumRepository.addAssetIds(album.id, [assetId]);
+    await this.albumRepository.updateThumbnails([album.id]);
     const userIds = album.albumUsers.map(({ user }) => user.id);
     await this.eventRepository.emit('AlbumUpdate', {
       id: album.id,

@@ -29,7 +29,7 @@ import { DB } from 'src/schema/index.js';
 import { AlbumChangeRunStatus } from 'src/schema/tables/album-change-run.table.js';
 import { AlbumTable } from 'src/schema/tables/album.table.js';
 import { AssetExifTable } from 'src/schema/tables/asset-exif.table.js';
-import { albumCoverCandidates } from 'src/utils/album-cover.js';
+import { albumAllowsLockedCover, albumCoverCandidates } from 'src/utils/album-cover.js';
 import {
   type AlbumFolderChoices,
   type AlbumFolderView,
@@ -38,11 +38,21 @@ import {
   versionVisibleTo,
 } from 'src/utils/album-folders.js';
 import { type SubAlbumAccessChange, reconcileSubAlbumAccess } from 'src/utils/album-subtree.js';
-import { albumCoverReplacement, albumNewestCover, getBestPhotoScoreTable } from 'src/utils/cover-references.js';
+import {
+  type SharedViewerCoverScope,
+  albumCoverReplacement,
+  albumNewestCover,
+  bestPhotoRank,
+  coverAttributeTier,
+  getBestPhotoScoreTable,
+  highStarRating,
+  sharedViewerAlbumCover,
+} from 'src/utils/cover-references.js';
 import {
   anyUuid,
   asUuid,
   dummy,
+  nsfwAssetIdExists,
   withAlbumVisibility,
   withDefaultVisibility,
   withHiddenContentFilter,
@@ -111,17 +121,38 @@ export type AlbumCoverScope = string[] | { userId: string } | { assetIds: string
 
 const inCoverScope = (eb: ExpressionBuilder<DB, 'album'>, scope: AlbumCoverScope) => {
   if (Array.isArray(scope)) {
-    return eb('album.id', '=', anyUuid(scope));
-  }
-  return 'assetIds' in scope
-    ? eb(
+    return eb.or([
+      eb('album.id', '=', anyUuid(scope)),
+      eb(
         'album.id',
         'in',
         eb
-          .selectFrom('album_asset')
-          .select('album_asset.albumId')
-          .where('album_asset.assetId', '=', anyUuid(scope.assetIds)),
-      )
+          .selectFrom('album_closure')
+          .select('album_closure.id_ancestor')
+          .where('album_closure.id_descendant', '=', anyUuid(scope)),
+      ),
+    ]);
+  }
+  return 'assetIds' in scope
+    ? eb.or([
+        eb(
+          'album.id',
+          'in',
+          eb
+            .selectFrom('album_asset')
+            .select('album_asset.albumId')
+            .where('album_asset.assetId', '=', anyUuid(scope.assetIds)),
+        ),
+        eb(
+          'album.id',
+          'in',
+          eb
+            .selectFrom('album_asset')
+            .innerJoin('album_closure', 'album_closure.id_descendant', 'album_asset.albumId')
+            .select('album_closure.id_ancestor')
+            .where('album_asset.assetId', '=', anyUuid(scope.assetIds)),
+        ),
+      ])
     : eb(
         'album.id',
         'in',
@@ -1902,23 +1933,85 @@ export class AlbumRepository {
       .execute();
   }
   /**
-   * The first of `assetIds`, in the given order, that may become an album cover: a Locked item never
-   * does, whoever adds it. Undefined when every candidate is Locked or gone.
+   * Picks the best cover candidate from `assetIds` using the unified weighted picker (favorites,
+   * 4-5 star ratings, Best Photos >= 0.9 overriding newest only when present). Never picks trashed
+   * items; Locked items owned by `ownerId` are eligible only when strictly more than 80% of the
+   * non-deleted items in `assetIds` are Locked.
    */
-  async getFirstCoverCandidate(assetIds: string[]): Promise<string | undefined> {
+  async getFirstCoverCandidate(
+    assetIds: string[],
+    options: { ownerId?: string; shared?: boolean } = {},
+  ): Promise<string | undefined> {
     if (assetIds.length === 0) {
       return undefined;
     }
+    const scores = await getBestPhotoScoreTable(this.db);
+    const allowsLocked = sql<boolean>`(
+      select count(*) filter (where ${isLocked('candidate')}) * 5 > count(*) * 4
+      from asset as candidate
+      where candidate.id = ${anyUuid(assetIds)}
+        and candidate."deletedAt" is null
+    )`;
+    const ownedByOwner = options.ownerId
+      ? sql<boolean>`asset."ownerId" = ${asUuid(options.ownerId)}`
+      : sql<boolean>`false`;
     const row = await this.db
       .selectFrom('asset')
       .select('asset.id')
       .where('asset.id', '=', anyUuid(assetIds))
       .where('asset.deletedAt', 'is', null)
-      .where(isNotLocked('asset'))
-      .orderBy(sql`array_position(${assetIds}::uuid[], "asset"."id")`)
+      .where((eb) => eb.or([isNotLocked('asset'), eb.and([allowsLocked, ownedByOwner])]))
+      .$if(!!options.shared, (qb) =>
+        qb.where((eb) =>
+          eb.or([sql<boolean>`not ${nsfwAssetIdExists(sql.ref('asset.id'))}`, eb.and([allowsLocked, ownedByOwner])]),
+        ),
+      )
+      .orderBy(sql<boolean>`${nsfwAssetIdExists(sql.ref('asset.id'))}`, 'asc')
+      .orderBy(coverAttributeTier(scores, 'asset'), 'desc')
+      .orderBy(highStarRating(sql.ref('asset.id')), 'desc')
+      .orderBy(bestPhotoRank(scores, sql.ref('asset.id')), 'desc')
+      .orderBy('asset.fileCreatedAt', 'desc')
+      .orderBy('asset.id', 'desc')
       .limit(1)
       .executeTakeFirst();
     return row?.id;
+  }
+
+  /**
+   * True when strictly more than 80% of non-deleted items in `albumId` (direct or nested) are Locked,
+   * allowing the owner to assign an owner-owned Locked photo as its cover.
+   */
+  async allowsLockedCover(albumId: string): Promise<boolean> {
+    const row = await this.db
+      .selectFrom('album')
+      .select(albumAllowsLockedCover(sql.ref('album.id')).as('allowed'))
+      .where('album.id', '=', asUuid(albumId))
+      .executeTakeFirst();
+    return row?.allowed === true;
+  }
+
+  /**
+   * Batched safe substitute covers for shared viewers (non-owner album/space members and shared-link
+   * visitors) whose stored album cover is Locked, sensitive, or hidden by rules. Returns albumId ->
+   * substitute assetId (or null when no safe photo exists). Never mutates the stored album row.
+   */
+  async getSharedViewerCoverSubstitutes(
+    albumIds: string[],
+    scope: SharedViewerCoverScope,
+    options: HiddenContentQueryOptions = {},
+  ): Promise<Map<string, string | null>> {
+    const uniqueIds = [...new Set(albumIds)];
+    if (uniqueIds.length === 0) {
+      return new Map();
+    }
+    const scores = await getBestPhotoScoreTable(this.db);
+    const rows = await this.db
+      .selectFrom('album')
+      .select('album.id')
+      .select((eb) => sharedViewerAlbumCover(eb, scores, scope, options).as('coverAssetId'))
+      .where('album.id', '=', anyUuid(uniqueIds))
+      .execute();
+    return new Map(rows.map(({ id, coverAssetId }) => [id, coverAssetId ?? null]));
   }
   /**
    * Get per-user asset contribution counts for a single album.

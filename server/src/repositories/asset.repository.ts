@@ -69,7 +69,7 @@ import { type AlbumFolderView, albumFolderPredicate, albumVersionCount } from 's
 import { assetInAlbums, sharedAlbumIds } from 'src/utils/album-subtree.js';
 import { companionFileName } from 'src/utils/asset-companion.js';
 import { getLivePhotoMotion } from 'src/utils/asset.util.js';
-import { releaseLockedCoverReferences } from 'src/utils/cover-references.js';
+import { releaseDisallowedLockedAlbumCovers, releaseLockedCoverReferences } from 'src/utils/cover-references.js';
 import {
   anyUuid,
   asUuid,
@@ -1448,6 +1448,19 @@ export class AssetRepository {
       .execute();
     return new Set(rows.map(({ assetId }) => assetId));
   }
+  /** Returns `assetId -> ownerId` for every Locked asset in `ids`. */
+  async getLockedAssetOwners(ids: string[]): Promise<Map<string, string>> {
+    if (ids.length === 0) {
+      return new Map();
+    }
+    const rows = await this.db
+      .selectFrom('asset_lock')
+      .innerJoin('asset', 'asset.id', 'asset_lock.assetId')
+      .select(['asset_lock.assetId', 'asset.ownerId'])
+      .where('asset_lock.assetId', '=', anyUuid(ids))
+      .execute();
+    return new Map(rows.map(({ assetId, ownerId }) => [assetId, ownerId]));
+  }
   /**
    * FL-721: which of these assets are Locked items whose files their owner's Locked encryption covers
    * (spec §6), and whether each is on its way out of Locked (`pendingUnlockAt`). What the lock and
@@ -1732,7 +1745,8 @@ export class AssetRepository {
       // FL-195 follow-up: Studio exports whose last locked source this was unlock with it, unless the
       // owner locked them directly. They are not part of what this unlock returns: the caller reviews
       // and checks exactly the group it asked for.
-      await releaseDerivedResults(tx, unlockedIds);
+      const releasedDerived = await releaseDerivedResults(tx, unlockedIds);
+      await releaseDisallowedLockedAlbumCovers(tx, [...unlockedIds, ...releasedDerived]);
     }
     return unlocked;
   }

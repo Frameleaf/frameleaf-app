@@ -72,6 +72,13 @@ type CheckpointMap = Partial<Record<SyncEntityType, SyncAck>>;
  * sync type: devices never see it (`getAcks`) and cannot write it (`setAcks` accepts sync types only).
  */
 const WITHHELD_ALBUM_ASSETS = 'FrameleafWithheldAlbumAssetsV1' as SyncEntityType;
+/**
+ * Private session checkpoint recording whether the session was PIN-elevated ('1') or locked ('0')
+ * when it last synced albums, so elevation changes replay already-acknowledged albums with Locked
+ * covers (sending the Locked cover ID on unlock and null on relock/expiry).
+ */
+const ALBUM_LOCKED_COVER_ELEVATION = 'FrameleafAlbumLockedCoverElevationV1' as SyncEntityType;
+const ALBUM_SYNC_REQUESTS = new Set([SyncRequestType.AlbumsV1, SyncRequestType.AlbumsV2, SyncRequestType.AlbumsV3]);
 /** md5 of the empty set: nothing withheld. */
 const NOTHING_WITHHELD = 'd41d8cd98f00b204e9800998ecf8427e';
 /** The cursor streams that carry other members' album items; AlbumAssetAccessV1 reconciles per item. */
@@ -222,7 +229,7 @@ export class SyncService extends BaseService {
     }
 
     const checkpoints = await this.syncCheckpointRepository.getAll(sessionId);
-    return checkpoints.filter(({ type }) => type !== WITHHELD_ALBUM_ASSETS);
+    return checkpoints.filter(({ type }) => type !== WITHHELD_ALBUM_ASSETS && type !== ALBUM_LOCKED_COVER_ELEVATION);
   }
 
   async setAcks(auth: AuthDto, dto: SyncAckSetDto) {
@@ -357,6 +364,11 @@ export class SyncService extends BaseService {
       return;
     }
 
+    const albumLockedElevation = options.revealLockedOwnerId ? '1' : '0';
+    const previousElevation = checkpointMap[ALBUM_LOCKED_COVER_ELEVATION]?.extraId;
+    const replayLockedCoverAlbums =
+      previousElevation !== undefined ? previousElevation !== albumLockedElevation : albumLockedElevation === '1';
+
     const handlers: Record<SyncRequestType, () => Promise<void>> = {
       [SyncRequestType.AlbumAssetAccessV1]: () => this.syncTags(auth, response, 'albumAsset'),
       // FL-326 (spec §4.8): partners receive their own copies through their own asset streams; the
@@ -391,9 +403,9 @@ export class SyncService extends BaseService {
       [SyncRequestType.PartnerAssetsV2]: () => Promise.resolve(),
       [SyncRequestType.AssetMetadataV1]: () => this.syncAssetMetadataV1(options, response, checkpointMap, auth),
       [SyncRequestType.PartnerAssetExifsV1]: () => Promise.resolve(),
-      [SyncRequestType.AlbumsV1]: () => this.syncAlbumsV1(options, response, checkpointMap),
-      [SyncRequestType.AlbumsV2]: () => this.syncAlbumsV2(options, response, checkpointMap),
-      [SyncRequestType.AlbumsV3]: () => this.syncAlbumsV3(options, response, checkpointMap),
+      [SyncRequestType.AlbumsV1]: () => this.syncAlbumsV1(options, response, checkpointMap, replayLockedCoverAlbums),
+      [SyncRequestType.AlbumsV2]: () => this.syncAlbumsV2(options, response, checkpointMap, replayLockedCoverAlbums),
+      [SyncRequestType.AlbumsV3]: () => this.syncAlbumsV3(options, response, checkpointMap, replayLockedCoverAlbums),
       [SyncRequestType.AlbumUsersV1]: () => this.syncAlbumUsersV1(options, response, checkpointMap, session.id),
       [SyncRequestType.AlbumAssetsV2]: () => this.syncAlbumAssetsV2(options, response, checkpointMap, session.id),
       [SyncRequestType.AlbumToAssetsV1]: () => this.syncAlbumToAssetsV1(options, response, checkpointMap, session.id),
@@ -427,6 +439,20 @@ export class SyncService extends BaseService {
 
       const handler = handlers[type as keyof typeof handlers];
       await handler();
+    }
+
+    if (
+      dto.types.some((type) => ALBUM_SYNC_REQUESTS.has(type)) &&
+      (albumLockedElevation === '1' || previousElevation === '1') &&
+      previousElevation !== albumLockedElevation
+    ) {
+      await this.syncCheckpointRepository.upsertAll([
+        {
+          sessionId: session.id,
+          type: ALBUM_LOCKED_COVER_ELEVATION,
+          ack: toAck({ type: ALBUM_LOCKED_COVER_ELEVATION, updateId: nowId, extraId: albumLockedElevation }),
+        },
+      ]);
     }
 
     await send(response, { type: SyncEntityType.SyncCompleteV1, ids: [nowId], data: {} });
@@ -658,7 +684,12 @@ export class SyncService extends BaseService {
     }
   }
 
-  private async syncAlbumsV1(options: SyncQueryOptions, response: Writable, checkpointMap: CheckpointMap) {
+  private async syncAlbumsV1(
+    options: SyncQueryOptions,
+    response: Writable,
+    checkpointMap: CheckpointMap,
+    replayLockedCoverAlbums = false,
+  ) {
     const deleteType = SyncEntityType.AlbumDeleteV1;
     const deletes = this.syncRepository.album.getDeletes({ ...options, ack: checkpointMap[deleteType] }, true);
     for await (const { id, ...data } of deletes) {
@@ -666,7 +697,28 @@ export class SyncService extends BaseService {
     }
 
     const upsertType = SyncEntityType.AlbumV1;
-    const upserts = this.syncRepository.album.getUpserts({ ...options, ack: checkpointMap[upsertType] }, true);
+    const existingAck = checkpointMap[upsertType];
+    if (
+      replayLockedCoverAlbums &&
+      existingAck &&
+      typeof this.syncRepository.album.getOwnedLockedCoverUpserts === 'function'
+    ) {
+      for await (const {
+        updateId: _updateId,
+        ownerId,
+        ...data
+      } of this.syncRepository.album.getOwnedLockedCoverUpserts({ ...options, ack: existingAck }, true)) {
+        if (!ownerId) {
+          throw new Error('Album owner not found');
+        }
+        await send(response, {
+          type: upsertType,
+          ids: [existingAck.updateId],
+          data: { ...data, description: data.description ?? '', ownerId },
+        });
+      }
+    }
+    const upserts = this.syncRepository.album.getUpserts({ ...options, ack: existingAck }, true);
     for await (const { updateId, ownerId, ...data } of upserts) {
       if (!ownerId) {
         throw new Error('Album owner not found');
@@ -680,7 +732,12 @@ export class SyncService extends BaseService {
     }
   }
 
-  private async syncAlbumsV2(options: SyncQueryOptions, response: Writable, checkpointMap: CheckpointMap) {
+  private async syncAlbumsV2(
+    options: SyncQueryOptions,
+    response: Writable,
+    checkpointMap: CheckpointMap,
+    replayLockedCoverAlbums = false,
+  ) {
     const deleteType = SyncEntityType.AlbumDeleteV1;
     const deletes = this.syncRepository.album.getDeletes({ ...options, ack: checkpointMap[deleteType] }, true);
     for await (const { id, ...data } of deletes) {
@@ -688,7 +745,25 @@ export class SyncService extends BaseService {
     }
 
     const upsertType = SyncEntityType.AlbumV2;
-    const upserts = this.syncRepository.album.getUpserts({ ...options, ack: checkpointMap[upsertType] });
+    const existingAck = checkpointMap[upsertType];
+    if (
+      replayLockedCoverAlbums &&
+      existingAck &&
+      typeof this.syncRepository.album.getOwnedLockedCoverUpserts === 'function'
+    ) {
+      for await (const {
+        updateId: _updateId,
+        ownerId: _ownerId,
+        ...data
+      } of this.syncRepository.album.getOwnedLockedCoverUpserts({ ...options, ack: existingAck })) {
+        await send(response, {
+          type: upsertType,
+          ids: [existingAck.updateId],
+          data: { ...data, description: data.description ?? '' },
+        });
+      }
+    }
+    const upserts = this.syncRepository.album.getUpserts({ ...options, ack: existingAck });
     for await (const { updateId, ownerId: _ownerId, ...data } of upserts) {
       // TODO: return null instead of '' in v4
       await send(response, {
@@ -699,12 +774,18 @@ export class SyncService extends BaseService {
     }
   }
 
-  private async syncAlbumsV3(options: SyncQueryOptions, response: Writable, checkpointMap: CheckpointMap) {
+  private async syncAlbumsV3(
+    options: SyncQueryOptions,
+    response: Writable,
+    checkpointMap: CheckpointMap,
+    replayLockedCoverAlbums = false,
+  ) {
     const bootstrapType = SyncEntityType.AlbumBootstrapV1;
     const checkpoint = checkpointMap[bootstrapType];
     const watermark = checkpoint?.updateId ?? options.nowId;
     const parsed = checkpoint && parseAssetBootstrapAck(toAck(checkpoint), bootstrapType);
-    if (checkpoint?.extraId !== COMPLETE_ID) {
+    const bootstrappedBefore = checkpoint?.extraId === COMPLETE_ID;
+    if (!bootstrappedBefore) {
       for await (const {
         bootstrapTimestamp,
         updateId: _eventId,
@@ -729,9 +810,26 @@ export class SyncService extends BaseService {
       await send(response, { type: deleteType, ids: [id], data });
     }
     const upsertType = SyncEntityType.AlbumV3;
+    const replayAck: SyncAck = checkpointMap[upsertType] ?? floor;
+    if (
+      replayLockedCoverAlbums &&
+      bootstrappedBefore &&
+      typeof this.syncRepository.album.getOwnedLockedCoverTreeUpserts === 'function'
+    ) {
+      for await (const { updateId: _updateId, ...data } of this.syncRepository.album.getOwnedLockedCoverTreeUpserts({
+        ...options,
+        ack: replayAck,
+      })) {
+        await send(response, {
+          type: upsertType,
+          ids: [replayAck.updateId, replayAck.extraId ?? data.id],
+          data: withPartnerOrigin({ ...data, description: data.description ?? '' }),
+        });
+      }
+    }
     for await (const { updateId, ...data } of this.syncRepository.album.getTreeUpserts({
       ...options,
-      ack: checkpointMap[upsertType] ?? floor,
+      ack: replayAck,
     })) {
       await send(response, {
         type: upsertType,

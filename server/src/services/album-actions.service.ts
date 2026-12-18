@@ -10,6 +10,7 @@ import { AlbumService } from 'src/services/album.service.js';
 import { BaseService } from 'src/services/base.service.js';
 import { recordAlbumEdit } from 'src/services/partner-copy.service.js';
 import { addAssets, removeAssets } from 'src/utils/asset.util.js';
+import { spaceOwnerId } from 'src/utils/shared-space.js';
 
 /** Reads membership through `bulk` but writes nothing, so the add and remove rules can be asked before either runs. */
 const dryRun = (bulk: IBulkAsset): IBulkAsset => ({
@@ -109,18 +110,41 @@ export class AlbumActionsService extends BaseService {
     await this.emitAssetsChanged(moved);
     await this.classificationRepository.recordAlbumAdditions(targetAlbumId, added, auth.user.id);
     const shown = await albums.shownToMembers(added);
+    const targetIsShared =
+      asAlbumKind(target.kind) === AlbumKind.Space ||
+      (target.albumUsers?.length ?? 0) > 1 ||
+      (target.sharedLinks?.length ?? 0) > 0;
+    let targetCover = target.albumThumbnailAssetId;
     if (shown.length > 0) {
+      targetCover ??=
+        (await albums.firstCoverCandidate(auth, shown, {
+          ownerId: spaceOwnerId(target),
+          shared: targetIsShared,
+        })) ?? null;
       await this.albumRepository.update(
         targetAlbumId,
         {
           id: targetAlbumId,
           updatedAt: new Date(),
-          albumThumbnailAssetId: target.albumThumbnailAssetId ?? (await albums.firstCoverCandidate(auth, shown)),
+          albumThumbnailAssetId: targetCover ?? undefined,
         },
         auth.user.id,
       );
     }
     if (added.length > 0) {
+      const targetNeedsCoverRepair =
+        (shown.length > 0 && !targetCover) ||
+        (shown.length === 0 && !targetCover && (await this.albumRepository.allowsLockedCover(targetAlbumId))) ||
+        (!!target.albumThumbnailAssetId &&
+          shown.length > 0 &&
+          (await this.assetRepository.getLockedAssetIds([target.albumThumbnailAssetId]))?.has(
+            target.albumThumbnailAssetId,
+          ));
+      if (targetNeedsCoverRepair) {
+        await this.albumRepository.updateThumbnails([targetAlbumId]);
+      } else if (target.parentId && shown.length > 0) {
+        await this.albumRepository.updateThumbnails([target.parentId]);
+      }
       await this.albumRepository.updateNewestCovers([targetAlbumId]);
       await this.eventRepository.emit('AlbumUpdate', albums.albumUpdateEvent(target, auth, shown.length > 0));
     }
@@ -130,7 +154,12 @@ export class AlbumActionsService extends BaseService {
       ({ role, user }) => role === AlbumUserRole.Owner && user.id === auth.user.id,
     );
     await albums.recordSmartAlbumRemovals(id, moved, auth.user.id, isOwner);
-    if (source.albumThumbnailAssetId && moved.includes(source.albumThumbnailAssetId)) {
+    const sourceCoverMoved = !!source.albumThumbnailAssetId && moved.includes(source.albumThumbnailAssetId);
+    const sourceCoverLocked =
+      !!source.albumThumbnailAssetId &&
+      !sourceCoverMoved &&
+      (await this.assetRepository.getLockedAssetIds([source.albumThumbnailAssetId]))?.has(source.albumThumbnailAssetId);
+    if (sourceCoverMoved || sourceCoverLocked) {
       await this.albumRepository.updateThumbnails([id]);
     }
     await this.eventRepository.emit('AlbumUpdate', {

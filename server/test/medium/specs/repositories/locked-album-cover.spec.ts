@@ -136,14 +136,15 @@ describe('Locked album covers (FL-53)', () => {
       await expect(coverOf(ctx.database, otherAlbum.id)).resolves.toBeNull();
     });
 
-    it('leaves no cover when every remaining album member is Locked', async () => {
+    it('keeps an owner-owned Locked cover when every remaining album member is Locked (>80%) and clears others', async () => {
       const context = setup();
       const { ctx, sut } = context;
-      const { cover, fallback, ownAlbum } = await seed(context);
+      const { cover, fallback, ownAlbum, otherAlbum } = await seed(context);
 
       await sut.updateAll([cover.id, fallback.id], { visibility: AssetVisibility.Locked });
 
-      await expect(coverOf(ctx.database, ownAlbum.id)).resolves.toBeNull();
+      await expect(coverOf(ctx.database, ownAlbum.id)).resolves.toBe(cover.id);
+      await expect(coverOf(ctx.database, otherAlbum.id)).resolves.toBeNull();
     });
 
     it('keeps the cover for any other bulk change', async () => {

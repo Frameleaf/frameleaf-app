@@ -90,6 +90,7 @@ export const newAssetRepositoryMock = (): Mocked<RepositoryInterface<AssetReposi
     getNsfwAssetIds: vitest.fn().mockResolvedValue(new Set()),
     getHiddenContentAssetIds: vitest.fn().mockResolvedValue(new Set()),
     getLockedAssetIds: vitest.fn().mockResolvedValue(new Set()),
+    getLockedAssetOwners: vitest.fn().mockResolvedValue(new Map()),
     getLockReasons: vitest.fn().mockResolvedValue([]),
     getLockedEncryptionItems: vitest.fn().mockResolvedValue([]),
     getUnlockedDetectionIds: vitest.fn().mockResolvedValue([]),

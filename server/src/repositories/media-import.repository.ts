@@ -46,6 +46,7 @@ import {
   requireEditFamilyCoverage,
 } from 'src/repositories/icloud-edit-transaction.js';
 import { TrashRepository } from 'src/repositories/trash.repository.js';
+import { assignMissingAlbumCovers } from 'src/utils/cover-references.js';
 import { hiddenFromOthers, tagIsSuppressed } from 'src/utils/database.js';
 import { withDatabaseCleanup } from 'src/utils/execution-database.js';
 import { holdBoardsPreference, showBoardsItemsInPhotos } from 'src/utils/library-scope.js';
@@ -1022,6 +1023,7 @@ export class MediaImportRepository {
       .values({ albumId: row.albumId!, assetId: asset.id })
       .onConflict((oc) => oc.doNothing())
       .execute();
+    await assignMissingAlbumCovers(tx, [row.albumId!]);
     // FL-1986: a download that matched a Photos item is a Boards item too from here on, so trashing it from
     // Photos leaves it in Boards; a new one follows "Show Boards albums in Photos".
     await showBoardsItemsInPhotos(tx, row.ownerId, [asset.id]);

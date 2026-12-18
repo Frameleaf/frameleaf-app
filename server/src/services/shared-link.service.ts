@@ -44,6 +44,7 @@ import {
   everyOwnersRules,
   getHiddenContentQueryOptions,
 } from 'src/utils/hidden-content.js';
+import { getLockedOwnerId } from 'src/utils/locked-visibility.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 import { OpenGraphTags, findOrFail, getExternalDomain } from 'src/utils/misc.js';
 import { getPreferences } from 'src/utils/preferences.js';
@@ -247,9 +248,8 @@ export class SharedLinkService extends BaseService {
 
       const listed = await this.withAlbumListing(auth, sharedLink);
       await this.recordSharedLink(auth, AccountEventAction.SharedLinkCreated, listed);
-      return mapSharedLink(listed, {
+      return this.mapSharedLink(auth, listed, {
         stripAssetMetadata: false,
-        externalDomain: await this.externalDomain(),
         stats: emptySharedLinkStats(),
       });
     } catch (error) {
@@ -675,15 +675,38 @@ export class SharedLinkService extends BaseService {
       const thumbIds = subAlbums
         .map(({ albumThumbnailAssetId }) => albumThumbnailAssetId)
         .filter((id): id is string => !!id);
-      const hiddenThumbs =
+      const visitorOptions = { ...this.visitorOptions(auth), excludeNsfw: true };
+      const [hiddenThumbs, lockedOwners] =
         thumbIds.length > 0
-          ? await this.assetRepository.getHiddenContentAssetIds(thumbIds, this.visitorOptions(auth))
-          : new Set<string>();
+          ? await Promise.all([
+              this.assetRepository
+                ?.getHiddenContentAssetIds(thumbIds, visitorOptions)
+                .then((set) => set ?? new Set<string>()) ?? Promise.resolve(new Set<string>()),
+              this.assetRepository?.getLockedAssetOwners(thumbIds).then((map) => map ?? new Map<string, string>()) ??
+                Promise.resolve(new Map<string, string>()),
+            ])
+          : [new Set<string>(), new Map<string, string>()];
+      const needsSub = subAlbums
+        .filter(
+          (sub) =>
+            !!sub.albumThumbnailAssetId &&
+            (hiddenThumbs.has(sub.albumThumbnailAssetId) || lockedOwners.has(sub.albumThumbnailAssetId)),
+        )
+        .map((sub) => sub.id);
+      const substitutes =
+        needsSub.length > 0
+          ? ((await this.albumRepository.getSharedViewerCoverSubstitutes(
+              needsSub,
+              { sharedLinkOwnerId: enriched.userId, includeSubAlbums: true },
+              visitorOptions,
+            )) ?? new Map())
+          : new Map<string, string | null>();
       enriched = {
         ...enriched,
         subAlbums: subAlbums.map((sub) =>
-          sub.albumThumbnailAssetId && hiddenThumbs.has(sub.albumThumbnailAssetId)
-            ? { ...sub, albumThumbnailAssetId: null }
+          sub.albumThumbnailAssetId &&
+          (hiddenThumbs.has(sub.albumThumbnailAssetId) || lockedOwners.has(sub.albumThumbnailAssetId))
+            ? { ...sub, albumThumbnailAssetId: substitutes.get(sub.id) ?? null }
             : sub,
         ),
       };
@@ -705,16 +728,51 @@ export class SharedLinkService extends BaseService {
   private async applyNsfwPrivacy(auth: AuthDto, sharedLink: SharedLink): Promise<SharedLink> {
     const album = sharedLink.album;
     const albumThumbnailAssetId = album?.albumThumbnailAssetId;
-    // the owner's own management view keeps its cover unless their session hides it; a visitor's never
-    // shows another owner's Locked-rule match either (FL-446)
-    if (!albumThumbnailAssetId || (!auth.hideNsfwAssets && !auth.sharedLink)) {
+    if (!albumThumbnailAssetId) {
       return sharedLink;
     }
 
-    const nsfwThumbnailIds = await this.assetRepository.getHiddenContentAssetIds(
-      [albumThumbnailAssetId],
-      this.visitorOptions(auth),
-    );
+    const lockedOwners =
+      (await this.assetRepository?.getLockedAssetOwners([albumThumbnailAssetId])) ?? new Map<string, string>();
+    const isLockedCover = lockedOwners.has(albumThumbnailAssetId);
+
+    if (auth.sharedLink) {
+      const visitorOptions = { ...this.visitorOptions(auth), excludeNsfw: true };
+      const nsfwThumbnailIds =
+        (await this.assetRepository.getHiddenContentAssetIds([albumThumbnailAssetId], visitorOptions)) ??
+        new Set<string>();
+      if (isLockedCover || nsfwThumbnailIds.has(albumThumbnailAssetId)) {
+        const substitutes =
+          (await this.albumRepository.getSharedViewerCoverSubstitutes(
+            [album.id],
+            { sharedLinkOwnerId: sharedLink.userId, includeSubAlbums: Boolean(sharedLink.includeSubAlbums) },
+            visitorOptions,
+          )) ?? new Map();
+        return {
+          ...sharedLink,
+          album: { ...album, albumThumbnailAssetId: substitutes.get(album.id) ?? null },
+        };
+      }
+      return sharedLink;
+    }
+
+    if (isLockedCover) {
+      const elevatedOwnerId = getLockedOwnerId(auth);
+      if (elevatedOwnerId !== auth.user.id || lockedOwners.get(albumThumbnailAssetId) !== auth.user.id) {
+        return {
+          ...sharedLink,
+          album: { ...album, albumThumbnailAssetId: null },
+        };
+      }
+    }
+
+    if (!auth.hideNsfwAssets) {
+      return sharedLink;
+    }
+
+    const nsfwThumbnailIds =
+      (await this.assetRepository.getHiddenContentAssetIds([albumThumbnailAssetId], this.visitorOptions(auth))) ??
+      new Set<string>();
     return nsfwThumbnailIds.has(albumThumbnailAssetId)
       ? {
           ...sharedLink,

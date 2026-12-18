@@ -1,7 +1,8 @@
 import { Kysely } from 'kysely';
-import { AssetVisibility } from 'src/enum.js';
+import { AlbumKind, AssetVisibility } from 'src/enum.js';
 import { AlbumRepository } from 'src/repositories/album.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
+import { SmartAlbumRepository } from 'src/repositories/smart-album.repository.js';
 import { DB } from 'src/schema/index.js';
 import { BaseService } from 'src/services/base.service.js';
 import { newMediumService } from 'test/medium.factory.js';
@@ -169,5 +170,160 @@ describe(AlbumRepository.prototype.updateThumbnails.name, () => {
     await expect(coverOf(ctx.database, album.id)).resolves.toBe(other.id);
     // an album that holds none of the items is left for the hourly repair
     await expect(coverOf(ctx.database, untouched.id)).resolves.toBeNull();
+  });
+
+  it('weights favorites and 4-5 star ratings above Best Photos and newest, ignoring 3 stars and below', async () => {
+    const { ctx, sut } = setup();
+    const owner = await ctx.newUser();
+    const t1 = new Date('2024-01-01T00:00:00.000Z');
+    const t2 = new Date('2024-02-01T00:00:00.000Z');
+    const t3 = new Date('2024-03-01T00:00:00.000Z');
+    const t4 = new Date('2024-04-01T00:00:00.000Z');
+    const t5 = new Date('2024-05-01T00:00:00.000Z');
+    const t6 = new Date('2024-06-01T00:00:00.000Z');
+
+    const { asset: threeStar } = await ctx.newAsset({ ownerId: owner.user.id, fileCreatedAt: t1 });
+    await ctx.newExif({ assetId: threeStar.id, rating: 3 });
+    const { asset: plainNewest } = await ctx.newAsset({ ownerId: owner.user.id, fileCreatedAt: t6 });
+    const { album: plainAlbum } = await ctx.newAlbum({ ownerId: owner.user.id, albumThumbnailAssetId: null }, [
+      threeStar.id,
+      plainNewest.id,
+    ]);
+
+    const { asset: bestPhoto } = await ctx.newAsset({ ownerId: owner.user.id, fileCreatedAt: t5 });
+    await markBestPhoto(ctx.database, bestPhoto, 0.96);
+    const { asset: fourStar } = await ctx.newAsset({ ownerId: owner.user.id, fileCreatedAt: t2 });
+    await ctx.newExif({ assetId: fourStar.id, rating: 4 });
+    const { album: fourStarAlbum } = await ctx.newAlbum({ ownerId: owner.user.id, albumThumbnailAssetId: null }, [
+      bestPhoto.id,
+      fourStar.id,
+    ]);
+
+    const { asset: fiveStar } = await ctx.newAsset({ ownerId: owner.user.id, fileCreatedAt: t3 });
+    await ctx.newExif({ assetId: fiveStar.id, rating: 5 });
+    const { album: fiveStarAlbum } = await ctx.newAlbum({ ownerId: owner.user.id, albumThumbnailAssetId: null }, [
+      fourStar.id,
+      fiveStar.id,
+    ]);
+
+    const { asset: favPlain } = await ctx.newAsset({ ownerId: owner.user.id, fileCreatedAt: t1, isFavorite: true });
+    const { album: favVsFourAlbum } = await ctx.newAlbum({ ownerId: owner.user.id, albumThumbnailAssetId: null }, [
+      fourStar.id,
+      favPlain.id,
+    ]);
+
+    const { asset: favFour } = await ctx.newAsset({ ownerId: owner.user.id, fileCreatedAt: t4, isFavorite: true });
+    await ctx.newExif({ assetId: favFour.id, rating: 4 });
+    const { asset: favFive } = await ctx.newAsset({ ownerId: owner.user.id, fileCreatedAt: t1, isFavorite: true });
+    await ctx.newExif({ assetId: favFive.id, rating: 5 });
+    const { album: topAlbum } = await ctx.newAlbum({ ownerId: owner.user.id, albumThumbnailAssetId: null }, [
+      fiveStar.id,
+      favPlain.id,
+      favFour.id,
+      favFive.id,
+    ]);
+
+    await sut.updateThumbnails([plainAlbum.id, fourStarAlbum.id, fiveStarAlbum.id, favVsFourAlbum.id, topAlbum.id]);
+
+    // 3 stars does not override newest
+    await expect(coverOf(ctx.database, plainAlbum.id)).resolves.toBe(plainNewest.id);
+    // 4 stars overrides Best Photo
+    await expect(coverOf(ctx.database, fourStarAlbum.id)).resolves.toBe(fourStar.id);
+    // 5 stars overrides 4 stars
+    await expect(coverOf(ctx.database, fiveStarAlbum.id)).resolves.toBe(fiveStar.id);
+    // Favorite overrides 4 stars
+    await expect(coverOf(ctx.database, favVsFourAlbum.id)).resolves.toBe(favPlain.id);
+    // Favorite + 5 stars beats Favorite + 4 stars, Favorite-only, and 5-star-only
+    await expect(coverOf(ctx.database, topAlbum.id)).resolves.toBe(favFive.id);
+  });
+
+  it('keeps manually picked nested covers and assigns automatic covers to collections from nested albums', async () => {
+    const { ctx, sut } = setup();
+    const owner = await ctx.newUser();
+    const { asset: nestedOld } = await ctx.newAsset({ ownerId: owner.user.id, fileCreatedAt: older });
+    const { asset: nestedFav } = await ctx.newAsset({
+      ownerId: owner.user.id,
+      fileCreatedAt: newer,
+      isFavorite: true,
+    });
+    const { album: collection } = await ctx.newAlbum({
+      ownerId: owner.user.id,
+      kind: AlbumKind.Collection,
+      albumThumbnailAssetId: null,
+    });
+    const { album: child } = await ctx.newAlbum(
+      { ownerId: owner.user.id, parentId: collection.id, albumThumbnailAssetId: null },
+      [nestedOld.id, nestedFav.id],
+    );
+
+    await sut.updateThumbnails([child.id]);
+
+    // Updating the child also fills the parent collection via album_closure
+    await expect(coverOf(ctx.database, child.id)).resolves.toBe(nestedFav.id);
+    await expect(coverOf(ctx.database, collection.id)).resolves.toBe(nestedFav.id);
+
+    // Manually choosing another nested photo as the collection cover is preserved across updateThumbnails
+    await ctx.database
+      .updateTable('album')
+      .set({ albumThumbnailAssetId: nestedOld.id })
+      .where('id', '=', collection.id)
+      .execute();
+    await sut.updateThumbnails([collection.id]);
+    await expect(coverOf(ctx.database, collection.id)).resolves.toBe(nestedOld.id);
+  });
+
+  it('allows Locked covers only when strictly more than 80% of album items are Locked and substitutes for shared viewers', async () => {
+    const { ctx, sut } = setup();
+    const owner = await ctx.newUser();
+    const member = await ctx.newUser();
+    const lockedAssets = await Promise.all(
+      Array.from({ length: 5 }, () =>
+        ctx.newAsset({ ownerId: owner.user.id, fileCreatedAt: newer, visibility: AssetVisibility.Locked }),
+      ),
+    );
+    const { asset: plain } = await ctx.newAsset({ ownerId: owner.user.id, fileCreatedAt: older });
+
+    // Exactly 80% (4/5): locked cover is NOT allowed
+    const { album: at80 } = await ctx.newAlbum({ ownerId: owner.user.id, albumThumbnailAssetId: null }, [
+      ...lockedAssets.slice(0, 4).map(({ asset }) => asset.id),
+      plain.id,
+    ]);
+    await expect(sut.allowsLockedCover(at80.id)).resolves.toBe(false);
+    await sut.updateThumbnails([at80.id]);
+    await expect(coverOf(ctx.database, at80.id)).resolves.toBe(plain.id);
+
+    // Strictly > 80% (5/6 = 83.3%): locked cover IS allowed, and shared viewers receive the unlocked substitute
+    const { album: over80 } = await ctx.newAlbum({ ownerId: owner.user.id, albumThumbnailAssetId: null }, [
+      ...lockedAssets.map(({ asset }) => asset.id),
+      plain.id,
+    ]);
+    await ctx.newAlbumUser({ albumId: over80.id, userId: member.user.id });
+    await expect(sut.allowsLockedCover(over80.id)).resolves.toBe(true);
+    await sut.updateThumbnails([over80.id]);
+    const storedCover = await coverOf(ctx.database, over80.id);
+    expect(lockedAssets.map(({ asset }) => asset.id)).toContain(storedCover);
+
+    const substitutes = await sut.getSharedViewerCoverSubstitutes([over80.id], { viewerUserId: member.user.id });
+    expect(substitutes.get(over80.id)).toBe(plain.id);
+  });
+
+  it('assigns a cover immediately when a smart album adds its first photo', async () => {
+    const { ctx } = setup();
+    const owner = await ctx.newUser();
+    const { asset } = await ctx.newAsset({ ownerId: owner.user.id, fileCreatedAt: newer });
+    const smartAlbums = new SmartAlbumRepository(ctx.database);
+    await smartAlbums.ensureForUser(owner.user.id, [{ kind: 'travel', name: 'Travel' }]);
+    const smartAlbumId = await smartAlbums.getSmartAlbumIdForOwnerAndKind(owner.user.id, 'travel');
+    expect(smartAlbumId).toBeTruthy();
+
+    await smartAlbums.addAssetToSmartAlbum(smartAlbumId!, asset.id, 'tag');
+
+    const row = await ctx.database
+      .selectFrom('smart_album')
+      .innerJoin('album', 'album.id', 'smart_album.albumId')
+      .select('album.albumThumbnailAssetId')
+      .where('smart_album.id', '=', smartAlbumId!)
+      .executeTakeFirstOrThrow();
+    expect(row.albumThumbnailAssetId).toBe(asset.id);
   });
 });

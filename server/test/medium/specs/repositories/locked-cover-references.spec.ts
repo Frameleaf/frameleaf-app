@@ -192,8 +192,8 @@ describe('Locked cover references (FL-53)', () => {
       await sut.update({ id: seeded.cover.id, visibility: AssetVisibility.Locked });
 
       await expect(referencesOf(ctx.database, seeded)).resolves.toEqual({
-        // a collection has no photos of its own to fall back to
-        collectionCover: null,
+        // 1/1 = 100% locked (>80%): owner's locked cover is kept (visible only when unlocked)
+        collectionCover: seeded.cover.id,
         spaceCover: seeded.fallback.id,
         personFace: seeded.nextFace.id,
         // the crop cut from the Locked photo is never served again; a new one is generated
@@ -265,7 +265,7 @@ describe('Locked cover references (FL-53)', () => {
       await sut.updateAll([seeded.cover.id, unrelated.id], { visibility: AssetVisibility.Locked });
 
       await expect(referencesOf(ctx.database, seeded)).resolves.toEqual({
-        collectionCover: null,
+        collectionCover: seeded.cover.id,
         spaceCover: seeded.fallback.id,
         personFace: seeded.nextFace.id,
         personThumbnailPath: '',
@@ -349,7 +349,7 @@ describe('Locked cover references (FL-53)', () => {
       await releaseLockedCoverReferences(ctx.database, [seeded.cover.id]);
 
       await expect(referencesOf(ctx.database, seeded)).resolves.toEqual({
-        collectionCover: null,
+        collectionCover: seeded.cover.id,
         spaceCover: seeded.fallback.id,
         personFace: seeded.nextFace.id,
         personThumbnailPath: '',

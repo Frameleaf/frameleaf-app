@@ -35,6 +35,7 @@ import {
   requireConnectPolicy,
   requireConnectScope,
 } from 'src/utils/connect-policy.js';
+import { assignMissingAlbumCovers } from 'src/utils/cover-references.js';
 import { canonicalJson } from 'src/utils/object.js';
 
 export const connectRequestHash = (value: unknown) => createHash('sha256').update(canonicalJson(value)).digest();
@@ -386,6 +387,7 @@ export class ConnectMediaRepository {
       .values({ albumId: binding.albumId, assetId: published.resultAssetId! })
       .onConflict((oc) => oc.doNothing())
       .execute();
+    await assignMissingAlbumCovers(tx, [binding.albumId]);
     if (binding.provenance)
       await tx
         .insertInto('connect_provenance')

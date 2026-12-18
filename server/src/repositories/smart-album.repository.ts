@@ -5,6 +5,7 @@ import type { HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import { AlbumUserRole, AssetVisibility } from 'src/enum.js';
 import { publicationDatabase } from 'src/queue/transaction.js';
 import { DB } from 'src/schema/index.js';
+import { assignMissingAlbumCovers } from 'src/utils/cover-references.js';
 import { hiddenByOwnerRules, withHiddenContentFilter } from 'src/utils/database.js';
 import { isNotLocked } from 'src/utils/locked.js';
 
@@ -91,6 +92,11 @@ export class SmartAlbumRepository {
           .selectFrom('new_album_owner')
           .select('albumId')
           .executeTakeFirstOrThrow();
+        await trx
+          .insertInto('album_closure')
+          .values({ id_ancestor: album.albumId, id_descendant: album.albumId })
+          .onConflict((oc) => oc.doNothing())
+          .execute();
         {
           await trx
             .insertInto('smart_album')
@@ -201,6 +207,7 @@ export class SmartAlbumRepository {
         .values({ albumId: smartAlbum.albumId, assetId })
         .onConflict((oc) => oc.doNothing())
         .execute();
+      await assignMissingAlbumCovers(trx, [smartAlbum.albumId]);
     });
   }
   /**
@@ -222,6 +229,7 @@ export class SmartAlbumRepository {
           .where('albumId', '=', smartAlbum.albumId)
           .where('assetId', '=', assetId)
           .execute();
+        await assignMissingAlbumCovers(trx, [smartAlbum.albumId]);
       }
       {
         await trx
@@ -502,6 +510,9 @@ export class SmartAlbumRepository {
           .values(chunk.map((assetId) => ({ albumId: rule.albumId, assetId })))
           .onConflict((oc) => oc.doNothing())
           .execute();
+      }
+      if (added.length > 0 || stale.length > 0) {
+        await assignMissingAlbumCovers(trx, [rule.albumId]);
       }
     });
   }
