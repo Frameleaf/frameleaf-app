@@ -814,20 +814,77 @@ const BYTES_PER_GB = 1024 ** 3;
 const bytesToGb = (bytes: number | null | undefined): number =>
   typeof bytes === 'number' && Number.isFinite(bytes) && bytes > 0 ? Math.round((bytes / BYTES_PER_GB) * 10) / 10 : 0;
 
-/** Usable GPU memory estimate in GB: ~70% of Apple/unified memory or discrete VRAM. */
+/**
+ * Static usable memory budget in GB for AI models on a Desktop computer, matching the server's
+ * `computeDesktopMemoryBudget` and Desktop's `usable_memory_bytes`:
+ * - Unified memory (Apple Silicon): 75% of unified memory, capped by Metal's working set when reported.
+ * - Discrete GPU: VRAM, capped by 80% of system RAM when system RAM is reported.
+ * - CPU-only / integrated without unified memory: 75% of system RAM.
+ */
 export const desktopUsableVramGb = (device: {
   unifiedMemoryBytes?: number | null;
-  gpus?: ReadonlyArray<{ vramBytes?: number | null; integrated?: boolean; name?: string }>;
+  systemMemoryBytes?: number | null;
+  gpus?: ReadonlyArray<{ vramBytes?: number | null; integrated?: boolean; name?: string; backend?: string }>;
 }): number => {
-  const discrete = (device.gpus ?? []).find((gpu) => !gpu.integrated && (gpu.vramBytes ?? 0) > 0);
+  const gpus = device.gpus ?? [];
+  const systemBytes =
+    typeof device.systemMemoryBytes === 'number' && device.systemMemoryBytes > 0 ? device.systemMemoryBytes : 0;
+  const unifiedBytes =
+    typeof device.unifiedMemoryBytes === 'number' && device.unifiedMemoryBytes > 0 ? device.unifiedMemoryBytes : 0;
+  const discrete = gpus.find((gpu) => !gpu.integrated && (gpu.vramBytes ?? 0) > 0);
   if (discrete?.vramBytes) {
-    return bytesToGb(discrete.vramBytes);
+    const capped = systemBytes > 0 ? Math.min(discrete.vramBytes, Math.floor(systemBytes * 0.8)) : discrete.vramBytes;
+    return bytesToGb(capped);
   }
-  if (device.unifiedMemoryBytes && device.unifiedMemoryBytes > 0) {
-    return Math.round(bytesToGb(device.unifiedMemoryBytes) * 0.7);
+  if (unifiedBytes > 0) {
+    const budget = Math.floor(unifiedBytes * 0.75);
+    const metalVram = gpus.find((gpu) => gpu.backend === 'metal' && (gpu.vramBytes ?? 0) > 0)?.vramBytes ?? null;
+    return Math.round(bytesToGb(metalVram ? Math.min(metalVram, budget) : budget));
   }
-  const firstWithVram = (device.gpus ?? []).find((gpu) => (gpu.vramBytes ?? 0) > 0);
-  return firstWithVram ? bytesToGb(firstWithVram.vramBytes) : 0;
+  const firstWithVram = gpus.find((gpu) => (gpu.vramBytes ?? 0) > 0);
+  if (firstWithVram?.vramBytes) {
+    return bytesToGb(firstWithVram.vramBytes);
+  }
+  if (systemBytes > 0) {
+    return Math.round(bytesToGb(Math.floor(systemBytes * 0.75)));
+  }
+  return 0;
+};
+
+/**
+ * Looks up the minimum GPU/unified memory requirement (in GB) for a configured model name or id
+ * within a slider workload, returning `null` if unknown.
+ */
+export const modelMemoryGbFor = (workload: SliderWorkload, modelName: string | null | undefined): number | null => {
+  if (!modelName) {
+    return null;
+  }
+  const normalized = modelName.trim().toLowerCase();
+  if (!normalized) {
+    return null;
+  }
+  const items = isMatchedWorkload(workload) ? matchedLadders[workload] : ladderFor(workload);
+  const direct = items.find((item) => {
+    const baseId = item.id.split('@', 1)[0].toLowerCase();
+    return (
+      item.id.toLowerCase() === normalized ||
+      item.name.toLowerCase() === normalized ||
+      baseId === normalized ||
+      normalized.includes(baseId)
+    );
+  });
+  if (direct) {
+    return minVramGb(direct);
+  }
+  const stripped = normalized.replaceAll(/[^a-z0-9]/g, '');
+  const fuzzy = items.find((item) => {
+    const idClean = item.id
+      .split('@', 1)[0]
+      .toLowerCase()
+      .replaceAll(/[^a-z0-9]/g, '');
+    return idClean.length >= 4 && stripped.includes(idClean);
+  });
+  return fuzzy ? minVramGb(fuzzy) : null;
 };
 
 const DESKTOP_PRO_PACK_WORKLOADS = new Set<SliderWorkload>(['upscale', 'restoration', 'interpolation']);
@@ -1098,13 +1155,20 @@ export const positionState = (
     } else {
       const needs = minVramGb(item);
       if (needs !== null) {
+        const largestDesktop =
+          desktopFleet.length > 0 ? [...desktopFleet].sort((a, b) => b.vramGb - a.vramGb)[0] : null;
         reasons.push(
           gpu
             ? {
                 key: 'frameleaf_model_reason_needs_memory',
                 values: { name: item.name, needs, gpu: gpu.name, has: gpu.vramGb },
               }
-            : { key: 'frameleaf_model_reason_needs_memory_no_gpu', values: { name: item.name, needs } },
+            : largestDesktop && largestDesktop.vramGb > 0
+              ? {
+                  key: 'frameleaf_model_reason_needs_memory',
+                  values: { name: item.name, needs, gpu: largestDesktop.name, has: largestDesktop.vramGb },
+                }
+              : { key: 'frameleaf_model_reason_needs_memory_no_gpu', values: { name: item.name, needs } },
         );
       }
       reasons.push({ key: 'frameleaf_model_reason_not_hosted', values: { name: item.name } });

@@ -357,6 +357,9 @@ def _entries_for_spec(spec: QualificationSpec) -> InferenceEntries:
     return get_entries(orjson.dumps(spec.entries).decode("utf-8"))
 
 
+CORE_PRELOAD_WORKLOADS = frozenset({"clip", "face", "ocr"})
+
+
 class NativeBinding:
     def __init__(
         self,
@@ -392,6 +395,13 @@ class NativeBinding:
                     verify_models(self.spec, self.cache, reuse_checks=True)
             except (ModelUnavailableError, OSError) as error:
                 raise ValueError("native_staged_model_unavailable") from error
+
+        model_key = getattr(self.spec, "model_key", "")
+        workload = model_key.split(":", 1)[0] if isinstance(model_key, str) and ":" in model_key else ""
+        if workload and workload not in CORE_PRELOAD_WORKLOADS:
+            # Staged artifacts are verified above; heavier / optional v3 workloads load lazily
+            # on first prediction request and evict via model_cache TTL instead of pinning RAM at boot.
+            return
 
         entries = self.resolve(self.spec.entries, self.spec.fixture_kind)
         if not any(entries):

@@ -1,3 +1,4 @@
+import { MlWorkload } from 'src/enum.js';
 import {
   DEFAULT_DESKTOP_AFFINITY_CONFIG,
   DEFAULT_DESKTOP_CATEGORY_SWITCHES,
@@ -9,7 +10,9 @@ import {
   DesktopOcrRuntimeOptionsSchema,
   HIGH_PRIORITY_DESKTOP_LANE,
   PRO_GPU_WORKLOAD_KEYS,
+  computeDesktopMemoryBudget,
   getCategoryForDesktopWorkload,
+  getMlWorkloadForDesktopKey,
   isDesktopWorkloadCategoryEnabled,
   isSafeDescriptionTemplate,
   normalizeDesktopWorkloadKey,
@@ -187,5 +190,88 @@ describe('desktop-gpu-policy', () => {
         workloads: { clip: 'prefer-desktop-with-server-fallback', description: 'desktop-gpu-only-wait' },
       }).descriptionsAsleepMode,
     ).toBe('upgrade');
+  });
+
+  it('computes static hardware memory budgets for unified Macs, discrete GPUs, and CPU hosts', () => {
+    const gib = 1024 ** 3;
+    // 32 GiB M2 Mac -> 24 GiB usable (75%), rejecting 32 GiB / 70 GiB models by spec
+    const mac32 = DesktopHardwareProfileSchema.parse({
+      platform: 'macos',
+      architecture: 'aarch64',
+      cpuCores: 10,
+      systemMemoryBytes: 32 * gib,
+      unifiedMemoryBytes: 32 * gib,
+      gpus: [
+        {
+          vendor: 'apple',
+          name: 'Apple M2',
+          vramBytes: 24 * gib,
+          integrated: true,
+          driverVersion: null,
+          backend: 'metal',
+        },
+      ],
+      installedEngines: ['onnxruntime-coreml'],
+      proGpuPack: { available: true, installed: false, backend: 'mps', version: null, error: null },
+      hardwareEncoders: [],
+      reportedAt: '2026-12-17T00:00:00.000Z',
+    });
+    expect(computeDesktopMemoryBudget(mac32, 'CoreMLExecutionProvider')).toEqual({
+      usableBytes: 24 * gib,
+      totalBytes: 32 * gib,
+    });
+
+    // Discrete 12 GiB NVIDIA GPU on 32 GiB Windows PC -> 12 GiB VRAM usable
+    const win12 = DesktopHardwareProfileSchema.parse({
+      platform: 'windows',
+      architecture: 'x86_64',
+      cpuCores: 16,
+      systemMemoryBytes: 32 * gib,
+      unifiedMemoryBytes: null,
+      gpus: [
+        {
+          vendor: 'nvidia',
+          name: 'RTX 4070',
+          vramBytes: 12 * gib,
+          integrated: false,
+          driverVersion: '560',
+          backend: 'cuda',
+        },
+      ],
+      installedEngines: ['onnxruntime-cuda'],
+      proGpuPack: { available: true, installed: true, backend: 'cuda', version: null, error: null },
+      hardwareEncoders: [],
+      reportedAt: '2026-12-17T00:00:00.000Z',
+    });
+    expect(computeDesktopMemoryBudget(win12, 'CUDAExecutionProvider')).toEqual({
+      usableBytes: 12 * gib,
+      totalBytes: 12 * gib,
+    });
+
+    // CPU-only 16 GiB host -> 12 GiB usable (75%)
+    const cpu16 = DesktopHardwareProfileSchema.parse({
+      platform: 'linux',
+      architecture: 'x86_64',
+      cpuCores: 8,
+      systemMemoryBytes: 16 * gib,
+      unifiedMemoryBytes: null,
+      gpus: [],
+      installedEngines: [],
+      proGpuPack: { available: false, installed: false, backend: null, version: null, error: null },
+      hardwareEncoders: [],
+      reportedAt: '2026-12-17T00:00:00.000Z',
+    });
+    expect(computeDesktopMemoryBudget(cpu16, 'CPUExecutionProvider')).toEqual({
+      usableBytes: 12 * gib,
+      totalBytes: 16 * gib,
+    });
+
+    // Every v3 workload maps to an explicit server MlWorkload route
+    for (const key of DESKTOP_V3_WORKLOAD_KEYS) {
+      expect(Object.values(MlWorkload)).toContain(getMlWorkloadForDesktopKey(key));
+    }
+    expect(getMlWorkloadForDesktopKey('clip')).toBe(MlWorkload.Clip);
+    expect(getMlWorkloadForDesktopKey('face')).toBe(MlWorkload.Face);
+    expect(getMlWorkloadForDesktopKey('description')).toBe(MlWorkload.Enrichment);
   });
 });

@@ -124286,6 +124286,16 @@
                   "minimum": 1,
                   "type": "integer"
                 },
+                "deviceMemoryBytes": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "deviceTotalMemoryBytes": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
                 "modelKeys": {
                   "items": {
                     "pattern": "^(clip|ocr|face|description|face-eye-score|animal-detect|animal-embed|nsfw-detection|inpaint|scan-split|video-moment-captions|subject-matte|voice-cleanup|music-gen|speech-transcribe|speech-translate|assistant-plan|restoration-faithful|restoration-creative|photo-repair|colourise|interpolation|generative-edit|semantic-mask):[a-f0-9]{64}$",
@@ -124313,6 +124323,14 @@
                   },
                   "maxItems": 32,
                   "type": "array"
+                },
+                "reason": {
+                  "$ref": "#/components/schemas/DesktopV3ModelAvailabilityReason"
+                },
+                "requiredMemoryBytes": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
                 },
                 "state": {
                   "$ref": "#/components/schemas/DesktopV3ModelAvailabilityState"
@@ -124879,6 +124897,15 @@
           "uploadToken"
         ],
         "type": "object"
+      },
+      "DesktopV3ModelAvailabilityReason": {
+        "enum": [
+          "not-routed-to-desktop",
+          "insufficient-memory",
+          "pro-gpu-required",
+          "model-unsupported"
+        ],
+        "type": "string"
       },
       "DesktopV3ModelAvailabilityState": {
         "enum": [

@@ -442,11 +442,17 @@ describe('gpu model catalogue (FL-159, CLD-201)', () => {
       lastSeenAt: '2026-12-16T19:00:00.000Z',
     };
 
-    it('estimates usable VRAM from discrete VRAM or ~70% of unified memory', () => {
+    it('estimates usable VRAM from discrete VRAM or 75% of unified memory', () => {
       const gb = 1024 ** 3;
       expect(desktopUsableVramGb({ unifiedMemoryBytes: 64 * gb, gpus: [{ integrated: true, vramBytes: null }] })).toBe(
-        45,
+        48,
       );
+      expect(
+        desktopUsableVramGb({
+          unifiedMemoryBytes: 32 * gb,
+          gpus: [{ integrated: true, vramBytes: 24 * gb, backend: 'metal' }],
+        }),
+      ).toBe(24);
       expect(desktopUsableVramGb({ unifiedMemoryBytes: null, gpus: [{ integrated: false, vramBytes: 24 * gb }] })).toBe(
         24,
       );

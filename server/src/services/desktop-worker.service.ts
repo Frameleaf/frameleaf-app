@@ -47,7 +47,9 @@ import {
   DESKTOP_RENDER_LINK_METADATA_KEY,
   DESKTOP_TELEMETRY_METADATA_KEY,
   type DesktopHardwareProfile,
+  DesktopHardwareProfileSchema,
   type DesktopSleepState,
+  computeDesktopMemoryBudget,
   stripDesktopV3ConfigEnvelope,
 } from 'src/utils/desktop-gpu-policy.js';
 import { loadDesktopV3ModelCatalogue } from 'src/utils/desktop-model-catalogue.js';
@@ -88,6 +90,45 @@ const LEASE_LOST = new Set([
 export class DesktopWorkerService {
   private logger = LoggingRepository.create(DesktopWorkerService.name);
   private wakeListeners = new Set<(deviceId: string) => Promise<void> | void>();
+  private modelMinMemoryByKey?: Map<string, number>;
+
+  private getModelMinMemoryBytes(modelKey: string): number | undefined {
+    if (!this.modelMinMemoryByKey) {
+      const map = new Map<string, number>();
+      try {
+        for (const profile of loadDesktopV3ModelCatalogue().profiles) {
+          const prev = map.get(profile.modelKey);
+          const next = profile.spec.minMemoryBytes;
+          if (prev === undefined || next < prev) {
+            map.set(profile.modelKey, next);
+          }
+        }
+      } catch {
+        // Leave map empty if catalogue is unavailable in isolated unit tests.
+      }
+      this.modelMinMemoryByKey = map;
+    }
+    return this.modelMinMemoryByKey.get(modelKey);
+  }
+
+  private async resolveDeviceHardwareProfile(
+    deviceId: string,
+    provided?: DesktopHardwareProfile,
+  ): Promise<DesktopHardwareProfile | null> {
+    if (provided) return provided;
+    if (!this.systemMetadataRepository || typeof this.systemMetadataRepository.get !== 'function') return null;
+    try {
+      const raw = (await this.systemMetadataRepository.get(DESKTOP_TELEMETRY_METADATA_KEY as SystemMetadataKey)) as {
+        devices?: Record<string, { hardwareProfile?: unknown }>;
+      } | null;
+      const parsed = raw?.devices?.[deviceId]?.hardwareProfile
+        ? DesktopHardwareProfileSchema.safeParse(raw.devices[deviceId].hardwareProfile)
+        : undefined;
+      return parsed?.success ? parsed.data : null;
+    } catch {
+      return null;
+    }
+  }
 
   constructor(
     private auth: DesktopWorkerAuthService,
@@ -244,6 +285,8 @@ export class DesktopWorkerService {
     return this.logged('ready', authorization, proof, 'ready', payload, async (grant, note) => {
       const request = parse(DesktopReadyModelsSchema, payload);
       note(`models ${request.modelKeys.slice(0, 8).join(', ')}`);
+      const hardwareProfile = await this.resolveDeviceHardwareProfile(grant.deviceId, request.hardwareProfile);
+      const memoryBudget = computeDesktopMemoryBudget(hardwareProfile);
       const uniqueKeys = [...new Set(request.modelKeys)];
       const allowedKeys: string[] = [];
       for (const modelKey of uniqueKeys) {
@@ -253,6 +296,16 @@ export class DesktopWorkerService {
           (await this.broker.heldUntil(grant.deviceId, equivalentDesktopModelKeys(modelKey)))
         ) {
           continue;
+        }
+        // Static hardware-spec gate: never qualify a model whose memory requirement exceeds this device's spec.
+        if (memoryBudget) {
+          const minBytes = this.getModelMinMemoryBytes(modelKey);
+          if (minBytes !== undefined && minBytes > memoryBudget.usableBytes) {
+            this.logger.warn(
+              `Skipping ready model ${modelKey} for device ${grant.deviceId}: requires ${Math.round(minBytes / 1024 ** 3)} GiB, device usable budget is ${Math.round(memoryBudget.usableBytes / 1024 ** 3)} GiB`,
+            );
+            continue;
+          }
         }
         allowedKeys.push(modelKey);
       }

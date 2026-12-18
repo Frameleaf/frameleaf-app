@@ -235,3 +235,108 @@ it('excludes unmirrored placeholder models while keeping code-only scan-split an
   expect(byProWorkload.get('photo-repair')?.state).toBe('unsupported');
   expect(byProWorkload.get('subject-matte')?.state).toBe('eligible');
 });
+
+it('only marks workloads routed to computers as eligible, returning pinned for unrouted workloads', () => {
+  const config = structuredClone(defaults);
+  config.machineLearning.clip.enabled = true;
+  config.machineLearning.facialRecognition.enabled = true;
+  config.machineLearning.ocr.enabled = true;
+  config.machineLearning.imageDescription.enabled = true;
+  const gib = 1024 ** 3;
+  const v3 = selectDesktopV3ModelInventory({
+    config,
+    catalogue,
+    spaces,
+    provider: 'CoreMLExecutionProvider',
+    runtimeSourceRevision: request.runtimeSourceRevision,
+    routedWorkloads: new Set([MlWorkload.Clip, MlWorkload.Face]),
+    hardwareProfile: {
+      schemaVersion: 1,
+      platform: 'macos',
+      architecture: 'aarch64',
+      cpuCores: 10,
+      systemMemoryBytes: 32 * gib,
+      unifiedMemoryBytes: 32 * gib,
+      gpus: [
+        {
+          vendor: 'apple',
+          name: 'Apple M2',
+          vramBytes: 24 * gib,
+          integrated: true,
+          driverVersion: null,
+          backend: 'metal',
+        },
+      ],
+      installedEngines: ['onnxruntime-coreml'],
+      hardwareEncoders: [],
+      proGpuPack: { available: true, installed: false, backend: 'mps', version: null, error: null },
+      reportedAt: '2026-12-17T00:00:00.000Z',
+    },
+  });
+  const byWorkload = new Map(v3.map((entry) => [entry.workload, entry]));
+  expect(byWorkload.get('clip')?.state).toBe('eligible');
+  expect(byWorkload.get('face')?.state).toBe('eligible');
+  // OCR, descriptions, speech, restoration, and studio workloads are NOT routed to computers:
+  expect(byWorkload.get('ocr')?.state).toBe('pinned');
+  expect(byWorkload.get('ocr')?.reason).toBe('not-routed-to-desktop');
+  expect(byWorkload.get('ocr')?.modelKeys).toEqual([]);
+  expect(byWorkload.get('description')?.state).toBe('pinned');
+  expect(byWorkload.get('speech-transcribe')?.state).toBe('pinned');
+  expect(byWorkload.get('assistant-plan')?.state).toBe('pinned');
+  expect(byWorkload.get('inpaint')?.state).toBe('pinned');
+  expect(byWorkload.get('restoration-faithful')?.state).toBe('pinned');
+  const eligibleWorkloads = v3.filter((entry) => entry.state === 'eligible').map((entry) => entry.workload);
+  expect(eligibleWorkloads.sort()).toEqual(['clip', 'face']);
+});
+
+it('refuses models whose minMemoryBytes exceed the computer static hardware spec with exact byte metadata', () => {
+  const config = structuredClone(defaults);
+  const gib = 1024 ** 3;
+  const heavy = catalogue.profiles.find(
+    (item) =>
+      item.workload === 'description' &&
+      item.modelName === 'Qwen2.5-VL-7B-Instruct' &&
+      item.spec.minMemoryBytes >= 8 * gib,
+  );
+  expect(heavy).toBeDefined();
+  config.machineLearning.imageDescription.enabled = true;
+  config.machineLearning.imageDescription.modelName = 'Qwen/Qwen2.5-VL-7B-Instruct';
+  const v3 = selectDesktopV3ModelInventory({
+    config,
+    catalogue,
+    spaces,
+    provider: heavy!.spec.provider,
+    runtimeSourceRevision: heavy!.runtimeSourceRevision,
+    routedWorkloads: new Set([MlWorkload.Clip, MlWorkload.Face, MlWorkload.Enrichment]),
+    hardwareProfile: {
+      schemaVersion: 1,
+      platform: 'macos',
+      architecture: 'aarch64',
+      cpuCores: 8,
+      systemMemoryBytes: 8 * gib,
+      unifiedMemoryBytes: 8 * gib,
+      gpus: [
+        {
+          vendor: 'apple',
+          name: 'Apple M2',
+          vramBytes: 6 * gib,
+          integrated: true,
+          driverVersion: null,
+          backend: 'metal',
+        },
+      ],
+      installedEngines: ['onnxruntime-coreml'],
+      hardwareEncoders: [],
+      proGpuPack: { available: false, installed: false, backend: null, version: null, error: null },
+      reportedAt: '2026-12-17T00:00:00.000Z',
+    },
+  });
+  const byWorkload = new Map(v3.map((entry) => [entry.workload, entry]));
+  const desc = byWorkload.get('description');
+  expect(desc?.state).toBe('unsupported');
+  expect(desc?.reason).toBe('insufficient-memory');
+  expect(desc?.requiredMemoryBytes).toBe(heavy!.spec.minMemoryBytes);
+  expect(desc?.deviceMemoryBytes).toBe(6 * gib);
+  expect(desc?.deviceTotalMemoryBytes).toBe(8 * gib);
+  expect(desc?.modelKeys).toEqual([]);
+});

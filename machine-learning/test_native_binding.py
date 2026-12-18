@@ -81,6 +81,47 @@ async def test_native_preload_checks_staged_artifact_identity_once(tmp_path, mon
     verified.assert_called_once_with(spec, tmp_path, reuse_checks=True)
 
 
+@pytest.mark.asyncio
+async def test_native_preload_defers_heavy_non_core_v3_workloads_after_verifying(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+
+    from frameleaf_ml import main
+
+    spec = module.QualificationSpec.model_validate(
+        {
+            "protocolVersion": 3,
+            "modelKey": "description:" + ("a" * 64),
+            "provider": "CPUExecutionProvider",
+            "models": [
+                {
+                    "name": "Qwen3.5-4B",
+                    "task": "image-description-tagging",
+                    "type": "visual",
+                    "artifacts": {"model.gguf": "a" * 64},
+                }
+            ],
+            "entries": {"clip": {"textual": {"modelName": "ViT-B-32__openai", "options": {}}}},
+            "preprocessingSha256": "b" * 64,
+            "fixtureFile": "fixture.txt",
+            "fixtureKind": "text",
+            "fixtureSha256": "c" * 64,
+            "expectedOutput": {"description": "ok"},
+            "minMemoryBytes": 8 * 1024**3,
+        }
+    )
+    binding = module.NativeBinding(spec, tmp_path, "")
+    verified = Mock()
+    get_mock = Mock()
+    load_mock = Mock()
+    monkeypatch.setattr(module, "verify_models", verified)
+    monkeypatch.setattr(main.model_cache, "get", get_mock)
+    monkeypatch.setattr(main, "load", load_mock)
+    await binding.preload()
+    verified.assert_called_once_with(spec, tmp_path, reuse_checks=True)
+    get_mock.assert_not_called()
+    load_mock.assert_not_called()
+
+
 def test_one_native_binding_set_selects_exact_roles_directly(tmp_path, monkeypatch):
     def binding(key, kind, options):
         model_type = "textual" if kind == "text" else "visual"

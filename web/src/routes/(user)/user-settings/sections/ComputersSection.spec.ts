@@ -292,6 +292,7 @@ describe('Computers (FL-364)', () => {
 
     await fireEvent.click(within(card).getByRole('button', { name: 'Manage Studio Mac' }));
     expect(await screen.findByText('Work this computer helps with')).toBeInTheDocument();
+    expect(screen.getByText('48 GB usable for models')).toBeInTheDocument();
     expect(screen.getByText('Installed (3.2.0)')).toBeInTheDocument();
 
     const aiSwitch = screen.getByRole('switch', { name: 'Visual search, faces, pets, text & privacy checks' });
