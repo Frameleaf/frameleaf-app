@@ -631,6 +631,21 @@ describe('iCloud source-owned Stack and Live Photo reconciliation (PostgreSQL)',
     });
     expect(await rows(sql`SELECT id FROM asset WHERE "stackId"=${stack.id}::uuid`)).toHaveLength(3);
   });
+  it('shows the current edit of an iCloud video nobody put under the edit ledger (FL-2188)', async () => {
+    const ctx = await context(),
+      original = await asset(ctx.ownerId, 'VIDEO'),
+      edit = await asset(ctx.ownerId, 'VIDEO');
+    await resource(ctx, 'original', original, 'logical', false);
+    await resource(ctx, 'edited-video', edit, 'logical', false);
+    await finish(ctx);
+    expect(await first(sql`SELECT "primaryAssetId" FROM stack WHERE "ownerId"=${ctx.ownerId}::uuid`)).toEqual({
+      primaryAssetId: edit,
+    });
+    expect(
+      await rows(sql`SELECT id FROM asset WHERE "ownerId"=${ctx.ownerId}::uuid AND "stackId" IS NOT NULL`),
+    ).toHaveLength(2);
+  });
+
   it('refuses a finalized legacy edit even when another member has accepted authority', async () => {
     const ctx = await context(),
       original = await asset(ctx.ownerId),

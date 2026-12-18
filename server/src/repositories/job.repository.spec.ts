@@ -13,6 +13,7 @@ import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { MetricsRepository, setWorkerMetrics, workerMetrics } from 'src/repositories/metrics.repository.js';
 import { DesktopMlService } from 'src/services/desktop-ml.service.js';
 import * as attemptEvidence from 'src/utils/attempt-evidence.js';
+import { AUTO_STACK_SOON_DELAY_MS } from 'src/utils/auto-stack.js';
 import { lockedKeys } from 'src/utils/locked-key-holder.js';
 import { LockedKeyUnavailableError, clearLockedDeferrals, deferForLockedKey } from 'src/utils/locked-read.js';
 import { queueLockedSealFor, queueLockedSealOf } from 'src/utils/locked-seal-queue.js';
@@ -74,6 +75,14 @@ describe(JobRepository.name, () => {
     });
     await sut.queue({ name: JobName.NotifyAlbumUpdate, data: { id: 'album', recipientId: 'user', delay: 3000 } });
     expect(enqueue.mock.calls[1][0][0].options).toEqual({ jobId: 'album/user', delay: 3000 });
+  });
+
+  it('waits a little before pairing a file just added, once per file (FL-2188)', async () => {
+    await sut.queue({ name: JobName.AutoStack, data: { userId: 'user', assetId: 'asset' } });
+    expect(enqueue.mock.calls[0][0][0].options).toEqual({
+      jobId: `${JobName.AutoStack}:asset`,
+      delay: AUTO_STACK_SOON_DELAY_MS,
+    });
   });
 
   it('takes the HDR copies of an upload out of the arrivals, so they never hold up the next photo (FL-2080)', async () => {

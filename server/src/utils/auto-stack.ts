@@ -75,6 +75,25 @@ export const isAppleEditName = (fileName: string) => {
   return APPLE_E_EDIT.test(stem) || FULL_SIZE_RENDER.test(stem);
 };
 
+/** FL-2188: how long a run for one file just added waits for the rest of its folder. */
+export const AUTO_STACK_SOON_DELAY_MS = 2 * 60_000;
+
+/**
+ * FL-2188: what an Apple-named file pairs with, as ILIKE patterns on file names: `IMG_E1234` its original, `IMG_1234`
+ * its edit; none for `FullSizeRender`, which pairs by capture instant. Null when the name is not Apple's.
+ */
+export const appleCounterpartPatterns = (fileName: string): string[] | null => {
+  const stem = splitStem(fileName);
+  if (FULL_SIZE_RENDER.test(stem)) {
+    return [];
+  }
+  const match = /^img_(e?)(\d+)$/i.exec(stem);
+  if (!match) {
+    return null;
+  }
+  return [match[1] ? String.raw`IMG\_${match[2]}.%` : String.raw`IMG\_E${match[2]}.%`];
+};
+
 const parentDirOf = (filePath: string): string => {
   const normalized = filePath.replaceAll('\\', '/');
   const slash = normalized.lastIndexOf('/');

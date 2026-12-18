@@ -390,6 +390,7 @@ SELECT
   a."libraryId",
   concat_ws(
     ':',
+    a.type,
     a."libraryId",
     a.visibility,
     exists (
@@ -405,11 +406,17 @@ FROM
   asset a
 WHERE
   a."ownerId" = $1::uuid
-  AND a.type = $2
-  AND a.status = $3
+  AND (
+    a.type = $2
+    OR (
+      a.type = $3
+      AND a."originalFileName" ~* $4
+    )
+  )
+  AND a.status = $5
   AND a."deletedAt" IS NULL
   AND a."stackId" IS NULL
-  AND a.visibility <> $4
+  AND a.visibility <> $6
   AND NOT EXISTS (
     SELECT
       1
@@ -425,6 +432,101 @@ WHERE
       asset_origin o
     WHERE
       o."assetId" = a.id
+  )
+  AND NOT EXISTS (
+    SELECT
+      1
+    FROM
+      icloud_resource r
+    WHERE
+      r."assetId" = a.id
+  )
+ORDER BY
+  a."fileCreatedAt",
+  a.id
+
+-- StackRepository.getAppleEditPairCandidates
+SELECT
+  a.id,
+  a."originalFileName",
+  a."originalPath",
+  a."fileCreatedAt",
+  a."libraryId",
+  concat_ws(
+    ':',
+    a.type,
+    a."libraryId",
+    a.visibility,
+    exists (
+      select
+        1
+      from
+        asset_lock
+      where
+        asset_lock."assetId" = "a"."id"
+    )
+  ) AS "partitionKey"
+FROM
+  asset t
+  JOIN asset a ON a."ownerId" = t."ownerId"
+WHERE
+  t.id = $1::uuid
+  AND t."ownerId" = $2::uuid
+  AND (
+    a.type = $3
+    OR (
+      a.type = $4
+      AND a."originalFileName" ~* $5
+    )
+  )
+  AND a.status = $6
+  AND a."deletedAt" IS NULL
+  AND a."stackId" IS NULL
+  AND a.visibility <> $7
+  AND NOT EXISTS (
+    SELECT
+      1
+    FROM
+      auto_stack_exclusion x
+    WHERE
+      x."assetId" = a.id
+  )
+  AND NOT EXISTS (
+    SELECT
+      1
+    FROM
+      asset_origin o
+    WHERE
+      o."assetId" = a.id
+  )
+  AND NOT EXISTS (
+    SELECT
+      1
+    FROM
+      icloud_resource r
+    WHERE
+      r."assetId" = a.id
+  )
+  AND (
+    a.id = t.id
+    OR f_unaccent (a."originalFileName") ILIKE ANY ($8::text[])
+    -- the same instant can fall on another local day in each file's own time zone: two days either way
+    OR (
+      (
+        date_trunc('MONTH', a."localDateTime" AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
+      ) IN (
+        date_trunc(
+          'MONTH',
+          (t."localDateTime" AT TIME ZONE 'UTC') - interval '2 days'
+        ) AT TIME ZONE 'UTC',
+        date_trunc(
+          'MONTH',
+          (t."localDateTime" AT TIME ZONE 'UTC') + interval '2 days'
+        ) AT TIME ZONE 'UTC'
+      )
+      AND (a."localDateTime" AT TIME ZONE 'UTC')::date BETWEEN (t."localDateTime" AT TIME ZONE 'UTC')::date - 2 AND (t."localDateTime" AT TIME ZONE 'UTC')::date + 2
+      AND a."fileCreatedAt" = t."fileCreatedAt"
+    )
   )
 ORDER BY
   a."fileCreatedAt",

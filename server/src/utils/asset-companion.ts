@@ -1,8 +1,12 @@
 import { BadRequestException } from '@nestjs/common';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createWriteStream, unlink } from 'node:fs';
-import { extname, join, parse } from 'node:path';
+import { dirname, extname, join, parse } from 'node:path';
 import { pipeline } from 'node:stream';
+import type { AssetRepository } from 'src/repositories/asset.repository.js';
+import type { StorageRepository } from 'src/repositories/storage.repository.js';
+import { StorageCore } from 'src/cores/storage.core.js';
+import { StorageFolder } from 'src/enum.js';
 
 /**
  * FL-1036: files an iPhone sends with a photo, kept beside it (`asset_companion_file`): the Photos adjustment
@@ -28,6 +32,7 @@ export const companionUploadStorage = (folder: string) => ({
     const limit = file.fieldname === 'adjustmentData' ? MAX_ADJUSTMENT_DATA_BYTES : MAX_UNADJUSTED_ORIGINAL_BYTES;
     const path = join(folder, `${randomUUID()}.partial`);
     let size = 0;
+    const output = createWriteStream(path, { flags: 'wx', mode: 0o600, flush: true });
     pipeline(
       file.stream,
       async function* (source: AsyncIterable<Buffer>) {
@@ -39,10 +44,13 @@ export const companionUploadStorage = (folder: string) => ({
           yield chunk;
         }
       },
-      createWriteStream(path, { flags: 'wx', mode: 0o600, flush: true }),
+      output,
       (error) => {
         if (error) {
-          unlink(path, () => callback(error));
+          // a file still opening when the cap is hit is created after this: remove it once the stream has closed
+          const remove = () => unlink(path, () => callback(error));
+          if (output.closed) remove();
+          else output.once('close', remove);
         } else {
           callback(null, { path, size });
         }
@@ -63,4 +71,34 @@ export type AssetCompanionFile = { kind: AssetCompanionKind; path: string; check
 export const companionFileName = (assetFileName: string, kind: string, path: string) => {
   const base = parse(assetFileName).name || 'photo';
   return kind === 'ios-adjustment' ? `${base}.AAE` : `${base}_original${extname(path)}`;
+};
+
+/**
+ * FL-2188: keeps Photos adjustment data (AAE) as the asset's `ios-adjustment` companion. It is written to the upload
+ * folder's `.companions/<owner>/`, never left where it came from, so deleting the photo deletes only this copy. One
+ * already there is kept, and false returned.
+ */
+export const keepAdjustmentCompanion = async (
+  repositories: { storage: StorageRepository; asset: AssetRepository },
+  ownerId: string,
+  assetId: string,
+  bytes: Buffer,
+): Promise<boolean> => {
+  const target = join(StorageCore.getBaseFolder(StorageFolder.Upload), '.companions', ownerId, `${randomUUID()}.aae`);
+  repositories.storage.mkdirSync(dirname(target));
+  let kept = false;
+  try {
+    // a fresh uuid name, so a partial file left by a failed write is this attempt's own
+    await repositories.storage.createFile(target, bytes);
+    kept = await repositories.asset.addAdjustmentCompanion(
+      ownerId,
+      assetId,
+      target,
+      createHash('sha256').update(bytes).digest(),
+      bytes.length,
+    );
+    return kept;
+  } finally {
+    if (!kept) await repositories.storage.unlink(target).catch(() => {});
+  }
 };

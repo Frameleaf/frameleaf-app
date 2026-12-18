@@ -1,17 +1,20 @@
 import { Injectable } from '@nestjs/common';
-import { createHash, randomUUID } from 'node:crypto';
 import { dirname, join, parse } from 'node:path';
+import type { ArgOf } from 'src/repositories/event.repository.js';
 import type { AutoStackPairCandidate } from 'src/repositories/stack.repository.js';
 import type { JobOf } from 'src/types.js';
 import { StorageCore } from 'src/cores/storage.core.js';
-import { OnJob } from 'src/decorators.js';
-import { JobName, JobStatus, QueueName, StorageFolder } from 'src/enum.js';
+import { OnEvent, OnJob } from 'src/decorators.js';
+import { JobName, JobStatus, QueueName } from 'src/enum.js';
 import { BaseService } from 'src/services/base.service.js';
-import { MAX_ADJUSTMENT_DATA_BYTES } from 'src/utils/asset-companion.js';
+import { MAX_ADJUSTMENT_DATA_BYTES, keepAdjustmentCompanion } from 'src/utils/asset-companion.js';
 import { ASSISTANT_BURST_GAP_MS } from 'src/utils/assistant-action.js';
 import {
   AUTO_STACK_PAIR_VERSION,
   AUTO_STACK_VERSION,
+  AutoStackPairGroup,
+  AutoStackPairOptions,
+  appleCounterpartPatterns,
   groupAutoStackPairs,
   groupAutoStacks,
   isAppleEditName,
@@ -35,9 +38,24 @@ export class AutoStackService extends BaseService {
     return JobStatus.Success;
   }
 
+  /**
+   * FL-2188: an Apple-named photo or video just added (`IMG_1234`, `IMG_E1234`, `FullSizeRender`) pairs with its
+   * edit or original soon after, not overnight; the nightly run stays the backstop for anything missed here.
+   */
+  @OnEvent({ name: 'AssetMetadataExtracted' })
+  async onMetadataExtracted({ assetId }: ArgOf<'AssetMetadataExtracted'>) {
+    // ponytail: one delayed job per iPhone-named file, each a few indexed reads; coalesce per owner if imports flood it
+    const asset = await this.assetRepository.getById(assetId);
+    if (!asset || !appleCounterpartPatterns(asset.originalFileName)) return;
+    await this.jobRepository.queue({ name: JobName.AutoStack, data: { userId: asset.ownerId, assetId } });
+  }
+
   @OnJob({ name: JobName.AutoStack, queue: QueueName.BackgroundTask })
-  async handleAutoStack({ userId }: JobOf<JobName.AutoStack>): Promise<JobStatus> {
+  async handleAutoStack({ userId, assetId }: JobOf<JobName.AutoStack>): Promise<JobStatus> {
     const { autoStack } = getPreferences(await this.userRepository.getMetadata(userId));
+    if (assetId) {
+      return autoStack.enabled ? this.pairJustAdded(userId, assetId, autoStack) : JobStatus.Skipped;
+    }
     if (!autoStack.enabled) {
       const ids = await this.stackRepository.getAutomaticStackIds(userId);
       if (ids.length > 0) {
@@ -57,34 +75,8 @@ export class AutoStackService extends BaseService {
     };
 
     // FL-2188: Apple Photos edits (`IMG_E1234`, `FullSizeRender`) pair with their original whatever these options say
-    {
-      const candidates = await this.stackRepository.getAutoStackPairCandidates(userId);
-      const pairGroups = groupAutoStackPairs(candidates, pairOptions);
-      for (const { assetIds } of pairGroups) {
-        try {
-          let stackId: string | undefined;
-          await this.write(
-            async (capture) => {
-              const stack = await this.stackRepository.createAutomatic(
-                userId,
-                assetIds,
-                AUTO_STACK_PAIR_VERSION,
-                capture,
-              );
-              stackId = stack?.id;
-            },
-            async () => {
-              if (stackId) await this.eventRepository.emit('StackCreate', { stackId, userId });
-            },
-          );
-          if (stackId) await this.keepAppleAdjustment(userId, candidates, assetIds);
-        } catch (error) {
-          this.logger.warn(
-            `Automatic pair stack skipped for ${userId}: ${error instanceof Error ? error.message : error}`,
-          );
-        }
-      }
-    }
+    const candidates = await this.stackRepository.getAutoStackPairCandidates(userId);
+    await this.createPairStacks(userId, candidates, groupAutoStackPairs(candidates, pairOptions));
 
     for (const stack of await this.stackRepository.getAutoPairStacks(userId)) {
       if (stack.assets.length < 2) continue;
@@ -144,7 +136,44 @@ export class AutoStackService extends BaseService {
     return JobStatus.Success;
   }
 
-  /** One stack write, then what the stack service does after its own: local effects, or the update event. */
+  /** FL-2188: the pair stack of one Apple-named asset just added, from its counterparts alone. */
+  private async pairJustAdded(userId: string, assetId: string, options: AutoStackPairOptions): Promise<JobStatus> {
+    const asset = await this.assetRepository.getById(assetId);
+    const patterns = asset && asset.ownerId === userId ? appleCounterpartPatterns(asset.originalFileName) : null;
+    if (!patterns) return JobStatus.Skipped;
+    const candidates = await this.stackRepository.getAppleEditPairCandidates(userId, assetId, patterns);
+    const groups = groupAutoStackPairs(candidates, options).filter((group) => group.assetIds.includes(assetId));
+    await this.createPairStacks(userId, candidates, groups);
+    return JobStatus.Success;
+  }
+
+  private async createPairStacks(userId: string, candidates: AutoStackPairCandidate[], groups: AutoStackPairGroup[]) {
+    for (const { assetIds } of groups) {
+      try {
+        let stackId: string | undefined;
+        await this.write(
+          async (capture) => {
+            const stack = await this.stackRepository.createAutomatic(
+              userId,
+              assetIds,
+              AUTO_STACK_PAIR_VERSION,
+              capture,
+            );
+            stackId = stack?.id;
+          },
+          async () => {
+            if (stackId) await this.eventRepository.emit('StackCreate', { stackId, userId });
+          },
+        );
+        if (stackId) await this.keepAppleAdjustment(userId, candidates, assetIds);
+      } catch (error) {
+        this.logger.warn(
+          `Automatic pair stack skipped for ${userId}: ${error instanceof Error ? error.message : error}`,
+        );
+      }
+    }
+  }
+
   /**
    * FL-2188: a photo copied off an iPhone or a Mac into a library folder comes with `IMG_1234.AAE`, the Photos
    * adjustment data. Kept as the shown edit's `ios-adjustment` companion, as an iPhone upload keeps it; never read.
@@ -167,26 +196,17 @@ export class AutoStackService extends BaseService {
       // a link into media storage never becomes the owner's companion (as the library walker refuses it)
       if (StorageCore.isImmichPath(await this.storageRepository.realpath(source))) return;
       if ((await this.storageRepository.stat(source)).size > MAX_ADJUSTMENT_DATA_BYTES) return;
-      const bytes = await this.storageRepository.readFile(source);
-      const target = join(
-        StorageCore.getBaseFolder(StorageFolder.Upload),
-        '.companions',
+      await keepAdjustmentCompanion(
+        { storage: this.storageRepository, asset: this.assetRepository },
         ownerId,
-        `${randomUUID()}.aae`,
+        primary.id,
+        await this.storageRepository.readFile(source),
       );
-      this.storageRepository.mkdirSync(dirname(target));
-      await this.storageRepository.createFile(target, bytes);
-      const kept = await this.assetRepository
-        .addAdjustmentCompanion(ownerId, primary.id, target, createHash('sha256').update(bytes).digest(), bytes.length)
-        .catch(async (error) => {
-          await this.storageRepository.unlink(target);
-          throw error;
-        });
-      if (!kept) await this.storageRepository.unlink(target);
       return;
     }
   }
 
+  /** One stack write, then what the stack service does after its own: local effects, or the update event. */
   private async write(action: (capture: (sequenced: boolean) => void) => Promise<unknown>, emit: () => Promise<void>) {
     let sequenced = false;
     await action((value) => {

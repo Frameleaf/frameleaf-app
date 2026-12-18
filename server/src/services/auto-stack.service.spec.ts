@@ -220,6 +220,61 @@ describe(AutoStackService.name, () => {
     expect(mocks.storage.unlink).toHaveBeenCalledWith(target);
   });
 
+  describe('soon after an upload (FL-2188)', () => {
+    const file = (id: string, name: string, seconds = 0) => ({
+      id,
+      originalFileName: name,
+      originalPath: `/upload/${name}`,
+      fileCreatedAt: at(seconds),
+      libraryId: null,
+      partitionKey: 'p',
+    });
+
+    it('queues a pairing run for an Apple-named photo or video, and nothing for other names', async () => {
+      mocks.asset.getById.mockResolvedValueOnce({ id: 'e', ownerId: userId, originalFileName: 'IMG_E7.MOV' } as never);
+      await sut.onMetadataExtracted({ assetId: 'e', userId });
+      expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.AutoStack, data: { userId, assetId: 'e' } });
+
+      mocks.job.queue.mockClear();
+      mocks.asset.getById.mockResolvedValueOnce({
+        id: 'x',
+        ownerId: userId,
+        originalFileName: 'DSC_0001.JPG',
+      } as never);
+      await sut.onMetadataExtracted({ assetId: 'x', userId });
+      expect(mocks.job.queue).not.toHaveBeenCalled();
+    });
+
+    it("stacks the asset just added with its counterparts only, Apple's edit on top", async () => {
+      setting(true);
+      mocks.asset.getById.mockResolvedValue({ id: 'o', ownerId: userId, originalFileName: 'IMG_7.MOV' } as never);
+      mocks.stack.getAppleEditPairCandidates.mockResolvedValue([file('o', 'IMG_7.MOV'), file('e', 'IMG_E7.MOV', 2)]);
+
+      await expect(sut.handleAutoStack({ userId, assetId: 'o' })).resolves.toBe(JobStatus.Success);
+
+      expect(mocks.stack.getAppleEditPairCandidates).toHaveBeenCalledWith(userId, 'o', [String.raw`IMG\_E7.%`]);
+      expect(mocks.stack.getAutoStackPairCandidates).not.toHaveBeenCalled();
+      expect(mocks.stack.getAutoStackCandidates).not.toHaveBeenCalled();
+      expect(mocks.stack.createAutomatic).toHaveBeenCalledWith(
+        userId,
+        ['e', 'o'],
+        AUTO_STACK_PAIR_VERSION,
+        expect.any(Function),
+      );
+    });
+
+    it('does nothing with the setting off, or for an asset no longer the owner’s', async () => {
+      setting(false);
+      await expect(sut.handleAutoStack({ userId, assetId: 'o' })).resolves.toBe(JobStatus.Skipped);
+      expect(mocks.stack.getAutomaticStackIds).not.toHaveBeenCalled();
+
+      setting(true);
+      mocks.asset.getById.mockResolvedValue({ id: 'o', ownerId: 'someone', originalFileName: 'IMG_7.HEIC' } as never);
+      await expect(sut.handleAutoStack({ userId, assetId: 'o' })).resolves.toBe(JobStatus.Skipped);
+      expect(mocks.stack.getAppleEditPairCandidates).not.toHaveBeenCalled();
+    });
+  });
+
   it('removes only automatic stacks when the setting is off, without remembering them as unstacked', async () => {
     setting(false);
     mocks.stack.getAutomaticStackIds.mockResolvedValue(['auto-1', 'auto-2']);

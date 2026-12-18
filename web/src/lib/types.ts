@@ -24,6 +24,8 @@ export type UploadAsset = {
   id: string;
   file: File;
   sidecarFile?: File;
+  /** FL-2188: the Photos adjustment data (AAE) kept with it, so a retry sends it again. */
+  adjustmentFile?: File;
   assetId?: string;
   isTrashed?: boolean;
   albumId?: string;

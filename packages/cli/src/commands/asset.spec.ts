@@ -25,6 +25,7 @@ import createFetchMock from 'vitest-fetch-mock';
 import {
   checkForDuplicates,
   deleteFiles,
+  findAdjustmentData,
   findSidecar,
   getAlbumName,
   startWatch,
@@ -807,6 +808,45 @@ describe('findSidecar', () => {
   it('should return undefined when no sidecar file exists', () => {
     const result = findSidecar(testFilePath);
     expect(result).toBeUndefined();
+  });
+});
+
+describe('findAdjustmentData (FL-2188)', () => {
+  let dir: string;
+  const touch = (...names: string[]) => names.map((name) => fs.writeFileSync(path.join(dir, name), 'x'));
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'test-aae-'));
+  });
+
+  afterEach(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("goes with Apple's edit, not the original, when both are in the folder", () => {
+    touch('IMG_1.HEIC', 'IMG_E1.HEIC', 'IMG_1.AAE');
+    const found = findAdjustmentData(path.join(dir, 'IMG_E1.HEIC'));
+    expect(path.basename(found!).toLowerCase()).toBe('img_1.aae');
+    expect(findAdjustmentData(path.join(dir, 'IMG_1.HEIC'))).toBeUndefined();
+  });
+
+  it("goes with a photo of its own name, and a Live Photo's still rather than its video", () => {
+    touch('IMG_2.HEIC', 'IMG_2.MOV', 'IMG_2.AAE', 'IMG_3.JPG');
+    expect(findAdjustmentData(path.join(dir, 'IMG_2.HEIC'))).toBeTruthy();
+    expect(findAdjustmentData(path.join(dir, 'IMG_2.MOV'))).toBeUndefined();
+    expect(findAdjustmentData(path.join(dir, 'IMG_3.JPG'))).toBeUndefined();
+  });
+
+  it('goes with an edited video', () => {
+    touch('IMG_4.MOV', 'IMG_E4.MOV', 'IMG_4.AAE');
+    expect(findAdjustmentData(path.join(dir, 'IMG_E4.MOV'))).toBeTruthy();
+    expect(findAdjustmentData(path.join(dir, 'IMG_4.MOV'))).toBeUndefined();
+  });
+
+  it("goes with an edited Live Photo's still rather than its video", () => {
+    touch('IMG_E5.HEIC', 'IMG_E5.MOV', 'IMG_5.AAE');
+    expect(findAdjustmentData(path.join(dir, 'IMG_E5.HEIC'))).toBeTruthy();
+    expect(findAdjustmentData(path.join(dir, 'IMG_E5.MOV'))).toBeUndefined();
   });
 });
 
