@@ -368,13 +368,13 @@
     transition: opacity var(--fl-motion-slow) var(--fl-ease);
   }
 
-  .fl-viewer-header > :not(.fl-viewer-toolbar),
+  .fl-viewer-header > :global(:not(.fl-viewer-toolbar)),
   .fl-viewer-toolbar > * {
     transition: opacity var(--fl-motion-slow) var(--fl-ease);
   }
 
   :global(.chrome-hidden) .fl-viewer-header::before,
-  :global(.chrome-hidden) .fl-viewer-header > :not(.fl-viewer-toolbar),
+  :global(.chrome-hidden) .fl-viewer-header > :global(:not(.fl-viewer-toolbar)),
   :global(.chrome-hidden) .fl-viewer-toolbar::before,
   :global(.chrome-hidden) .fl-viewer-toolbar > * {
     opacity: 0;
@@ -535,7 +535,7 @@
 
   @media (prefers-reduced-motion: reduce) {
     .fl-viewer-header::before,
-    .fl-viewer-header > :not(.fl-viewer-toolbar),
+    .fl-viewer-header > :global(:not(.fl-viewer-toolbar)),
     .fl-viewer-toolbar::before,
     .fl-viewer-toolbar > * {
       transition: opacity var(--fl-duration-reduced) var(--fl-ease);

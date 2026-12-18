@@ -124,7 +124,11 @@
         if (assetViewerManager.isViewing) {
           assetViewerManager.setAsset(asset);
         } else {
-          await viewerZoomInPlace({ kind: 'open', assetId: asset.id }, () => assetViewerManager.setAsset(asset));
+          await viewerZoomInPlace({ kind: 'open', assetId: asset.id }, () => {
+            if (isCurrent()) {
+              assetViewerManager.setAsset(asset);
+            }
+          });
         }
       }
     } catch (error) {

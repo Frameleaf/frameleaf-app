@@ -266,4 +266,39 @@ describe('viewerZoomInPlace', () => {
     await viewerZoomInPlace({ kind: 'open', assetId: 'a' }, update);
     expect(update).toHaveBeenCalledOnce();
   });
+
+  it('does not let a superseded transition clear a newer transition’s names or root scope', async () => {
+    addTile('a');
+    const finishes: Array<() => void> = [];
+    Reflect.set(document, 'startViewTransition', (update: () => Promise<void>) => {
+      started = update;
+      return {
+        finished: new Promise<void>((resolve) => {
+          finishes.push(resolve);
+        }),
+      };
+    });
+
+    const opening = viewerZoomInPlace({ kind: 'open', assetId: 'a' }, () => {
+      addViewer({ withChrome: true });
+    });
+    await started!();
+    await opening;
+
+    const hero = findViewerHero()!;
+    const closing = viewerZoomInPlace({ kind: 'close', assetId: 'a' }, () => {
+      document.querySelector('#immich-asset-viewer')?.remove();
+    });
+
+    // The interrupted opening transition finishes after closing has already prepared its state.
+    finishes[0]();
+    await Promise.resolve();
+    expect(hero.style.getPropertyValue('view-transition-name')).toBe(HERO_TRANSITION_NAME);
+    expect(document.documentElement.getAttribute(VIEWER_TRANSITION_ATTRIBUTE)).toBe(VIEWER_TRANSITION_KIND);
+
+    await started!();
+    await closing;
+    finishes[1]();
+    await vi.waitFor(() => expect(document.documentElement.getAttribute(VIEWER_TRANSITION_ATTRIBUTE)).toBeNull());
+  });
 });

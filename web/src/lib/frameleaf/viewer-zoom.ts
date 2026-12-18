@@ -213,13 +213,26 @@ const readViewerEasing = (element: HTMLElement): string => {
   return styles.getPropertyValue('--fl-snappy').trim() || styles.getPropertyValue('--fl-ease').trim();
 };
 
+let activeTransitionId = 0;
+let activeCleanup: (() => void) | undefined;
+
 const prepareViewerTransition = (direction: ZoomDirection, before: HTMLElement) => {
+  // Clean up any previous transition before tagging elements for its successor so a late
+  // `finished` callback from an interrupted open/close cannot strip the new transition's state.
+  activeCleanup?.();
+  const id = ++activeTransitionId;
   const root = document.documentElement;
   let after: HTMLElement | null = null;
   const beforeChrome = direction.kind === 'close' ? findViewerChrome() : [];
   let afterChrome: TaggedChrome[] = [];
 
   const clear = () => {
+    if (id !== activeTransitionId) {
+      return;
+    }
+    if (activeCleanup === clear) {
+      activeCleanup = undefined;
+    }
     setName(before, '');
     setName(after, '');
     for (const entry of beforeChrome) {
@@ -233,6 +246,7 @@ const prepareViewerTransition = (direction: ZoomDirection, before: HTMLElement) 
       root.removeAttribute(VIEWER_TRANSITION_ATTRIBUTE);
     }
   };
+  activeCleanup = clear;
 
   // The pseudo-elements live on <html>, outside the .frameleaf roots that define the motion tokens.
   const easing = readViewerEasing(before);
@@ -249,11 +263,18 @@ const prepareViewerTransition = (direction: ZoomDirection, before: HTMLElement) 
     // The viewer mounts through a portal and measures itself in effects: let both settle.
     await tick();
     await tick();
+    if (id !== activeTransitionId) {
+      return;
+    }
     setName(before, '');
     for (const entry of beforeChrome) {
       setName(entry.element, '');
     }
-    after = direction.kind === 'open' ? await waitForViewerHero() : await waitForTileImage(direction.assetId);
+    const candidate = direction.kind === 'open' ? await waitForViewerHero() : await waitForTileImage(direction.assetId);
+    if (id !== activeTransitionId) {
+      return;
+    }
+    after = candidate;
     setName(after, HERO_TRANSITION_NAME);
     if (direction.kind === 'open') {
       afterChrome = findViewerChrome();
