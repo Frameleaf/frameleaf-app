@@ -64,6 +64,17 @@ const splitStem = (fileName: string): string => {
   return dot > 0 ? base.slice(0, dot) : base;
 };
 
+/**
+ * FL-2188: an Apple Photos edit copied off an iPhone or a Mac: `IMG_E1234.HEIC` is the edit of `IMG_1234.HEIC`, and
+ * `FullSizeRender.heic` the edit of the photo taken at the same instant. Apple's own render is the version to show.
+ */
+const APPLE_E_EDIT = /^(img)_e(\d+)$/i;
+const FULL_SIZE_RENDER = /^fullsizerender(?:[\s_-]*\d+)?$/i;
+export const isAppleEditName = (fileName: string) => {
+  const stem = splitStem(fileName);
+  return APPLE_E_EDIT.test(stem) || FULL_SIZE_RENDER.test(stem);
+};
+
 const parentDirOf = (filePath: string): string => {
   const normalized = filePath.replaceAll('\\', '/');
   const slash = normalized.lastIndexOf('/');
@@ -114,6 +125,7 @@ export const pickPairPrimary = (
     const suffixOrder = suffix ? suffix.suffixIndex : Number.MAX_SAFE_INTEGER;
     return {
       id: member.id,
+      appleRank: isAppleEditName(member.originalFileName) ? 0 : 1,
       takenAt: new Date(member.fileCreatedAt).getTime(),
       derivedRank,
       formatRank,
@@ -123,6 +135,7 @@ export const pickPairPrimary = (
 
   ranked.sort(
     (a, b) =>
+      a.appleRank - b.appleRank ||
       a.derivedRank - b.derivedRank ||
       a.formatRank - b.formatRank ||
       a.suffixOrder - b.suffixOrder ||
@@ -146,7 +159,29 @@ export const groupAutoStackPairs = (
   options: AutoStackPairOptions,
 ): AutoStackPairGroup[] => {
   const prepared = prepareSuffixes(options.filenameSuffixes);
-  if (!options.rawJpeg && prepared.length === 0) {
+  // FL-2188: an Apple edit names its original: `IMG_E1234` → `IMG_1234`; `FullSizeRender` → the one other photo
+  // taken at that exact instant (Apple keeps the capture time), else it stays alone
+  const instants = new Map<string, AutoStackPairCandidate[]>();
+  for (const candidate of candidates) {
+    const key = `${candidate.partitionKey}\0${new Date(candidate.fileCreatedAt).getTime()}`;
+    instants.set(key, [...(instants.get(key) ?? []), candidate]);
+  }
+  const appleBase = (candidate: AutoStackPairCandidate): string | null => {
+    const stem = splitStem(candidate.originalFileName);
+    const edit = APPLE_E_EDIT.exec(stem);
+    if (edit) {
+      return `${edit[1]}_${edit[2]}`;
+    }
+    if (!FULL_SIZE_RENDER.test(stem)) {
+      return null;
+    }
+    const others = (
+      instants.get(`${candidate.partitionKey}\0${new Date(candidate.fileCreatedAt).getTime()}`) ?? []
+    ).filter((other) => !isAppleEditName(other.originalFileName));
+    const stems = new Set(others.map((other) => splitStem(other.originalFileName).toLowerCase()));
+    return stems.size === 1 ? splitStem(others[0].originalFileName) : null;
+  };
+  if (!options.rawJpeg && prepared.length === 0 && candidates.every((c) => !isAppleEditName(c.originalFileName))) {
     return [];
   }
 
@@ -167,7 +202,12 @@ export const groupAutoStackPairs = (
     if (!stem) {
       continue;
     }
-    const suffix = prepared.length > 0 ? matchSuffix(stem, prepared) : null;
+    const apple = appleBase(candidate);
+    const suffix = apple
+      ? { baseStem: apple, suffixIndex: -1 }
+      : prepared.length > 0
+        ? matchSuffix(stem, prepared)
+        : null;
     const baseStem = (suffix ? suffix.baseStem : stem).toLowerCase();
     const bucketKey = `${candidate.partitionKey}\0${baseStem}`;
     const entry: Annotated = {
@@ -255,7 +295,7 @@ export const groupAutoStackPairs = (
       }
 
       const qualifiesByRawJpeg = hasSameStemRawJpeg;
-      const qualifiesBySuffix = prepared.length > 0 && hasBase && hasSuffix;
+      const qualifiesBySuffix = hasBase && hasSuffix;
       if (!qualifiesByRawJpeg && !qualifiesBySuffix) {
         continue;
       }

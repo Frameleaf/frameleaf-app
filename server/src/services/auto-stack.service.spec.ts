@@ -1,5 +1,6 @@
 import { JobName, JobStatus, UserMetadataKey } from 'src/enum.js';
 import { AutoStackService } from 'src/services/auto-stack.service.js';
+import { AUTO_STACK_PAIR_VERSION } from 'src/utils/auto-stack.js';
 import { ServiceMocks, newTestService } from 'test/utils.js';
 
 const at = (seconds: number) => new Date(Date.UTC(2026, 11, 5, 12, 0, 0) + seconds * 1000);
@@ -138,12 +139,58 @@ describe(AutoStackService.name, () => {
     expect(mocks.stack.setAutoPrimary).toHaveBeenCalledWith('pair-stack-1', userId, 'raw-1', expect.any(Function));
   });
 
-  it('skips pair candidate query when rawJpeg is off and filenameSuffixes is empty', async () => {
+  it('still pairs Apple Photos edits when rawJpeg is off and filenameSuffixes is empty (FL-2188)', async () => {
     setting(true, { rawJpeg: false, filenameSuffixes: [] });
+    mocks.stack.getAutoStackPairCandidates.mockResolvedValue([
+      {
+        id: 'o',
+        originalFileName: 'IMG_7.HEIC',
+        originalPath: '/u/a',
+        fileCreatedAt: new Date(0),
+        libraryId: null,
+        partitionKey: 'p',
+      },
+      {
+        id: 'e',
+        originalFileName: 'IMG_E7.HEIC',
+        originalPath: '/u/b',
+        fileCreatedAt: new Date(0),
+        libraryId: null,
+        partitionKey: 'p',
+      },
+    ]);
 
     await sut.handleAutoStack({ userId });
 
-    expect(mocks.stack.getAutoStackPairCandidates).not.toHaveBeenCalled();
+    expect(mocks.stack.createAutomatic).toHaveBeenCalledWith(
+      userId,
+      ['e', 'o'],
+      AUTO_STACK_PAIR_VERSION,
+      expect.any(Function),
+    );
+  });
+
+  it("keeps the AAE beside a library photo as the shown edit's companion, as a copy (FL-2188)", async () => {
+    setting(true);
+    const file = (id: string, name: string) => ({
+      id,
+      originalFileName: name,
+      originalPath: `/mnt/photos/trip/${name}`,
+      fileCreatedAt: new Date(0),
+      libraryId: 'lib',
+      partitionKey: 'p',
+    });
+    mocks.stack.getAutoStackPairCandidates.mockResolvedValue([file('o', 'IMG_7.HEIC'), file('e', 'IMG_E7.HEIC')]);
+    mocks.storage.readdir.mockResolvedValue(['IMG_7.HEIC', 'IMG_E7.HEIC', 'IMG_7.AAE']);
+    mocks.storage.stat.mockResolvedValue({ size: 3 } as never);
+    mocks.storage.readFile.mockResolvedValue(Buffer.from('aae'));
+
+    await sut.handleAutoStack({ userId });
+
+    expect(mocks.storage.readFile).toHaveBeenCalledWith('/mnt/photos/trip/IMG_7.AAE');
+    const [target] = mocks.storage.createFile.mock.calls[0];
+    expect(target).not.toContain('/mnt/photos');
+    expect(mocks.asset.addAdjustmentCompanion).toHaveBeenCalledWith(userId, 'e', target, expect.any(Buffer), 3);
   });
 
   it('removes only automatic stacks when the setting is off, without remembering them as unstacked', async () => {

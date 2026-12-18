@@ -1033,6 +1033,40 @@ describe('administrative iCloud edit authority', () => {
       await db.selectFrom('asset_local_effect').select('effectId').where('ownerId', '=', f.user.id).execute(),
     ).toHaveLength(2);
   });
+  it('publishes a phone edit render of an item nobody put under the edit ledger as an ordinary asset (FL-2188)', async () => {
+    const { user } = await canonicalTestContext(db).newUser();
+    const checksum = digest(randomUUID());
+    const created = await uploads.create(randomUUID(), user.id, {
+      checksum,
+      contentType: 'image/jpeg',
+      size: 4,
+      metadata: {
+        filename: 'IMG_0001_edited.jpg',
+        fileCreatedAt: new Date(),
+        fileModifiedAt: new Date(),
+        // no claim and no device key: an iPhone backing up with no iCloud connection on the server
+        sourceIdentity: { kind: 'icloud', cloudIdentifier: identifier, role: 'edit-render', editVersion: 'v1' },
+      },
+    });
+    const row = await db
+      .updateTable('asset_upload_resource')
+      .set({
+        state: 'verified',
+        offset: 4,
+        verifiedChecksum: checksum,
+        legacyChecksum: Buffer.alloc(20, 7),
+        finalPath: `/private/${created.id}/render.jpg`,
+      })
+      .where('id', '=', created.id)
+      .returningAll()
+      .executeTakeFirstOrThrow();
+    const published = await uploads.locked(row.id, user.id, async (tx, current) => {
+      expect(await edits.publication(tx, user.id, 'device', row.id)).toBeUndefined();
+      return uploads.publish(tx, current, prepared(current));
+    });
+    expect(published).toMatchObject({ state: 'published', resultStatus: 'created' });
+    expect(published.resultAssetId).toBeTruthy();
+  });
   it('holds the same item fence through first publication while a baseline decision waits', async () => {
     const f = await fixture();
     const row = await resource(f, 'held');
