@@ -661,6 +661,7 @@ export class ICloudRelationsRepository {
     const canonicalIds: string[] = [];
     const acceptedIds = new Set<string>([original.id]);
     let unledgered = false;
+    let ledgered = false;
     for (const item of items) {
       const ledger = await db
         .selectFrom('icloud_edit_authority')
@@ -693,10 +694,13 @@ export class ICloudRelationsRepository {
           if (!targets.includes(target)) targets.push(target);
           acceptedIds.add(target.id);
         }
-        const current = edits.findLast(({ assetId }) => acceptedIds.has(assetId!));
+        // the still is what Photos shows; a Live Photo's edited motion never becomes the primary
+        const shown = edits.filter(({ assetId }) => acceptedIds.has(assetId!));
+        const current = shown.find(({ role }) => role === 'edited-image') ?? shown[0];
         canonicalIds.push(current?.assetId ?? original.id);
         continue;
       }
+      ledgered = true;
       const authority = await db
         .selectFrom('icloud_edit_authority as a')
         .innerJoin('icloud_edit_decision as d', 'd.id', 'a.baselineDecisionId')
@@ -792,8 +796,9 @@ export class ICloudRelationsRepository {
     // an accepted item ledger, an actual same-byte receipt and live access, never a stack-wide blessing.
     for (const id of state.memberAssetIds ?? []) {
       if (id === original.id || acceptedIds.has(id)) continue;
-      // FL-2188: an earlier edit this source stacked stays in the stack, under the current one
-      if (unledgered) {
+      // FL-2188: an earlier edit this source stacked stays in the stack, under the current one; once any item of
+      // the family is ledgered, every retained member is held to the ledger's proof below
+      if (unledgered && !ledgered) {
         acceptedIds.add(id);
         continue;
       }

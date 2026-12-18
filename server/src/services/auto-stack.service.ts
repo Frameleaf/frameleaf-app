@@ -163,8 +163,11 @@ export class AutoStackService extends BaseService {
         (entry) => entry.toLowerCase() === `${stem}.aae`,
       );
       if (!name) continue;
-      if ((await this.storageRepository.stat(join(folder, name))).size > MAX_ADJUSTMENT_DATA_BYTES) return;
-      const bytes = await this.storageRepository.readFile(join(folder, name));
+      const source = join(folder, name);
+      // a link into media storage never becomes the owner's companion (as the library walker refuses it)
+      if (StorageCore.isImmichPath(await this.storageRepository.realpath(source))) return;
+      if ((await this.storageRepository.stat(source)).size > MAX_ADJUSTMENT_DATA_BYTES) return;
+      const bytes = await this.storageRepository.readFile(source);
       const target = join(
         StorageCore.getBaseFolder(StorageFolder.Upload),
         '.companions',
@@ -173,13 +176,12 @@ export class AutoStackService extends BaseService {
       );
       this.storageRepository.mkdirSync(dirname(target));
       await this.storageRepository.createFile(target, bytes);
-      const kept = await this.assetRepository.addAdjustmentCompanion(
-        ownerId,
-        primary.id,
-        target,
-        createHash('sha256').update(bytes).digest(),
-        bytes.length,
-      );
+      const kept = await this.assetRepository
+        .addAdjustmentCompanion(ownerId, primary.id, target, createHash('sha256').update(bytes).digest(), bytes.length)
+        .catch(async (error) => {
+          await this.storageRepository.unlink(target);
+          throw error;
+        });
       if (!kept) await this.storageRepository.unlink(target);
       return;
     }

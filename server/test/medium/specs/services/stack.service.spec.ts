@@ -52,6 +52,28 @@ describe(StackService.name, () => {
         ctx.database.selectFrom('stack').selectAll().where('ownerId', '=', user.id).execute(),
       ).resolves.toEqual([]);
     });
+
+    it('keeps the earlier edit when a later edit is stacked on the original (FL-2188)', async () => {
+      const { sut, ctx } = setup();
+      const { user } = await ctx.newUser();
+      const { asset: original } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: firstEdit } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: laterEdit } = await ctx.newAsset({ ownerId: user.id });
+      const { stack: old } = await ctx.newStack({ ownerId: user.id }, [firstEdit.id, original.id]);
+
+      const stack = await sut.create(factory.auth({ user }), { assetIds: [laterEdit.id, original.id] });
+
+      expect(stack.primaryAssetId).toBe(laterEdit.id);
+      const members = await ctx.database
+        .selectFrom('asset')
+        .select(['id', 'stackId'])
+        .where('ownerId', '=', user.id)
+        .execute();
+      expect(members.every(({ stackId }) => stackId === stack.id)).toBe(true);
+      await expect(ctx.database.selectFrom('stack').select('id').where('id', '=', old.id).execute()).resolves.toEqual(
+        [],
+      );
+    });
   });
 
   describe('Locked media (FL-34)', () => {
