@@ -86,13 +86,19 @@ export const keepAdjustmentCompanion = async (
 ): Promise<boolean> => {
   const target = join(StorageCore.getBaseFolder(StorageFolder.Upload), '.companions', ownerId, `${randomUUID()}.aae`);
   repositories.storage.mkdirSync(dirname(target));
-  await repositories.storage.createFile(target, bytes);
-  const kept = await repositories.asset
-    .addAdjustmentCompanion(ownerId, assetId, target, createHash('sha256').update(bytes).digest(), bytes.length)
-    .catch(async (error) => {
-      await repositories.storage.unlink(target);
-      throw error;
-    });
-  if (!kept) await repositories.storage.unlink(target);
-  return kept;
+  let kept = false;
+  try {
+    // a fresh uuid name, so a partial file left by a failed write is this attempt's own
+    await repositories.storage.createFile(target, bytes);
+    kept = await repositories.asset.addAdjustmentCompanion(
+      ownerId,
+      assetId,
+      target,
+      createHash('sha256').update(bytes).digest(),
+      bytes.length,
+    );
+    return kept;
+  } finally {
+    if (!kept) await repositories.storage.unlink(target).catch(() => {});
+  }
 };

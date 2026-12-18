@@ -759,9 +759,12 @@ export class StackRepository {
       WHERE t.id = ${assetId}::uuid AND t."ownerId" = ${ownerId}::uuid AND ${pairCandidateFilter}
         AND (a.id = t.id
           OR f_unaccent(a."originalFileName") ILIKE ANY(${namePatterns}::text[])
-          OR ((date_trunc('MONTH', a."localDateTime" AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')
-              = (date_trunc('MONTH', t."localDateTime" AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')
-            AND (a."localDateTime" AT TIME ZONE 'UTC')::date = (t."localDateTime" AT TIME ZONE 'UTC')::date
+          -- the same instant can fall on another local day in each file's own time zone: two days either way
+          OR ((date_trunc('MONTH', a."localDateTime" AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') IN (
+                date_trunc('MONTH', (t."localDateTime" AT TIME ZONE 'UTC') - interval '2 days') AT TIME ZONE 'UTC',
+                date_trunc('MONTH', (t."localDateTime" AT TIME ZONE 'UTC') + interval '2 days') AT TIME ZONE 'UTC')
+            AND (a."localDateTime" AT TIME ZONE 'UTC')::date
+              BETWEEN (t."localDateTime" AT TIME ZONE 'UTC')::date - 2 AND (t."localDateTime" AT TIME ZONE 'UTC')::date + 2
             AND a."fileCreatedAt" = t."fileCreatedAt"))
       ORDER BY a."fileCreatedAt", a.id
     `.execute(this.db);
@@ -852,6 +855,7 @@ export class StackRepository {
             AND visibility <> ${AssetVisibility.Hidden}
             AND NOT EXISTS (SELECT 1 FROM auto_stack_exclusion x WHERE x."assetId" = asset.id)
             AND NOT EXISTS (SELECT 1 FROM asset_origin o WHERE o."assetId" = asset.id)
+            AND NOT EXISTS (SELECT 1 FROM icloud_resource r WHERE r."assetId" = asset.id)
           FOR UPDATE
         `.execute(tx);
         // Revalidate that every eligible member still shares one library, visibility and Locked partition

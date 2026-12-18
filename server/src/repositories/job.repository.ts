@@ -63,6 +63,7 @@ import { albumCleanupScanKey } from 'src/utils/album-cleanup.js';
 import { ANALYTICS_AUTO_RETRY_DELAY_MS } from 'src/utils/analytics.js';
 import { assertAssetSource, readAssetSource } from 'src/utils/asset-source-authority.js';
 import { recordStoppedAttempt } from 'src/utils/attempt-evidence.js';
+import { AUTO_STACK_SOON_DELAY_MS } from 'src/utils/auto-stack.js';
 import { DATABASE_POOL_SIZE } from 'src/utils/execution-database.js';
 import { FIX_SEARCH_DELAY_MS } from 'src/utils/file-fix.js';
 
@@ -1907,6 +1908,13 @@ export class JobRepository {
               delay: MERGE_CANDIDATES_DELAY_MS,
               deduplication: { id: `${JobName.PersonCleanup}:merge-candidates:${ownerId}`, keepLastIfActive: true },
             }
+          : null;
+      }
+      case JobName.AutoStack: {
+        // FL-2188: one run per file just added, after a short wait, so the rest of its folder (its RAW, its edit)
+        // is in by then and the pair is made whole, not from whichever two files landed first
+        return item.data.assetId
+          ? { jobId: `${JobName.AutoStack}:${item.data.assetId}`, delay: AUTO_STACK_SOON_DELAY_MS }
           : null;
       }
       case JobName.PushBackupStaleCheck: {

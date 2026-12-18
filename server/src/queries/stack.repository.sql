@@ -510,13 +510,21 @@ WHERE
   AND (
     a.id = t.id
     OR f_unaccent (a."originalFileName") ILIKE ANY ($8::text[])
+    -- the same instant can fall on another local day in each file's own time zone: two days either way
     OR (
       (
         date_trunc('MONTH', a."localDateTime" AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
-      ) = (
-        date_trunc('MONTH', t."localDateTime" AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
+      ) IN (
+        date_trunc(
+          'MONTH',
+          (t."localDateTime" AT TIME ZONE 'UTC') - interval '2 days'
+        ) AT TIME ZONE 'UTC',
+        date_trunc(
+          'MONTH',
+          (t."localDateTime" AT TIME ZONE 'UTC') + interval '2 days'
+        ) AT TIME ZONE 'UTC'
       )
-      AND (a."localDateTime" AT TIME ZONE 'UTC')::date = (t."localDateTime" AT TIME ZONE 'UTC')::date
+      AND (a."localDateTime" AT TIME ZONE 'UTC')::date BETWEEN (t."localDateTime" AT TIME ZONE 'UTC')::date - 2 AND (t."localDateTime" AT TIME ZONE 'UTC')::date + 2
       AND a."fileCreatedAt" = t."fileCreatedAt"
     )
   )

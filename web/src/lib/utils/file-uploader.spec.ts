@@ -186,6 +186,26 @@ describe('fileUploader error handling', () => {
     expect(get(uploadAssetsStore).map(({ state }) => state)).toEqual([UploadState.DONE, UploadState.DONE]);
   });
 
+  it("sends the AAE again when its photo's upload is retried (FL-2188)", async () => {
+    authManager.setUser(mockUserObject);
+    vi.spyOn(uploadManager, 'getExtensions').mockReturnValue(['.heic']);
+    const photo = new File(['x'], 'IMG_E2.HEIC', { type: 'image/heic' });
+    const aae = new File(['x'], 'IMG_2.AAE');
+    vi.spyOn(utils, 'uploadRequest')
+      .mockRejectedValueOnce(mockError)
+      .mockResolvedValue({ status: 201, data: { id: 'edit', status: AssetMediaStatus.Created } });
+    sdkMock.attachAssetCompanions.mockResolvedValue(undefined as never);
+
+    await fileUploadHandler({ files: [photo, aae] });
+    expect(sdkMock.attachAssetCompanions).not.toHaveBeenCalled();
+    await retryFailedUploads();
+
+    expect(sdkMock.attachAssetCompanions).toHaveBeenCalledWith(
+      { id: 'edit', body: { adjustmentData: aae } },
+      expect.anything(),
+    );
+  });
+
   it('should add the uploaded asset to the target album', async () => {
     authManager.setUser(mockUserObject);
     vi.spyOn(utils, 'uploadRequest').mockResolvedValue({ status: 200, data: mockUploadResponse });

@@ -465,15 +465,15 @@ describe('administrative iCloud edit authority', () => {
       .returningAll()
       .executeTakeFirstOrThrow();
   }
-  const prepared = (row: AssetUploadResource) => ({
+  const prepared = (row: AssetUploadResource, originalFileName = 'render.jpg', type = AssetType.Image) => ({
     asset: {
       ownerId: row.ownerId!,
       libraryId: null,
       checksum: row.verifiedChecksum!,
       checksumAlgorithm: ChecksumAlgorithm.sha256File,
       originalPath: row.finalPath!,
-      originalFileName: 'render.jpg',
-      type: AssetType.Image,
+      originalFileName,
+      type,
       fileCreatedAt: new Date(),
       fileModifiedAt: new Date(),
       localDateTime: new Date(),
@@ -1034,11 +1034,11 @@ describe('administrative iCloud edit authority', () => {
     ).toHaveLength(2);
   });
   it.each([
-    ['image/jpeg', 'IMG_0001_edited.jpg'],
-    ['video/quicktime', 'IMG_E0001.MOV'],
+    ['image/jpeg', 'IMG_0001_edited.jpg', AssetType.Image],
+    ['video/quicktime', 'IMG_E0001.MOV', AssetType.Video],
   ])(
     'publishes a phone edit render (%s) of an item nobody put under the edit ledger as an ordinary asset (FL-2188)',
-    async (contentType, filename) => {
+    async (contentType, filename, type) => {
       const { user } = await canonicalTestContext(db).newUser();
       const checksum = digest(randomUUID());
       const created = await uploads.create(randomUUID(), user.id, {
@@ -1067,10 +1067,16 @@ describe('administrative iCloud edit authority', () => {
         .executeTakeFirstOrThrow();
       const published = await uploads.locked(row.id, user.id, async (tx, current) => {
         expect(await edits.publication(tx, user.id, 'device', row.id)).toBeUndefined();
-        return uploads.publish(tx, current, prepared(current));
+        return uploads.publish(tx, current, prepared(current, filename, type));
       });
       expect(published).toMatchObject({ state: 'published', resultStatus: 'created' });
-      expect(published.resultAssetId).toBeTruthy();
+      await expect(
+        db
+          .selectFrom('asset')
+          .select(['type', 'originalFileName'])
+          .where('id', '=', published.resultAssetId!)
+          .executeTakeFirstOrThrow(),
+      ).resolves.toEqual({ type, originalFileName: filename });
     },
   );
   it('holds the same item fence through first publication while a baseline decision waits', async () => {

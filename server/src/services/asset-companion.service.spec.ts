@@ -125,5 +125,16 @@ describe(AssetCompanionService.name, () => {
       await expect(sut.attachAdjustment(authStub.admin, assetId, Buffer.from('aae'))).rejects.toThrow('Locked');
       expect(mocks.storage.createFile).not.toHaveBeenCalled();
     });
+
+    it('removes a copy whose write failed partway', async () => {
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([assetId]));
+      mocks.asset.getById.mockResolvedValue({ id: assetId, isLocked: false, visibility: 'timeline' } as never);
+      mocks.storage.createFile.mockRejectedValue(new Error('EFBIG'));
+
+      await expect(sut.attachAdjustment(authStub.admin, assetId, Buffer.from('aae'))).rejects.toThrow('EFBIG');
+
+      expect(mocks.storage.unlink).toHaveBeenCalledWith(mocks.storage.createFile.mock.calls[0][0]);
+      expect(mocks.asset.addAdjustmentCompanion).not.toHaveBeenCalled();
+    });
   });
 });

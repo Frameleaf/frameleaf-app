@@ -185,7 +185,16 @@ export const fileUploadHandler = async ({
     if (accepts(file)) {
       const deviceAssetId = getDeviceAssetId(file);
       const sidecarFile = pairs.get(file);
-      uploadAssetsStore.addItem({ id: deviceAssetId, file, sidecarFile, albumId, isLockedAssets, libraryScope });
+      const adjustmentFile = adjustments.get(file);
+      uploadAssetsStore.addItem({
+        id: deviceAssetId,
+        file,
+        sidecarFile,
+        adjustmentFile,
+        albumId,
+        isLockedAssets,
+        libraryScope,
+      });
       promises.push(
         uploadExecutionQueue.addTask(() =>
           fileUploader(
@@ -193,7 +202,7 @@ export const fileUploadHandler = async ({
               deviceAssetId,
               assetFile: file,
               sidecarFile,
-              adjustmentFile: adjustments.get(file),
+              adjustmentFile,
               albumId,
               isLockedAssets,
               libraryScope,
@@ -238,10 +247,10 @@ export const retryFailedUploads = async () => {
   }
   const failed = readFailed().filter(({ albumId }) => mayAdd || !albumId);
   const uploads = Promise.all(
-    failed.map(({ id, file, sidecarFile, albumId, isLockedAssets, libraryScope }) => {
+    failed.map(({ id, file, sidecarFile, adjustmentFile, albumId, isLockedAssets, libraryScope }) => {
       uploadAssetsStore.removeItem(id);
       return fileUploadHandler({
-        files: sidecarFile ? [file, sidecarFile] : [file],
+        files: [file, sidecarFile, adjustmentFile].filter((part): part is File => !!part),
         albumId,
         isLockedAssets,
         libraryScope,

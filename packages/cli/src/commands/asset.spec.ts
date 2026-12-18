@@ -842,6 +842,12 @@ describe('findAdjustmentData (FL-2188)', () => {
     expect(findAdjustmentData(path.join(dir, 'IMG_E4.MOV'))).toBeTruthy();
     expect(findAdjustmentData(path.join(dir, 'IMG_4.MOV'))).toBeUndefined();
   });
+
+  it("goes with an edited Live Photo's still rather than its video", () => {
+    touch('IMG_E5.HEIC', 'IMG_E5.MOV', 'IMG_5.AAE');
+    expect(findAdjustmentData(path.join(dir, 'IMG_E5.HEIC'))).toBeTruthy();
+    expect(findAdjustmentData(path.join(dir, 'IMG_E5.MOV'))).toBeUndefined();
+  });
 });
 
 describe('deleteFiles', () => {

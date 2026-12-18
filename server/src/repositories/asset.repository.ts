@@ -1821,13 +1821,19 @@ export class AssetRepository {
    * One already there is kept.
    */
   async addAdjustmentCompanion(ownerId: string, assetId: string, path: string, checksum: Buffer, size: number) {
-    const { rows } = await sql<{ id: string }>`
-      INSERT INTO asset_companion_file ("assetId", kind, path, checksum, size)
-      SELECT asset.id, 'ios-adjustment', ${path}, ${checksum}, ${size}
-      FROM public.asset asset WHERE asset.id = ${assetId}::uuid AND asset."ownerId" = ${ownerId}::uuid
-      ON CONFLICT ("assetId", kind) DO NOTHING
-      RETURNING id`.execute(this.db);
-    return rows.length > 0;
+    return this.db.transaction().execute(async (tx) => {
+      // FL-2188: a lock writer holds the asset row first (FL-34), so one locking it now is waited for, and the
+      // insert's own snapshot, taken after, sees its lock: a Locked asset is never given a plain companion
+      await sql`SELECT 1 FROM public.asset WHERE id = ${assetId}::uuid FOR SHARE`.execute(tx);
+      const { rows } = await sql<{ id: string }>`
+        INSERT INTO asset_companion_file ("assetId", kind, path, checksum, size)
+        SELECT asset.id, 'ios-adjustment', ${path}, ${checksum}, ${size}
+        FROM public.asset asset
+        WHERE asset.id = ${assetId}::uuid AND asset."ownerId" = ${ownerId}::uuid AND ${isNotLocked('asset')}
+        ON CONFLICT ("assetId", kind) DO NOTHING
+        RETURNING id`.execute(tx);
+      return rows.length > 0;
+    });
   }
 
   @GenerateSql({ params: [DummyValue.UUID] })

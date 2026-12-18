@@ -806,10 +806,10 @@ export const findAdjustmentData = (filepath: string): string | undefined => {
         return false;
       }
     });
-  if (!found || edit) {
-    return found;
+  if (!found) {
+    return;
   }
-  // ponytail: one directory listing per file that has an AAE of its own name
+  // ponytail: one directory listing per file that has an AAE beside it
   const siblings = readdirSync(dir).filter((entry) => entry !== basename(filepath));
   const original = /^(img)_(\d+)$/i.exec(name);
   const editSibling = original && new RegExp(String.raw`^${original[1]}_e${original[2]}\.`, 'i');

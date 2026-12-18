@@ -44,7 +44,7 @@ export class AutoStackService extends BaseService {
    */
   @OnEvent({ name: 'AssetMetadataExtracted' })
   async onMetadataExtracted({ assetId }: ArgOf<'AssetMetadataExtracted'>) {
-    // ponytail: one job per iPhone-named file, each a few indexed reads; coalesce per owner if imports make it a flood
+    // ponytail: one delayed job per iPhone-named file, each a few indexed reads; coalesce per owner if imports flood it
     const asset = await this.assetRepository.getById(assetId);
     if (!asset || !appleCounterpartPatterns(asset.originalFileName)) return;
     await this.jobRepository.queue({ name: JobName.AutoStack, data: { userId: asset.ownerId, assetId } });
