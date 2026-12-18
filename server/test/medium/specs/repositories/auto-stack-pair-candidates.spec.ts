@@ -123,8 +123,7 @@ describe('adjustment companions (FL-2188)', () => {
     await writer;
 
     await expect(attaching).resolves.toBe(false);
-    await expect(
-      db.selectFrom('asset_companion_file').select('id').where('assetId', '=', assetId).execute(),
-    ).resolves.toEqual([]);
+    const { rows } = await sql`SELECT id FROM asset_companion_file WHERE "assetId" = ${assetId}::uuid`.execute(db);
+    expect(rows).toEqual([]);
   });
 });
