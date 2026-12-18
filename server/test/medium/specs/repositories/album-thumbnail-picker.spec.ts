@@ -303,7 +303,7 @@ describe(AlbumRepository.prototype.updateThumbnails.name, () => {
     const storedCover = await coverOf(ctx.database, over80.id);
     expect(lockedAssets.map(({ asset }) => asset.id)).toContain(storedCover);
 
-    const substitutes = await sut.getSharedViewerCoverSubstitutes([over80.id]);
+    const substitutes = await sut.getSharedViewerCoverSubstitutes([over80.id], { viewerUserId: member.user.id });
     expect(substitutes.get(over80.id)).toBe(plain.id);
   });
 

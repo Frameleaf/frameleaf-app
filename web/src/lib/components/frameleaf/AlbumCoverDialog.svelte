@@ -4,6 +4,7 @@
   import { rovingFocus } from '$lib/frameleaf/roving-focus';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import EmptyRow from '$lib/components/frameleaf/EmptyRow.svelte';
+  import { ownerOf } from '$lib/frameleaf/album-directory';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { handleUpdateAlbumInfo } from '$lib/services/album.service';
   import { getAssetMediaUrl } from '$lib/utils';
@@ -70,7 +71,8 @@
       const byId = new Map(pages.flatMap((page) => page.assets.items).map((asset) => [asset.id, asset]));
       const all = [...byId.values()];
       const viewerId = currentUserId ?? (authManager.isAuthenticated ? authManager.user.id : undefined);
-      const isAlbumOwner = !!viewerId && album.ownerId === viewerId;
+      const albumOwnerId = ownerOf(album)?.id;
+      const isAlbumOwner = !!viewerId && !!albumOwnerId && albumOwnerId === viewerId;
       let allowsLocked = false;
       let candidates = all;
       if (isAlbumOwner) {
@@ -91,7 +93,7 @@
           allowsLocked = lockedTotal * 5 > total * 4;
           if (allowsLocked) {
             const lockedOnFirstPage = all.filter(
-              (asset) => asset.visibility === AssetVisibility.Locked && asset.ownerId === album.ownerId,
+              (asset) => asset.visibility === AssetVisibility.Locked && asset.ownerId === albumOwnerId,
             );
             if (lockedOnFirstPage.length < Math.min(lockedTotal, PAGE)) {
               const lockedPage = await searchAssets({
@@ -103,7 +105,7 @@
               if (lockedPage?.assets.items.length) {
                 const merged = new Map<string, AssetResponseDto>();
                 for (const asset of lockedPage.assets.items) {
-                  if (asset.ownerId === album.ownerId) {
+                  if (asset.ownerId === albumOwnerId) {
                     merged.set(asset.id, asset);
                   }
                 }
@@ -123,7 +125,7 @@
       }
       assets = (
         allowsLocked
-          ? candidates.filter((asset) => asset.visibility !== AssetVisibility.Locked || asset.ownerId === album.ownerId)
+          ? candidates.filter((asset) => asset.visibility !== AssetVisibility.Locked || asset.ownerId === albumOwnerId)
           : candidates.filter((asset) => asset.visibility !== AssetVisibility.Locked)
       ).slice(0, PAGE);
     } catch {

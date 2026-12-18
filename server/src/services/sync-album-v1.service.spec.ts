@@ -173,7 +173,7 @@ it('replays owned Locked-cover album rows when PIN elevation changes across V2 s
   mocks.syncCheckpoint.getAll.mockResolvedValue([
     { type: SyncEntityType.AlbumV2, ack: `${SyncEntityType.AlbumV2}|ack-1` },
   ]);
-  mocks.syncCheckpoint.upsertAll.mockResolvedValue(undefined);
+  mocks.syncCheckpoint.upsertAll.mockResolvedValue([]);
   const elevatedAuth = {
     ...authStub.user1,
     session: { ...authStub.user1.session!, hasElevatedPermission: true },

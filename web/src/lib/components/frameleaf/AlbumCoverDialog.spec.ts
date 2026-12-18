@@ -1,10 +1,12 @@
-import { AssetVisibility, type AlbumResponseDto, type SearchResponseDto } from '@frameleaf/sdk';
+import { AlbumUserRole, AssetVisibility, type AlbumResponseDto, type SearchResponseDto } from '@frameleaf/sdk';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { init, register, waitLocale } from 'svelte-i18n';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import { ownerOf } from '$lib/frameleaf/album-directory';
 import { albumFactory } from '@test-data/factories/album-factory';
 import { assetFactory } from '@test-data/factories/asset-factory';
+import { userAdminFactory } from '@test-data/factories/user-factory';
 import AlbumCoverDialog from './AlbumCoverDialog.svelte';
 
 const assets = [
@@ -17,13 +19,17 @@ const searchResult = (items = assets) =>
     assets: { items, count: items.length, total: items.length, facets: [], nextPage: null },
   }) as never as SearchResponseDto;
 
+const albumOwnedBy = (ownerId: string): Partial<AlbumResponseDto> => ({
+  albumUsers: [{ role: AlbumUserRole.Owner, user: userAdminFactory.build({ id: ownerId }) }],
+});
+
 const renderDialog = (overrides: Partial<AlbumResponseDto> = {}, currentUserId?: string) => {
   const album = albumFactory.build({ id: 'album-1', albumThumbnailAssetId: 'a2', ...overrides });
   const onUpdated = vi.fn();
   render(AlbumCoverDialog, {
     album,
     albumIds: [album.id],
-    currentUserId: currentUserId ?? album.ownerId,
+    currentUserId: currentUserId ?? ownerOf(album)?.id,
     open: true,
     onUpdated,
   });
@@ -173,9 +179,9 @@ describe('AlbumCoverDialog', () => {
     ];
     sdkMock.searchAssets.mockResolvedValue(searchResult(items));
     sdkMock.updateAlbumInfo.mockResolvedValue(
-      albumFactory.build({ id: 'album-1', ownerId, albumThumbnailAssetId: 'l1' }),
+      albumFactory.build({ id: 'album-1', ...albumOwnedBy(ownerId), albumThumbnailAssetId: 'l1' }),
     );
-    renderDialog({ ownerId, albumThumbnailAssetId: 'p1' }, ownerId);
+    renderDialog({ ...albumOwnedBy(ownerId), albumThumbnailAssetId: 'p1' }, ownerId);
 
     await fireEvent.click(await screen.findByRole('radio', { name: 'locked-1.jpg' }));
     await fireEvent.click(use());
@@ -210,7 +216,7 @@ describe('AlbumCoverDialog', () => {
       }),
     ];
     sdkMock.searchAssets.mockResolvedValue(searchResult(items));
-    renderDialog({ ownerId: 'owner-1', albumThumbnailAssetId: 'p1' }, 'editor-1');
+    renderDialog({ ...albumOwnedBy('owner-1'), albumThumbnailAssetId: 'p1' }, 'editor-1');
 
     expect(await screen.findByRole('radio', { name: 'plain.jpg' })).toBeInTheDocument();
     expect(screen.queryByRole('radio', { name: 'editor-locked.jpg' })).not.toBeInTheDocument();
@@ -226,7 +232,7 @@ describe('AlbumCoverDialog', () => {
       assets: { items, count: items.length, total: items.length, facets: [], nextPage: '2' },
     } as never as SearchResponseDto);
     sdkMock.searchAssetStatistics.mockResolvedValueOnce({ total: 150 }).mockResolvedValueOnce({ total: 120 });
-    renderDialog({ ownerId, albumThumbnailAssetId: 'p1' }, ownerId);
+    renderDialog({ ...albumOwnedBy(ownerId), albumThumbnailAssetId: 'p1' }, ownerId);
 
     expect(await screen.findByRole('radio', { name: 'plain.jpg' })).toBeInTheDocument();
     expect(screen.queryByRole('radio', { name: 'locked-1.jpg' })).not.toBeInTheDocument();
@@ -251,7 +257,7 @@ describe('AlbumCoverDialog', () => {
       } as never as SearchResponseDto)
       .mockResolvedValueOnce(searchResult(lockedItems));
     sdkMock.searchAssetStatistics.mockResolvedValueOnce({ total: 601 }).mockResolvedValueOnce({ total: 481 });
-    renderDialog({ ownerId, albumThumbnailAssetId: 'p1' }, ownerId);
+    renderDialog({ ...albumOwnedBy(ownerId), albumThumbnailAssetId: 'p1' }, ownerId);
 
     expect(await screen.findByRole('radio', { name: 'older-locked.jpg' })).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: 'plain.jpg' })).toBeInTheDocument();
