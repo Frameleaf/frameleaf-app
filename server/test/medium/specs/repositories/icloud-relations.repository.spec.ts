@@ -606,6 +606,31 @@ describe('iCloud source-owned Stack and Live Photo reconciliation (PostgreSQL)',
       ),
     ).toHaveLength(2);
   });
+  it('shows the current edit of an item nobody put under the edit ledger, then each later edit (FL-2188)', async () => {
+    const ctx = await context(),
+      original = await asset(ctx.ownerId),
+      edit = await asset(ctx.ownerId);
+    await resource(ctx, 'original', original, 'logical', false);
+    const editResource = await resource(ctx, 'edited-image', edit, 'logical', false);
+    await finish(ctx);
+    const stack = await first(
+      sql<{
+        id: string;
+        primaryAssetId: string;
+      }>`SELECT id,"primaryAssetId" FROM stack WHERE "ownerId"=${ctx.ownerId}::uuid`,
+    );
+    expect(stack.primaryAssetId).toBe(edit);
+    const newer = await asset(ctx.ownerId);
+    await sql`UPDATE public.icloud_resource SET source=jsonb_set(source,'{current}','false') WHERE id=${editResource}::uuid`.execute(
+      db,
+    );
+    await resource(ctx, 'edited-image', newer, 'logical', false);
+    await finish(ctx);
+    expect(await first(sql`SELECT "primaryAssetId" FROM stack WHERE id=${stack.id}::uuid`)).toEqual({
+      primaryAssetId: newer,
+    });
+    expect(await rows(sql`SELECT id FROM asset WHERE "stackId"=${stack.id}::uuid`)).toHaveLength(3);
+  });
   it('refuses a finalized legacy edit even when another member has accepted authority', async () => {
     const ctx = await context(),
       original = await asset(ctx.ownerId),

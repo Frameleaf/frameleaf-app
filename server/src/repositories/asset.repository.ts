@@ -1815,6 +1815,21 @@ export class AssetRepository {
       )
       .execute();
   }
+  /**
+   * FL-2188: keeps a Photos adjustment file (AAE) found beside a library photo as its `ios-adjustment` companion. The
+   * file is a copy in the upload folder, never the library's own, so deleting the photo never deletes the owner's file.
+   * One already there is kept.
+   */
+  async addAdjustmentCompanion(ownerId: string, assetId: string, path: string, checksum: Buffer, size: number) {
+    const { rows } = await sql<{ id: string }>`
+      INSERT INTO asset_companion_file ("assetId", kind, path, checksum, size)
+      SELECT asset.id, 'ios-adjustment', ${path}, ${checksum}, ${size}
+      FROM public.asset asset WHERE asset.id = ${assetId}::uuid AND asset."ownerId" = ${ownerId}::uuid
+      ON CONFLICT ("assetId", kind) DO NOTHING
+      RETURNING id`.execute(this.db);
+    return rows.length > 0;
+  }
+
   @GenerateSql({ params: [DummyValue.UUID] })
   /** FL-1036: the iPhone companions of an owner's assets; they live in the shared upload folder, not the owner's. */
   async getCompanionFilesByOwner(ownerId: string) {

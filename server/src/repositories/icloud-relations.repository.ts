@@ -660,7 +660,47 @@ export class ICloudRelationsRepository {
     ].sort();
     const canonicalIds: string[] = [];
     const acceptedIds = new Set<string>([original.id]);
+    let unledgered = false;
+    let ledgered = false;
     for (const item of items) {
+      const ledger = await db
+        .selectFrom('icloud_edit_authority')
+        .select('item')
+        .where('ownerId', '=', ownerId)
+        .where('item', '=', item)
+        .executeTakeFirst();
+      if (!ledger) {
+        // FL-2188: no screen asks an owner for a baseline, so an item nobody put under the edit ledger shows its
+        // current iCloud edit on top, as Photos does; reverted (no current edit), it shows the original again
+        unledgered = true;
+        const edits = resources.filter(
+          (r) =>
+            r.sourceAssetId.toUpperCase() === item &&
+            ['edited-image', 'edited-video'].includes(r.role) &&
+            r.assetId &&
+            ['committed', 'finalized', 'reused'].includes(r.status),
+        );
+        for (const { assetId } of edits) {
+          const target =
+            targets.find((t) => t.id === assetId) ??
+            (await db
+              .selectFrom('asset')
+              .select(['id', 'ownerId', 'type', 'stackId', 'livePhotoVideoId', 'visibility'])
+              .where('id', '=', assetId!)
+              .where('ownerId', '=', ownerId)
+              .where('deletedAt', 'is', null)
+              .executeTakeFirst());
+          if (!target) continue;
+          if (!targets.includes(target)) targets.push(target);
+          acceptedIds.add(target.id);
+        }
+        // the still is what Photos shows; a Live Photo's edited motion never becomes the primary
+        const shown = edits.filter(({ assetId }) => acceptedIds.has(assetId!));
+        const current = shown.find(({ role }) => role === 'edited-image') ?? shown[0];
+        canonicalIds.push(current?.assetId ?? original.id);
+        continue;
+      }
+      ledgered = true;
       const authority = await db
         .selectFrom('icloud_edit_authority as a')
         .innerJoin('icloud_edit_decision as d', 'd.id', 'a.baselineDecisionId')
@@ -756,6 +796,12 @@ export class ICloudRelationsRepository {
     // an accepted item ledger, an actual same-byte receipt and live access, never a stack-wide blessing.
     for (const id of state.memberAssetIds ?? []) {
       if (id === original.id || acceptedIds.has(id)) continue;
+      // FL-2188: an earlier edit this source stacked stays in the stack, under the current one; once any item of
+      // the family is ledgered, every retained member is held to the ledger's proof below
+      if (unledgered && !ledgered) {
+        acceptedIds.add(id);
+        continue;
+      }
       let proven = false;
       for (const item of items) {
         const version = await db

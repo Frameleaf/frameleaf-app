@@ -175,6 +175,46 @@ describe(groupAutoStackPairs.name, () => {
   });
 });
 
+describe('Apple Photos edits (FL-2188)', () => {
+  const off = { rawJpeg: false, rawJpegPrimary: 'jpeg' as const, filenameSuffixes: [], preferSuffixOnTop: false };
+
+  it('puts IMG_E1234 on top of IMG_1234 even with every other pairing turned off', () => {
+    expect(groupAutoStackPairs([pair('o', 'IMG_1234.HEIC'), pair('e', 'IMG_E1234.HEIC')], off)).toEqual([
+      { primaryAssetId: 'e', assetIds: ['e', 'o'] },
+    ]);
+  });
+
+  it('pairs FullSizeRender with the one photo taken at the same instant', () => {
+    expect(
+      groupAutoStackPairs(
+        [pair('o', 'IMG_0042.HEIC', 3), pair('e', 'FullSizeRender.heic', 3), pair('x', 'IMG_0043.HEIC', 9)],
+        off,
+      ),
+    ).toEqual([{ primaryAssetId: 'e', assetIds: ['e', 'o'] }]);
+  });
+
+  it('leaves FullSizeRender alone when the instant is ambiguous or it has no original', () => {
+    expect(
+      groupAutoStackPairs([pair('a', 'IMG_1.HEIC'), pair('b', 'IMG_2.HEIC'), pair('e', 'FullSizeRender.heic')], off),
+    ).toEqual([]);
+    expect(groupAutoStackPairs([pair('e', 'FullSizeRender.heic')], off)).toEqual([]);
+  });
+
+  it('does not pair an edit with a different photo of the same number', () => {
+    expect(groupAutoStackPairs([pair('o', 'IMG_1234.HEIC', 0), pair('e', 'IMG_E1234.HEIC', 3600)], off)).toEqual([]);
+  });
+
+  it('keeps the edit on top over the owner suffix and RAW preferences', () => {
+    expect(
+      pickPairPrimary([pair('raw', 'IMG_1.DNG', 0), pair('e', 'IMG_E1.JPG', 1), pair('s', 'IMG_1_edited.JPG', 0)], {
+        rawJpegPrimary: 'raw',
+        filenameSuffixes: ['_edited'],
+        preferSuffixOnTop: true,
+      }),
+    ).toBe('e');
+  });
+});
+
 describe(groupAutoStacks.name, () => {
   it('stacks a 10-frame burst as one', () => {
     const burst = Array.from({ length: 10 }, (_, index) => frame(`f${index}`, index * 0.2));

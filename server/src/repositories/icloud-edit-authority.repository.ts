@@ -961,6 +961,11 @@ export class ICloudEditAuthorityRepository {
     channel: 'device' | 'icloud-sync',
     resourceId: string,
   ): Promise<EditPublication | undefined> {
+    // FL-2188: no screen asks an owner for a baseline, so an item nobody put under the ledger publishes its edit
+    // like any upload (the phone or the iCloud stack then shows it); only a ledgered item is held to it.
+    if (!(await this.ledgered(tx, ownerId, channel, resourceId))) {
+      return;
+    }
     const source = await this.source(tx, ownerId, channel, resourceId);
     if (!source) {
       return;
@@ -1080,6 +1085,34 @@ export class ICloudEditAuthorityRepository {
       policy: evidence.policy,
       ...(acceptedVictimAssetIds && { acceptedVictimAssetIds }),
     };
+  }
+  /** FL-2188: whether the edit's item has an edit-owner baseline. An identifier the server cannot read has none. */
+  private async ledgered(tx: Transaction<DB>, ownerId: string, channel: 'device' | 'icloud-sync', resourceId: string) {
+    let item: string | null | undefined;
+    if (channel === 'device') {
+      const row = await tx
+        .selectFrom('asset_upload_resource')
+        .select('metadata')
+        .where('id', '=', resourceId)
+        .where('ownerId', '=', ownerId)
+        .executeTakeFirst();
+      const identity = row?.metadata.sourceIdentity;
+      item =
+        identity?.kind === 'icloud' && identity.role === 'edit-render'
+          ? parseCloudIdentifier(identity.cloudIdentifier)?.cplAssetRecordName.toUpperCase()
+          : undefined;
+    } else {
+      item = await this.itemHint(tx, ownerId, channel, resourceId);
+    }
+    if (!item) {
+      return false;
+    }
+    return !!(await tx
+      .selectFrom('icloud_edit_authority')
+      .select('item')
+      .where('ownerId', '=', ownerId)
+      .where('item', '=', item)
+      .executeTakeFirst());
   }
   /** Asset, ledger/current authority and immutable resource receipt share the writer transaction. */
   async published(

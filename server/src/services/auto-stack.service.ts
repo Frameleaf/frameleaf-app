@@ -1,14 +1,20 @@
 import { Injectable } from '@nestjs/common';
+import { createHash, randomUUID } from 'node:crypto';
+import { dirname, join, parse } from 'node:path';
+import type { AutoStackPairCandidate } from 'src/repositories/stack.repository.js';
 import type { JobOf } from 'src/types.js';
+import { StorageCore } from 'src/cores/storage.core.js';
 import { OnJob } from 'src/decorators.js';
-import { JobName, JobStatus, QueueName } from 'src/enum.js';
+import { JobName, JobStatus, QueueName, StorageFolder } from 'src/enum.js';
 import { BaseService } from 'src/services/base.service.js';
+import { MAX_ADJUSTMENT_DATA_BYTES } from 'src/utils/asset-companion.js';
 import { ASSISTANT_BURST_GAP_MS } from 'src/utils/assistant-action.js';
 import {
   AUTO_STACK_PAIR_VERSION,
   AUTO_STACK_VERSION,
   groupAutoStackPairs,
   groupAutoStacks,
+  isAppleEditName,
   pickBestFrame,
   pickPairPrimary,
 } from 'src/utils/auto-stack.js';
@@ -50,11 +56,10 @@ export class AutoStackService extends BaseService {
       preferSuffixOnTop: autoStack.preferSuffixOnTop,
     };
 
-    if (pairOptions.rawJpeg || pairOptions.filenameSuffixes.length > 0) {
-      const pairGroups = groupAutoStackPairs(
-        await this.stackRepository.getAutoStackPairCandidates(userId),
-        pairOptions,
-      );
+    // FL-2188: Apple Photos edits (`IMG_E1234`, `FullSizeRender`) pair with their original whatever these options say
+    {
+      const candidates = await this.stackRepository.getAutoStackPairCandidates(userId);
+      const pairGroups = groupAutoStackPairs(candidates, pairOptions);
       for (const { assetIds } of pairGroups) {
         try {
           let stackId: string | undefined;
@@ -72,6 +77,7 @@ export class AutoStackService extends BaseService {
               if (stackId) await this.eventRepository.emit('StackCreate', { stackId, userId });
             },
           );
+          if (stackId) await this.keepAppleAdjustment(userId, candidates, assetIds);
         } catch (error) {
           this.logger.warn(
             `Automatic pair stack skipped for ${userId}: ${error instanceof Error ? error.message : error}`,
@@ -139,6 +145,48 @@ export class AutoStackService extends BaseService {
   }
 
   /** One stack write, then what the stack service does after its own: local effects, or the update event. */
+  /**
+   * FL-2188: a photo copied off an iPhone or a Mac into a library folder comes with `IMG_1234.AAE`, the Photos
+   * adjustment data. Kept as the shown edit's `ios-adjustment` companion, as an iPhone upload keeps it; never read.
+   */
+  private async keepAppleAdjustment(ownerId: string, candidates: AutoStackPairCandidate[], assetIds: string[]) {
+    const members = assetIds.map((id) => candidates.find((candidate) => candidate.id === id)!);
+    const [primary] = members;
+    if (!primary || !isAppleEditName(primary.originalFileName)) {
+      return;
+    }
+    for (const member of members) {
+      if (!member.libraryId) continue;
+      const folder = dirname(member.originalPath);
+      const stem = parse(member.originalFileName).name.toLowerCase();
+      const name = (await this.storageRepository.readdir(folder).catch(() => [])).find(
+        (entry) => entry.toLowerCase() === `${stem}.aae`,
+      );
+      if (!name) continue;
+      const source = join(folder, name);
+      // a link into media storage never becomes the owner's companion (as the library walker refuses it)
+      if (StorageCore.isImmichPath(await this.storageRepository.realpath(source))) return;
+      if ((await this.storageRepository.stat(source)).size > MAX_ADJUSTMENT_DATA_BYTES) return;
+      const bytes = await this.storageRepository.readFile(source);
+      const target = join(
+        StorageCore.getBaseFolder(StorageFolder.Upload),
+        '.companions',
+        ownerId,
+        `${randomUUID()}.aae`,
+      );
+      this.storageRepository.mkdirSync(dirname(target));
+      await this.storageRepository.createFile(target, bytes);
+      const kept = await this.assetRepository
+        .addAdjustmentCompanion(ownerId, primary.id, target, createHash('sha256').update(bytes).digest(), bytes.length)
+        .catch(async (error) => {
+          await this.storageRepository.unlink(target);
+          throw error;
+        });
+      if (!kept) await this.storageRepository.unlink(target);
+      return;
+    }
+  }
+
   private async write(action: (capture: (sequenced: boolean) => void) => Promise<unknown>, emit: () => Promise<void>) {
     let sequenced = false;
     await action((value) => {

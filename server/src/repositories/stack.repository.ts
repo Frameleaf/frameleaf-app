@@ -318,7 +318,22 @@ export class StackRepository {
         const stacks = await tx
           .selectFrom('stack')
           .where('stack.ownerId', '=', entity.ownerId)
-          .where('stack.primaryAssetId', 'in', assetIds)
+          // FL-2188: a stack any member already sits in merges in, so a later phone edit stacked on its original
+          // keeps the earlier edit with it instead of stranding it alone
+          .where((eb) =>
+            eb.or([
+              eb('stack.primaryAssetId', 'in', assetIds),
+              eb(
+                'stack.id',
+                'in',
+                eb
+                  .selectFrom('asset')
+                  .select('asset.stackId')
+                  .where('asset.id', 'in', assetIds)
+                  .where('asset.stackId', 'is not', null),
+              ),
+            ]),
+          )
           .select('stack.id')
           .select((eb) =>
             jsonArrayFrom(
