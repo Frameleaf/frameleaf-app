@@ -85,6 +85,14 @@ def test_qwen_refuses_a_file_beside_the_pair_it_does_not_know(qwen_binding):
         native_qwen.verify_qwen(QualificationSpec.model_validate(raw), cache)
 
 
+def test_qwen_accepts_repo_metadata_files_beside_gguf_pair(qwen_binding):
+    cache, spec, _, _ = qwen_binding
+    raw = json.loads(spec.read_bytes())
+    raw["models"][0]["artifacts"][".gitattributes"] = "1" * 64
+    raw["models"][0]["artifacts"]["README.md"] = "2" * 64
+    assert native_qwen.verify_qwen(QualificationSpec.model_validate(raw), cache) == raw["models"][0]["name"]
+
+
 def test_qwen_refuses_an_unapproved_model(qwen_binding):
     cache, spec, _, _ = qwen_binding
     raw = json.loads(spec.read_bytes())
@@ -258,12 +266,27 @@ def test_qwen_structured_prompt_injects_names_constraints_tags_and_video_moments
                         "content": json.dumps(
                             {
                                 "description": "Ada Lovelace and Grace Hopper stand beside a chalkboard.",
-                                "people": [{"count": 2, "apparent_age_group": "adult", "activity": "talking", "confidence": "high"}],
+                                "people": [
+                                    {
+                                        "count": 2,
+                                        "apparent_age_group": "adult",
+                                        "activity": "talking",
+                                        "confidence": "high",
+                                    }
+                                ],
                                 "environment": "university hall",
                                 "objects": ["chalkboard"],
                                 "visible_text": ["DIFF ENGINE"],
                                 "context": "lecture",
-                                "tags": ["Lecture", "University Hall", "Chalkboard", "Extra1", "Extra2", "Extra3", "Extra4"],
+                                "tags": [
+                                    "Lecture",
+                                    "University Hall",
+                                    "Chalkboard",
+                                    "Extra1",
+                                    "Extra2",
+                                    "Extra3",
+                                    "Extra4",
+                                ],
                             }
                         )
                     },
@@ -272,7 +295,14 @@ def test_qwen_structured_prompt_injects_names_constraints_tags_and_video_moments
         }
     ).encode()
     parsed = native_qwen.worker_output(structured_raw, runtime_options=opts)
-    assert parsed[native_qwen.TASK]["tags"] == ["lecture", "university-hall", "chalkboard", "extra1", "extra2", "extra3"]
+    assert parsed[native_qwen.TASK]["tags"] == [
+        "lecture",
+        "university-hall",
+        "chalkboard",
+        "extra1",
+        "extra2",
+        "extra3",
+    ]
 
     no_tags_parsed = native_qwen.worker_output(structured_raw, runtime_options={**opts, "tags": False})
     assert no_tags_parsed[native_qwen.TASK]["tags"] == []

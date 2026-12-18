@@ -1,5 +1,6 @@
 """Bind desktop sidecar requests directly to preloaded model specs without per-request re-verification."""
 
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -10,6 +11,8 @@ from .models.base import ModelUnavailableError
 from .native_hardware import snapshot
 from .native_qualification import QualificationSpec, preprocessing_identity, verify_models
 from .schemas import InferenceEntries, InferenceEntry
+
+_logger = logging.getLogger(__name__)
 
 
 def _read_spec_bytes(path: Path) -> bytes:
@@ -554,10 +557,26 @@ class NativeBindingSet:
             raise ValueError("native_binding_set_invalid")
         self.bindings = tuple(bindings)
         self._by_request = by_request
+        self.failed_bindings: dict[str, str] = {}
 
     async def preload(self) -> None:
+        self.failed_bindings.clear()
+        first_error: Exception | None = None
+        succeeded = 0
         for binding in self.bindings:
-            await binding.preload()
+            try:
+                await binding.preload()
+                succeeded += 1
+            except Exception as error:
+                if first_error is None:
+                    first_error = error
+                model_key = getattr(binding.spec, "model_key", "unknown")
+                self.failed_bindings[model_key] = str(error)
+                request_key = (binding.spec.fixture_kind, binding._canonical_entries)
+                self._by_request.pop(request_key, None)
+                _logger.warning("Quarantining desktop model binding %s after preload failure: %s", model_key, error)
+        if succeeded == 0 and first_error is not None:
+            raise first_error
 
     @classmethod
     def load_direct(cls, specs: list[Path], cache: Path, provider: str) -> "NativeBindingSet":

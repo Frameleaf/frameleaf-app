@@ -177892,14 +177892,14 @@
       }
     },
     {
-      "modelKey": "description:ed6592db8813232382ecde47f3eec02084e88e8191ebbe4df4dccdcc5729c781",
+      "modelKey": "description:29b8ee2c0f594a5395cf468b4a05bfd3f150d90f02ba64ebea99adab518dce6d",
       "modelName": "Qwen3.5-4B",
       "workload": "description",
       "runtimeSourceRevision": "64eae8b8b2d8ef62db65f75bcc863f36667dd598",
       "modelSnapshotRevision": "e146e7dca2fd5785b51aefb35b56afe369e05b2a",
       "spec": {
         "protocolVersion": 3,
-        "modelKey": "description:ed6592db8813232382ecde47f3eec02084e88e8191ebbe4df4dccdcc5729c781",
+        "modelKey": "description:29b8ee2c0f594a5395cf468b4a05bfd3f150d90f02ba64ebea99adab518dce6d",
         "provider": "MetalExecutionProvider",
         "models": [
           {
@@ -177907,9 +177907,7 @@
             "task": "image-description-tagging",
             "type": "visual",
             "artifacts": {
-              ".gitattributes": "4ab4c927ff8154212a6073848947b246ae932796a308b18f930823c2a19673a9",
               "LICENSE": "bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a",
-              "README.md": "775cd9931829cc1e21bfd8ac0e44d724c245cffb443f64e6acaee14a401db28c",
               "models--frameleaf--Qwen3.5-4B/refs/main": "7dffcb36495dd2270e355effa24b2bcd67e8f205aaab9f917f9d8b68b40f1a92",
               "visual/mmproj.gguf": "cd88edcf8d031894960bb0c9c5b9b7e1fea6ebee02b9f7ce925a00d12891f864",
               "visual/model.gguf": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4"
@@ -177944,23 +177942,21 @@
         "engine": "qwen-gguf"
       },
       "artifactBytes": {
-        ".gitattributes": 1628,
         "LICENSE": 11544,
-        "README.md": 240,
         "models--frameleaf--Qwen3.5-4B/refs/main": 40,
         "visual/mmproj.gguf": 672423616,
         "visual/model.gguf": 2740937888
       }
     },
     {
-      "modelKey": "video-moment-captions:82be99fd44ae50e289aa71dfd063592614e902f77350c69a9d7d37f15bef6e22",
+      "modelKey": "video-moment-captions:7266281c7da8cd7287dbdef13d887c255e4b40543094f88a08ff5410c5fa68c8",
       "modelName": "Qwen3.5-4B",
       "workload": "video-moment-captions",
       "runtimeSourceRevision": "64eae8b8b2d8ef62db65f75bcc863f36667dd598",
       "modelSnapshotRevision": "e146e7dca2fd5785b51aefb35b56afe369e05b2a",
       "spec": {
         "protocolVersion": 3,
-        "modelKey": "video-moment-captions:82be99fd44ae50e289aa71dfd063592614e902f77350c69a9d7d37f15bef6e22",
+        "modelKey": "video-moment-captions:7266281c7da8cd7287dbdef13d887c255e4b40543094f88a08ff5410c5fa68c8",
         "provider": "MetalExecutionProvider",
         "models": [
           {
@@ -177968,9 +177964,7 @@
             "task": "video-moment-captions",
             "type": "visual",
             "artifacts": {
-              ".gitattributes": "4ab4c927ff8154212a6073848947b246ae932796a308b18f930823c2a19673a9",
               "LICENSE": "bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a",
-              "README.md": "775cd9931829cc1e21bfd8ac0e44d724c245cffb443f64e6acaee14a401db28c",
               "models--frameleaf--Qwen3.5-4B/refs/main": "7dffcb36495dd2270e355effa24b2bcd67e8f205aaab9f917f9d8b68b40f1a92",
               "visual/mmproj.gguf": "cd88edcf8d031894960bb0c9c5b9b7e1fea6ebee02b9f7ce925a00d12891f864",
               "visual/model.gguf": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4"
@@ -178000,23 +177994,21 @@
         "engine": "qwen-gguf"
       },
       "artifactBytes": {
-        ".gitattributes": 1628,
         "LICENSE": 11544,
-        "README.md": 240,
         "models--frameleaf--Qwen3.5-4B/refs/main": 40,
         "visual/mmproj.gguf": 672423616,
         "visual/model.gguf": 2740937888
       }
     },
     {
-      "modelKey": "description:ed6592db8813232382ecde47f3eec02084e88e8191ebbe4df4dccdcc5729c781",
+      "modelKey": "description:29b8ee2c0f594a5395cf468b4a05bfd3f150d90f02ba64ebea99adab518dce6d",
       "modelName": "Qwen3.5-4B",
       "workload": "description",
       "runtimeSourceRevision": "64eae8b8b2d8ef62db65f75bcc863f36667dd598",
       "modelSnapshotRevision": "e146e7dca2fd5785b51aefb35b56afe369e05b2a",
       "spec": {
         "protocolVersion": 3,
-        "modelKey": "description:ed6592db8813232382ecde47f3eec02084e88e8191ebbe4df4dccdcc5729c781",
+        "modelKey": "description:29b8ee2c0f594a5395cf468b4a05bfd3f150d90f02ba64ebea99adab518dce6d",
         "provider": "CUDAExecutionProvider",
         "models": [
           {
@@ -178024,9 +178016,7 @@
             "task": "image-description-tagging",
             "type": "visual",
             "artifacts": {
-              ".gitattributes": "4ab4c927ff8154212a6073848947b246ae932796a308b18f930823c2a19673a9",
               "LICENSE": "bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a",
-              "README.md": "775cd9931829cc1e21bfd8ac0e44d724c245cffb443f64e6acaee14a401db28c",
               "models--frameleaf--Qwen3.5-4B/refs/main": "7dffcb36495dd2270e355effa24b2bcd67e8f205aaab9f917f9d8b68b40f1a92",
               "visual/mmproj.gguf": "cd88edcf8d031894960bb0c9c5b9b7e1fea6ebee02b9f7ce925a00d12891f864",
               "visual/model.gguf": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4"
@@ -178061,23 +178051,21 @@
         "engine": "qwen-gguf"
       },
       "artifactBytes": {
-        ".gitattributes": 1628,
         "LICENSE": 11544,
-        "README.md": 240,
         "models--frameleaf--Qwen3.5-4B/refs/main": 40,
         "visual/mmproj.gguf": 672423616,
         "visual/model.gguf": 2740937888
       }
     },
     {
-      "modelKey": "video-moment-captions:82be99fd44ae50e289aa71dfd063592614e902f77350c69a9d7d37f15bef6e22",
+      "modelKey": "video-moment-captions:7266281c7da8cd7287dbdef13d887c255e4b40543094f88a08ff5410c5fa68c8",
       "modelName": "Qwen3.5-4B",
       "workload": "video-moment-captions",
       "runtimeSourceRevision": "64eae8b8b2d8ef62db65f75bcc863f36667dd598",
       "modelSnapshotRevision": "e146e7dca2fd5785b51aefb35b56afe369e05b2a",
       "spec": {
         "protocolVersion": 3,
-        "modelKey": "video-moment-captions:82be99fd44ae50e289aa71dfd063592614e902f77350c69a9d7d37f15bef6e22",
+        "modelKey": "video-moment-captions:7266281c7da8cd7287dbdef13d887c255e4b40543094f88a08ff5410c5fa68c8",
         "provider": "CUDAExecutionProvider",
         "models": [
           {
@@ -178085,9 +178073,7 @@
             "task": "video-moment-captions",
             "type": "visual",
             "artifacts": {
-              ".gitattributes": "4ab4c927ff8154212a6073848947b246ae932796a308b18f930823c2a19673a9",
               "LICENSE": "bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a",
-              "README.md": "775cd9931829cc1e21bfd8ac0e44d724c245cffb443f64e6acaee14a401db28c",
               "models--frameleaf--Qwen3.5-4B/refs/main": "7dffcb36495dd2270e355effa24b2bcd67e8f205aaab9f917f9d8b68b40f1a92",
               "visual/mmproj.gguf": "cd88edcf8d031894960bb0c9c5b9b7e1fea6ebee02b9f7ce925a00d12891f864",
               "visual/model.gguf": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4"
@@ -178117,23 +178103,21 @@
         "engine": "qwen-gguf"
       },
       "artifactBytes": {
-        ".gitattributes": 1628,
         "LICENSE": 11544,
-        "README.md": 240,
         "models--frameleaf--Qwen3.5-4B/refs/main": 40,
         "visual/mmproj.gguf": 672423616,
         "visual/model.gguf": 2740937888
       }
     },
     {
-      "modelKey": "description:ed6592db8813232382ecde47f3eec02084e88e8191ebbe4df4dccdcc5729c781",
+      "modelKey": "description:29b8ee2c0f594a5395cf468b4a05bfd3f150d90f02ba64ebea99adab518dce6d",
       "modelName": "Qwen3.5-4B",
       "workload": "description",
       "runtimeSourceRevision": "64eae8b8b2d8ef62db65f75bcc863f36667dd598",
       "modelSnapshotRevision": "e146e7dca2fd5785b51aefb35b56afe369e05b2a",
       "spec": {
         "protocolVersion": 3,
-        "modelKey": "description:ed6592db8813232382ecde47f3eec02084e88e8191ebbe4df4dccdcc5729c781",
+        "modelKey": "description:29b8ee2c0f594a5395cf468b4a05bfd3f150d90f02ba64ebea99adab518dce6d",
         "provider": "VulkanExecutionProvider",
         "models": [
           {
@@ -178141,9 +178125,7 @@
             "task": "image-description-tagging",
             "type": "visual",
             "artifacts": {
-              ".gitattributes": "4ab4c927ff8154212a6073848947b246ae932796a308b18f930823c2a19673a9",
               "LICENSE": "bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a",
-              "README.md": "775cd9931829cc1e21bfd8ac0e44d724c245cffb443f64e6acaee14a401db28c",
               "models--frameleaf--Qwen3.5-4B/refs/main": "7dffcb36495dd2270e355effa24b2bcd67e8f205aaab9f917f9d8b68b40f1a92",
               "visual/mmproj.gguf": "cd88edcf8d031894960bb0c9c5b9b7e1fea6ebee02b9f7ce925a00d12891f864",
               "visual/model.gguf": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4"
@@ -178178,23 +178160,21 @@
         "engine": "qwen-gguf"
       },
       "artifactBytes": {
-        ".gitattributes": 1628,
         "LICENSE": 11544,
-        "README.md": 240,
         "models--frameleaf--Qwen3.5-4B/refs/main": 40,
         "visual/mmproj.gguf": 672423616,
         "visual/model.gguf": 2740937888
       }
     },
     {
-      "modelKey": "video-moment-captions:82be99fd44ae50e289aa71dfd063592614e902f77350c69a9d7d37f15bef6e22",
+      "modelKey": "video-moment-captions:7266281c7da8cd7287dbdef13d887c255e4b40543094f88a08ff5410c5fa68c8",
       "modelName": "Qwen3.5-4B",
       "workload": "video-moment-captions",
       "runtimeSourceRevision": "64eae8b8b2d8ef62db65f75bcc863f36667dd598",
       "modelSnapshotRevision": "e146e7dca2fd5785b51aefb35b56afe369e05b2a",
       "spec": {
         "protocolVersion": 3,
-        "modelKey": "video-moment-captions:82be99fd44ae50e289aa71dfd063592614e902f77350c69a9d7d37f15bef6e22",
+        "modelKey": "video-moment-captions:7266281c7da8cd7287dbdef13d887c255e4b40543094f88a08ff5410c5fa68c8",
         "provider": "VulkanExecutionProvider",
         "models": [
           {
@@ -178202,9 +178182,7 @@
             "task": "video-moment-captions",
             "type": "visual",
             "artifacts": {
-              ".gitattributes": "4ab4c927ff8154212a6073848947b246ae932796a308b18f930823c2a19673a9",
               "LICENSE": "bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a",
-              "README.md": "775cd9931829cc1e21bfd8ac0e44d724c245cffb443f64e6acaee14a401db28c",
               "models--frameleaf--Qwen3.5-4B/refs/main": "7dffcb36495dd2270e355effa24b2bcd67e8f205aaab9f917f9d8b68b40f1a92",
               "visual/mmproj.gguf": "cd88edcf8d031894960bb0c9c5b9b7e1fea6ebee02b9f7ce925a00d12891f864",
               "visual/model.gguf": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4"
@@ -178234,23 +178212,21 @@
         "engine": "qwen-gguf"
       },
       "artifactBytes": {
-        ".gitattributes": 1628,
         "LICENSE": 11544,
-        "README.md": 240,
         "models--frameleaf--Qwen3.5-4B/refs/main": 40,
         "visual/mmproj.gguf": 672423616,
         "visual/model.gguf": 2740937888
       }
     },
     {
-      "modelKey": "description:ed6592db8813232382ecde47f3eec02084e88e8191ebbe4df4dccdcc5729c781",
+      "modelKey": "description:29b8ee2c0f594a5395cf468b4a05bfd3f150d90f02ba64ebea99adab518dce6d",
       "modelName": "Qwen3.5-4B",
       "workload": "description",
       "runtimeSourceRevision": "64eae8b8b2d8ef62db65f75bcc863f36667dd598",
       "modelSnapshotRevision": "e146e7dca2fd5785b51aefb35b56afe369e05b2a",
       "spec": {
         "protocolVersion": 3,
-        "modelKey": "description:ed6592db8813232382ecde47f3eec02084e88e8191ebbe4df4dccdcc5729c781",
+        "modelKey": "description:29b8ee2c0f594a5395cf468b4a05bfd3f150d90f02ba64ebea99adab518dce6d",
         "provider": "CPUExecutionProvider",
         "models": [
           {
@@ -178258,9 +178234,7 @@
             "task": "image-description-tagging",
             "type": "visual",
             "artifacts": {
-              ".gitattributes": "4ab4c927ff8154212a6073848947b246ae932796a308b18f930823c2a19673a9",
               "LICENSE": "bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a",
-              "README.md": "775cd9931829cc1e21bfd8ac0e44d724c245cffb443f64e6acaee14a401db28c",
               "models--frameleaf--Qwen3.5-4B/refs/main": "7dffcb36495dd2270e355effa24b2bcd67e8f205aaab9f917f9d8b68b40f1a92",
               "visual/mmproj.gguf": "cd88edcf8d031894960bb0c9c5b9b7e1fea6ebee02b9f7ce925a00d12891f864",
               "visual/model.gguf": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4"
@@ -178295,23 +178269,21 @@
         "engine": "qwen-gguf"
       },
       "artifactBytes": {
-        ".gitattributes": 1628,
         "LICENSE": 11544,
-        "README.md": 240,
         "models--frameleaf--Qwen3.5-4B/refs/main": 40,
         "visual/mmproj.gguf": 672423616,
         "visual/model.gguf": 2740937888
       }
     },
     {
-      "modelKey": "video-moment-captions:82be99fd44ae50e289aa71dfd063592614e902f77350c69a9d7d37f15bef6e22",
+      "modelKey": "video-moment-captions:7266281c7da8cd7287dbdef13d887c255e4b40543094f88a08ff5410c5fa68c8",
       "modelName": "Qwen3.5-4B",
       "workload": "video-moment-captions",
       "runtimeSourceRevision": "64eae8b8b2d8ef62db65f75bcc863f36667dd598",
       "modelSnapshotRevision": "e146e7dca2fd5785b51aefb35b56afe369e05b2a",
       "spec": {
         "protocolVersion": 3,
-        "modelKey": "video-moment-captions:82be99fd44ae50e289aa71dfd063592614e902f77350c69a9d7d37f15bef6e22",
+        "modelKey": "video-moment-captions:7266281c7da8cd7287dbdef13d887c255e4b40543094f88a08ff5410c5fa68c8",
         "provider": "CPUExecutionProvider",
         "models": [
           {
@@ -178319,9 +178291,7 @@
             "task": "video-moment-captions",
             "type": "visual",
             "artifacts": {
-              ".gitattributes": "4ab4c927ff8154212a6073848947b246ae932796a308b18f930823c2a19673a9",
               "LICENSE": "bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a",
-              "README.md": "775cd9931829cc1e21bfd8ac0e44d724c245cffb443f64e6acaee14a401db28c",
               "models--frameleaf--Qwen3.5-4B/refs/main": "7dffcb36495dd2270e355effa24b2bcd67e8f205aaab9f917f9d8b68b40f1a92",
               "visual/mmproj.gguf": "cd88edcf8d031894960bb0c9c5b9b7e1fea6ebee02b9f7ce925a00d12891f864",
               "visual/model.gguf": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4"
@@ -178351,9 +178321,7 @@
         "engine": "qwen-gguf"
       },
       "artifactBytes": {
-        ".gitattributes": 1628,
         "LICENSE": 11544,
-        "README.md": 240,
         "models--frameleaf--Qwen3.5-4B/refs/main": 40,
         "visual/mmproj.gguf": 672423616,
         "visual/model.gguf": 2740937888
@@ -178780,14 +178748,14 @@
       }
     },
     {
-      "modelKey": "description:9bc715b7776dc97378ba007f0ff5c25bca07054b4164ea49628de7f7f0cbe311",
+      "modelKey": "description:5bc0ce6e527b7d77332fb34a3cb37ebb72650a6951c5af7a66949f4a889dd296",
       "modelName": "Qwen2.5-VL-7B-Instruct",
       "workload": "description",
       "runtimeSourceRevision": "64eae8b8b2d8ef62db65f75bcc863f36667dd598",
       "modelSnapshotRevision": "512762b2652e922aa6ccc6272296af4a9d29c641",
       "spec": {
         "protocolVersion": 3,
-        "modelKey": "description:9bc715b7776dc97378ba007f0ff5c25bca07054b4164ea49628de7f7f0cbe311",
+        "modelKey": "description:5bc0ce6e527b7d77332fb34a3cb37ebb72650a6951c5af7a66949f4a889dd296",
         "provider": "MetalExecutionProvider",
         "models": [
           {
@@ -178795,9 +178763,7 @@
             "task": "image-description-tagging",
             "type": "visual",
             "artifacts": {
-              ".gitattributes": "4ab4c927ff8154212a6073848947b246ae932796a308b18f930823c2a19673a9",
               "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
-              "README.md": "21826c4a9c79165e13002884c7942e882e4807325c98767d4243b9edfa41464f",
               "models--frameleaf--Qwen2.5-VL-7B-Instruct/refs/main": "cb2e7d380e794e0362b3d7c5b29d7f9c4efea7e23d70a11323b074a1fa7863b1",
               "visual/mmproj.gguf": "c24a7f5fcfc68286f0a217023b6738e73bea4f11787a43e8238d4bb1b8604cde",
               "visual/model.gguf": "9258bf05b12686d097ff3b6b18d968ab393649780aa2b3cd67fec43d50554392"
@@ -178832,23 +178798,21 @@
         "engine": "qwen-gguf"
       },
       "artifactBytes": {
-        ".gitattributes": 1628,
         "LICENSE": 11358,
-        "README.md": 278,
         "models--frameleaf--Qwen2.5-VL-7B-Instruct/refs/main": 40,
         "visual/mmproj.gguf": 1354162912,
         "visual/model.gguf": 4683072032
       }
     },
     {
-      "modelKey": "video-moment-captions:7954c96c35c44b1bedb4c0c3933e8939722ced2c49c2347c2db29a9279136f90",
+      "modelKey": "video-moment-captions:2e6e3734e90180629208b10924940300e3b3cadeebb5724a57f1400dba6e5ab6",
       "modelName": "Qwen2.5-VL-7B-Instruct",
       "workload": "video-moment-captions",
       "runtimeSourceRevision": "64eae8b8b2d8ef62db65f75bcc863f36667dd598",
       "modelSnapshotRevision": "512762b2652e922aa6ccc6272296af4a9d29c641",
       "spec": {
         "protocolVersion": 3,
-        "modelKey": "video-moment-captions:7954c96c35c44b1bedb4c0c3933e8939722ced2c49c2347c2db29a9279136f90",
+        "modelKey": "video-moment-captions:2e6e3734e90180629208b10924940300e3b3cadeebb5724a57f1400dba6e5ab6",
         "provider": "MetalExecutionProvider",
         "models": [
           {
@@ -178856,9 +178820,7 @@
             "task": "video-moment-captions",
             "type": "visual",
             "artifacts": {
-              ".gitattributes": "4ab4c927ff8154212a6073848947b246ae932796a308b18f930823c2a19673a9",
               "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
-              "README.md": "21826c4a9c79165e13002884c7942e882e4807325c98767d4243b9edfa41464f",
               "models--frameleaf--Qwen2.5-VL-7B-Instruct/refs/main": "cb2e7d380e794e0362b3d7c5b29d7f9c4efea7e23d70a11323b074a1fa7863b1",
               "visual/mmproj.gguf": "c24a7f5fcfc68286f0a217023b6738e73bea4f11787a43e8238d4bb1b8604cde",
               "visual/model.gguf": "9258bf05b12686d097ff3b6b18d968ab393649780aa2b3cd67fec43d50554392"
@@ -178888,23 +178850,21 @@
         "engine": "qwen-gguf"
       },
       "artifactBytes": {
-        ".gitattributes": 1628,
         "LICENSE": 11358,
-        "README.md": 278,
         "models--frameleaf--Qwen2.5-VL-7B-Instruct/refs/main": 40,
         "visual/mmproj.gguf": 1354162912,
         "visual/model.gguf": 4683072032
       }
     },
     {
-      "modelKey": "description:9bc715b7776dc97378ba007f0ff5c25bca07054b4164ea49628de7f7f0cbe311",
+      "modelKey": "description:5bc0ce6e527b7d77332fb34a3cb37ebb72650a6951c5af7a66949f4a889dd296",
       "modelName": "Qwen2.5-VL-7B-Instruct",
       "workload": "description",
       "runtimeSourceRevision": "64eae8b8b2d8ef62db65f75bcc863f36667dd598",
       "modelSnapshotRevision": "512762b2652e922aa6ccc6272296af4a9d29c641",
       "spec": {
         "protocolVersion": 3,
-        "modelKey": "description:9bc715b7776dc97378ba007f0ff5c25bca07054b4164ea49628de7f7f0cbe311",
+        "modelKey": "description:5bc0ce6e527b7d77332fb34a3cb37ebb72650a6951c5af7a66949f4a889dd296",
         "provider": "CUDAExecutionProvider",
         "models": [
           {
@@ -178912,9 +178872,7 @@
             "task": "image-description-tagging",
             "type": "visual",
             "artifacts": {
-              ".gitattributes": "4ab4c927ff8154212a6073848947b246ae932796a308b18f930823c2a19673a9",
               "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
-              "README.md": "21826c4a9c79165e13002884c7942e882e4807325c98767d4243b9edfa41464f",
               "models--frameleaf--Qwen2.5-VL-7B-Instruct/refs/main": "cb2e7d380e794e0362b3d7c5b29d7f9c4efea7e23d70a11323b074a1fa7863b1",
               "visual/mmproj.gguf": "c24a7f5fcfc68286f0a217023b6738e73bea4f11787a43e8238d4bb1b8604cde",
               "visual/model.gguf": "9258bf05b12686d097ff3b6b18d968ab393649780aa2b3cd67fec43d50554392"
@@ -178949,23 +178907,21 @@
         "engine": "qwen-gguf"
       },
       "artifactBytes": {
-        ".gitattributes": 1628,
         "LICENSE": 11358,
-        "README.md": 278,
         "models--frameleaf--Qwen2.5-VL-7B-Instruct/refs/main": 40,
         "visual/mmproj.gguf": 1354162912,
         "visual/model.gguf": 4683072032
       }
     },
     {
-      "modelKey": "video-moment-captions:7954c96c35c44b1bedb4c0c3933e8939722ced2c49c2347c2db29a9279136f90",
+      "modelKey": "video-moment-captions:2e6e3734e90180629208b10924940300e3b3cadeebb5724a57f1400dba6e5ab6",
       "modelName": "Qwen2.5-VL-7B-Instruct",
       "workload": "video-moment-captions",
       "runtimeSourceRevision": "64eae8b8b2d8ef62db65f75bcc863f36667dd598",
       "modelSnapshotRevision": "512762b2652e922aa6ccc6272296af4a9d29c641",
       "spec": {
         "protocolVersion": 3,
-        "modelKey": "video-moment-captions:7954c96c35c44b1bedb4c0c3933e8939722ced2c49c2347c2db29a9279136f90",
+        "modelKey": "video-moment-captions:2e6e3734e90180629208b10924940300e3b3cadeebb5724a57f1400dba6e5ab6",
         "provider": "CUDAExecutionProvider",
         "models": [
           {
@@ -178973,9 +178929,7 @@
             "task": "video-moment-captions",
             "type": "visual",
             "artifacts": {
-              ".gitattributes": "4ab4c927ff8154212a6073848947b246ae932796a308b18f930823c2a19673a9",
               "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
-              "README.md": "21826c4a9c79165e13002884c7942e882e4807325c98767d4243b9edfa41464f",
               "models--frameleaf--Qwen2.5-VL-7B-Instruct/refs/main": "cb2e7d380e794e0362b3d7c5b29d7f9c4efea7e23d70a11323b074a1fa7863b1",
               "visual/mmproj.gguf": "c24a7f5fcfc68286f0a217023b6738e73bea4f11787a43e8238d4bb1b8604cde",
               "visual/model.gguf": "9258bf05b12686d097ff3b6b18d968ab393649780aa2b3cd67fec43d50554392"
@@ -179005,23 +178959,21 @@
         "engine": "qwen-gguf"
       },
       "artifactBytes": {
-        ".gitattributes": 1628,
         "LICENSE": 11358,
-        "README.md": 278,
         "models--frameleaf--Qwen2.5-VL-7B-Instruct/refs/main": 40,
         "visual/mmproj.gguf": 1354162912,
         "visual/model.gguf": 4683072032
       }
     },
     {
-      "modelKey": "description:9bc715b7776dc97378ba007f0ff5c25bca07054b4164ea49628de7f7f0cbe311",
+      "modelKey": "description:5bc0ce6e527b7d77332fb34a3cb37ebb72650a6951c5af7a66949f4a889dd296",
       "modelName": "Qwen2.5-VL-7B-Instruct",
       "workload": "description",
       "runtimeSourceRevision": "64eae8b8b2d8ef62db65f75bcc863f36667dd598",
       "modelSnapshotRevision": "512762b2652e922aa6ccc6272296af4a9d29c641",
       "spec": {
         "protocolVersion": 3,
-        "modelKey": "description:9bc715b7776dc97378ba007f0ff5c25bca07054b4164ea49628de7f7f0cbe311",
+        "modelKey": "description:5bc0ce6e527b7d77332fb34a3cb37ebb72650a6951c5af7a66949f4a889dd296",
         "provider": "VulkanExecutionProvider",
         "models": [
           {
@@ -179029,9 +178981,7 @@
             "task": "image-description-tagging",
             "type": "visual",
             "artifacts": {
-              ".gitattributes": "4ab4c927ff8154212a6073848947b246ae932796a308b18f930823c2a19673a9",
               "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
-              "README.md": "21826c4a9c79165e13002884c7942e882e4807325c98767d4243b9edfa41464f",
               "models--frameleaf--Qwen2.5-VL-7B-Instruct/refs/main": "cb2e7d380e794e0362b3d7c5b29d7f9c4efea7e23d70a11323b074a1fa7863b1",
               "visual/mmproj.gguf": "c24a7f5fcfc68286f0a217023b6738e73bea4f11787a43e8238d4bb1b8604cde",
               "visual/model.gguf": "9258bf05b12686d097ff3b6b18d968ab393649780aa2b3cd67fec43d50554392"
@@ -179066,23 +179016,21 @@
         "engine": "qwen-gguf"
       },
       "artifactBytes": {
-        ".gitattributes": 1628,
         "LICENSE": 11358,
-        "README.md": 278,
         "models--frameleaf--Qwen2.5-VL-7B-Instruct/refs/main": 40,
         "visual/mmproj.gguf": 1354162912,
         "visual/model.gguf": 4683072032
       }
     },
     {
-      "modelKey": "video-moment-captions:7954c96c35c44b1bedb4c0c3933e8939722ced2c49c2347c2db29a9279136f90",
+      "modelKey": "video-moment-captions:2e6e3734e90180629208b10924940300e3b3cadeebb5724a57f1400dba6e5ab6",
       "modelName": "Qwen2.5-VL-7B-Instruct",
       "workload": "video-moment-captions",
       "runtimeSourceRevision": "64eae8b8b2d8ef62db65f75bcc863f36667dd598",
       "modelSnapshotRevision": "512762b2652e922aa6ccc6272296af4a9d29c641",
       "spec": {
         "protocolVersion": 3,
-        "modelKey": "video-moment-captions:7954c96c35c44b1bedb4c0c3933e8939722ced2c49c2347c2db29a9279136f90",
+        "modelKey": "video-moment-captions:2e6e3734e90180629208b10924940300e3b3cadeebb5724a57f1400dba6e5ab6",
         "provider": "VulkanExecutionProvider",
         "models": [
           {
@@ -179090,9 +179038,7 @@
             "task": "video-moment-captions",
             "type": "visual",
             "artifacts": {
-              ".gitattributes": "4ab4c927ff8154212a6073848947b246ae932796a308b18f930823c2a19673a9",
               "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
-              "README.md": "21826c4a9c79165e13002884c7942e882e4807325c98767d4243b9edfa41464f",
               "models--frameleaf--Qwen2.5-VL-7B-Instruct/refs/main": "cb2e7d380e794e0362b3d7c5b29d7f9c4efea7e23d70a11323b074a1fa7863b1",
               "visual/mmproj.gguf": "c24a7f5fcfc68286f0a217023b6738e73bea4f11787a43e8238d4bb1b8604cde",
               "visual/model.gguf": "9258bf05b12686d097ff3b6b18d968ab393649780aa2b3cd67fec43d50554392"
@@ -179122,23 +179068,21 @@
         "engine": "qwen-gguf"
       },
       "artifactBytes": {
-        ".gitattributes": 1628,
         "LICENSE": 11358,
-        "README.md": 278,
         "models--frameleaf--Qwen2.5-VL-7B-Instruct/refs/main": 40,
         "visual/mmproj.gguf": 1354162912,
         "visual/model.gguf": 4683072032
       }
     },
     {
-      "modelKey": "description:9bc715b7776dc97378ba007f0ff5c25bca07054b4164ea49628de7f7f0cbe311",
+      "modelKey": "description:5bc0ce6e527b7d77332fb34a3cb37ebb72650a6951c5af7a66949f4a889dd296",
       "modelName": "Qwen2.5-VL-7B-Instruct",
       "workload": "description",
       "runtimeSourceRevision": "64eae8b8b2d8ef62db65f75bcc863f36667dd598",
       "modelSnapshotRevision": "512762b2652e922aa6ccc6272296af4a9d29c641",
       "spec": {
         "protocolVersion": 3,
-        "modelKey": "description:9bc715b7776dc97378ba007f0ff5c25bca07054b4164ea49628de7f7f0cbe311",
+        "modelKey": "description:5bc0ce6e527b7d77332fb34a3cb37ebb72650a6951c5af7a66949f4a889dd296",
         "provider": "CPUExecutionProvider",
         "models": [
           {
@@ -179146,9 +179090,7 @@
             "task": "image-description-tagging",
             "type": "visual",
             "artifacts": {
-              ".gitattributes": "4ab4c927ff8154212a6073848947b246ae932796a308b18f930823c2a19673a9",
               "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
-              "README.md": "21826c4a9c79165e13002884c7942e882e4807325c98767d4243b9edfa41464f",
               "models--frameleaf--Qwen2.5-VL-7B-Instruct/refs/main": "cb2e7d380e794e0362b3d7c5b29d7f9c4efea7e23d70a11323b074a1fa7863b1",
               "visual/mmproj.gguf": "c24a7f5fcfc68286f0a217023b6738e73bea4f11787a43e8238d4bb1b8604cde",
               "visual/model.gguf": "9258bf05b12686d097ff3b6b18d968ab393649780aa2b3cd67fec43d50554392"
@@ -179183,23 +179125,21 @@
         "engine": "qwen-gguf"
       },
       "artifactBytes": {
-        ".gitattributes": 1628,
         "LICENSE": 11358,
-        "README.md": 278,
         "models--frameleaf--Qwen2.5-VL-7B-Instruct/refs/main": 40,
         "visual/mmproj.gguf": 1354162912,
         "visual/model.gguf": 4683072032
       }
     },
     {
-      "modelKey": "video-moment-captions:7954c96c35c44b1bedb4c0c3933e8939722ced2c49c2347c2db29a9279136f90",
+      "modelKey": "video-moment-captions:2e6e3734e90180629208b10924940300e3b3cadeebb5724a57f1400dba6e5ab6",
       "modelName": "Qwen2.5-VL-7B-Instruct",
       "workload": "video-moment-captions",
       "runtimeSourceRevision": "64eae8b8b2d8ef62db65f75bcc863f36667dd598",
       "modelSnapshotRevision": "512762b2652e922aa6ccc6272296af4a9d29c641",
       "spec": {
         "protocolVersion": 3,
-        "modelKey": "video-moment-captions:7954c96c35c44b1bedb4c0c3933e8939722ced2c49c2347c2db29a9279136f90",
+        "modelKey": "video-moment-captions:2e6e3734e90180629208b10924940300e3b3cadeebb5724a57f1400dba6e5ab6",
         "provider": "CPUExecutionProvider",
         "models": [
           {
@@ -179207,9 +179147,7 @@
             "task": "video-moment-captions",
             "type": "visual",
             "artifacts": {
-              ".gitattributes": "4ab4c927ff8154212a6073848947b246ae932796a308b18f930823c2a19673a9",
               "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
-              "README.md": "21826c4a9c79165e13002884c7942e882e4807325c98767d4243b9edfa41464f",
               "models--frameleaf--Qwen2.5-VL-7B-Instruct/refs/main": "cb2e7d380e794e0362b3d7c5b29d7f9c4efea7e23d70a11323b074a1fa7863b1",
               "visual/mmproj.gguf": "c24a7f5fcfc68286f0a217023b6738e73bea4f11787a43e8238d4bb1b8604cde",
               "visual/model.gguf": "9258bf05b12686d097ff3b6b18d968ab393649780aa2b3cd67fec43d50554392"
@@ -179239,9 +179177,7 @@
         "engine": "qwen-gguf"
       },
       "artifactBytes": {
-        ".gitattributes": 1628,
         "LICENSE": 11358,
-        "README.md": 278,
         "models--frameleaf--Qwen2.5-VL-7B-Instruct/refs/main": 40,
         "visual/mmproj.gguf": 1354162912,
         "visual/model.gguf": 4683072032

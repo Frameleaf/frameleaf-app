@@ -237,6 +237,38 @@ def test_all_829_catalogue_profiles_validate_with_qualification_spec() -> None:
         assert validated.model_key == profile["modelKey"]
 
 
+def test_all_catalogue_qwen_profiles_pass_strict_inventory_allowlist() -> None:
+    import json
+    from pathlib import Path
+
+    from frameleaf_ml.native_qwen import ARTIFACTS, ASSISTANT_PLAN_TASK, TEXT_ARTIFACTS, resolve_qwen_model
+
+    catalogue_path = Path(__file__).resolve().parent.parent / "server/resources/desktop/model-catalogue.json"
+    catalogue = json.loads(catalogue_path.read_text(encoding="utf-8"))
+    qwen_profiles = [p for p in catalogue["profiles"] if p["spec"].get("engine") == "qwen-gguf"]
+    assert qwen_profiles
+
+    for profile in qwen_profiles:
+        spec = QualificationSpec.model_validate(profile["spec"])
+        assert len(spec.models) == 1
+        item = spec.models[0]
+        is_text_planner = ASSISTANT_PLAN_TASK in spec.entries
+        model = resolve_qwen_model(item.name, allow_text=is_text_planner)
+        required = set(TEXT_ARTIFACTS if is_text_planner else ARTIFACTS)
+        # Strict epoch-23 runtime allow-list (no .gitattributes / README.md in catalogue profiles).
+        strict_allowed = {
+            *required,
+            f"models--frameleaf--{model}/refs/main",
+            f"models--frameleaf--{item.name.replace('/', '--')}/refs/main",
+            "LICENSE",
+        }
+        artifacts = set(item.artifacts.keys())
+        assert required <= artifacts <= strict_allowed, (
+            f"Profile {profile['modelKey']} ({profile['workload']} {profile['modelName']}) has unexpected artifacts: "
+            f"{sorted(artifacts - strict_allowed)}"
+        )
+
+
 def test_stream_parakeet_terminates_when_step_is_zero_and_hits_symbol_cap(tmp_path) -> None:
     from types import SimpleNamespace
 
