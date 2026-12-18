@@ -26,6 +26,7 @@ import { StorageFolder, SystemMetadataKey } from 'src/enum.js';
 import { UserStatsQueryResponse } from 'src/repositories/user.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import { DEFAULT_RAW_PROMPT_TEMPLATE } from 'src/services/prompt-assembler.service.js';
+import { FRAMELEAF_HOME_ADDRESS_KEY } from 'src/types.js';
 import { withBasePath } from 'src/utils/base-path.js';
 import { asHumanReadable } from 'src/utils/bytes.js';
 import { loadInstanceIdentity, readCloudLink } from 'src/utils/frameleaf-cloud-gateway.js';
@@ -338,7 +339,7 @@ export class ServerService extends BaseService {
     if (!url || (this.homeAddressSaved?.url === url && now - this.homeAddressSaved.at < HOME_ADDRESS_SAVE_MS)) {
       return;
     }
-    await this.systemMetadataRepository.set(SystemMetadataKey.FrameleafHomeAddress, {
+    await this.systemMetadataRepository.set(FRAMELEAF_HOME_ADDRESS_KEY, {
       url,
       updatedAt: new Date(now).toISOString(),
     });

@@ -1784,6 +1784,11 @@ export const CUSTOM_CLIP_MODELS_KEY = 'custom-clip-models' as SystemMetadataKey;
 // member of the enum either, for the same reason.
 export const FRAMES_SETTINGS_KEY = 'frames-settings' as SystemMetadataKey;
 
+// FL-2187: the home address the LAN discovery sidecar reported, for a server in a container (written by the API).
+// Not a member of the enum either, for the same reason.
+export const FRAMELEAF_HOME_ADDRESS_KEY = 'frameleaf-home-address' as SystemMetadataKey;
+export type FrameleafHomeAddress = { url: string; updatedAt: string };
+
 export interface SystemMetadata extends Record<SystemMetadataKey, Record<string, any>> {
   [SystemMetadataKey.FrameleafDesktopAssistance]: import('src/services/desktop-assistance-policy.service.js').DesktopAssistancePolicyRegistry;
   [SystemMetadataKey.FrameleafDesktopModelFailures]: import('src/repositories/desktop-ml.repository.js').DesktopModelFailures;
@@ -1839,7 +1844,6 @@ export interface SystemMetadata extends Record<SystemMetadataKey, Record<string,
   [SystemMetadataKey.FrameleafCloudBackup]: FrameleafCloudBackup;
   [SystemMetadataKey.FrameleafRemoteAccess]: FrameleafRemoteAccess;
   [SystemMetadataKey.FrameleafRemoteName]: FrameleafRemoteName;
-  [SystemMetadataKey.FrameleafHomeAddress]: { url: string; updatedAt: string };
   [SystemMetadataKey.FrameleafRemoteAccessTest]: FrameleafRemoteAccessTest;
   [SystemMetadataKey.HardwareCheck]: HardwareCheck;
   [SystemMetadataKey.HelpIndex]: { index: HelpIndex; etag: string | null; fetchedAt: string };

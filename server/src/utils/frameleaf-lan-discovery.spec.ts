@@ -1,6 +1,6 @@
 import type { ConfigRepository } from 'src/repositories/config.repository.js';
 import type { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
-import { SystemMetadataKey } from 'src/enum.js';
+import { FRAMELEAF_HOME_ADDRESS_KEY } from 'src/types.js';
 import {
   HOME_ADDRESS_FRESH_MS,
   homeConnectionCandidates,
@@ -146,7 +146,7 @@ describe('homeConnectionCandidates (FL-2187)', () => {
   it('publishes the sidecar’s address in a container', async () => {
     const { uris, get } = setup({ reported: { url: 'http://192.168.1.20:2290', updatedAt: now } });
     await expect(uris()).resolves.toEqual(['http://192.168.1.20:2290']);
-    expect(get).toHaveBeenCalledWith(SystemMetadataKey.FrameleafHomeAddress);
+    expect(get).toHaveBeenCalledWith(FRAMELEAF_HOME_ADDRESS_KEY);
   });
 
   it('stops publishing a reported address once the sidecar has gone quiet', async () => {

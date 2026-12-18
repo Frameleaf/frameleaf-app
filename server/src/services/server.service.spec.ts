@@ -1,6 +1,6 @@
-import type { FrameleafLicense, FrameleafLicenseClaims } from 'src/types.js';
 import { SystemMetadataKey } from 'src/enum.js';
 import { ServerService } from 'src/services/server.service.js';
+import { FRAMELEAF_HOME_ADDRESS_KEY, type FrameleafLicense, type FrameleafLicenseClaims } from 'src/types.js';
 import * as frameleafCloudGateway from 'src/utils/frameleaf-cloud-gateway.js';
 import * as frameleafRemoteAccess from 'src/utils/frameleaf-remote-access.js';
 import { UserFactory } from 'test/factories/user.factory.js';
@@ -471,7 +471,7 @@ describe(ServerService.name, () => {
       await sut.ping(sidecar('http://192.168.1.20:2290'));
       await sut.ping(sidecar('http://192.168.1.20:2290'));
       expect(mocks.systemMetadata.set).toHaveBeenCalledTimes(1);
-      expect(mocks.systemMetadata.set).toHaveBeenCalledWith(SystemMetadataKey.FrameleafHomeAddress, {
+      expect(mocks.systemMetadata.set).toHaveBeenCalledWith(FRAMELEAF_HOME_ADDRESS_KEY, {
         url: 'http://192.168.1.20:2290',
         updatedAt: expect.any(String),
       });

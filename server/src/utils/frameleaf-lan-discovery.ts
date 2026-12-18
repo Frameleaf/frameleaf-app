@@ -2,8 +2,7 @@ import { isIP } from 'node:net';
 import type { IncomingHttpHeaders } from 'node:http';
 import type { ConfigRepository } from 'src/repositories/config.repository.js';
 import type { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
-import type { FrameleafRemoteConnection } from 'src/types.js';
-import { SystemMetadataKey } from 'src/enum.js';
+import { FRAMELEAF_HOME_ADDRESS_KEY, type FrameleafHomeAddress, type FrameleafRemoteConnection } from 'src/types.js';
 import { detectHostAddresses } from 'src/utils/frameleaf-remote-access.js';
 
 /**
@@ -123,7 +122,9 @@ export const homeConnectionCandidates = async (deps: {
   const { lanAddresses } = detectHostAddresses(frameleafCloud.localUrl);
   let fallback = frameleafCloud.localUrl;
   if (lanAddresses.length === 0 && !fallback) {
-    const reported = await deps.systemMetadataRepository.get(SystemMetadataKey.FrameleafHomeAddress);
+    const reported = (await deps.systemMetadataRepository.get(
+      FRAMELEAF_HOME_ADDRESS_KEY,
+    )) as FrameleafHomeAddress | null;
     const fresh = reported && Date.now() - Date.parse(reported.updatedAt) < HOME_ADDRESS_FRESH_MS;
     fallback = fresh ? reported.url : null;
   }
