@@ -156,7 +156,7 @@ export const SETTINGS_SEARCH_WORDS: SettingsSearchWords = Object.freeze({
       'frameleaf_prefs_look_hover',
     ),
   ],
-  feature: named('frameleaf_prefs_tools_ratings', 'frameleaf_prefs_tools_cast'),
+  feature: named('frameleaf_prefs_tools_ratings', 'frameleaf_prefs_tools_cast', 'frameleaf_prefs_top_nav'),
   'download-settings': named('frameleaf_prefs_downloads_split'),
   'shared-link-defaults': [{ name: 'frameleaf_link_expiry_label', words: 'frameleaf_cc_words_expiry' }],
   'frameleaf-account': named('frameleaf_personal_what_title'),

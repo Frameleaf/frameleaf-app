@@ -38,7 +38,11 @@
     }
     saving = true;
     try {
-      authManager.setPreferences(await updateMyPreferences({ userPreferencesUpdateDto: { clients: { enabled: on } } }));
+      authManager.setPreferences(
+        await updateMyPreferences({
+          userPreferencesUpdateDto: { clients: { enabled: on }, topNav: { clients: on } },
+        }),
+      );
       return true;
     } catch (error) {
       handleError(error, $t('frameleaf_clients_update_failed'));

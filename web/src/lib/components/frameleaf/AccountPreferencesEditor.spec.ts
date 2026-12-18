@@ -170,4 +170,31 @@ describe('AccountPreferencesEditor (FL-77)', () => {
     expect(checkbox(en.frameleaf_account_prefs_motion_videos).closest('fieldset')?.disabled).toBe(true);
     expect(saveButton()).toBeDisabled();
   });
+
+  it('shows and saves top bar visibility toggles for Boards, Clients (off by default) and Studio', async () => {
+    save.mockResolvedValue(
+      preferencesFactory.build({
+        ...loaded,
+        topNav: { boards: false, clients: true, studio: false },
+        revision: 'revision-2',
+      }),
+    );
+    renderEditor();
+
+    expect(checkbox(en.frameleaf_words_top_nav_boards).checked).toBe(true);
+    expect(checkbox(en.frameleaf_words_top_nav_clients).checked).toBe(false);
+    expect(checkbox(en.frameleaf_words_top_nav_studio).checked).toBe(true);
+
+    await setChecked(checkbox(en.frameleaf_words_top_nav_boards), false);
+    await setChecked(checkbox(en.frameleaf_words_top_nav_clients), true);
+    await setChecked(checkbox(en.frameleaf_words_top_nav_studio), false);
+    await fireEvent.click(saveButton());
+
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith({
+        topNav: { boards: false, clients: true, studio: false },
+        expectedRevision: 'revision-1',
+      }),
+    );
+  });
 });

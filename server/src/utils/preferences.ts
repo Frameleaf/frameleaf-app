@@ -319,6 +319,11 @@ const getDefaultPreferences = (): FrameleafUserPreferences => {
       spacesCount: 5,
       sectionOrder: [...SIDEBAR_SECTIONS],
     },
+    topNav: {
+      boards: true,
+      clients: false,
+      studio: true,
+    },
     lockedPin: {
       relockMinutes: LOCKED_RELOCK_MINUTES_DEFAULT,
     },
@@ -347,6 +352,10 @@ export const getPreferences = (metadata: UserMetadataItem[]): FrameleafUserPrefe
   // FL-2069: Library care used to be on unless turned off; a sidebar saved before the change keeps it
   if (get(partial, 'sidebar') !== undefined && get(partial, 'sidebar.libraryCare') === undefined) {
     preferences.sidebar.libraryCare = true;
+  }
+  // Accounts that enabled Clients before `topNav.clients` existed keep Clients in the top bar until hidden
+  if (preferences.clients.enabled && get(partial, 'topNav.clients') === undefined) {
+    preferences.topNav.clients = true;
   }
 
   return preferences;
@@ -399,6 +408,10 @@ export const getPreferencesPartial = (newPreferences: UserPreferences) => {
   // FL-2069: a saved sidebar without Library care reads as on (`getPreferences`), so the choice is always kept
   if (partial.sidebar) {
     partial.sidebar.libraryCare = newPreferences.sidebar.libraryCare;
+  }
+  // With Clients enabled, an omitted `topNav.clients` reads as on (`getPreferences`), so keep the explicit choice
+  if (partial.clients?.enabled === true) {
+    partial.topNav = { ...partial.topNav, clients: newPreferences.topNav.clients };
   }
 
   return partial;

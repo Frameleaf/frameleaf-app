@@ -50,12 +50,32 @@ import { appPath, withBase } from '$lib/utils/base-path';
  * The icons are the ones the prototype's command index gives the same pages; the switcher itself
  * shows only the labels.
  *
- * Clients (the photography-studio suite, formerly Photography) always sits in the top bar between
- * Boards and Studio (FL-1806, approved 2026-11-26): until the account starts using it, the page
- * opens its introduction (`ClientsIntro.jsx`).
+ * Boards, Clients and Studio can each be shown or hidden from the top bar in User Preferences
+ * (`topNav.boards`, `topNav.clients`, `topNav.studio`). Library and Activity always stay. Clients
+ * defaults to hidden from the top bar (and shows its introduction until started).
  */
 
 export type PrimaryDestinationId = 'library' | 'pro' | 'clients' | 'studio' | 'activity';
+
+export type TopNavDestinationKey = 'boards' | 'clients' | 'studio';
+
+export interface TopNavVisibility {
+  boards?: boolean;
+  clients?: boolean;
+  studio?: boolean;
+}
+
+export const DEFAULT_TOP_NAV: Readonly<Record<TopNavDestinationKey, boolean>> = Object.freeze({
+  boards: true,
+  clients: false,
+  studio: true,
+});
+
+export const TOP_NAV_DESTINATIONS: readonly { key: TopNavDestinationKey; id: PrimaryDestinationId }[] = Object.freeze([
+  { key: 'boards', id: 'pro' },
+  { key: 'clients', id: 'clients' },
+  { key: 'studio', id: 'studio' },
+]);
 
 export interface PrimaryDestination {
   id: PrimaryDestinationId;
@@ -65,7 +85,7 @@ export interface PrimaryDestination {
   href: string;
 }
 
-export const buildPrimaryDestinations = (): PrimaryDestination[] => [
+const ALL_PRIMARY_DESTINATIONS = (): PrimaryDestination[] => [
   { id: 'library', labelKey: 'library', icon: mdiImageMultipleOutline, href: Route.photos() },
   { id: 'pro', labelKey: 'frameleaf_pro_title', icon: mdiViewDashboardOutline, href: withBase('/pro') },
   { id: 'clients', labelKey: 'frameleaf_photography', icon: mdiCameraIris, href: Route.photography() },
@@ -74,11 +94,47 @@ export const buildPrimaryDestinations = (): PrimaryDestination[] => [
 ];
 
 /**
- * The sections that head the phone ☰ menu (UI review 2026-10-30 #8): phones have no top tabs, so
- * every section but Library (which the tab bar and the rail below already cover) opens from here.
+ * Primary top-bar destinations. With no visibility map, returns every primary destination (used by
+ * the command palette so hidden workspaces stay reachable). Pass `topNavOptionsFromPreferences(...)`
+ * for the top bar and phone menu.
  */
-export const buildPhoneMenuDestinations = (): PrimaryDestination[] =>
-  buildPrimaryDestinations().filter(({ id }) => id !== 'library');
+export const buildPrimaryDestinations = (visibility?: TopNavVisibility): PrimaryDestination[] =>
+  ALL_PRIMARY_DESTINATIONS().filter(({ id }) => {
+    if (id === 'pro') {
+      return visibility?.boards !== false;
+    }
+    if (id === 'clients') {
+      return visibility?.clients !== false;
+    }
+    if (id === 'studio') {
+      return visibility?.studio !== false;
+    }
+    return true;
+  });
+
+/**
+ * Resolves top-bar visibility from account preferences. Boards and Studio default to shown; Clients
+ * defaults to hidden unless explicitly shown or already enabled on a server predating `topNav`.
+ */
+export const topNavOptionsFromPreferences = (
+  preferences:
+    | {
+        clients?: { enabled?: boolean };
+        topNav?: { boards?: boolean; clients?: boolean; studio?: boolean };
+      }
+    | undefined,
+): Record<TopNavDestinationKey, boolean> => ({
+  boards: preferences?.topNav?.boards ?? DEFAULT_TOP_NAV.boards,
+  clients: preferences?.topNav?.clients ?? (preferences?.clients?.enabled ? true : DEFAULT_TOP_NAV.clients),
+  studio: preferences?.topNav?.studio ?? DEFAULT_TOP_NAV.studio,
+});
+
+/**
+ * The sections that head the phone ☰ menu (UI review 2026-10-30 #8): phones have no top tabs, so
+ * every visible section but Library (which the tab bar and the rail below already cover) opens from here.
+ */
+export const buildPhoneMenuDestinations = (visibility?: TopNavVisibility): PrimaryDestination[] =>
+  buildPrimaryDestinations(visibility).filter(({ id }) => id !== 'library');
 
 /**
  * Whether the account has started using Clients. Missing from preferences written before Clients

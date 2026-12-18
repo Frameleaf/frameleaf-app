@@ -77,6 +77,9 @@ const values = (overrides: Record<string, unknown> = {}) => ({
   'sidebar.albumsCount': 10,
   'sidebar.spacesCount': 5,
   'sidebar.sectionOrder': ['shared', 'explore', 'albums'],
+  'topNav.boards': true,
+  'topNav.clients': false,
+  'topNav.studio': true,
   ...overrides,
 });
 
@@ -329,5 +332,25 @@ describe('FeatureSettings: Tools & sidebar (ACCOUNT-P4)', () => {
     expect(screen.getByText('Show archived photos on person pages and count them in People.')).toBeInTheDocument();
     await fireEvent.click(archived);
     expect(tools.set).toHaveBeenCalledWith('people.includeArchived', true);
+  });
+
+  it('offers Top bar switches for Boards, Clients (off by default) and Studio', async () => {
+    render(FeatureSettings);
+
+    const topNav = screen.getByRole('region', { name: 'Top bar' });
+    const boards = within(topNav).getByRole('switch', { name: 'Show Boards in top bar' });
+    const clients = within(topNav).getByRole('switch', { name: 'Show Clients in top bar' });
+    const studio = within(topNav).getByRole('switch', { name: 'Show Studio in top bar' });
+
+    expect(boards).toBeChecked();
+    expect(clients).not.toBeChecked();
+    expect(studio).toBeChecked();
+
+    await fireEvent.click(boards);
+    expect(tools.set).toHaveBeenCalledWith('topNav.boards', false);
+    await fireEvent.click(clients);
+    expect(tools.set).toHaveBeenCalledWith('topNav.clients', true);
+    await fireEvent.click(studio);
+    expect(tools.set).toHaveBeenCalledWith('topNav.studio', false);
   });
 });

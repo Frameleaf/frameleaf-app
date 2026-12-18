@@ -2130,6 +2130,12 @@ export type UserPreferences = {
     spacesCount: number;
     sectionOrder: SidebarSection[];
   };
+  /** Whether optional workspaces appear in the top navigation bar. Display choices only, never permissions. */
+  topNav: {
+    boards: boolean;
+    clients: boolean;
+    studio: boolean;
+  };
   /** FL-517: how long Locked photos stay open after the PIN unlocks them (5, 15 or 60 minutes). */
   lockedPin: {
     relockMinutes: number;

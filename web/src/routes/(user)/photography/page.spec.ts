@@ -58,7 +58,7 @@ describe('Clients page (opt-in, owner October 28)', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Start using Clients' }));
 
     expect(sdkMock.updateMyPreferences).toHaveBeenCalledWith({
-      userPreferencesUpdateDto: { clients: { enabled: true } },
+      userPreferencesUpdateDto: { clients: { enabled: true }, topNav: { clients: true } },
     });
     await waitFor(() => expect(app.workspace).toBeDefined());
     expect(authManager.preferences.clients?.enabled).toBe(true);
@@ -109,7 +109,7 @@ describe('Clients page (opt-in, owner October 28)', () => {
 
     await waitFor(() => expect(app.goto).toHaveBeenCalledWith('/photos'));
     expect(sdkMock.updateMyPreferences).toHaveBeenCalledWith({
-      userPreferencesUpdateDto: { clients: { enabled: false } },
+      userPreferencesUpdateDto: { clients: { enabled: false }, topNav: { clients: false } },
     });
     expect(authManager.preferences.clients?.enabled).toBe(false);
     expect(toast).toHaveBeenCalledWith(

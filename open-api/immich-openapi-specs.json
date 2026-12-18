@@ -211128,6 +211128,45 @@
         ],
         "type": "string"
       },
+      "TopNavResponse": {
+        "properties": {
+          "boards": {
+            "description": "Whether the top navigation bar shows Boards",
+            "type": "boolean"
+          },
+          "clients": {
+            "description": "Whether the top navigation bar shows Clients",
+            "type": "boolean"
+          },
+          "studio": {
+            "description": "Whether the top navigation bar shows Studio",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "boards",
+          "clients",
+          "studio"
+        ],
+        "type": "object"
+      },
+      "TopNavUpdate": {
+        "properties": {
+          "boards": {
+            "description": "Whether the top navigation bar shows Boards",
+            "type": "boolean"
+          },
+          "clients": {
+            "description": "Whether the top navigation bar shows Clients",
+            "type": "boolean"
+          },
+          "studio": {
+            "description": "Whether the top navigation bar shows Studio",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
       "TranscodeHWAccel": {
         "description": "Transcode hardware acceleration",
         "enum": [
@@ -214363,6 +214402,9 @@
           "tags": {
             "$ref": "#/components/schemas/TagsResponse"
           },
+          "topNav": {
+            "$ref": "#/components/schemas/TopNavResponse"
+          },
           "trash": {
             "$ref": "#/components/schemas/TrashPreferencesResponse"
           }
@@ -214534,6 +214576,9 @@
           },
           "tags": {
             "$ref": "#/components/schemas/TagsUpdate"
+          },
+          "topNav": {
+            "$ref": "#/components/schemas/TopNavUpdate"
           },
           "trash": {
             "$ref": "#/components/schemas/TrashPreferencesUpdate"

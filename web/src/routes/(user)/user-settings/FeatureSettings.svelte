@@ -36,12 +36,14 @@
   } from '$lib/frameleaf/occasions';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import {
+    buildPrimaryDestinations,
     buildRailSections,
     defaultRailCapabilities,
     hiddenRailDestinations,
     SETTINGS_PLACES,
     SIDEBAR_ALL,
     SIDEBAR_PLACES,
+    TOP_NAV_DESTINATIONS,
     USUAL_SIDEBAR,
     type RailDestinationId,
   } from '$lib/frameleaf/navigation';
@@ -107,6 +109,8 @@
     { id: 'best', use: 'bestPhotos.enabled', sidebar: 'bestPhotos.sidebarWeb', rail: 'bestPhotos' },
   ];
 
+  /** Top-bar workspaces that each account can show or hide; Library and Activity always stay. */
+  const TOP_NAV_KEYS = TOP_NAV_DESTINATIONS.map(({ key }) => `topNav.${key}` as const);
   /** FL-1886: the sidebar's other entries, each with its own switch. Library and Settings always stay. */
   const PLACE_KEYS = SIDEBAR_PLACES.map((id) => `sidebar.${id}` as const);
   const ALBUM_KEYS = [
@@ -158,6 +162,7 @@
     'pets.sidebarWeb',
     'bestPhotos.enabled',
     'bestPhotos.sidebarWeb',
+    ...TOP_NAV_KEYS,
     ...PLACE_KEYS,
     ...ALBUM_KEYS,
     ...LAYOUT_KEYS,
@@ -258,6 +263,15 @@
       .filter(({ items }) => items.length > 0),
   );
   const railCount = $derived(sections.reduce((total, { items }) => total + items.length, 0));
+
+  /** Optional workspaces in the top bar, with the top bar's own icon and name. */
+  const topNavRows = $derived.by(() => {
+    const all = buildPrimaryDestinations();
+    return TOP_NAV_DESTINATIONS.flatMap(({ key, id }) => {
+      const item = all.find((destination) => destination.id === id);
+      return item ? [{ id: key, key: `topNav.${key}` as const, icon: item.icon, label: $t(item.labelKey) }] : [];
+    });
+  });
 
   /** Every place the server offers, with the rail's own icon and name. */
   const placeRows = $derived.by(() => {
@@ -615,6 +629,22 @@
               {/if}
             {/snippet}
           </Tell>
+        </Section>
+
+        <Section title={$t('frameleaf_prefs_top_nav')} description={$t('frameleaf_prefs_top_nav_description')}>
+          <div class="places">
+            {#each topNavRows as item (item.id)}
+              <div class="place">
+                <Icon icon={item.icon} size="18" aria-hidden={true} />
+                <span>{item.label}</span>
+                <Switch
+                  label={$t('frameleaf_prefs_top_nav_show', { values: { workspace: item.label } })}
+                  checked={draft[item.key]}
+                  onChange={(value) => store.set(item.key, value)}
+                />
+              </div>
+            {/each}
+          </div>
         </Section>
 
         <!-- FL-1886: every other place in the sidebar has a switch; Library and Settings stay. -->

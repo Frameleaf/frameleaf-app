@@ -754,3 +754,40 @@ describe('Pinned albums (FL-1836)', () => {
     expect(parse(Array.from({ length: 51 }, () => a))).toBe(false);
   });
 });
+
+describe('top navigation visibility preferences', () => {
+  it('shows Boards and Studio by default and hides Clients by default', () => {
+    const defaults = getPreferences([]);
+    expect(defaults.topNav).toEqual({ boards: true, clients: false, studio: true });
+    expect(mapPreferences(defaults).topNav).toEqual({ boards: true, clients: false, studio: true });
+  });
+
+  it('stores only non-default topNav values and restores cleanly', () => {
+    const updated = mergePreferences(
+      getPreferences([]),
+      { topNav: { boards: false, clients: true, studio: false } },
+      'user',
+    );
+    expect(updated.topNav).toEqual({ boards: false, clients: true, studio: false });
+    expect(getPreferencesPartial(updated)).toEqual({
+      topNav: { boards: false, clients: true, studio: false },
+    });
+
+    const reset = mergePreferences(updated, { topNav: { boards: true, clients: false, studio: true } }, 'user');
+    expect(getPreferencesPartial(reset)).toEqual({});
+  });
+
+  it('keeps Clients visible for accounts that enabled Clients before topNav existed, while allowing them to hide it', () => {
+    const legacy = getPreferences([{ key: UserMetadataKey.Preferences, value: { clients: { enabled: true } } }]);
+    expect(legacy.topNav).toEqual({ boards: true, clients: true, studio: true });
+
+    const hidden = mergePreferences(legacy, { topNav: { clients: false } }, 'user');
+    const stored = getPreferencesPartial(hidden);
+    expect(stored).toEqual({ clients: { enabled: true }, topNav: { clients: false } });
+    expect(getPreferences([{ key: UserMetadataKey.Preferences, value: stored }]).topNav).toEqual({
+      boards: true,
+      clients: false,
+      studio: true,
+    });
+  });
+});

@@ -112,9 +112,26 @@ test.describe('Navigation and Settings regroup (FL-1806)', () => {
     await expect(rail(page)).toBeVisible();
   });
 
-  test('Clients is always in the top bar', async ({ page }) => {
+  test('Clients is hidden from the top bar by default and can be shown via topNav preferences', async ({
+    context,
+    page,
+  }) => {
     await page.goto('/user-settings?area=preferences');
-    await expect(page.getByRole('link', { name: 'Clients', exact: true })).toHaveAttribute('href', '/photography');
+    const topNav = page.getByRole('navigation', { name: 'Primary' });
+    await expect(topNav.getByRole('link', { name: 'Boards', exact: true })).toBeVisible();
+    await expect(topNav.getByRole('link', { name: 'Studio', exact: true })).toBeVisible();
+    await expect(topNav.getByRole('link', { name: 'Clients', exact: true })).toHaveCount(0);
+
+    await context.route(
+      '**/users/me/preferences',
+      json({
+        topNav: { boards: false, clients: true, studio: false },
+      }),
+    );
+    await page.reload();
+    await expect(topNav.getByRole('link', { name: 'Clients', exact: true })).toHaveAttribute('href', '/photography');
+    await expect(topNav.getByRole('link', { name: 'Boards', exact: true })).toHaveCount(0);
+    await expect(topNav.getByRole('link', { name: 'Studio', exact: true })).toHaveCount(0);
   });
 });
 

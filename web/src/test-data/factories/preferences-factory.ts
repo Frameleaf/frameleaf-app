@@ -126,6 +126,11 @@ export const preferencesFactory = Sync.makeFactory<UserPreferencesResponseDto>({
     spacesCount: 5,
     sectionOrder: [SidebarSection.Shared, SidebarSection.Explore, SidebarSection.Albums],
   },
+  topNav: {
+    boards: true,
+    clients: false,
+    studio: true,
+  },
   revision: 'revision-1',
   lockedRulesRevealed: true,
 });

@@ -58,6 +58,7 @@
     readClosedRailSections,
     SIDEBAR_ALL,
     toggleRailSection,
+    topNavOptionsFromPreferences,
     USUAL_SIDEBAR,
     type RailDestination,
     type RailSectionId,
@@ -746,8 +747,12 @@
   const footerDestinations = $derived(sections.find(({ id }) => id === 'footer')?.destinations ?? []);
 
   const pathname = $derived(page.url.pathname);
-  /** UI review 2026-10-30 #8: Boards, Clients, Studio and Activity head the phone menu, then Help. */
-  const phoneSections = $derived(buildPhoneMenuDestinations());
+  /** UI review 2026-10-30 #8: visible top-bar sections head the phone menu, then Help. */
+  const phoneSections = $derived(
+    buildPhoneMenuDestinations(
+      topNavOptionsFromPreferences(authManager.authenticated ? authManager.preferences : undefined),
+    ),
+  );
   const openHelp = () => {
     sidebarStore.reset();
     // The closed menu goes inert; Help hands focus back to whatever had it when it opened, so give

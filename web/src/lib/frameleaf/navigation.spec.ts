@@ -17,6 +17,7 @@ import {
   showsTabBar,
   SIDEBAR_ALL,
   toggleRailSection,
+  topNavOptionsFromPreferences,
   type RailCapabilities,
   type RailDestination,
 } from '$lib/frameleaf/navigation';
@@ -328,7 +329,7 @@ describe('Frameleaf rail destinations', () => {
 });
 
 describe('Frameleaf primary destinations', () => {
-  it('always puts Clients between Boards and Studio (FL-1806)', () => {
+  it('returns every primary destination when no visibility filter is passed (for search/command palette)', () => {
     const destinations = buildPrimaryDestinations();
 
     expect(destinations.map((destination) => destination.id)).toEqual([
@@ -344,8 +345,36 @@ describe('Frameleaf primary destinations', () => {
     });
   });
 
-  it('heads the phone menu with every section but Library (UI review 2026-10-30 #8)', () => {
+  it('defaults Clients off in topNavOptionsFromPreferences and hides any optional workspace turned off', () => {
+    expect(topNavOptionsFromPreferences(undefined)).toEqual({ boards: true, clients: false, studio: true });
+    expect(topNavOptionsFromPreferences({ clients: { enabled: true } })).toEqual({
+      boards: true,
+      clients: true,
+      studio: true,
+    });
+    expect(topNavOptionsFromPreferences({ clients: { enabled: true }, topNav: { clients: false } })).toEqual({
+      boards: true,
+      clients: false,
+      studio: true,
+    });
+    expect(buildPrimaryDestinations(topNavOptionsFromPreferences(undefined)).map(({ id }) => id)).toEqual([
+      'library',
+      'pro',
+      'studio',
+      'activity',
+    ]);
+    expect(buildPrimaryDestinations({ boards: false, clients: false, studio: false }).map(({ id }) => id)).toEqual([
+      'library',
+      'activity',
+    ]);
+  });
+
+  it('heads the phone menu with visible sections except Library (UI review 2026-10-30 #8)', () => {
     expect(buildPhoneMenuDestinations().map(({ id }) => id)).toEqual(['pro', 'clients', 'studio', 'activity']);
+    expect(buildPhoneMenuDestinations({ boards: false, clients: false, studio: true }).map(({ id }) => id)).toEqual([
+      'studio',
+      'activity',
+    ]);
   });
 
   it('keeps Clients current in its workspace and the RAW develop editor', () => {

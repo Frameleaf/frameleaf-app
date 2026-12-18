@@ -585,6 +585,9 @@ export const PREFERENCE_WORDS: Readonly<Record<string, Words>> = Object.freeze({
         ? value.map((section) => $t(SIDEBAR_SECTIONS[section])).join(', ')
         : undefined,
   },
+  'topNav.boards': { label: 'frameleaf_words_top_nav_boards' },
+  'topNav.clients': { label: 'frameleaf_words_top_nav_clients' },
+  'topNav.studio': { label: 'frameleaf_words_top_nav_studio' },
   'privacy.suppression.scope': {
     label: 'frameleaf_locked_rules_scope',
     values: { owned: 'frameleaf_locked_rules_scope_owned', visible: 'frameleaf_locked_rules_scope_visible' },
@@ -624,6 +627,7 @@ const PREFERENCE_PAGES: Pages = {
   clients: FEATURES,
   'memories.weeklyRecapPush': null,
   sidebar: FEATURES,
+  topNav: FEATURES,
   'albums.defaultAssetOrder': LOOK,
   'albums.showPartnerAlbums': SHARING,
   'people.suggestInSpaces': SHARING,

@@ -4961,6 +4961,14 @@ export type TagsResponse = {
     /** Whether tags appear in web sidebar */
     sidebarWeb: boolean;
 };
+export type TopNavResponse = {
+    /** Whether the top navigation bar shows Boards */
+    boards: boolean;
+    /** Whether the top navigation bar shows Clients */
+    clients: boolean;
+    /** Whether the top navigation bar shows Studio */
+    studio: boolean;
+};
 export type TrashPreferencesResponse = {
     /** Until when uploading a photo that is in the Trash brings it back (empty when off) */
     reuploadUntil: string;
@@ -5008,6 +5016,7 @@ export type UserPreferencesResponseDto = {
     sharedLinks: SharedLinksResponse;
     sidebar?: SidebarResponse;
     tags: TagsResponse;
+    topNav?: TopNavResponse;
     trash: TrashPreferencesResponse;
 };
 export type AlbumsUpdate = {
@@ -5269,6 +5278,14 @@ export type TagsUpdate = {
     /** Whether tags appear in web sidebar */
     sidebarWeb?: boolean;
 };
+export type TopNavUpdate = {
+    /** Whether the top navigation bar shows Boards */
+    boards?: boolean;
+    /** Whether the top navigation bar shows Clients */
+    clients?: boolean;
+    /** Whether the top navigation bar shows Studio */
+    studio?: boolean;
+};
 export type TrashPreferencesUpdate = {
     /** Until when uploading a photo that is in the Trash brings it back instead of reporting a duplicate (empty to turn off; at most 24 hours ahead) */
     reuploadUntil?: string;
@@ -5316,6 +5333,7 @@ export type UserPreferencesUpdateDto = {
     sharedLinks?: SharedLinksUpdate;
     sidebar?: SidebarUpdate;
     tags?: TagsUpdate;
+    topNav?: TopNavUpdate;
     trash?: TrashPreferencesUpdate;
 };
 export type SessionResponseDto = {
