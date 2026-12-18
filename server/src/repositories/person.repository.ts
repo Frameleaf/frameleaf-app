@@ -1056,8 +1056,9 @@ export class PersonRepository {
       .updateTable('asset_face')
       .set({
         ...(personGroupId !== undefined && { personGroupId }),
-        // a box is drawn on the displayed image, so it is visible there by construction
-        ...(box && { ...box, isVisible: true }),
+        // a box is drawn on the displayed image, so it is visible there by construction;
+        // eye scores belong to the old box, so clear them to let eye scoring run again
+        ...(box && { ...box, isVisible: true, eyesOpen: null, eyeSharpness: null, eyeScoreVersion: null }),
         ...(hidden !== undefined && { deletedAt: hidden ? sql<Date>`clock_timestamp()` : null }),
         ...(corrected && { correctedAt: sql<Date>`clock_timestamp()` }),
       })

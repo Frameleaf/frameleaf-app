@@ -226,6 +226,17 @@ describe('bounded PostgreSQL queue history', () => {
         `producer/${producerId} AssetDetectFacesQueueAll`,
       ]);
 
+      // A failed producer can still be retried to admit more photos, so completed photos stay unfolded
+      await sql`update job set state = 'failed', token = null, "finishedAt" = now() - interval '2 hours' where id = ${producerId}::uuid`.execute(
+        db,
+      );
+      await fold();
+      expect(await left(runId)).toEqual([
+        'a AssetDetectFaces',
+        'b AssetDetectFaces',
+        `producer/${producerId} AssetDetectFacesQueueAll`,
+      ]);
+
       // Once the producer finishes, completed photos (>1h old) fold into selection.folded while the run remains open
       await sql`update job set state = 'completed', token = null, "finishedAt" = now() - interval '2 hours' where id = ${producerId}::uuid`.execute(
         db,

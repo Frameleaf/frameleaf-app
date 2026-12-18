@@ -3149,10 +3149,43 @@ describe(PersonService.name, () => {
 
     it('skips when neither a local ML worker nor a ready desktop helper can score eyes', async () => {
       mocks.machineLearning.hasLocalEyeScoreWorker.mockReturnValue(false);
-      mocks.machineLearning.selectV3DesktopPool.mockResolvedValue({ desktopTask: null } as never);
+      mocks.user.getList.mockResolvedValue([{ id: 'owner-1' }] as never);
+      mocks.machineLearning.selectV3DesktopPool.mockResolvedValue({ desktopTask: undefined } as never);
 
       await expect(sut.handleQueueFaceEyeScores({})).resolves.toBe(JobStatus.Skipped);
+      expect(mocks.machineLearning.selectV3DesktopPool).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          workloadKey: 'face-eye-score',
+          modelName: 'buffalo_l-landmarks',
+          ownerId: 'owner-1',
+          requireReady: true,
+        }),
+      );
       expect(mocks.job.queueSelection).not.toHaveBeenCalled();
+    });
+
+    it('queues eye scores on desktop-only installs when an active owner has a ready desktop helper', async () => {
+      mocks.machineLearning.hasLocalEyeScoreWorker.mockReturnValue(false);
+      mocks.user.getList.mockResolvedValue([{ id: 'owner-1' }, { id: 'owner-2' }] as never);
+      mocks.assetJob.selectionForFaceEyeScores.mockImplementation(({ inShoot }) => ({ inShoot }) as never);
+      mocks.machineLearning.selectV3DesktopPool.mockImplementation((selection, options) =>
+        Promise.resolve({
+          ...selection,
+          ...(options.ownerId === 'owner-2' ? { desktopTask: vi.fn() } : {}),
+        }),
+      );
+
+      await expect(sut.handleQueueFaceEyeScores({})).resolves.toBe(JobStatus.Success);
+      expect(mocks.machineLearning.selectV3DesktopPool).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ ownerId: 'owner-1', requireReady: true }),
+      );
+      expect(mocks.machineLearning.selectV3DesktopPool).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ ownerId: 'owner-2', requireReady: true }),
+      );
+      expect(mocks.job.queueSelection).toHaveBeenCalledTimes(2);
     });
   });
 

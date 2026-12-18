@@ -134,7 +134,7 @@ const FOLD_CURSOR = 'frameleaf-queue-fold-cursor';
 const foldableOpenRun = sql`r."enumerationDone" and r."finishedAt" is null and r.kind <> ${UPLOAD_RUN_KIND}
   and not coalesce(r.selection->'holds' @? '$.* ? (@ == "parked")', false)
   and not exists (select 1 from job p where p."runId" = r.id and p."rootItemKey" is null
-    and p.state in ('pending','waiting','active'))`;
+    and p.state not in ('completed','cancelled'))`;
 
 /** A photo's task that keeps the photo's rows: not completed an hour ago, or still needed by another photo's work. */
 const keepsPhoto = (task: ReturnType<typeof sql>) => sql`(

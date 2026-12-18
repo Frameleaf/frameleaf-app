@@ -68,6 +68,7 @@ import {
   FrameleafWorker,
   JobName,
   JobStatus,
+  MlDestinationKind,
   MlWorkload,
   Permission,
   PersonPathType,
@@ -87,7 +88,11 @@ import {
 import { deferJobUntilDependency } from 'src/queue/dependency.js';
 import { processingSetAsideOverride } from 'src/queue/processing-failure.js';
 import { assertPublicationSource, publicationTransaction } from 'src/queue/transaction.js';
-import { type BoundingBox, EyeScoresUnavailableError } from 'src/repositories/machine-learning.repository.js';
+import {
+  type BoundingBox,
+  EyeScoresUnavailableError,
+  type MlSelection,
+} from 'src/repositories/machine-learning.repository.js';
 import { AssetOriginField } from 'src/repositories/partner-origin.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import { queueScopedCopies } from 'src/services/partner-copy.service.js';
@@ -1733,21 +1738,30 @@ export class PersonService extends BaseService {
     if (
       typeof this.machineLearningRepository.faceEyeScores === 'function' &&
       typeof this.machineLearningRepository.selectV3DesktopPool === 'function' &&
-      typeof this.mlDestinationRepository?.getAll === 'function'
+      typeof this.userRepository?.getList === 'function'
     ) {
       try {
-        const routed = await this.selectRoutedMlDestination({
+        const users = (await this.userRepository.getList()) ?? [];
+        const probeSelection: MlSelection = {
+          destinationId: 'eye-score-readiness-probe',
+          kind: MlDestinationKind.Local,
           workload: MlWorkload.Face,
-          jobId: JobName.FaceEyeScoreQueueAll,
-          jobName: JobName.FaceEyeScoreQueueAll,
-        });
-        const pooled = await this.machineLearningRepository.selectV3DesktopPool(routed, {
-          workloadKey: 'face-eye-score',
-          modelName: 'buffalo_l-landmarks',
-          jobId: JobName.FaceEyeScoreQueueAll,
-          requireReady: true,
-        });
-        return !!pooled.desktopTask;
+          endpoint: { url: '' },
+          record: () => {},
+        };
+        for (const user of users) {
+          const pooled = await this.machineLearningRepository.selectV3DesktopPool(probeSelection, {
+            workloadKey: 'face-eye-score',
+            modelName: 'buffalo_l-landmarks',
+            jobId: JobName.FaceEyeScoreQueueAll,
+            ownerId: user.id,
+            requireReady: true,
+          });
+          if (pooled.desktopTask) {
+            return true;
+          }
+        }
+        return false;
       } catch {
         return false;
       }
