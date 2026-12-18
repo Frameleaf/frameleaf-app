@@ -284,6 +284,145 @@ describe(BestPhotosService.name, () => {
     });
   });
 
+  describe('v3 quality, portrait, and non-photo gating', () => {
+    const modelName = 'ViT-B-16-SigLIP-384__webli';
+    // Construct an embedding along the aesthetic head's positive weights so learned score >= 0.96
+    const highAestheticEmbedding = (() => {
+      const head = getAestheticHead(modelName)!;
+      const weights = head.layers[0].weights.map((row) => row[0]);
+      const norm = Math.hypot(...weights);
+      return weights.map((w) => (w / norm) * 2);
+    })();
+
+    const basePhoto = {
+      id: 'asset-v3',
+      ownerId: 'user-1',
+      type: AssetType.Image,
+      status: AssetStatus.Active,
+      deletedAt: null,
+      visibility: AssetVisibility.Timeline,
+      originalFileName: 'IMG_1001.HEIC',
+      width: 4032,
+      height: 3024,
+      isFavorite: false,
+      isEdited: false,
+      make: 'Apple',
+      model: 'iPhone 16 Pro',
+      mediaKinds: null as string[] | null,
+      rating: null as number | null,
+      previewFile: '/preview.jpg',
+      faceCount: 0,
+      prominentFaceCount: 0,
+      minEyesOpen: null as number | null,
+      minEyeSharpness: null as number | null,
+      ocrBoxCount: 0,
+      ocrCharCount: 0,
+      embedding: JSON.stringify(highAestheticEmbedding) as string | null,
+      scored: false,
+    };
+
+    const scoreFor = async (overrides: Partial<typeof basePhoto>, stats = quality({ sharpness: 4 })) => {
+      assetJobRepository.getForBestPhotoScoring.mockResolvedValue({ ...basePhoto, ...overrides });
+      mediaRepository.measureImageQuality.mockResolvedValue(stats);
+      await expect(sut.handleScore({ id: basePhoto.id })).resolves.toBe(JobStatus.Success);
+      return bestPhotosRepository.upsertScore.mock.lastCall![0];
+    };
+
+    it('lets a sharp, well-exposed photo with a strong learned aesthetic clear the Best Photos threshold', async () => {
+      const result = await scoreFor({});
+      expect(result.score).toBeGreaterThanOrEqual(BEST_PHOTOS_MIN_SCORE);
+      expect(result.scoreVersion).toBe(3);
+    });
+
+    it('keeps a blurry photo below Best Photos even with a high learned aesthetic score', async () => {
+      const result = await scoreFor({}, quality({ sharpness: 0.35, contrast: 35 }));
+      expect(result.score).toBeLessThan(BEST_PHOTOS_MIN_SCORE);
+      expect(result.metadata.opticalDefectPenalty).toBeGreaterThan(0.2);
+    });
+
+    it('keeps severely underexposed or blown-out shots below Best Photos', async () => {
+      const dark = await scoreFor({}, quality({ mean: 12, sharpness: 3 }));
+      const blown = await scoreFor({}, quality({ mean: 245, sharpness: 3 }));
+      expect(dark.score).toBeLessThan(BEST_PHOTOS_MIN_SCORE);
+      expect(blown.score).toBeLessThan(BEST_PHOTOS_MIN_SCORE);
+    });
+
+    it('rewards sharp open-eye portraits even with soft bokeh backgrounds', async () => {
+      const result = await scoreFor(
+        {
+          mediaKinds: ['portrait'],
+          faceCount: 1,
+          prominentFaceCount: 1,
+          minEyesOpen: 0.92,
+          minEyeSharpness: 0.78,
+        },
+        quality({ sharpness: 1.4 }),
+      );
+      expect(result.score).toBeGreaterThanOrEqual(BEST_PHOTOS_MIN_SCORE);
+    });
+
+    it('penalizes portraits with closed eyes or out-of-focus eyes below Best Photos', async () => {
+      const blinked = await scoreFor({
+        mediaKinds: ['portrait'],
+        faceCount: 1,
+        prominentFaceCount: 1,
+        minEyesOpen: 0.08,
+        minEyeSharpness: 0.75,
+      });
+      const softEyes = await scoreFor({
+        mediaKinds: ['portrait'],
+        faceCount: 1,
+        prominentFaceCount: 1,
+        minEyesOpen: 0.9,
+        minEyeSharpness: 0.08,
+      });
+      expect(blinked.score).toBeLessThan(BEST_PHOTOS_MIN_SCORE);
+      expect(softEyes.score).toBeLessThan(BEST_PHOTOS_MIN_SCORE);
+      expect(blinked.metadata.portraitDefectPenalty).toBeGreaterThan(0.15);
+      expect(softEyes.metadata.portraitDefectPenalty).toBeGreaterThan(0.12);
+    });
+
+    it('caps iOS screenshots, mediaKind screenshots, and OCR-heavy documents well below Best Photos', async () => {
+      const iosPngScreenshot = await scoreFor({ originalFileName: 'IMG_4821.PNG', make: null, model: null });
+      const kindScreenshot = await scoreFor({ mediaKinds: ['screenshot'] });
+      const screenRecording = await scoreFor({ mediaKinds: ['screen-recording'] });
+      const receipt = await scoreFor({ ocrBoxCount: 14, ocrCharCount: 240, prominentFaceCount: 0 });
+
+      for (const item of [iosPngScreenshot, kindScreenshot, screenRecording, receipt]) {
+        expect(item.score).toBeLessThanOrEqual(0.35);
+      }
+    });
+
+    it('does not flag a sharp portrait in front of signage as a document', async () => {
+      const portraitBySign = await scoreFor({
+        faceCount: 1,
+        prominentFaceCount: 1,
+        minEyesOpen: 0.9,
+        minEyeSharpness: 0.75,
+        ocrBoxCount: 12,
+        ocrCharCount: 180,
+      });
+      expect(portraitBySign.metadata.isDocument).toBe(false);
+      expect(portraitBySign.score).toBeGreaterThanOrEqual(BEST_PHOTOS_MIN_SCORE);
+    });
+
+    it('caps explicitly rejected and 1-star photos even if technically sharp', async () => {
+      const rejected = await scoreFor({ rating: -1 });
+      const oneStar = await scoreFor({ rating: 1 });
+      expect(rejected.score).toBeLessThanOrEqual(0.15);
+      expect(oneStar.score).toBeLessThanOrEqual(0.35);
+    });
+
+    it('never allows curation boost to rescue a defective shot', async () => {
+      const blurryFav = await scoreFor(
+        { isFavorite: true, rating: 5, isEdited: true },
+        quality({ sharpness: 0.3, contrast: 30 }),
+      );
+      expect(blurryFav.metadata.curationBoost).toBe(0);
+      expect(blurryFav.score).toBeLessThan(BEST_PHOTOS_MIN_SCORE);
+    });
+  });
+
   describe('video scoring', () => {
     const videoAsset = {
       id: 'video-1',
@@ -329,7 +468,7 @@ describe(BestPhotosService.name, () => {
           ownerId: videoAsset.ownerId,
           scoreVersion: BEST_PHOTO_SCORE_VERSION,
           bestFrameTimestampMs: 20_000,
-          frameScore: expect.closeTo(0.5 * 0.8 + 0.2 + 0.15 * (40 / 45) + 0.15 * (2.3 / 2.5), 6),
+          frameScore: expect.closeTo(1, 6),
           frameMetadata: expect.objectContaining({
             durationMs: 60_000,
             sampledFrameCount: 5,

@@ -963,6 +963,7 @@ where
       "asset_best_photo_score"
     where
       "asset_best_photo_score"."assetId" = "asset"."id"
+      and "asset_best_photo_score"."scoreVersion" >= $3
   )
   and (
     "asset"."type" = 'VIDEO'
@@ -993,8 +994,8 @@ where
     from
       job
     where
-      job.queue = any ($3::text[])
-      and job.name = any ($4::text[])
+      job.queue = any ($4::text[])
+      and job.name = any ($5::text[])
       and job.state in ('pending', 'waiting', 'active')
       and job."dependencyReason" is null
       and lower(job.data ->> 'id') collate "C" = asset.id::text
@@ -1004,7 +1005,7 @@ where
 order by
   "asset"."id"
 limit
-  $5
+  $6
 
 -- AssetJobRepository.countBestPhotosWithoutLearnedScore
 select
@@ -1029,6 +1030,12 @@ select
   "asset"."originalFileName",
   "asset"."width",
   "asset"."height",
+  "asset"."isFavorite",
+  "asset"."isEdited",
+  "asset_exif"."make",
+  "asset_exif"."model",
+  "asset_exif"."mediaKinds",
+  "asset_exif"."rating",
   (
     select
       "asset_file"."path"
@@ -1041,7 +1048,7 @@ select
   ) as "previewFile",
   (
     select
-      count(*)
+      count(*)::int
     from
       asset_face
     where
@@ -1049,6 +1056,111 @@ select
       and asset_face."deletedAt" is null
       and asset_face."isVisible" is true
   ) as "faceCount",
+  (
+    select
+      count(*)::int
+    from
+      asset_face
+    where
+      asset_face."assetId" = asset.id
+      and asset_face."deletedAt" is null
+      and asset_face."isVisible" is true
+      and asset_face."imageWidth" > 0
+      and asset_face."imageHeight" > 0
+      and (
+        (
+          asset_face."boundingBoxX2" - asset_face."boundingBoxX1"
+        )::double precision * (
+          asset_face."boundingBoxY2" - asset_face."boundingBoxY1"
+        )::double precision
+      ) >= 0.012 * asset_face."imageWidth"::double precision * asset_face."imageHeight"::double precision
+  ) as "prominentFaceCount",
+  coalesce(
+    (
+      select
+        min(asset_face."eyesOpen")::double precision
+      from
+        asset_face
+      where
+        asset_face."assetId" = asset.id
+        and asset_face."deletedAt" is null
+        and asset_face."isVisible" is true
+        and asset_face."eyesOpen" is not null
+        and asset_face."imageWidth" > 0
+        and asset_face."imageHeight" > 0
+        and (
+          (
+            asset_face."boundingBoxX2" - asset_face."boundingBoxX1"
+          )::double precision * (
+            asset_face."boundingBoxY2" - asset_face."boundingBoxY1"
+          )::double precision
+        ) >= 0.012 * asset_face."imageWidth"::double precision * asset_face."imageHeight"::double precision
+    ),
+    (
+      select
+        min(asset_face."eyesOpen")::double precision
+      from
+        asset_face
+      where
+        asset_face."assetId" = asset.id
+        and asset_face."deletedAt" is null
+        and asset_face."isVisible" is true
+        and asset_face."eyesOpen" is not null
+    )
+  ) as "minEyesOpen",
+  coalesce(
+    (
+      select
+        min(asset_face."eyeSharpness")::double precision
+      from
+        asset_face
+      where
+        asset_face."assetId" = asset.id
+        and asset_face."deletedAt" is null
+        and asset_face."isVisible" is true
+        and asset_face."eyeSharpness" is not null
+        and asset_face."imageWidth" > 0
+        and asset_face."imageHeight" > 0
+        and (
+          (
+            asset_face."boundingBoxX2" - asset_face."boundingBoxX1"
+          )::double precision * (
+            asset_face."boundingBoxY2" - asset_face."boundingBoxY1"
+          )::double precision
+        ) >= 0.012 * asset_face."imageWidth"::double precision * asset_face."imageHeight"::double precision
+    ),
+    (
+      select
+        min(asset_face."eyeSharpness")::double precision
+      from
+        asset_face
+      where
+        asset_face."assetId" = asset.id
+        and asset_face."deletedAt" is null
+        and asset_face."isVisible" is true
+        and asset_face."eyeSharpness" is not null
+    )
+  ) as "minEyeSharpness",
+  (
+    select
+      count(*)::int
+    from
+      asset_ocr
+    where
+      asset_ocr."assetId" = asset.id
+      and asset_ocr."isVisible" is true
+      and asset_ocr."textScore" >= 0.5
+  ) as "ocrBoxCount",
+  (
+    select
+      coalesce(sum(length(trim(asset_ocr.text))), 0)::int
+    from
+      asset_ocr
+    where
+      asset_ocr."assetId" = asset.id
+      and asset_ocr."isVisible" is true
+      and asset_ocr."textScore" >= 0.5
+  ) as "ocrCharCount",
   (
     select
       "smart_search"."embedding"
@@ -1063,12 +1175,14 @@ select
       "asset_best_photo_score"
     where
       "asset_best_photo_score"."assetId" = "asset"."id"
+      and "asset_best_photo_score"."scoreVersion" >= $1
   ) as "scored"
 from
   "asset"
+  left join "asset_exif" on "asset"."id" = "asset_exif"."assetId"
 where
-  "asset"."libraryScope" in ($1, $2)
-  and "asset"."id" = $3
+  "asset"."libraryScope" in ($2, $3)
+  and "asset"."id" = $4
 
 -- AssetJobRepository.getForSyncAssets
 select
