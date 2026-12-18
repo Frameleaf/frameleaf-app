@@ -277,4 +277,28 @@ describe(`${PersonService.name} face corrections (FL-38)`, () => {
     expect(original.boundingBoxX1).toBeGreaterThanOrEqual(1000);
     expect(original.boundingBoxY2).toBeLessThanOrEqual(2000);
   });
+
+  it('clears stored eye scores when a face box is corrected so the repaired box is scored again', async () => {
+    const { sut, auth, asset, face } = await newOwnedFace();
+    await defaultDatabase
+      .updateTable('asset_face')
+      .set({ eyesOpen: null, eyeSharpness: null, eyeScoreVersion: 1 })
+      .where('id', '=', face.id)
+      .execute();
+
+    const [scoredFace] = await sut.getFacesById(auth, { id: asset.id });
+    const source = await sut.getFaceSource(auth, { id: asset.id });
+    await sut.correctFace(auth, face.id, {
+      expectedRevision: scoredFace.revision!,
+      expectedSourceRevision: source.revision,
+      box: { imageWidth: 400, imageHeight: 300, x: 20, y: 30, width: 100, height: 100 },
+    });
+
+    const updated = await defaultDatabase
+      .selectFrom('asset_face')
+      .select(['eyesOpen', 'eyeSharpness', 'eyeScoreVersion'])
+      .where('id', '=', face.id)
+      .executeTakeFirstOrThrow();
+    expect(updated).toEqual({ eyesOpen: null, eyeSharpness: null, eyeScoreVersion: null });
+  });
 });

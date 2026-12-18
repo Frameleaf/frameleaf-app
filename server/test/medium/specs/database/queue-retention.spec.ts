@@ -207,6 +207,49 @@ describe('bounded PostgreSQL queue history', () => {
       expect(await left(enumerating)).toEqual(['a thumbnail']);
       expect(await left(parked)).toEqual(['a thumbnail', 'b faces']);
     });
+
+    it('folds completed photos of open non-import runs once their producer job has finished', async () => {
+      const runId = await store.createRun('faceDetection', {});
+      const producerId = randomUUID();
+      await sql`insert into job(id, queue, name, data, state, token, "safeToRetry", "deadlineMs", "runId", "itemKey", "rootItemKey")
+        values (${producerId}::uuid, ${queue}, 'AssetDetectFacesQueueAll', '{}', 'active', gen_random_uuid(), true, 600000, ${runId}::uuid,
+          ${`producer/${producerId}`}, null)`.execute(db);
+      await task(runId, 'a', 'AssetDetectFaces', 'completed', '2 hours');
+      await task(runId, 'b', 'AssetDetectFaces', 'pending', null);
+      await store.finishEnumeration(runId);
+
+      // While the producer job (rootItemKey is null) is still live, completed photos do not fold yet
+      await fold();
+      expect(await left(runId)).toEqual([
+        'a AssetDetectFaces',
+        'b AssetDetectFaces',
+        `producer/${producerId} AssetDetectFacesQueueAll`,
+      ]);
+
+      // A failed producer can still be retried to admit more photos, so completed photos stay unfolded
+      await sql`update job set state = 'failed', token = null, "finishedAt" = now() - interval '2 hours' where id = ${producerId}::uuid`.execute(
+        db,
+      );
+      await fold();
+      expect(await left(runId)).toEqual([
+        'a AssetDetectFaces',
+        'b AssetDetectFaces',
+        `producer/${producerId} AssetDetectFacesQueueAll`,
+      ]);
+
+      // Once the producer finishes, completed photos (>1h old) fold into selection.folded while the run remains open
+      await sql`update job set state = 'completed', token = null, "finishedAt" = now() - interval '2 hours' where id = ${producerId}::uuid`.execute(
+        db,
+      );
+      const before = await counted(runId);
+      await fold();
+      expect(await left(runId)).toEqual(['b AssetDetectFaces', `producer/${producerId} AssetDetectFacesQueueAll`]);
+      expect(await readFolded(db, runId)).toEqual({
+        roots: 1,
+        tasks: { AssetDetectFaces: { n: 1, queue, since: expect.any(String) } },
+      });
+      expect(await counted(runId)).toEqual(before);
+    });
   });
 
   it('keeps the jobs of a finished run while one of its stages is parked', async () => {

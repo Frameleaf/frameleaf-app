@@ -18,6 +18,7 @@ import type { AssetFaceTable } from 'src/schema/tables/asset-face.table.js';
 import type { FaceSearchTable } from 'src/schema/tables/face-search.table.js';
 import type { PersonTable } from 'src/schema/tables/person.table.js';
 import type { JobItem, JobOf } from 'src/types.js';
+import { EYE_SCORE_VERSION } from 'src/constants.js';
 import { Chunked, OnEvent, OnJob } from 'src/decorators.js';
 import { BulkIdErrorReason, BulkIdResponseDto, BulkIdsDto } from 'src/dtos/asset-ids.response.dto.js';
 import { SystemConfig } from 'src/dtos/config.dto.js';
@@ -67,6 +68,7 @@ import {
   FrameleafWorker,
   JobName,
   JobStatus,
+  MlDestinationKind,
   MlWorkload,
   Permission,
   PersonPathType,
@@ -86,7 +88,11 @@ import {
 import { deferJobUntilDependency } from 'src/queue/dependency.js';
 import { processingSetAsideOverride } from 'src/queue/processing-failure.js';
 import { assertPublicationSource, publicationTransaction } from 'src/queue/transaction.js';
-import { type BoundingBox, EyeScoresUnavailableError } from 'src/repositories/machine-learning.repository.js';
+import {
+  type BoundingBox,
+  EyeScoresUnavailableError,
+  type MlSelection,
+} from 'src/repositories/machine-learning.repository.js';
 import { AssetOriginField } from 'src/repositories/partner-origin.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import { queueScopedCopies } from 'src/services/partner-copy.service.js';
@@ -167,8 +173,7 @@ const DETECTED_FACE_BOX_KEYS = [
   'boundingBoxY2',
 ] as const;
 
-/** FL-863: the eye scoring stored in `asset_face.eyeScoreVersion` (FL-843's landmark model and fit). */
-export const EYE_SCORE_VERSION = 1;
+export { EYE_SCORE_VERSION } from 'src/constants.js';
 
 /**
  * FL-864, FL-941: what a merge changes in the surviving person's profile, or undefined for nothing. The survivor
@@ -1725,6 +1730,45 @@ export class PersonService extends BaseService {
     return JobStatus.Success;
   }
 
+  /** Whether either a local ML worker or a ready V3 desktop helper can run eye-score landmarks. */
+  private async canRunEyeScores(): Promise<boolean> {
+    if (this.machineLearningRepository.hasLocalEyeScoreWorker()) {
+      return true;
+    }
+    if (
+      typeof this.machineLearningRepository.faceEyeScores === 'function' &&
+      typeof this.machineLearningRepository.selectV3DesktopPool === 'function' &&
+      typeof this.userRepository?.getList === 'function'
+    ) {
+      try {
+        const users = (await this.userRepository.getList()) ?? [];
+        const probeSelection: MlSelection = {
+          destinationId: 'eye-score-readiness-probe',
+          kind: MlDestinationKind.Local,
+          workload: MlWorkload.Face,
+          endpoint: { url: '' },
+          record: () => {},
+        };
+        for (const user of users) {
+          const pooled = await this.machineLearningRepository.selectV3DesktopPool(probeSelection, {
+            workloadKey: 'face-eye-score',
+            modelName: 'buffalo_l-landmarks',
+            jobId: JobName.FaceEyeScoreQueueAll,
+            ownerId: user.id,
+            requireReady: true,
+          });
+          if (pooled.desktopTask) {
+            return true;
+          }
+        }
+        return false;
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  }
+
   /** FL-863: photos whose faces have no eye scores yet, a Clients shoot's photos first. */
   @OnJob({ name: JobName.FaceEyeScoreQueueAll, queue: QueueName.FaceDetection })
   async handleQueueFaceEyeScores({ force }: JobOf<JobName.FaceEyeScoreQueueAll>): Promise<JobStatus> {
@@ -1732,10 +1776,16 @@ export class PersonService extends BaseService {
     if (!isFacialRecognitionEnabled(machineLearning) || !machineLearning.eyeScores.enabled) {
       return JobStatus.Skipped;
     }
+    if (!(await this.canRunEyeScores())) {
+      return JobStatus.Skipped;
+    }
     for (const inShoot of [true, false]) {
       await this.jobRepository.queueSelection(
         JobName.FaceEyeScore,
         this.assetJobRepository.selectionForFaceEyeScores({ force, inShoot, version: EYE_SCORE_VERSION }),
+        {},
+        undefined,
+        `${JobName.FaceEyeScore}:${inShoot ? 'shoot' : 'library'}`,
       );
     }
     return JobStatus.Success;
@@ -1765,8 +1815,13 @@ export class PersonService extends BaseService {
       return [face.boundingBoxX1 * x, face.boundingBoxY1 * y, face.boundingBoxX2 * x, face.boundingBoxY2 * y];
     });
     const valid = boxes.map(([x1, y1, x2, y2]) => x1 < x2 && y1 < y2);
+    const invalidFaces = faces.filter((_, index) => !valid[index]);
     if (!valid.includes(true)) {
-      return JobStatus.Skipped;
+      await this.personRepository.updateEyeScores(
+        invalidFaces.map((face) => ({ id: face.id, eyesOpen: null, eyeSharpness: null })),
+        EYE_SCORE_VERSION,
+      );
+      return JobStatus.Success;
     }
     let scores;
     try {
@@ -1816,7 +1871,10 @@ export class PersonService extends BaseService {
     }
     const scored = faces.filter((_, index) => valid[index]);
     await this.personRepository.updateEyeScores(
-      scored.map((face, index) => ({ id: face.id, ...scores[index] })),
+      [
+        ...scored.map((face, index) => ({ id: face.id, ...scores[index] })),
+        ...invalidFaces.map((face) => ({ id: face.id, eyesOpen: null, eyeSharpness: null })),
+      ],
       EYE_SCORE_VERSION,
     );
     return JobStatus.Success;
@@ -1867,6 +1925,8 @@ export class PersonService extends BaseService {
     ) {
       if (asset.faces.length === 0) {
         await this.propagateFaces([origin.sourceId]);
+      } else {
+        await this.assetRepository.upsertJobStatus({ assetId: asset.id, facesRecognizedAt: new Date() });
       }
       return JobStatus.Skipped;
     }

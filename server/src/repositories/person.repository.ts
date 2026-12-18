@@ -1056,8 +1056,9 @@ export class PersonRepository {
       .updateTable('asset_face')
       .set({
         ...(personGroupId !== undefined && { personGroupId }),
-        // a box is drawn on the displayed image, so it is visible there by construction
-        ...(box && { ...box, isVisible: true }),
+        // a box is drawn on the displayed image, so it is visible there by construction;
+        // eye scores belong to the old box, so clear them to let eye scoring run again
+        ...(box && { ...box, isVisible: true, eyesOpen: null, eyeSharpness: null, eyeScoreVersion: null }),
         ...(hidden !== undefined && { deletedAt: hidden ? sql<Date>`clock_timestamp()` : null }),
         ...(corrected && { correctedAt: sql<Date>`clock_timestamp()` }),
       })
@@ -1562,6 +1563,20 @@ export class PersonRepository {
       .where('person.faceAssetId', '=', id)
       .execute();
   }
+  /** FL-863: whether this asset has at least one non-deleted face still missing eye scores at `version`. */
+  @GenerateSql({ params: [DummyValue.UUID, 1] })
+  async hasUnscoredFaces(assetId: string, version: number): Promise<boolean> {
+    const row = await this.db
+      .selectFrom('asset_face')
+      .select('id')
+      .where('assetId', '=', assetId)
+      .where('deletedAt', 'is', null)
+      .where((eb) => eb.or([eb('eyeScoreVersion', 'is', null), eb('eyeScoreVersion', '<', version)]))
+      .limit(1)
+      .executeTakeFirst();
+    return !!row;
+  }
+
   /** FL-863: one asset's faces' eye scores. ponytail: one update a face; a photo has a handful of faces. */
   @GenerateSql({ params: [[{ id: DummyValue.UUID, eyesOpen: 0.9, eyeSharpness: 0.8 }], 1] })
   async updateEyeScores(

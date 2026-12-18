@@ -1120,6 +1120,16 @@ export class MachineLearningRepository implements RestorationInference, OnModule
    * face, and Desktop and Cloud face producers don't serve it. A worker without the route (404) or without
    * the landmark model (503) surfaces as `EyeScoresUnavailableError`.
    */
+  /** Whether an instance-local ML worker is configured to run eye-score landmarks. */
+  hasLocalEyeScoreWorker(): boolean {
+    if (!this.config.enabled) return false;
+    const url = this.getLocalUrls()[0];
+    if (!url || url === FRAMELEAF_CLOUD_ENDPOINT.url) return false;
+    const endpoint = URL.parse('face-eye-scores', url.endsWith('/') ? url : `${url}/`);
+    if (!endpoint) return false;
+    return ['http:', 'https:'].includes(endpoint.protocol) && !/(^|\.)frameleaf\.(app|cloud)$/i.test(endpoint.hostname);
+  }
+
   async faceEyeScoresLocal(
     imagePath: string,
     boxes: Array<[number, number, number, number]>,

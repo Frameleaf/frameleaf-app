@@ -1454,6 +1454,7 @@ where
     where
       "assetId" = "asset"."id"
       and "asset_file"."type" = $2
+      and "asset_file"."isEdited" = false
   )
   and "asset"."libraryScope" in ($3, $4)
   and not exists (

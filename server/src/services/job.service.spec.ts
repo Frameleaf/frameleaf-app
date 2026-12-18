@@ -340,6 +340,9 @@ describe(JobService.name, () => {
           mocks.asset.getById.mockResolvedValue(stub[0]);
           mocks.asset.getByIdsWithAllRelationsButStacks.mockResolvedValue(stub);
         }
+        if (item.name === JobName.AssetDetectFaces) {
+          mocks.person.hasUnscoredFaces.mockResolvedValue(true);
+        }
 
         mocks.job.run.mockResolvedValue(JobStatus.Success);
 
@@ -850,6 +853,7 @@ describe(JobService.name, () => {
 
     it('queues the eye scores, and no Best Photos score, after face detection succeeds', async () => {
       mocks.asset.getById.mockResolvedValue(getForAsset(AssetFactory.create({ id: 'asset-1' })));
+      mocks.person.hasUnscoredFaces.mockResolvedValue(true);
       mocks.systemMetadata.get.mockResolvedValue({
         machineLearning: {
           enabled: true,
@@ -865,6 +869,54 @@ describe(JobService.name, () => {
 
       expect(mocks.job.queue).toHaveBeenCalledExactlyOnceWith({ name: JobName.FaceEyeScore, data: { id: 'asset-1' } });
       expect(mocks.job.queueAll).not.toHaveBeenCalled();
+    });
+
+    it('does not queue eye scores after face detection finds no unscored faces', async () => {
+      mocks.asset.getById.mockResolvedValue(getForAsset(AssetFactory.create({ id: 'asset-1' })));
+      mocks.person.hasUnscoredFaces.mockResolvedValue(false);
+      mocks.systemMetadata.get.mockResolvedValue({
+        machineLearning: {
+          enabled: true,
+          facialRecognition: { enabled: true },
+        },
+      });
+      mocks.job.run.mockResolvedValue(JobStatus.Success);
+
+      await sut.onJobRun(QueueName.FaceDetection, {
+        name: JobName.AssetDetectFaces,
+        data: { id: 'asset-1' },
+      });
+
+      expect(mocks.job.queue).not.toHaveBeenCalled();
+      expect(mocks.job.queueAll).not.toHaveBeenCalled();
+    });
+
+    it('defers the unscored-face check into the publication adoption so newly detected faces are seen', async () => {
+      mocks.asset.getById.mockResolvedValue(getForAsset(AssetFactory.create({ id: 'asset-1' })));
+      mocks.person.hasUnscoredFaces.mockResolvedValue(true);
+      mocks.systemMetadata.get.mockResolvedValue({
+        machineLearning: {
+          enabled: true,
+          facialRecognition: { enabled: true },
+        },
+      });
+      mocks.job.run.mockResolvedValue(JobStatus.Success);
+
+      const execution = { signal: new AbortController().signal, adoptions: [] } as unknown as QueueExecution;
+      await queueExecution.run(execution, () =>
+        sut.onJobRun(QueueName.FaceDetection, {
+          name: JobName.AssetDetectFaces,
+          data: { id: 'asset-1' },
+        }),
+      );
+
+      expect(mocks.person.hasUnscoredFaces).not.toHaveBeenCalled();
+      expect(mocks.job.queue).not.toHaveBeenCalled();
+      expect(execution.adoptions).toHaveLength(1);
+
+      await execution.adoptions[0]({} as never);
+      expect(mocks.person.hasUnscoredFaces).toHaveBeenCalledExactlyOnceWith('asset-1', expect.any(Number));
+      expect(mocks.job.queue).toHaveBeenCalledExactlyOnceWith({ name: JobName.FaceEyeScore, data: { id: 'asset-1' } });
     });
 
     it('announces edited image thumbnails without scoring the photo again', async () => {
