@@ -19722,6 +19722,7 @@
   "frameleaf_prefs_tools_autostack_run_error": "Impossibile avviare l'impilamento automatico. Riprova tra un momento.",
   "frameleaf_prefs_tools_autostack_run_help": "Controlla subito la tua libreria esistente invece di attendere l'esecuzione pianificata stanotte.",
   "frameleaf_prefs_tools_autostack_run_queued": "Impilamento automatico avviato. Le nuove pile appariranno a breve.",
+  "frameleaf_prefs_tools_autostack_run_save_first": "Salva prima le modifiche per avviare l'impilamento automatico con le regole aggiornate.",
   "frameleaf_prefs_tools_autostack_running": "Avvio…",
   "frameleaf_prefs_tools_autostack_suffixes": "Suffissi nome file",
   "frameleaf_prefs_tools_autostack_suffixes_help": "Desinenze separate da virgole prima dell'estensione da impilare con la foto base (ad esempio: _edited, -Edit, _HDR, _PANO). Lascia vuoto per disattivare.",

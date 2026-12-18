@@ -27,7 +27,7 @@
   import OwnPreferencesForm from '$lib/components/frameleaf/settings/OwnPreferencesForm.svelte';
   import SpokenWordsSettings from '$lib/components/frameleaf/settings/intelligence/SpokenWordsSettings.svelte';
   import MySmartAlbums from '$lib/components/frameleaf/settings/intelligence/MySmartAlbums.svelte';
-  import type { AccountPreferenceKey } from '$lib/frameleaf/account-preferences';
+  import { isDraftDirty, type AccountPreferenceKey } from '$lib/frameleaf/account-preferences';
   import {
     OCCASION_REGIONS,
     occasionRegionHelp,
@@ -351,6 +351,14 @@
     resolveOccasionRegion(draft['memories.occasionRegion'], authManager.preferences?.notifications?.locale),
   );
 
+  const AUTO_STACK_KEYS: readonly AccountPreferenceKey[] = [
+    'autoStack.enabled',
+    'autoStack.rawJpeg',
+    'autoStack.rawJpegPrimary',
+    'autoStack.filenameSuffixes',
+    'autoStack.preferSuffixOnTop',
+  ];
+  const autoStackDirty = $derived(isDraftDirty(store.baseline, draft, AUTO_STACK_KEYS) || store.saving);
   let autoStackRunState = $state<'idle' | 'running' | 'queued' | 'error'>('idle');
   const suffixText = $derived(draft['autoStack.filenameSuffixes'].join(', '));
   const parseSuffixes = (raw: string): string[] => {
@@ -374,7 +382,7 @@
     return out;
   };
   const triggerAutoStack = async () => {
-    if (autoStackRunState === 'running') {
+    if (autoStackRunState === 'running' || autoStackDirty) {
       return;
     }
     autoStackRunState = 'running';
@@ -566,13 +574,18 @@
                   {/if}
                   <Row
                     label={$t('frameleaf_prefs_tools_autostack_run')}
-                    help={autoStackRunState === 'queued'
-                      ? $t('frameleaf_prefs_tools_autostack_run_queued')
-                      : autoStackRunState === 'error'
-                        ? $t('frameleaf_prefs_tools_autostack_run_error')
-                        : $t('frameleaf_prefs_tools_autostack_run_help')}
+                    help={autoStackDirty
+                      ? $t('frameleaf_prefs_tools_autostack_run_save_first')
+                      : autoStackRunState === 'queued'
+                        ? $t('frameleaf_prefs_tools_autostack_run_queued')
+                        : autoStackRunState === 'error'
+                          ? $t('frameleaf_prefs_tools_autostack_run_error')
+                          : $t('frameleaf_prefs_tools_autostack_run_help')}
                   >
-                    <Button disabled={autoStackRunState === 'running'} onclick={() => void triggerAutoStack()}>
+                    <Button
+                      disabled={autoStackDirty || autoStackRunState === 'running'}
+                      onclick={() => void triggerAutoStack()}
+                    >
                       {$t(
                         autoStackRunState === 'running'
                           ? 'frameleaf_prefs_tools_autostack_running'

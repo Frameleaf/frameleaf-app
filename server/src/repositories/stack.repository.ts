@@ -791,13 +791,22 @@ export class StackRepository {
       assetIds,
       [],
       async (tx) => {
-        const { rows } = await sql<{ id: string }>`
-          SELECT id FROM asset
+        const { rows } = await sql<{ id: string; partitionKey: string }>`
+          SELECT id, concat_ws(':', "libraryId", visibility, ${isLocked('asset')}) AS "partitionKey"
+          FROM asset
           WHERE id = ANY(${assetIds}::uuid[]) AND "ownerId" = ${ownerId}::uuid AND "stackId" IS NULL
             AND "deletedAt" IS NULL
+            AND status = ${AssetStatus.Active}
+            AND visibility <> ${AssetVisibility.Hidden}
             AND NOT EXISTS (SELECT 1 FROM auto_stack_exclusion x WHERE x."assetId" = asset.id)
+            AND NOT EXISTS (SELECT 1 FROM asset_origin o WHERE o."assetId" = asset.id)
           FOR UPDATE
         `.execute(tx);
+        // Revalidate that every eligible member still shares one library, visibility and Locked partition
+        // under the row locks so a concurrent lock/visibility change never propagates across a pair.
+        if (new Set(rows.map(({ partitionKey }) => partitionKey)).size !== 1) {
+          return;
+        }
         const free = new Set(rows.map(({ id }) => id));
         const members = assetIds.filter((id) => free.has(id));
         if (members.length < 2) {

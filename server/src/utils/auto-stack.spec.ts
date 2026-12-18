@@ -91,6 +91,12 @@ describe(groupAutoStackPairs.name, () => {
     ]);
   });
 
+  it('pairs same-stem RAW+JPEG even when their shared stem ends with a configured suffix', () => {
+    expect(groupAutoStackPairs([pair('raw', 'IMG_HDR.CR3', 0), pair('jpg', 'IMG_HDR.JPG', 0)], defaultOpts)).toEqual([
+      { primaryAssetId: 'jpg', assetIds: ['jpg', 'raw'] },
+    ]);
+  });
+
   it('puts RAW on top when rawJpegPrimary is raw', () => {
     expect(
       groupAutoStackPairs([pair('raw', 'DSC0001.ARW', 0), pair('heic', 'DSC0001.HEIC', 0)], {

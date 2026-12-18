@@ -19720,6 +19720,7 @@
   "frameleaf_prefs_tools_autostack_run_error": "Impossible de démarrer l'empilage automatique. Réessayez dans un instant.",
   "frameleaf_prefs_tools_autostack_run_help": "Analyser votre bibliothèque maintenant sans attendre l'exécution planifiée de cette nuit.",
   "frameleaf_prefs_tools_autostack_run_queued": "L'empilage automatique a démarré. Les nouvelles piles apparaîtront bientôt.",
+  "frameleaf_prefs_tools_autostack_run_save_first": "Enregistrez d'abord vos modifications pour lancer l'empilage automatique avec les nouvelles règles.",
   "frameleaf_prefs_tools_autostack_running": "Démarrage…",
   "frameleaf_prefs_tools_autostack_suffixes": "Suffixes de nom de fichier",
   "frameleaf_prefs_tools_autostack_suffixes_help": "Terminaisons séparées par des virgules avant l'extension à empiler avec la photo de base (par exemple : _edited, -Edit, _HDR, _PANO). Laissez vide pour désactiver.",

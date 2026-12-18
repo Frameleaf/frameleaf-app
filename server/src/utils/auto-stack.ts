@@ -155,6 +155,7 @@ export const groupAutoStackPairs = (
     takenAt: number;
     parentDir: string;
     isExternal: boolean;
+    fullStem: string;
     isRaw: boolean;
     hasSuffix: boolean;
     bucketKey: string;
@@ -174,6 +175,7 @@ export const groupAutoStackPairs = (
       takenAt: new Date(candidate.fileCreatedAt).getTime(),
       parentDir: parentDirOf(candidate.originalPath),
       isExternal: candidate.libraryId !== null,
+      fullStem: stem.toLowerCase(),
       isRaw: mimeTypes.isRaw(candidate.originalFileName),
       hasSuffix: suffix !== null,
       bucketKey,
@@ -235,10 +237,24 @@ export const groupAutoStackPairs = (
 
       const hasBase = cluster.some((item) => !item.hasSuffix);
       const hasSuffix = cluster.some((item) => item.hasSuffix);
-      const hasRaw = cluster.some((item) => item.isRaw);
-      const hasNonRaw = cluster.some((item) => !item.isRaw);
+      // Evaluate same-stem RAW+JPEG eligibility independently of `hasBase` so e.g. `IMG_HDR.CR3` + `IMG_HDR.JPG`
+      // still pair when `_HDR` is in `filenameSuffixes`, while suffix-only grouping still requires a base photo.
+      let hasSameStemRawJpeg = false;
+      if (options.rawJpeg) {
+        const stemKinds = new Map<string, { raw: boolean; nonRaw: boolean }>();
+        for (const item of cluster) {
+          const entry = stemKinds.get(item.fullStem) ?? { raw: false, nonRaw: false };
+          if (item.isRaw) entry.raw = true;
+          else entry.nonRaw = true;
+          if (entry.raw && entry.nonRaw) {
+            hasSameStemRawJpeg = true;
+            break;
+          }
+          stemKinds.set(item.fullStem, entry);
+        }
+      }
 
-      const qualifiesByRawJpeg = options.rawJpeg && hasRaw && hasNonRaw && hasBase;
+      const qualifiesByRawJpeg = hasSameStemRawJpeg;
       const qualifiesBySuffix = prepared.length > 0 && hasBase && hasSuffix;
       if (!qualifiesByRawJpeg && !qualifiesBySuffix) {
         continue;

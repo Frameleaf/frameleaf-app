@@ -19723,6 +19723,7 @@
   "frameleaf_prefs_tools_autostack_run_error": "Nie udało się uruchomić automatycznego stosowania. Spróbuj ponownie za chwilę.",
   "frameleaf_prefs_tools_autostack_run_help": "Sprawdź istniejącą bibliotekę teraz zamiast czekać na zaplanowane nocne uruchomienie.",
   "frameleaf_prefs_tools_autostack_run_queued": "Automatyczne stosowanie zostało uruchomione. Nowe stosy pojawią się wkrótce.",
+  "frameleaf_prefs_tools_autostack_run_save_first": "Najpierw zapisz zmiany, aby uruchomić automatyczne stosowanie ze zaktualizowanymi regułami.",
   "frameleaf_prefs_tools_autostack_running": "Uruchamianie…",
   "frameleaf_prefs_tools_autostack_suffixes": "Przyrostki nazw plików",
   "frameleaf_prefs_tools_autostack_suffixes_help": "Rozdzielone przecinkami zakończenia przed rozszerzeniem pliku, które mają być łączone ze zdjęciem bazowym (np. _edited, -Edit, _HDR, _PANO). Pozostaw puste, aby wyłączyć.",

@@ -19718,6 +19718,7 @@
   "frameleaf_prefs_tools_autostack_run_error": "Det gick inte att starta automatisk stapling. Försök igen om en stund.",
   "frameleaf_prefs_tools_autostack_run_help": "Kontrollera ditt befintliga bibliotek nu i stället för att vänta på nattens schemalagda körning.",
   "frameleaf_prefs_tools_autostack_run_queued": "Automatisk stapling har startat. Nya staplar visas inom kort.",
+  "frameleaf_prefs_tools_autostack_run_save_first": "Spara dina ändringar först för att köra automatisk stapling med de uppdaterade reglerna.",
   "frameleaf_prefs_tools_autostack_running": "Startar…",
   "frameleaf_prefs_tools_autostack_suffixes": "Filnamnssuffix",
   "frameleaf_prefs_tools_autostack_suffixes_help": "Kommaseparerade ändelser före filändelsen som staplas med grundbilden (till exempel: _edited, -Edit, _HDR, _PANO). Lämna tomt för att stänga av.",

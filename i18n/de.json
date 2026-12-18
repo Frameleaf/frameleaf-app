@@ -19722,6 +19722,7 @@
   "frameleaf_prefs_tools_autostack_run_error": "Automatisches Stapeln konnte nicht gestartet werden. Versuche es gleich noch einmal.",
   "frameleaf_prefs_tools_autostack_run_help": "Prüft deine bestehende Bibliothek sofort statt auf den geplanten Nachtlauf zu warten.",
   "frameleaf_prefs_tools_autostack_run_queued": "Automatisches Stapeln gestartet. Neue Stapel erscheinen in Kürze.",
+  "frameleaf_prefs_tools_autostack_run_save_first": "Speichere zuerst deine Änderungen, um das automatische Stapeln mit den aktualisierten Regeln auszuführen.",
   "frameleaf_prefs_tools_autostack_running": "Wird gestartet…",
   "frameleaf_prefs_tools_autostack_suffixes": "Dateinamen-Suffixe",
   "frameleaf_prefs_tools_autostack_suffixes_help": "Durch Kommas getrennte Endungen vor der Dateiendung, die mit dem Basisfoto gestapelt werden (z. B. _edited, -Edit, _HDR, _PANO). Zum Deaktivieren leer lassen.",

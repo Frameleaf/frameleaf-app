@@ -19625,6 +19625,7 @@
   "frameleaf_prefs_tools_autostack_run_error": "Could not start automatic stacking. Try again in a moment.",
   "frameleaf_prefs_tools_autostack_run_help": "Check your existing library now instead of waiting for tonight's scheduled run.",
   "frameleaf_prefs_tools_autostack_run_queued": "Automatic stacking started. New stacks will appear shortly.",
+  "frameleaf_prefs_tools_autostack_run_save_first": "Save your changes first to run automatic stacking with the updated rules.",
   "frameleaf_prefs_tools_autostack_running": "Starting…",
   "frameleaf_prefs_tools_autostack_suffixes": "Filename suffixes",
   "frameleaf_prefs_tools_autostack_suffixes_help": "Comma-separated endings before the file extension to stack with the base photo (for example: _edited, -Edit, _HDR, _PANO). Leave blank to turn off.",

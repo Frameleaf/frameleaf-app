@@ -19722,6 +19722,7 @@
   "frameleaf_prefs_tools_autostack_run_error": "Automatisch stapelen kon niet worden gestart. Probeer het zo meteen opnieuw.",
   "frameleaf_prefs_tools_autostack_run_help": "Controleert je bestaande bibliotheek direct in plaats van te wachten op de geplande nachtelijke uitvoering.",
   "frameleaf_prefs_tools_autostack_run_queued": "Automatisch stapelen is gestart. Nieuwe stapels verschijnen binnenkort.",
+  "frameleaf_prefs_tools_autostack_run_save_first": "Sla eerst je wijzigingen op om automatisch stapelen met de bijgewerkte regels uit te voeren.",
   "frameleaf_prefs_tools_autostack_running": "Starten…",
   "frameleaf_prefs_tools_autostack_suffixes": "Achtervoegsels in bestandsnamen",
   "frameleaf_prefs_tools_autostack_suffixes_help": "Door komma's gescheiden uitgangen vóór de bestandsextensie die met de basisfoto worden gestapeld (bijvoorbeeld: _edited, -Edit, _HDR, _PANO). Laat leeg om uit te schakelen.",

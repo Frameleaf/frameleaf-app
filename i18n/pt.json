@@ -19722,6 +19722,7 @@
   "frameleaf_prefs_tools_autostack_run_error": "Não foi possível iniciar o empilhamento automático. Tente novamente em instantes.",
   "frameleaf_prefs_tools_autostack_run_help": "Verifica a sua biblioteca atual agora em vez de aguardar pela execução agendada desta noite.",
   "frameleaf_prefs_tools_autostack_run_queued": "Empilhamento automático iniciado. As novas pilhas aparecerão em breve.",
+  "frameleaf_prefs_tools_autostack_run_save_first": "Guarde primeiro as suas alterações para executar o empilhamento automático com as regras atualizadas.",
   "frameleaf_prefs_tools_autostack_running": "A iniciar…",
   "frameleaf_prefs_tools_autostack_suffixes": "Sufixos de nome de ficheiro",
   "frameleaf_prefs_tools_autostack_suffixes_help": "Terminações separadas por vírgulas antes da extensão para empilhar com a foto base (por exemplo: _edited, -Edit, _HDR, _PANO). Deixe em branco para desativar.",

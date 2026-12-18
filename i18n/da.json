@@ -19716,6 +19716,7 @@
   "frameleaf_prefs_tools_autostack_run_error": "Kunne ikke starte automatisk stabling. Prøv igen om et øjeblik.",
   "frameleaf_prefs_tools_autostack_run_help": "Gennemgå dit eksisterende bibliotek nu i stedet for at vente på nattens planlagte kørsel.",
   "frameleaf_prefs_tools_autostack_run_queued": "Automatisk stabling er startet. Nye stabler vises om kort tid.",
+  "frameleaf_prefs_tools_autostack_run_save_first": "Gem dine ændringer først for at køre automatisk stabling med de opdaterede regler.",
   "frameleaf_prefs_tools_autostack_running": "Starter…",
   "frameleaf_prefs_tools_autostack_suffixes": "Filnavnsendelser",
   "frameleaf_prefs_tools_autostack_suffixes_help": "Kommaseparerede endelser før filtypenavnet, der stables med grundbilledet (for eksempel: _edited, -Edit, _HDR, _PANO). Lad feltet være tomt for at slå fra.",

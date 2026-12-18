@@ -19722,6 +19722,7 @@
   "frameleaf_prefs_tools_autostack_run_error": "No se pudo iniciar el apilado automático. Inténtalo de nuevo en un momento.",
   "frameleaf_prefs_tools_autostack_run_help": "Revisa tu biblioteca actual ahora en lugar de esperar a la ejecución programada de esta noche.",
   "frameleaf_prefs_tools_autostack_run_queued": "Apilado automático iniciado. Las nuevas pilas aparecerán en breve.",
+  "frameleaf_prefs_tools_autostack_run_save_first": "Guarda primero tus cambios para ejecutar el apilado automático con las reglas actualizadas.",
   "frameleaf_prefs_tools_autostack_running": "Iniciando…",
   "frameleaf_prefs_tools_autostack_suffixes": "Sufijos de nombre de archivo",
   "frameleaf_prefs_tools_autostack_suffixes_help": "Terminaciones separadas por comas antes de la extensión para apilar con la foto base (por ejemplo: _edited, -Edit, _HDR, _PANO). Déjalo vacío para desactivar.",
