@@ -11,6 +11,7 @@ import {
   ResumableUploadInput,
   ResumableUploadLimits,
   addAssetsToAlbum,
+  attachAssetCompanions,
   attachAssetUploadSidecar,
   cancelResumableUpload,
   checkBulkUpload,
@@ -545,6 +546,9 @@ export const uploadFiles = async (
         showProgress();
         return response;
       }
+      if (options.visibility !== AssetVisibility.Locked) {
+        await keepAdjustmentData(response.id, filepath);
+      }
       const isDuplicate = response.status === AssetMediaStatus.Duplicate;
       newAssets.push({ id: response.id, filepath, ...(isDuplicate && { duplicate: isDuplicate }) });
       if (isDuplicate) {
@@ -780,6 +784,57 @@ const uploadMultipart = async (
   }
 
   return response.json() as Promise<AssetMediaResponseDto>;
+};
+
+const isVideoName = (name: string) => /\.(mov|mp4|m4v)$/i.test(name);
+
+/**
+ * FL-2188: the Photos adjustment data (`IMG_1234.AAE`) copied off an iPhone or a Mac beside this file, when it is
+ * the file the AAE goes with: Apple's edit (`IMG_E1234.*`) when the folder has one, else `IMG_1234` itself, and a
+ * Live Photo's still rather than its video.
+ */
+export const findAdjustmentData = (filepath: string): string | undefined => {
+  const { dir, name } = path.parse(filepath);
+  const edit = /^(img)_e(\d+)$/i.exec(name);
+  const stem = edit ? `${edit[1]}_${edit[2]}` : name;
+  const found = [`${stem}.AAE`, `${stem}.aae`]
+    .map((file) => path.join(dir, file))
+    .find((file) => {
+      try {
+        return statSync(file).isFile();
+      } catch {
+        return false;
+      }
+    });
+  if (!found || edit) {
+    return found;
+  }
+  // ponytail: one directory listing per file that has an AAE of its own name
+  const siblings = readdirSync(dir).filter((entry) => entry !== basename(filepath));
+  const original = /^(img)_(\d+)$/i.exec(name);
+  const editSibling = original && new RegExp(String.raw`^${original[1]}_e${original[2]}\.`, 'i');
+  if (editSibling && siblings.some((entry) => editSibling.test(entry))) {
+    return;
+  }
+  const hasStillSibling = siblings.some(
+    (entry) =>
+      path.parse(entry).name.toLowerCase() === name.toLowerCase() &&
+      !/\.(aae|xmp)$/i.test(entry) &&
+      !isVideoName(entry),
+  );
+  return isVideoName(filepath) && hasStillSibling ? undefined : found;
+};
+
+/** FL-2188: keeps the AAE with the photo just uploaded, best effort: a photo is never failed for its AAE. */
+const keepAdjustmentData = async (id: string, filepath: string) => {
+  try {
+    const found = findAdjustmentData(filepath);
+    if (found) {
+      await attachAssetCompanions({ id, body: { adjustmentData: new Blob([await readFile(found)]) } });
+    }
+  } catch (error) {
+    console.warn(`Could not keep the adjustment data of ${filepath}: ${error}`);
+  }
 };
 
 export const findSidecar = (filepath: string): string | undefined => {

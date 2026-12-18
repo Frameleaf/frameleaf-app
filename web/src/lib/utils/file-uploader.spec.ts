@@ -157,6 +157,35 @@ describe('fileUploader error handling', () => {
     expect(get(uploadAssetsStore.stats).errors).toBe(0);
   });
 
+  it("keeps a folder's AAE with Apple's edit, quietly, and never fails the photo for it (FL-2188)", async () => {
+    authManager.setUser(mockUserObject);
+    vi.spyOn(uploadManager, 'getExtensions').mockReturnValue(['.heic']);
+    const warning = vi.spyOn(toastManager, 'warning').mockImplementation(() => undefined as never);
+    const inFolder = (name: string) => {
+      const file = new File(['x'], name, { type: name.endsWith('.AAE') ? '' : 'image/heic' });
+      Object.defineProperty(file, 'webkitRelativePath', { value: `iPhone/${name}` });
+      return file;
+    };
+    const aae = inFolder('IMG_1.AAE');
+    vi.spyOn(utils, 'uploadRequest').mockImplementation(({ data }) =>
+      Promise.resolve({
+        status: 201,
+        data: { id: ((data as FormData).get('assetData') as File).name, status: AssetMediaStatus.Created },
+      }),
+    );
+    sdkMock.attachAssetCompanions.mockRejectedValue(new Error('offline'));
+
+    await fileUploadHandler({ files: [inFolder('IMG_1.HEIC'), inFolder('IMG_E1.HEIC'), aae] });
+
+    expect(sdkMock.attachAssetCompanions).toHaveBeenCalledTimes(1);
+    expect(sdkMock.attachAssetCompanions).toHaveBeenCalledWith(
+      { id: 'IMG_E1.HEIC', body: { adjustmentData: aae } },
+      expect.anything(),
+    );
+    expect(warning).not.toHaveBeenCalled();
+    expect(get(uploadAssetsStore).map(({ state }) => state)).toEqual([UploadState.DONE, UploadState.DONE]);
+  });
+
   it('should add the uploaded asset to the target album', async () => {
     authManager.setUser(mockUserObject);
     vi.spyOn(utils, 'uploadRequest').mockResolvedValue({ status: 200, data: mockUploadResponse });

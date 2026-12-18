@@ -1,4 +1,4 @@
-import { pairXmpSidecars, rememberDroppedPath } from '$lib/utils/xmp-pairing';
+import { pairAdjustmentData, pairXmpSidecars, rememberDroppedPath } from '$lib/utils/xmp-pairing';
 
 const file = (name: string, folder = '') => {
   const asset = new File([], name);
@@ -48,5 +48,42 @@ describe('XMP upload pairing', () => {
 
     expect(result.pairs.size).toBe(0);
     expect([...result.unmatched]).toEqual([sidecar]);
+  });
+});
+
+describe('AAE upload pairing (FL-2188)', () => {
+  it("goes with Apple's edit when the folder has it, else with the photo of its name", () => {
+    const original = file('IMG_1234.HEIC', 'iphone');
+    const edit = file('IMG_E1234.HEIC', 'iphone');
+    const editAae = file('IMG_1234.AAE', 'iphone');
+    const plain = file('IMG_5678.JPG', 'iphone');
+    const plainAae = file('IMG_5678.aae', 'iphone');
+    const pairs = pairAdjustmentData([original, edit, editAae, plain, plainAae], () => true);
+
+    expect(pairs).toEqual(
+      new Map([
+        [edit, editAae],
+        [plain, plainAae],
+      ]),
+    );
+  });
+
+  it("puts a Live Photo's AAE on the still and leaves a stray one out", () => {
+    const still = file('IMG_1.HEIC', 'live');
+    const motion = file('IMG_1.MOV', 'live');
+    const aae = file('IMG_1.AAE', 'live');
+    const stray = file('IMG_9.AAE', 'live');
+    const elsewhere = file('IMG_1.AAE', 'other');
+    const pairs = pairAdjustmentData([still, motion, aae, stray, elsewhere], () => true);
+
+    expect(pairs).toEqual(new Map([[still, aae]]));
+  });
+
+  it('pairs an edited video with its AAE', () => {
+    const video = file('IMG_2.MOV', 'clips');
+    const edit = file('IMG_E2.MOV', 'clips');
+    const aae = file('IMG_2.AAE', 'clips');
+
+    expect(pairAdjustmentData([video, edit, aae], () => true)).toEqual(new Map([[edit, aae]]));
   });
 });

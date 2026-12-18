@@ -1,10 +1,11 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { AssetCompanionFileResponseDto } from 'src/dtos/asset-companion.dto.js';
 import { CacheControl, Permission } from 'src/enum.js';
 import { BaseService } from 'src/services/base.service.js';
-import { companionFileName } from 'src/utils/asset-companion.js';
+import { companionFileName, keepAdjustmentCompanion } from 'src/utils/asset-companion.js';
 import { FileDownloadResponse, lockedViewerOf } from 'src/utils/file.js';
+import { isLockedRow } from 'src/utils/locked.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 
 /**
@@ -37,6 +38,27 @@ export class AssetCompanionService extends BaseService {
       // a Locked photo's companions are sealed with it, and `sendFile` decrypts them for the owner
       viewerId: lockedViewerOf(auth),
     });
+  }
+
+  /**
+   * FL-2188: the AAE a folder upload found beside a photo, kept as its `ios-adjustment` companion. A Locked photo's
+   * companions are sealed with it, so a plain one is never added to it.
+   */
+  async attachAdjustment(auth: AuthDto, id: string, data: Buffer): Promise<void> {
+    await this.owned(auth, id);
+    if (data.length === 0) {
+      throw new BadRequestException('The adjustment data is empty');
+    }
+    const asset = await this.assetRepository.getById(id);
+    if (!asset || isLockedRow(asset)) {
+      throw new BadRequestException('A Locked asset keeps no adjustment data');
+    }
+    await keepAdjustmentCompanion(
+      { storage: this.storageRepository, asset: this.assetRepository },
+      auth.user.id,
+      id,
+      data,
+    );
   }
 
   private async owned(auth: AuthDto, id: string) {

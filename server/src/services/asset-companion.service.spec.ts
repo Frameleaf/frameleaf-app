@@ -93,4 +93,37 @@ describe(AssetCompanionService.name, () => {
     await expect(sut.download(authStub.adminSharedLink, assetId, 'ios-adjustment')).rejects.toThrow(NotFoundException);
     expect(mocks.downloadRepository.getCompanionFiles).not.toHaveBeenCalled();
   });
+
+  describe('attachAdjustment (FL-2188)', () => {
+    it("keeps a folder's AAE with the owner's photo, as a copy in the upload folder", async () => {
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([assetId]));
+      mocks.asset.getById.mockResolvedValue({ id: assetId, isLocked: false, visibility: 'timeline' } as never);
+      mocks.asset.addAdjustmentCompanion.mockResolvedValue(true);
+
+      await sut.attachAdjustment(authStub.admin, assetId, Buffer.from('aae'));
+
+      const [target] = mocks.storage.createFile.mock.calls[0];
+      expect(target).toMatch(new RegExp(String.raw`/\.companions/${authStub.admin.user.id}/[\w-]+\.aae$`));
+      expect(mocks.asset.addAdjustmentCompanion).toHaveBeenCalledWith(
+        authStub.admin.user.id,
+        assetId,
+        target,
+        expect.any(Buffer),
+        3,
+      );
+      expect(mocks.storage.unlink).not.toHaveBeenCalled();
+    });
+
+    it('refuses an asset that is not the caller’s, or a Locked one, and keeps nothing', async () => {
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set());
+      await expect(sut.attachAdjustment(authStub.admin, assetId, Buffer.from('aae'))).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([assetId]));
+      mocks.asset.getById.mockResolvedValue({ id: assetId, isLocked: true } as never);
+      await expect(sut.attachAdjustment(authStub.admin, assetId, Buffer.from('aae'))).rejects.toThrow('Locked');
+      expect(mocks.storage.createFile).not.toHaveBeenCalled();
+    });
+  });
 });

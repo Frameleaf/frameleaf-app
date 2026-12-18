@@ -918,7 +918,7 @@ export type JobItem =
   | { name: JobName.PetRecognitionQueueAll; data: IBaseJob & { userId?: string } }
   // FL-953: each account's automatic burst stacks made, picked again, or removed to match its setting
   | { name: JobName.AutoStackQueueAll; data?: IBaseJob }
-  | { name: JobName.AutoStack; data: { userId: string } }
+  | { name: JobName.AutoStack; data: { userId: string; assetId?: string } }
   | { name: JobName.PetRecognition; data: IEntityJob & { runId?: string } }
   | { name: JobName.PetRecognitionNearest; data: { petId: string; assetId: string } }
 

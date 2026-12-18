@@ -1,5 +1,6 @@
 import {
   AssetMediaStatus,
+  attachAssetCompanions,
   AssetRejectReason,
   AssetUploadAction,
   AssetVisibility,
@@ -36,7 +37,7 @@ import {
   whileSending,
 } from '$lib/utils/upload-resume';
 import { handleError } from './handle-error';
-import { pairXmpSidecars, uploadRelativePath } from './xmp-pairing';
+import { isAdjustmentData, pairAdjustmentData, pairXmpSidecars, uploadRelativePath } from './xmp-pairing';
 
 const PARALLEL_UPLOAD_THRESHOLD = 64 * 2 ** 20;
 export const uploadExecutionQueue = new ExecutorQueue({ concurrency: 2 });
@@ -166,6 +167,7 @@ export const fileUploadHandler = async ({
   const accepts = (file: File) =>
     extensions.includes('*') || extensions.some((extension) => file.name.toLowerCase().endsWith(extension));
   const { pairs, unmatched, originals } = pairXmpSidecars(files, accepts);
+  const adjustments = pairAdjustmentData(files, accepts);
   for (const sidecar of unmatched) {
     toastManager.warning(get(t)('frameleaf_xmp_unmatched', { values: { file: sidecar.name } }), { timeout: 10_000 });
   }
@@ -174,6 +176,10 @@ export const fileUploadHandler = async ({
     const name = file.name.toLowerCase();
     // a folder brings its operating system's files along: leave them out quietly, not as "unsupported"
     if (uploadRelativePath(file).includes('/') && isSystemFile(name)) {
+      continue;
+    }
+    // FL-2188: Photos adjustment data travels with its photo below; one with no photo is left out quietly
+    if (isAdjustmentData(file)) {
       continue;
     }
     if (accepts(file)) {
@@ -187,6 +193,7 @@ export const fileUploadHandler = async ({
               deviceAssetId,
               assetFile: file,
               sidecarFile,
+              adjustmentFile: adjustments.get(file),
               albumId,
               isLockedAssets,
               libraryScope,
@@ -321,6 +328,8 @@ const isDeletedByOwner = (error: unknown) =>
 type FileUploaderParams = {
   assetFile: File;
   sidecarFile?: File;
+  /** FL-2188: the Photos adjustment data (AAE) found beside it, kept with it once it is in. */
+  adjustmentFile?: File;
   albumId?: string;
   replaceAssetId?: string;
   libraryScope?: LibraryScope;
@@ -338,6 +347,7 @@ async function fileUploader(
   {
     assetFile,
     sidecarFile,
+    adjustmentFile,
     deviceAssetId,
     albumId,
     isLockedAssets = false,
@@ -579,6 +589,14 @@ async function fileUploader(
 
     // An acknowledged upload is saved; cancelling the batch cannot undo it.
     assertCurrent(false);
+
+    // FL-2188: best effort, as the iPhone app sends it: a photo is never failed for its AAE. Locked photos seal theirs.
+    if (adjustmentFile && responseData.id && !context.sharedLink && !isLockedAssets && !responseData.isTrashed) {
+      await attachAssetCompanions({ id: responseData.id, body: { adjustmentData: adjustmentFile } }, { signal }).catch(
+        (error: unknown) => console.warn(`Could not keep ${adjustmentFile.name} with ${assetFile.name}`, error),
+      );
+      assertCurrent(false);
+    }
 
     if (albumId && !context.sharedLink && responseData.id) {
       uploadAssetsStore.updateItem(deviceAssetId, { message: $t('asset_adding_to_album') });

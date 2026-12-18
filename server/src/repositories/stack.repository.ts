@@ -94,6 +94,20 @@ export interface StackSearch extends HiddenContentQueryOptions, LockedVisibility
  */
 type StackPrivacyOptions = HiddenContentQueryOptions & LockedVisibilityOptions;
 
+/** FL-2188: Apple's names for a video's edit and the original it edits (`IMG_E1234.MOV`, `FullSizeRender.mov`). */
+const APPLE_VIDEO_NAME = String.raw`^(img_e?\d+|fullsizerender([\s_-]*\d+)?)\.[^.]+$`;
+const pairCandidateColumns = sql`a.id, a."originalFileName", a."originalPath", a."fileCreatedAt", a."libraryId",
+  concat_ws(':', a.type, a."libraryId", a.visibility, ${isLocked('a')}) AS "partitionKey"`;
+const pairCandidateFilter = sql`(a.type = ${AssetType.Image}
+    OR (a.type = ${AssetType.Video} AND a."originalFileName" ~* ${APPLE_VIDEO_NAME}))
+  AND a.status = ${AssetStatus.Active}
+  AND a."deletedAt" IS NULL
+  AND a."stackId" IS NULL
+  AND a.visibility <> ${AssetVisibility.Hidden}
+  AND NOT EXISTS (SELECT 1 FROM auto_stack_exclusion x WHERE x."assetId" = a.id)
+  AND NOT EXISTS (SELECT 1 FROM asset_origin o WHERE o."assetId" = a.id)
+  AND NOT EXISTS (SELECT 1 FROM icloud_resource r WHERE r."assetId" = a.id)`;
+
 const withAssets = (eb: ExpressionBuilder<DB, 'stack'>, withTags = false, options: StackPrivacyOptions = {}) => {
   return jsonArrayFrom(
     eb
@@ -708,24 +722,47 @@ export class StackRepository {
   }
 
   /**
-   * Unstacked images eligible for automatic RAW+JPEG and filename-suffix pairing. Same library, visibility
-   * and lock only (partition), never a partner copy, never a photo the owner previously unstacked. Unlike
-   * burst detection, EXIF make/model are not required so edited exports and stripped-EXIF pairs still match.
+   * Unstacked images eligible for automatic RAW+JPEG and filename-suffix pairing. Same type, library, visibility
+   * and lock only (partition), never a partner copy (FL-326: it follows its source's stacks), never a photo the
+   * owner previously unstacked. Unlike burst detection, EXIF make/model are not required so edited exports and
+   * stripped-EXIF pairs still match. Rows a library import brought in are ordinary assets and take part.
+   * FL-2188: videos take part only under Apple's names (`IMG_E1234.MOV`, `FullSizeRender.mov`, and the
+   * `IMG_1234.MOV` they edit); a Live Photo's motion is hidden and never does. An iCloud-synced file is left to
+   * the iCloud sync, which stacks its edits itself and would see an automatic stack as a conflicting manual one.
    */
   @GenerateSql({ params: [DummyValue.UUID] })
   async getAutoStackPairCandidates(ownerId: string): Promise<AutoStackPairCandidate[]> {
     const { rows } = await sql<AutoStackPairCandidate>`
-      SELECT a.id, a."originalFileName", a."originalPath", a."fileCreatedAt", a."libraryId",
-        concat_ws(':', a."libraryId", a.visibility, ${isLocked('a')}) AS "partitionKey"
+      SELECT ${pairCandidateColumns}
       FROM asset a
-      WHERE a."ownerId" = ${ownerId}::uuid
-        AND a.type = ${AssetType.Image}
-        AND a.status = ${AssetStatus.Active}
-        AND a."deletedAt" IS NULL
-        AND a."stackId" IS NULL
-        AND a.visibility <> ${AssetVisibility.Hidden}
-        AND NOT EXISTS (SELECT 1 FROM auto_stack_exclusion x WHERE x."assetId" = a.id)
-        AND NOT EXISTS (SELECT 1 FROM asset_origin o WHERE o."assetId" = a.id)
+      WHERE a."ownerId" = ${ownerId}::uuid AND ${pairCandidateFilter}
+      ORDER BY a."fileCreatedAt", a.id
+    `.execute(this.db);
+    return rows;
+  }
+
+  /**
+   * FL-2188: the pair candidates of one Apple-named asset just added: itself, the files whose names match
+   * `namePatterns` (ILIKE, on the file-name trigram index) and the files taken at its exact instant (on the taken
+   * index), so a `FullSizeRender` finds its original. Read right after an upload instead of the owner's library.
+   */
+  @GenerateSql({ params: [DummyValue.UUID, DummyValue.UUID, [String.raw`IMG\_1234.%`]] })
+  async getAppleEditPairCandidates(
+    ownerId: string,
+    assetId: string,
+    namePatterns: string[],
+  ): Promise<AutoStackPairCandidate[]> {
+    const { rows } = await sql<AutoStackPairCandidate>`
+      SELECT ${pairCandidateColumns}
+      FROM asset t
+      JOIN asset a ON a."ownerId" = t."ownerId"
+      WHERE t.id = ${assetId}::uuid AND t."ownerId" = ${ownerId}::uuid AND ${pairCandidateFilter}
+        AND (a.id = t.id
+          OR f_unaccent(a."originalFileName") ILIKE ANY(${namePatterns}::text[])
+          OR ((date_trunc('MONTH', a."localDateTime" AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')
+              = (date_trunc('MONTH', t."localDateTime" AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')
+            AND (a."localDateTime" AT TIME ZONE 'UTC')::date = (t."localDateTime" AT TIME ZONE 'UTC')::date
+            AND a."fileCreatedAt" = t."fileCreatedAt"))
       ORDER BY a."fileCreatedAt", a.id
     `.execute(this.db);
     return rows;

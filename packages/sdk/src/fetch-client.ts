@@ -34479,6 +34479,22 @@ export function getAssetCompanions({ id }: {
     }));
 }
 /**
+ * Keep Photos adjustment data with an asset
+ */
+export function attachAssetCompanions({ id, body }: {
+    id: string;
+    body: {
+        /** Photos adjustment data (AAE), at most 1 MB */
+        adjustmentData: Blob;
+    };
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/assets/${encodeURIComponent(id)}/companions`, oazapfts.multipart({
+        ...opts,
+        method: "PUT",
+        body
+    })));
+}
+/**
  * Download an iPhone edit companion of an asset
  */
 export function downloadAssetCompanion({ id, kind }: {

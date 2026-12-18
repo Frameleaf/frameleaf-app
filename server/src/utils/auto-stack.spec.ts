@@ -1,6 +1,7 @@
 import type { AutoStackCandidate, AutoStackPairCandidate, AutoStackScores } from 'src/repositories/stack.repository.js';
 import {
   DEFAULT_AUTO_STACK_SUFFIXES,
+  appleCounterpartPatterns,
   autoStackScore,
   groupAutoStackPairs,
   groupAutoStacks,
@@ -283,5 +284,35 @@ describe(pickBestFrame.name, () => {
 
   it('prefers a scored frame to one not scored yet', () => {
     expect(pickBestFrame([scores('early', 1), scores('late', 2, { technicalScore: 0.1 })])).toBe('late');
+  });
+});
+
+describe('appleCounterpartPatterns (FL-2188)', () => {
+  it('names the original of an edit, the edit of an original, and nothing for FullSizeRender', () => {
+    expect(appleCounterpartPatterns('IMG_E1234.HEIC')).toEqual([String.raw`IMG\_1234.%`]);
+    expect(appleCounterpartPatterns('img_1234.mov')).toEqual([String.raw`IMG\_E1234.%`]);
+    expect(appleCounterpartPatterns('FullSizeRender.jpg')).toEqual([]);
+    expect(appleCounterpartPatterns('DSC_1234.JPG')).toBeNull();
+  });
+});
+
+describe('Apple edited videos (FL-2188)', () => {
+  it("pair IMG_E1234.MOV with IMG_1234.MOV, Apple's edit on top", () => {
+    const video = (id: string, name: string) => ({
+      id,
+      originalFileName: name,
+      originalPath: `/upload/${name}`,
+      fileCreatedAt: new Date(id === 'o' ? 0 : 2000),
+      libraryId: null,
+      partitionKey: 'VIDEO::timeline:false',
+    });
+    expect(
+      groupAutoStackPairs([video('o', 'IMG_1234.MOV'), video('e', 'IMG_E1234.MOV')], {
+        rawJpeg: true,
+        rawJpegPrimary: 'jpeg',
+        filenameSuffixes: [],
+        preferSuffixOnTop: false,
+      }),
+    ).toEqual([{ primaryAssetId: 'e', assetIds: ['e', 'o'] }]);
   });
 });
