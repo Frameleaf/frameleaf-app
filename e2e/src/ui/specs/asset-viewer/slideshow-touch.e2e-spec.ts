@@ -13,6 +13,11 @@ import { setupAssetViewerFixture } from './utils';
 test.use({ viewport: { width: 834, height: 1194 }, hasTouch: true });
 
 const viewer = (page: Page) => page.locator('#immich-asset-viewer');
+/** Frosted chrome fades its `::before` backdrop and children so the outer wrapper never creates a Backdrop Root. */
+const expectFrostedChromeHidden = async (page: Page, selector: string) => {
+  await expect(page.locator(`${selector} > :not([aria-hidden="true"])`).first()).toHaveCSS('opacity', '0');
+  await expect.poll(() => page.locator(selector).evaluate((el) => getComputedStyle(el, '::before').opacity)).toBe('0');
+};
 const middle = (page: Page) => {
   const { width, height } = page.viewportSize()!;
   return { x: width / 2, y: height / 2 };
@@ -69,8 +74,9 @@ test.describe('slideshow on a touch tablet', () => {
     // the lane really sends touch input, not mouse events
     await expect(page.locator('body')).toHaveAttribute('data-pointer-type', 'touch');
     await expect(viewer(page)).toHaveClass(/chrome-hidden/);
-    await expect(page.locator('[data-viewer-footer]')).toHaveCSS('opacity', '0');
-    await expect(page.locator('[data-viewer-chrome="header"]')).toHaveCSS('opacity', '0');
+    await expectFrostedChromeHidden(page, '[data-viewer-footer] .fl-viewer-foot');
+    await expectFrostedChromeHidden(page, '[data-viewer-chrome="header"] .fl-viewer-header');
+    await expect(page.getByTestId('asset-viewer-navbar-actions')).toHaveCSS('opacity', '0');
 
     // taps 100 px apart, so the photo's double-tap zoom (32 px, 300 ms) never takes them
     await page.touchscreen.tap(x, y - 100);
@@ -175,7 +181,7 @@ test.describe('slideshow on a touch tablet', () => {
     const footer = page.getByTestId('viewer-footer');
     await footer.getByRole('button', { name: 'Enter full screen' }).tap();
     await expect(viewer(page)).toHaveClass(/chrome-hidden/);
-    await expect(page.locator('[data-viewer-footer]')).toHaveCSS('opacity', '0');
+    await expectFrostedChromeHidden(page, '[data-viewer-footer] .fl-viewer-foot');
     expect(await page.evaluate(() => document.fullscreenElement)).toBeNull();
 
     // a tap brings the controls back, with Exit full screen among them

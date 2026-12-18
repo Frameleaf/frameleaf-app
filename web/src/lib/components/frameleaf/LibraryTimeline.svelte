@@ -1312,11 +1312,11 @@
     }
   });
 
-  afterNavigate(({ complete }) => {
+  afterNavigate(() => {
     if (!enableRouting) {
       return;
     }
-    void complete.finally(() => void scrollAfterNavigate());
+    void scrollAfterNavigate();
   });
 
   // FL-34: the session privacy gate can mount this after the router's first navigation completed;
@@ -1497,9 +1497,8 @@
 
   // note: don't throttle or debounce - it causes flicker
   const handleScroll = () => {
-    // A hidden grid (the viewer is open) reports a scroll to 0. Acting on it would load and lay out
-    // the months at the top as if they were on screen and forget where the grid was.
-    if (!scrollable || scrollable.clientHeight === 0) {
+    // A hidden grid (the viewer is open) must not update layout or overwrite the saved scroll offset.
+    if (!scrollable || scrollable.clientHeight === 0 || assetViewerManager.isViewing) {
       return;
     }
     timelineManager.updateSlidingWindow();

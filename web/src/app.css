@@ -497,6 +497,30 @@ body:not(.asset-viewer-open) {
   animation-duration: calc(var(--fl-duration-fade) * 1.5);
 }
 /*
+ * Lightbox open/close zoom (`$lib/frameleaf/viewer-zoom`): crisp, non-overshooting motion, with the
+ * lightbox's header, footer and strips promoted above `fl-hero` so the photo zooms beneath them.
+ */
+:root[data-fl-transition='viewer']::view-transition-group(fl-hero) {
+  z-index: 1;
+  animation-duration: var(--fl-duration-pop);
+  animation-timing-function: var(--fl-hero-easing, var(--fl-snappy, ease-out));
+}
+:root[data-fl-transition='viewer']::view-transition-group(fl-viewer-header),
+:root[data-fl-transition='viewer']::view-transition-group(fl-viewer-footer),
+:root[data-fl-transition='viewer']::view-transition-group(fl-viewer-strips) {
+  z-index: 2;
+  animation: none;
+}
+:root[data-fl-transition='viewer']::view-transition-old(fl-viewer-header),
+:root[data-fl-transition='viewer']::view-transition-new(fl-viewer-header),
+:root[data-fl-transition='viewer']::view-transition-old(fl-viewer-footer),
+:root[data-fl-transition='viewer']::view-transition-new(fl-viewer-footer),
+:root[data-fl-transition='viewer']::view-transition-old(fl-viewer-strips),
+:root[data-fl-transition='viewer']::view-transition-new(fl-viewer-strips) {
+  animation-duration: var(--fl-duration-fade);
+  animation-timing-function: var(--fl-ease);
+}
+/*
  * A card that opens a page ($lib/frameleaf/motion heroNavigation, `data-fl-shared`): the two
  * boxes rarely share an aspect ratio (a square cover, a wide header), so the old and new images
  * crossfade while the group moves, instead of one being stretched over the other.
@@ -529,7 +553,10 @@ body:not(.asset-viewer-open) {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  ::view-transition-group(fl-hero) {
+  ::view-transition-group(fl-hero),
+  ::view-transition-group(fl-viewer-header),
+  ::view-transition-group(fl-viewer-footer),
+  ::view-transition-group(fl-viewer-strips) {
     animation: none;
   }
   /*
@@ -559,7 +586,10 @@ body:not(.asset-viewer-open) {
  * ACCOUNT-P3: the same clamp when the person chose "Use less movement" on this device
  * (reduce-motion.store.ts sets the attribute). `:where()` keeps it at no specificity, as above.
  */
-:root[data-reduce-motion]::view-transition-group(fl-hero) {
+:root[data-reduce-motion]::view-transition-group(fl-hero),
+:root[data-reduce-motion]::view-transition-group(fl-viewer-header),
+:root[data-reduce-motion]::view-transition-group(fl-viewer-footer),
+:root[data-reduce-motion]::view-transition-group(fl-viewer-strips) {
   animation: none;
 }
 :where(:root[data-reduce-motion]) [data-dialog-overlay],

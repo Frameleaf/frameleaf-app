@@ -39,6 +39,11 @@
     opacity: 1;
   }
 
+  :global(.chrome-hidden) .fl-viewer-arrow {
+    opacity: 0;
+    transition: opacity var(--fl-motion-slow) var(--fl-ease);
+  }
+
   .fl-viewer-arrow:focus-visible {
     outline: 2px solid var(--fl-viewer-focus);
     outline-offset: var(--fl-focus-offset);

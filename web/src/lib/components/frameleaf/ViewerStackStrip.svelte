@@ -79,6 +79,11 @@
     backdrop-filter: var(--fl-material-blur);
     box-shadow: var(--fl-shadow-1);
     color: var(--fl-viewer-text);
+    transition: opacity var(--fl-motion-slow) var(--fl-ease);
+  }
+
+  :global(.chrome-hidden) .fl-stack {
+    opacity: 0;
   }
 
   /* media-viewer.css:630-637 */

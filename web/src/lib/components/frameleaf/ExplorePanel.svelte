@@ -471,6 +471,7 @@
           {#each recents as asset (asset.id)}
             <button
               type="button"
+              data-asset-id={asset.id}
               onclick={() => onViewAsset(asset.id)}
               aria-label={$t('frameleaf_explore_open_item', { values: { name: nameOf(asset) } })}
             >

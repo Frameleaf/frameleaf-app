@@ -2005,7 +2005,12 @@
   -->
   <!-- VIEWER-P1: the header stays while a slideshow plays, as in the template (MediaViewer.jsx:1008-1298). -->
   {#if !assetViewerManager.isShowEditor}
-    <div class="relative z-2 col-span-4 col-start-1 row-span-1 row-start-1" data-viewer-chrome="header" inert={paged}>
+    <div
+      class="relative z-2 col-span-4 col-start-1 row-span-1 row-start-1"
+      data-viewer-chrome="header"
+      data-viewer-chrome-frosted
+      inert={paged}
+    >
       <AssetViewerNavBar
         {asset}
         {album}
@@ -2046,6 +2051,7 @@
     <div
       class="col-span-1 col-start-1 row-span-full row-start-1 my-auto justify-self-start"
       data-viewer-chrome
+      data-viewer-chrome-frosted
       inert={paged}
     >
       <PreviousAssetAction onPreviousAsset={() => navigateAsset('previous')} />
@@ -2230,6 +2236,7 @@
     <div
       class="fl-viewer-next col-span-1 col-start-4 row-span-full row-start-1 my-auto justify-self-end"
       data-viewer-chrome
+      data-viewer-chrome-frosted
       inert={paged}
     >
       <NextAssetAction onNextAsset={() => navigateAsset('next')} />
@@ -2358,6 +2365,7 @@
     <div
       class="fl-viewer-strips pointer-events-none absolute inset-x-0 col-span-4 col-start-1"
       data-viewer-chrome="footer"
+      data-viewer-chrome-frosted
       inert={paged}
       bind:clientHeight={stripsAreaHeight}
     >
@@ -2374,7 +2382,7 @@
         </div>
       {/if}
       {#if showCreateStrip}
-        <div class="pointer-events-auto mx-auto mb-3.5 w-fit empty:hidden">
+        <div class="fl-viewer-create-strip pointer-events-auto mx-auto mb-3.5 w-fit empty:hidden">
           <CreateLinkedStrip assetId={asset.id} onOpen={(id) => handlePromiseError(goToAsset({ id }))} />
         </div>
       {/if}
@@ -2395,6 +2403,7 @@
     <div
       class="absolute inset-x-0 bottom-0 z-2 col-span-4 col-start-1"
       data-viewer-chrome="footer"
+      data-viewer-chrome-frosted
       data-viewer-footer
       inert={paged}
       bind:clientHeight={footerHeight}
@@ -2595,7 +2604,11 @@
     transition: none;
   }
 
-  /* #13 tap hides the controls (apple-style.css:383-403). */
+  /*
+   * #13 tap hides the controls (apple-style.css:383-403). Frosted wrappers (`data-viewer-chrome-frosted`)
+   * stay at `opacity: 1` and fade their `::before` backdrop-filter layer and content directly, because
+   * transitioning `opacity < 1` on an ancestor creates a CSS Backdrop Root and drops the blur mid-transition.
+   */
   [data-viewer-chrome] {
     transition:
       opacity var(--fl-motion-slow) var(--fl-ease),
@@ -2603,9 +2616,18 @@
       margin-inline-end var(--fl-duration) var(--fl-snappy);
   }
 
+  [data-viewer-chrome-frosted] {
+    transition:
+      translate var(--fl-duration-dock) var(--fl-spring),
+      margin-inline-end var(--fl-duration) var(--fl-snappy);
+  }
+
   .chrome-hidden [data-viewer-chrome] {
-    opacity: 0;
     pointer-events: none;
+  }
+
+  .chrome-hidden [data-viewer-chrome]:not([data-viewer-chrome-frosted]) {
+    opacity: 0;
   }
 
   @media (min-width: 701px) {
@@ -2652,6 +2674,18 @@
     /* The same material as the header and footer it sits between. */
     background: color-mix(in srgb, var(--fl-viewer-panel) 60%, transparent);
     backdrop-filter: var(--fl-material-blur);
+    transition: opacity var(--fl-motion-slow) var(--fl-ease);
+  }
+
+  .fl-viewer-strip > :global(*),
+  .fl-viewer-create-strip {
+    transition: opacity var(--fl-motion-slow) var(--fl-ease);
+  }
+
+  .chrome-hidden .fl-viewer-strip::before,
+  .chrome-hidden .fl-viewer-strip > :global(*),
+  .chrome-hidden .fl-viewer-create-strip {
+    opacity: 0;
   }
 
   /* What floats on the photo's bottom corner (text recognition, likes) sits above the footer and any strips. */
@@ -2847,6 +2881,16 @@
     }
 
     [data-viewer-chrome] {
+      transition: opacity var(--fl-duration-reduced) var(--fl-ease);
+    }
+
+    [data-viewer-chrome-frosted] {
+      transition: none;
+    }
+
+    .fl-viewer-strip::before,
+    .fl-viewer-strip > :global(*),
+    .fl-viewer-create-strip {
       transition: opacity var(--fl-duration-reduced) var(--fl-ease);
     }
 
