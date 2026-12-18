@@ -388,7 +388,19 @@ SELECT
   a."originalPath",
   a."fileCreatedAt",
   a."libraryId",
-  concat_ws(':', a."libraryId", a.visibility, (a.visibility = 'locked')) AS "partitionKey"
+  concat_ws(
+    ':',
+    a."libraryId",
+    a.visibility,
+    exists (
+      select
+        1
+      from
+        asset_lock
+      where
+        asset_lock."assetId" = "a"."id"
+    )
+  ) AS "partitionKey"
 FROM
   asset a
 WHERE
