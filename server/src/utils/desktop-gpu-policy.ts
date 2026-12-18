@@ -308,24 +308,35 @@ export function computeDesktopMemoryBudget(
     provider === 'CoreMLExecutionProvider' ||
     (unifiedBytes > 0 && discreteGpus.length === 0 && provider !== 'CPUExecutionProvider')
   ) {
-    const totalBytes = unifiedBytes || systemBytes;
-    if (totalBytes <= 0) {
+    const physicalBytes = Math.max(systemBytes, unifiedBytes);
+    if (physicalBytes <= 0) {
       return null;
     }
-    const seventyFivePct = Math.floor(totalBytes * 0.75);
+    const seventyFivePct = Math.floor(physicalBytes * 0.75);
+    const workingSetCap = systemBytes > 0 && unifiedBytes > 0 && unifiedBytes < physicalBytes ? unifiedBytes : null;
     const metalVram = gpus.find((gpu) => gpu.backend === 'metal' && (gpu.vramBytes ?? 0) > 0)?.vramBytes ?? null;
-    const usableBytes = metalVram ? Math.min(metalVram, seventyFivePct) : seventyFivePct;
-    return { usableBytes, totalBytes };
+    const caps = [seventyFivePct, workingSetCap, metalVram].filter(
+      (value): value is number => value !== null && value > 0,
+    );
+    const usableBytes = Math.min(...caps);
+    return { usableBytes, totalBytes: physicalBytes };
   }
 
   if (provider !== 'CPUExecutionProvider' && discreteGpus.length > 0) {
-    const matching =
-      (preferredBackend ? discreteGpus.find((gpu) => gpu.backend === preferredBackend) : undefined) ??
-      [...discreteGpus].sort((a, b) => (b.vramBytes ?? 0) - (a.vramBytes ?? 0))[0];
-    const vramBytes = matching?.vramBytes ?? 0;
-    if (vramBytes > 0) {
-      const systemCap = systemBytes > 0 ? Math.floor(systemBytes * 0.8) : vramBytes;
-      return { usableBytes: Math.min(vramBytes, systemCap), totalBytes: vramBytes };
+    const matchingDiscrete = preferredBackend
+      ? discreteGpus.find((gpu) => gpu.backend === preferredBackend)
+      : undefined;
+    const matchingIntegrated =
+      !matchingDiscrete && preferredBackend
+        ? gpus.some((gpu) => gpu.integrated && gpu.backend === preferredBackend)
+        : false;
+    if (!matchingIntegrated) {
+      const matching = matchingDiscrete ?? [...discreteGpus].sort((a, b) => (b.vramBytes ?? 0) - (a.vramBytes ?? 0))[0];
+      const vramBytes = matching?.vramBytes ?? 0;
+      if (vramBytes > 0) {
+        const systemCap = systemBytes > 0 ? Math.floor(systemBytes * 0.8) : vramBytes;
+        return { usableBytes: Math.min(vramBytes, systemCap), totalBytes: vramBytes };
+      }
     }
   }
 

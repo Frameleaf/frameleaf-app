@@ -221,6 +221,69 @@ describe('desktop-gpu-policy', () => {
       totalBytes: 32 * gib,
     });
 
+    // Real probe_with output on a 36 GiB Mac: systemMemoryBytes = 36 GiB, unifiedMemoryBytes = 24 GiB Metal working set.
+    // Must not double-discount the 24 GiB working-set limit!
+    const mac36WorkingSet = DesktopHardwareProfileSchema.parse({
+      platform: 'macos',
+      architecture: 'aarch64',
+      cpuCores: 14,
+      systemMemoryBytes: 36 * gib,
+      unifiedMemoryBytes: 24 * gib,
+      gpus: [
+        {
+          vendor: 'apple',
+          name: 'Apple M3 Pro',
+          vramBytes: null,
+          integrated: true,
+          driverVersion: null,
+          backend: 'metal',
+        },
+      ],
+      installedEngines: ['onnxruntime-coreml'],
+      proGpuPack: { available: true, installed: false, backend: 'mps', version: null, error: null },
+      hardwareEncoders: [],
+      reportedAt: '2026-12-17T00:00:00.000Z',
+    });
+    expect(computeDesktopMemoryBudget(mac36WorkingSet, 'CoreMLExecutionProvider')).toEqual({
+      usableBytes: 24 * gib,
+      totalBytes: 36 * gib,
+    });
+
+    // Integrated OpenVINO GPU + unrelated discrete 2 GiB GPU must use shared RAM (24 GiB), not the 2 GiB card.
+    const hybridOpenvino = DesktopHardwareProfileSchema.parse({
+      platform: 'windows',
+      architecture: 'x86_64',
+      cpuCores: 12,
+      systemMemoryBytes: 32 * gib,
+      unifiedMemoryBytes: null,
+      gpus: [
+        {
+          vendor: 'intel',
+          name: 'Intel UHD 770',
+          vramBytes: null,
+          integrated: true,
+          driverVersion: null,
+          backend: 'openvino',
+        },
+        {
+          vendor: 'amd',
+          name: 'Radeon RX 550',
+          vramBytes: 2 * gib,
+          integrated: false,
+          driverVersion: null,
+          backend: 'vulkan',
+        },
+      ],
+      installedEngines: ['onnxruntime-openvino'],
+      proGpuPack: { available: false, installed: false, backend: null, version: null, error: null },
+      hardwareEncoders: [],
+      reportedAt: '2026-12-17T00:00:00.000Z',
+    });
+    expect(computeDesktopMemoryBudget(hybridOpenvino, 'OpenVINOExecutionProvider')).toEqual({
+      usableBytes: 24 * gib,
+      totalBytes: 32 * gib,
+    });
+
     // Discrete 12 GiB NVIDIA GPU on 32 GiB Windows PC -> 12 GiB VRAM usable
     const win12 = DesktopHardwareProfileSchema.parse({
       platform: 'windows',

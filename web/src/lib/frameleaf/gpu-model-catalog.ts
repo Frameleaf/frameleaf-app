@@ -837,9 +837,12 @@ export const desktopUsableVramGb = (device: {
     return bytesToGb(capped);
   }
   if (unifiedBytes > 0) {
-    const budget = Math.floor(unifiedBytes * 0.75);
+    const physicalBytes = Math.max(systemBytes, unifiedBytes);
+    const budget = Math.floor(physicalBytes * 0.75);
+    const workingSetCap = systemBytes > 0 && unifiedBytes < physicalBytes ? unifiedBytes : null;
     const metalVram = gpus.find((gpu) => gpu.backend === 'metal' && (gpu.vramBytes ?? 0) > 0)?.vramBytes ?? null;
-    return Math.round(bytesToGb(metalVram ? Math.min(metalVram, budget) : budget));
+    const caps = [budget, workingSetCap, metalVram].filter((value): value is number => value !== null && value > 0);
+    return Math.round(bytesToGb(Math.min(...caps)));
   }
   const firstWithVram = gpus.find((gpu) => (gpu.vramBytes ?? 0) > 0);
   if (firstWithVram?.vramBytes) {
