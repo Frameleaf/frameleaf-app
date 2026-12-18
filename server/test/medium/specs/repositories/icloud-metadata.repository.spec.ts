@@ -138,7 +138,8 @@ describe('iCloud source metadata reconciliation (PostgreSQL)', () => {
       SELECT id,"albumThumbnailAssetId" FROM album WHERE id IN (${ownAlbumId}::uuid,${otherAlbumId}::uuid)`.execute(db);
     expect(Object.fromEntries(covers.rows.map((row) => [row.id, row.albumThumbnailAssetId]))).toEqual({
       [ownAlbumId]: otherAssetId,
-      [otherAlbumId]: null,
+      // 100% Locked (>80%) owner-owned album retains its Locked cover (visible only when unlocked)
+      [otherAlbumId]: ctx.assetId,
     });
   });
 

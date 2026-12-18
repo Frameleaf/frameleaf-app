@@ -133,7 +133,8 @@ export class AlbumActionsService extends BaseService {
     }
     if (added.length > 0) {
       const targetNeedsCoverRepair =
-        !targetCover ||
+        (shown.length > 0 && !targetCover) ||
+        (shown.length === 0 && !targetCover && (await this.albumRepository.allowsLockedCover(targetAlbumId))) ||
         (!!target.albumThumbnailAssetId &&
           shown.length > 0 &&
           (await this.assetRepository.getLockedAssetIds([target.albumThumbnailAssetId]))?.has(
@@ -141,7 +142,7 @@ export class AlbumActionsService extends BaseService {
           ));
       if (targetNeedsCoverRepair) {
         await this.albumRepository.updateThumbnails([targetAlbumId]);
-      } else if (target.parentId) {
+      } else if (target.parentId && shown.length > 0) {
         await this.albumRepository.updateThumbnails([target.parentId]);
       }
       await this.albumRepository.updateNewestCovers([targetAlbumId]);

@@ -679,8 +679,11 @@ export class SharedLinkService extends BaseService {
       const [hiddenThumbs, lockedOwners] =
         thumbIds.length > 0
           ? await Promise.all([
-              this.assetRepository.getHiddenContentAssetIds(thumbIds, visitorOptions).then((set) => set ?? new Set()),
-              this.assetRepository.getLockedAssetOwners(thumbIds).then((map) => map ?? new Map<string, string>()),
+              this.assetRepository
+                ?.getHiddenContentAssetIds(thumbIds, visitorOptions)
+                .then((set) => set ?? new Set<string>()) ?? Promise.resolve(new Set<string>()),
+              this.assetRepository?.getLockedAssetOwners(thumbIds).then((map) => map ?? new Map<string, string>()) ??
+                Promise.resolve(new Map<string, string>()),
             ])
           : [new Set<string>(), new Map<string, string>()];
       const needsSub = subAlbums
@@ -730,7 +733,7 @@ export class SharedLinkService extends BaseService {
     }
 
     const lockedOwners =
-      (await this.assetRepository.getLockedAssetOwners([albumThumbnailAssetId])) ?? new Map<string, string>();
+      (await this.assetRepository?.getLockedAssetOwners([albumThumbnailAssetId])) ?? new Map<string, string>();
     const isLockedCover = lockedOwners.has(albumThumbnailAssetId);
 
     if (auth.sharedLink) {

@@ -1652,7 +1652,8 @@ export class AlbumService extends BaseService {
         );
       }
       const needsCoverRepair =
-        !cover ||
+        (shown.length > 0 && !cover) ||
+        (shown.length === 0 && !cover && (await this.albumRepository.allowsLockedCover(id))) ||
         (!!album.albumThumbnailAssetId &&
           shown.length > 0 &&
           (await this.assetRepository.getLockedAssetIds([album.albumThumbnailAssetId]))?.has(
@@ -1661,7 +1662,7 @@ export class AlbumService extends BaseService {
       if (needsCoverRepair) {
         // Assigns a cover for >80% locked albums or replaces a locked cover if unlocked additions dropped it <=80%.
         await this.albumRepository.updateThumbnails([id]);
-      } else if (album.parentId) {
+      } else if (album.parentId && shown.length > 0) {
         await this.albumRepository.updateThumbnails([album.parentId]);
       }
       // An album whose cover follows the newest item takes the newest of what was just added (FL-83).
@@ -1774,7 +1775,8 @@ export class AlbumService extends BaseService {
         );
       }
       const needsCoverRepair =
-        !cover ||
+        (shown.length > 0 && !cover) ||
+        (shown.length === 0 && !cover && (await this.albumRepository.allowsLockedCover(albumId))) ||
         (!!album.albumThumbnailAssetId &&
           shown.length > 0 &&
           (await this.assetRepository.getLockedAssetIds([album.albumThumbnailAssetId]))?.has(
@@ -1782,7 +1784,7 @@ export class AlbumService extends BaseService {
           ));
       if (needsCoverRepair) {
         repairThumbnailIds.push(albumId);
-      } else if (album.parentId) {
+      } else if (album.parentId && shown.length > 0) {
         repairThumbnailIds.push(album.parentId);
       }
       events.push(this.albumUpdateEvent(album, auth, shown.length > 0));
