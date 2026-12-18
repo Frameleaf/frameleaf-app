@@ -1,4 +1,5 @@
 import { Kysely, sql } from 'kysely';
+import { BEST_PHOTO_SCORE_VERSION } from 'src/dtos/best-photos.dto.js';
 import {
   AlbumUserRole,
   AssetFileType,
@@ -244,7 +245,15 @@ describe('library scope persistence and personal defaults', () => {
       assetId: scored,
       ownerId: user.id,
       score: 0.8,
-      scoreVersion: 1,
+      scoreVersion: BEST_PHOTO_SCORE_VERSION,
+      computedAt: new Date(),
+    });
+    const outdated = await photo({ search: true, faces: true });
+    await new BestPhotosRepository(db).upsertScore({
+      assetId: outdated,
+      ownerId: user.id,
+      score: 0.8,
+      scoreVersion: BEST_PHOTO_SCORE_VERSION - 1,
       computedAt: new Date(),
     });
     const noSearch = await photo({ faces: true });
@@ -252,18 +261,20 @@ describe('library scope persistence and personal defaults', () => {
     // a video's score reads its frames only
     const video = await photo({}, AssetType.Video);
     const jobs = ctx.get(AssetJobRepository);
-    const mine = new Set([ready, scored, noSearch, noFaces, video]);
+    const mine = new Set([ready, scored, outdated, noSearch, noFaces, video]);
     const pick = async (options: Parameters<AssetJobRepository['selectionForBestPhotosScoring']>[0]) =>
       (await jobs.selectionForBestPhotosScoring(options).execute()).map(({ id }) => id).filter((id) => mine.has(id));
     const sorted = (ids: string[]) => ids.toSorted((a, b) => a.localeCompare(b));
 
-    expect(sorted(await pick({ ready: { search: true, faces: true } }))).toEqual(sorted([ready, video]));
+    expect(sorted(await pick({ ready: { search: true, faces: true } }))).toEqual(sorted([ready, outdated, video]));
     // with a feature off, nothing is waited for
-    expect(sorted(await pick({ ready: { search: false, faces: true } }))).toEqual(sorted([ready, noSearch, video]));
-    expect(sorted(await pick({ ready: { search: false, faces: false } }))).toEqual(
-      sorted([ready, noSearch, noFaces, video]),
+    expect(sorted(await pick({ ready: { search: false, faces: true } }))).toEqual(
+      sorted([ready, outdated, noSearch, video]),
     );
-    // Recalculate: every photo, the scored one too
+    expect(sorted(await pick({ ready: { search: false, faces: false } }))).toEqual(
+      sorted([ready, outdated, noSearch, noFaces, video]),
+    );
+    // Recalculate: every photo, the current-version scored one too
     expect(sorted(await pick({ force: true }))).toEqual(sorted([...mine]));
     // FL-1886: a person who turned Best Photos off has none of their photos picked, Recalculate included
     const { user: optedOut } = await ctx.newUser();
@@ -290,10 +301,10 @@ describe('library scope persistence and personal defaults', () => {
     } = await sql<{ id: string }>`insert into job(id, queue, name, data, "safeToRetry", "deadlineMs", state)
       values (gen_random_uuid(), 'thumbnailGeneration', 'AssetGenerateThumbnails',
         ${JSON.stringify({ id: ready })}::text::jsonb, true, 1000, 'pending') returning id`.execute(db);
-    expect(sorted(await pick({ ready: { search: true, faces: true } }))).toEqual([video]);
+    expect(sorted(await pick({ ready: { search: true, faces: true } }))).toEqual(sorted([outdated, video]));
     expect(sorted(await pick({ force: true }))).toEqual(sorted([...mine]));
     await sql`update job set "dependencyReason" = 'source-unavailable' where id = ${thumbnailJob}::uuid`.execute(db);
-    expect(sorted(await pick({ ready: { search: true, faces: true } }))).toEqual(sorted([ready, video]));
+    expect(sorted(await pick({ ready: { search: true, faces: true } }))).toEqual(sorted([ready, outdated, video]));
     await sql`delete from job where id = ${thumbnailJob}::uuid`.execute(db);
     // a photo whose search never arrives is scored without it after a week
     await db
