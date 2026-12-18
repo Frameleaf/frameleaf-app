@@ -211,8 +211,8 @@ describe('bounded PostgreSQL queue history', () => {
     it('folds completed photos of open non-import runs once their producer job has finished', async () => {
       const runId = await store.createRun('faceDetection', {});
       const producerId = randomUUID();
-      await sql`insert into job(id, queue, name, data, state, "safeToRetry", "deadlineMs", "runId", "itemKey", "rootItemKey")
-        values (${producerId}::uuid, ${queue}, 'AssetDetectFacesQueueAll', '{}', 'active', true, 600000, ${runId}::uuid,
+      await sql`insert into job(id, queue, name, data, state, token, "safeToRetry", "deadlineMs", "runId", "itemKey", "rootItemKey")
+        values (${producerId}::uuid, ${queue}, 'AssetDetectFacesQueueAll', '{}', 'active', gen_random_uuid(), true, 600000, ${runId}::uuid,
           ${`producer/${producerId}`}, null)`.execute(db);
       await task(runId, 'a', 'AssetDetectFaces', 'completed', '2 hours');
       await task(runId, 'b', 'AssetDetectFaces', 'pending', null);
@@ -227,7 +227,7 @@ describe('bounded PostgreSQL queue history', () => {
       ]);
 
       // Once the producer finishes, completed photos (>1h old) fold into selection.folded while the run remains open
-      await sql`update job set state = 'completed', "finishedAt" = now() - interval '2 hours' where id = ${producerId}::uuid`.execute(
+      await sql`update job set state = 'completed', token = null, "finishedAt" = now() - interval '2 hours' where id = ${producerId}::uuid`.execute(
         db,
       );
       const before = await counted(runId);
