@@ -6,6 +6,7 @@ import {
   DESKTOP_V3_WORKLOAD_KEYS,
   DesktopAffinityModeSchema,
   DesktopHardwareProfileSchema,
+  DesktopV3ModelAvailabilityReasonSchema,
   DesktopV3WorkloadKeySchema,
 } from 'src/utils/desktop-gpu-policy.js';
 
@@ -82,6 +83,10 @@ export const DesktopV3ModelAvailabilitySchema = z.strictObject({
   concurrency: z.number().int().min(1).optional(),
   affinityMode: DesktopAffinityModeSchema.optional(),
   proGpuPackRequired: z.boolean().optional(),
+  reason: DesktopV3ModelAvailabilityReasonSchema.optional(),
+  requiredMemoryBytes: z.number().int().min(0).optional(),
+  deviceMemoryBytes: z.number().int().min(0).optional(),
+  deviceTotalMemoryBytes: z.number().int().min(0).optional(),
 });
 export type DesktopV3ModelAvailability = z.infer<typeof DesktopV3ModelAvailabilitySchema>;
 

@@ -47,6 +47,7 @@
     type DesktopCategorySwitchesView,
   } from '$lib/frameleaf/computers';
   import { formatDateTime } from '$lib/frameleaf/date-format';
+  import { desktopUsableVramGb, modelMemoryGbFor } from '$lib/frameleaf/gpu-model-catalog';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { getSystemConfigDraft } from '$lib/frameleaf/system-config-draft.svelte';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
@@ -217,6 +218,48 @@
       return undefined;
     }
     return $t('frameleaf_hardware_memory_value', { values: { gb: Math.round(bytes / BYTES_PER_GB) } });
+  };
+  const desktopUsableMemoryGb = (computer: Computer): number => {
+    const profile = desktopHardwareProfile(computer);
+    return profile ? desktopUsableVramGb(profile) : 0;
+  };
+  const categoryMemoryShortfall = (
+    category: keyof DesktopCategorySwitchesView,
+    computer: Computer,
+  ): { needs: number; has: number } | null => {
+    const usable = desktopUsableMemoryGb(computer);
+    if (usable <= 0) {
+      return null;
+    }
+    const configDraft = getSystemConfigDraft()?.draft;
+    const ml = configDraft?.machineLearning;
+    const restoration = configDraft?.editing?.restoration;
+    let needs: number | null;
+    switch (category) {
+      case 'descriptions': {
+        needs = modelMemoryGbFor('descriptions', ml?.imageDescription?.modelName);
+        break;
+      }
+      case 'restoration': {
+        needs = modelMemoryGbFor('restoration', restoration?.restorationModel);
+        break;
+      }
+      case 'speech': {
+        needs = modelMemoryGbFor('studio', ml?.speech?.modelName);
+        break;
+      }
+      case 'ai': {
+        const searchNeeds = modelMemoryGbFor('search', ml?.clip?.modelName);
+        const faceNeeds = modelMemoryGbFor('faces', ml?.facialRecognition?.modelName);
+        const mins = [searchNeeds, faceNeeds].filter((value): value is number => value !== null);
+        needs = mins.length > 0 ? Math.min(...mins) : null;
+        break;
+      }
+      default: {
+        needs = null;
+      }
+    }
+    return needs !== null && needs > usable ? { needs, has: usable } : null;
   };
   const desktopPackSummary = (computer: Computer) => {
     const pack = desktopProPackStatus(computer);
@@ -475,14 +518,20 @@
       })}
     >
       {#each DESKTOP_CATEGORIES as category (category)}
+        {@const shortfall = categoryMemoryShortfall(category, detailComputer)}
+        {@const blockedByHardware = (category === 'restoration' && pack !== null && !pack.installed) || !!shortfall}
         <Row
           label={$t(`frameleaf_computers_category_${category}` as Translations)}
-          help={$t(`frameleaf_computers_category_${category}_help` as Translations)}
+          help={shortfall
+            ? $t('frameleaf_computers_category_needs_memory', {
+                values: { needs: shortfall.needs, name: detailComputer.name, has: shortfall.has },
+              })
+            : $t(`frameleaf_computers_category_${category}_help` as Translations)}
         >
           <Switch
             label={$t(`frameleaf_computers_category_${category}` as Translations)}
-            checked={switches[category]}
-            held={categorySaving || (category === 'restoration' && pack !== null && !pack.installed)}
+            checked={shortfall ? false : switches[category]}
+            held={categorySaving || blockedByHardware}
             onChange={(value) => void setCategorySwitch(detailComputer, category, value)}
           />
         </Row>
@@ -490,6 +539,7 @@
     </Section>
 
     <Section title={$t('frameleaf_computers_detail_hardware')}>
+      {@const usableGb = desktopUsableMemoryGb(detailComputer)}
       <Facts
         rows={[
           {
@@ -498,6 +548,14 @@
               [detailComputer.card, desktopMemorySummary(detailComputer)].filter(Boolean).join(' · ') ||
               $t('frameleaf_computers_fact_unknown'),
           },
+          ...(usableGb > 0
+            ? [
+                {
+                  label: $t('frameleaf_computers_fact_usable_memory'),
+                  value: $t('frameleaf_computers_fact_usable_memory_value', { values: { gb: usableGb } }),
+                },
+              ]
+            : []),
           {
             label: $t('frameleaf_computers_fact_engines'),
             value:

@@ -21,6 +21,7 @@
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
   import { OpenQueryParam } from '$lib/constants';
   import { desktopFleetFromHardware, isIndexWork } from '$lib/frameleaf/cloud-ml';
+  import { modelMemoryGbFor } from '$lib/frameleaf/gpu-model-catalog';
   import { keptHome, loadCloudChoices, type PersonCloudChoice } from '$lib/frameleaf/cloud-processing-choice';
   import { aiState, canRunStudioWork, computersFrom, entryState } from '$lib/frameleaf/computers';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
@@ -520,6 +521,50 @@
   const computers = $derived(computersFrom(inventory));
   const helpers = $derived(computers.filter((computer) => computer.place === 'home'));
   const desktopFleet = $derived(desktopFleetFromHardware(hardware));
+  const maxDesktopUsableGb = $derived(Math.max(0, ...desktopFleet.map((item) => item.vramGb)));
+  const desktopMemoryShortfall = (kind: Routed): { needs: number; has: number } | null => {
+    if (desktopFleet.length === 0 || maxDesktopUsableGb <= 0) {
+      return null;
+    }
+    const draftConfig = settingsDraft?.draft;
+    const ml = draftConfig?.machineLearning;
+    const restoration = draftConfig?.editing?.restoration;
+    let needs: number | null;
+    switch (kind) {
+      case 'search': {
+        needs = modelMemoryGbFor('search', ml?.clip?.modelName);
+        break;
+      }
+      case 'faces': {
+        needs = modelMemoryGbFor('faces', ml?.facialRecognition?.modelName);
+        break;
+      }
+      case 'descriptions': {
+        needs = modelMemoryGbFor('descriptions', ml?.imageDescription?.modelName);
+        break;
+      }
+      case 'upscale': {
+        needs = modelMemoryGbFor('upscale', restoration?.upscaleModel);
+        break;
+      }
+      case 'restoration': {
+        needs = modelMemoryGbFor('restoration', restoration?.restorationModel);
+        break;
+      }
+      case 'interpolation': {
+        needs = modelMemoryGbFor('interpolation', restoration?.interpolationModel);
+        break;
+      }
+      case 'studio': {
+        needs = modelMemoryGbFor('studio', ml?.speech?.modelName);
+        break;
+      }
+      default: {
+        needs = null;
+      }
+    }
+    return needs !== null && needs > maxDesktopUsableGb ? { needs, has: maxDesktopUsableGb } : null;
+  };
   const sleepingDesktop = $derived(desktopFleet.find((item) => item.sleeping) ?? null);
   const missingProPackDesktop = $derived(desktopFleet.find((item) => !item.proPack) ?? null);
   const solo = $derived(helpers.length === 0 && !cloudOn);
@@ -718,6 +763,7 @@
                 : choicesFor(kind, facts)}
             {@const current = choice(kind)}
             {@const fixed = options.length === 0}
+            {@const shortfall = desktopMemoryShortfall(kind)}
             {@const waiting =
               (current !== ASK && current !== CLOUD && current !== NONE && silent(current)) ||
               (current === DESKTOPS && !!sleepingDesktop)}
@@ -728,6 +774,12 @@
                 <small class="work-note">
                   {[
                     waiting ? $t('frameleaf_workruns_waiting_note', { values: { name: placeName(current) } }) : '',
+                    shortfall &&
+                    (current === DESKTOPS || (current === FOLLOW && order[0] === MlProcessingSource.Desktops))
+                      ? $t('frameleaf_workruns_desktop_memory_shortfall', {
+                          values: { needs: shortfall.needs, has: shortfall.has },
+                        })
+                      : '',
                     DESKTOP_PRO_PACK_ROWS.has(kind) &&
                     missingProPackDesktop &&
                     desktopFleet.every((item) => !item.proPack)
@@ -764,8 +816,10 @@
                   style:--columns={columns.length}
                 >
                   {#each columns as option (option)}
+                    {@const blockedByMemory = option === DESKTOPS && !!shortfall && current !== DESKTOPS}
                     {@const can =
                       options.includes(option) &&
+                      !blockedByMemory &&
                       !(locked && (option === ASK || (option === CLOUD && !isIndexWork(kind))))}
                     {@const icon = columnIcon(option)}
                     <button
@@ -776,9 +830,13 @@
                       disabled={!can || saving}
                       title={can
                         ? fullName(option)
-                        : option === CLOUD && !cloudOn
-                          ? $t('frameleaf_workruns_cloud_not_set_up')
-                          : $t('frameleaf_workruns_cannot_here')}
+                        : blockedByMemory && shortfall
+                          ? $t('frameleaf_workruns_desktop_memory_shortfall', {
+                              values: { needs: shortfall.needs, has: shortfall.has },
+                            })
+                          : option === CLOUD && !cloudOn
+                            ? $t('frameleaf_workruns_cloud_not_set_up')
+                            : $t('frameleaf_workruns_cannot_here')}
                       onclick={() => {
                         if (kind === 'locked') {
                           work.lockedAffinity =

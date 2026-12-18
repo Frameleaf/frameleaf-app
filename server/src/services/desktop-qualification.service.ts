@@ -3,6 +3,7 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Optional,
   UnauthorizedException,
 } from '@nestjs/common';
 import { createHash } from 'node:crypto';
@@ -17,12 +18,13 @@ import {
   DesktopQualificationRequestSchema,
 } from 'src/dtos/desktop-qualification.dto.js';
 import { DesktopWorkerAckDto } from 'src/dtos/desktop-worker-job.dto.js';
-import { SystemMetadataKey } from 'src/enum.js';
+import { MlDestinationKind, MlProcessingSource, MlWorkload, SystemMetadataKey } from 'src/enum.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { DesktopMlRepository } from 'src/repositories/desktop-ml.repository.js';
 import { DesktopWorkerChallengeRepository } from 'src/repositories/desktop-worker-challenge.repository.js';
 import { DesktopWorkerRepository } from 'src/repositories/desktop-worker.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
+import { MlDestinationRepository } from 'src/repositories/ml-destination.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { DesktopAssistanceActivationService } from 'src/services/desktop-assistance-activation.service.js';
 import { DesktopAssistancePolicyService } from 'src/services/desktop-assistance-policy.service.js';
@@ -51,6 +53,7 @@ import { selectDesktopModelInventory, selectDesktopV3ModelInventory } from 'src/
 import { DesktopQualificationReceipt } from 'src/utils/desktop-qualification.js';
 import { logDesktopNotAccepted, logDesktopRefusals } from 'src/utils/desktop-refusal-log.js';
 import { desktopRuntimeMinimumEpoch, verifyDesktopRuntimeAttestation } from 'src/utils/desktop-runtime-attestation.js';
+import { sourcesFor } from 'src/utils/ml-processing-order.js';
 import { canonicalJson } from 'src/utils/object.js';
 
 type Challenge = NonNullable<Awaited<ReturnType<DesktopWorkerChallengeRepository['read']>>>;
@@ -78,7 +81,54 @@ export class DesktopQualificationService {
     private workers: DesktopWorkerRepository,
     private policies: DesktopAssistancePolicyService,
     private broker: DesktopMlRepository,
+    @Optional() private mlDestinations?: MlDestinationRepository,
   ) {}
+
+  /**
+   * Computes which server `MlWorkload` groups are actually routed to Computers (`Desktops`)
+   * so Desktop only downloads, loads, and qualifies models the administrator configured to run
+   * on computers.
+   */
+  private async desktopRoutedWorkloads(
+    config: Awaited<ReturnType<typeof getConfig>>,
+  ): Promise<Set<MlWorkload> | undefined> {
+    if (
+      !this.mlDestinations ||
+      typeof this.mlDestinations.getProcessingOrder !== 'function' ||
+      typeof this.mlDestinations.getAll !== 'function' ||
+      typeof this.mlDestinations.getRouteStates !== 'function'
+    ) {
+      return undefined;
+    }
+    const [order, destinations, storedRoutes] = await Promise.all([
+      this.mlDestinations.getProcessingOrder(),
+      this.mlDestinations.getAll(),
+      this.mlDestinations.getRouteStates(),
+    ]);
+    const hasEnabledLocal = destinations.some(
+      (destination) => destination.kind === MlDestinationKind.Local && destination.enabled,
+    );
+    const routed = new Set<MlWorkload>();
+    for (const workload of Object.values(MlWorkload)) {
+      const storedRoute = storedRoutes.find((route) => route.workload === workload);
+      const sources = sourcesFor(
+        order,
+        workload,
+        {
+          storedRoute: storedRoute && { destinationId: storedRoute.destinationId, origin: storedRoute.origin },
+          destinations,
+        },
+        config.frameleafCloud?.cloudMl,
+      );
+      if (
+        sources[0] === MlProcessingSource.Desktops ||
+        (!hasEnabledLocal && sources.includes(MlProcessingSource.Desktops))
+      ) {
+        routed.add(workload);
+      }
+    }
+    return routed;
+  }
 
   /**
    * A desktop that lost a model for failing it waits a few minutes before it can qualify for it again.
@@ -123,12 +173,28 @@ export class DesktopQualificationService {
             },
           );
         }
+        const rawTelemetryPromise =
+          this.systemMetadataRepository?.get?.(DESKTOP_TELEMETRY_METADATA_KEY as SystemMetadataKey) ??
+          Promise.resolve(null);
+        const [routedWorkloads, rawTelemetry] = await Promise.all([
+          this.desktopRoutedWorkloads(config),
+          rawTelemetryPromise,
+        ]);
+        const telemetryEntry = (rawTelemetry as { devices?: Record<string, { hardwareProfile?: unknown }> } | null)
+          ?.devices?.[grant.deviceId];
+        const parsedProfile = telemetryEntry?.hardwareProfile
+          ? DesktopHardwareProfileSchema.safeParse(telemetryEntry.hardwareProfile)
+          : undefined;
+        const hardwareProfile: DesktopHardwareProfile | null =
+          request.hardwareProfile ?? (parsedProfile?.success ? parsedProfile.data : null);
         const workloads = selectDesktopModelInventory({
           config: config.machineLearning,
           catalogue: this.catalogue,
           spaces: this.spaces,
           provider,
           runtimeSourceRevision,
+          routedWorkloads,
+          hardwareProfile,
         });
         // A desktop that can hold several leases is told how many of each kind of work the administrator
         // allows it at once: the Jobs setting of that work's queue.
@@ -171,10 +237,9 @@ export class DesktopQualificationService {
             workloads: baseWorkloads,
           };
         }
-        const [rawCategories, rawAffinity, rawTelemetry] = await Promise.all([
+        const [rawCategories, rawAffinity] = await Promise.all([
           this.systemMetadataRepository.get(DESKTOP_CATEGORIES_METADATA_KEY as SystemMetadataKey),
           this.systemMetadataRepository.get(DESKTOP_AFFINITY_METADATA_KEY as SystemMetadataKey),
-          this.systemMetadataRepository.get(DESKTOP_TELEMETRY_METADATA_KEY as SystemMetadataKey),
         ]);
         const categoryRecord = (rawCategories as { devices?: Record<string, unknown> } | null)?.devices?.[
           grant.deviceId
@@ -183,13 +248,6 @@ export class DesktopQualificationService {
           categoryRecord ?? DEFAULT_DESKTOP_CATEGORY_SWITCHES,
         );
         const affinity = DesktopAffinityConfigSchema.safeParse(rawAffinity ?? DEFAULT_DESKTOP_AFFINITY_CONFIG);
-        const telemetryEntry = (rawTelemetry as { devices?: Record<string, { hardwareProfile?: unknown }> } | null)
-          ?.devices?.[grant.deviceId];
-        const parsedProfile = telemetryEntry?.hardwareProfile
-          ? DesktopHardwareProfileSchema.safeParse(telemetryEntry.hardwareProfile)
-          : undefined;
-        const hardwareProfile: DesktopHardwareProfile | null =
-          request.hardwareProfile ?? (parsedProfile?.success ? parsedProfile.data : null);
         const v3Workloads = selectDesktopV3ModelInventory({
           config,
           catalogue: this.catalogue,
@@ -199,6 +257,7 @@ export class DesktopQualificationService {
           categorySwitches: categorySwitches.success ? categorySwitches.data : DEFAULT_DESKTOP_CATEGORY_SWITCHES,
           affinity: affinity.success ? affinity.data : DEFAULT_DESKTOP_AFFINITY_CONFIG,
           hardwareProfile,
+          routedWorkloads,
         }).map((item) => {
           const concurrency =
             limits?.[item.workload] ?? limits?.[item.workload === 'description' ? 'enrichment' : item.workload];

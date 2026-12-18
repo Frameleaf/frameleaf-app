@@ -11425,12 +11425,16 @@ export type DesktopModelInventoryDto = {
     v3Workloads?: {
         affinityMode?: DesktopAffinityMode;
         concurrency?: number;
+        deviceMemoryBytes?: number;
+        deviceTotalMemoryBytes?: number;
         modelKeys: string[];
         modelNames: string[];
         proGpuPackRequired?: boolean;
         profiles?: {
             [key: string]: any;
         }[];
+        reason?: DesktopV3ModelAvailabilityReason;
+        requiredMemoryBytes?: number;
         state: DesktopV3ModelAvailabilityState;
         workload: DesktopV3WorkloadKey;
     }[];
@@ -54705,6 +54709,12 @@ export enum Provider {
     CoreMlExecutionProvider = "CoreMLExecutionProvider",
     OpenVinoExecutionProvider = "OpenVINOExecutionProvider",
     MiGraphXExecutionProvider = "MIGraphXExecutionProvider"
+}
+export enum DesktopV3ModelAvailabilityReason {
+    NotRoutedToDesktop = "not-routed-to-desktop",
+    InsufficientMemory = "insufficient-memory",
+    ProGpuRequired = "pro-gpu-required",
+    ModelUnsupported = "model-unsupported"
 }
 export enum DesktopV3ModelAvailabilityState {
     Eligible = "eligible",

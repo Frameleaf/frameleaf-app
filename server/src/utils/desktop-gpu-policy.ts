@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { MlWorkload } from 'src/enum.js';
 
 /**
  * Plain `system_metadata` keys (stored via `SystemMetadataRepository.setEntry` / `mergeEntry`)
@@ -220,6 +221,131 @@ export const PRO_GPU_WORKLOAD_KEYS = new Set<DesktopV3WorkloadKey>([
   'generative-edit',
   'semantic-mask',
 ]);
+
+export const DesktopV3ModelAvailabilityReasonSchema = z
+  .enum(['not-routed-to-desktop', 'insufficient-memory', 'pro-gpu-required', 'model-unsupported'])
+  .meta({ id: 'DesktopV3ModelAvailabilityReason' });
+export type DesktopV3ModelAvailabilityReason = z.infer<typeof DesktopV3ModelAvailabilityReasonSchema>;
+
+/**
+ * Maps every canonical v3 desktop workload key to the server `MlWorkload` routing group
+ * controlled by Settings -> Where work runs (`ml_processing_order` / `ml_workload_route`).
+ */
+export const WORKLOAD_TO_ML_ROUTE: Record<DesktopV3WorkloadKey, MlWorkload> = {
+  clip: MlWorkload.Clip,
+  ocr: MlWorkload.Ocr,
+  face: MlWorkload.Face,
+  'face-eye-score': MlWorkload.Face,
+  description: MlWorkload.Enrichment,
+  'nsfw-detection': MlWorkload.Enrichment,
+  'video-moment-captions': MlWorkload.Enrichment,
+  'animal-detect': MlWorkload.PetRecognition,
+  'animal-embed': MlWorkload.PetRecognition,
+  'speech-transcribe': MlWorkload.StudioAi,
+  'speech-translate': MlWorkload.StudioAi,
+  'voice-cleanup': MlWorkload.StudioAi,
+  'music-gen': MlWorkload.StudioAi,
+  inpaint: MlWorkload.StudioAi,
+  'scan-split': MlWorkload.StudioAi,
+  'subject-matte': MlWorkload.StudioAi,
+  'assistant-plan': MlWorkload.StudioAi,
+  'restoration-faithful': MlWorkload.RestorationFaithful,
+  'photo-repair': MlWorkload.RestorationFaithful,
+  colourise: MlWorkload.RestorationFaithful,
+  'semantic-mask': MlWorkload.RestorationFaithful,
+  'restoration-creative': MlWorkload.RestorationCreative,
+  'generative-edit': MlWorkload.RestorationCreative,
+  interpolation: MlWorkload.Interpolation,
+};
+
+export function getMlWorkloadForDesktopKey(workload: DesktopV3WorkloadKey): MlWorkload {
+  return WORKLOAD_TO_ML_ROUTE[workload];
+}
+
+export type DesktopMemoryBudget = {
+  /** Static usable memory budget for model execution based on the computer's hardware spec. */
+  usableBytes: number;
+  /** Total reported memory for the active execution path (unified RAM, discrete VRAM, or system RAM). */
+  totalBytes: number;
+};
+
+const PROVIDER_BACKEND: Record<string, DesktopGpuInfo['backend']> = {
+  CoreMLExecutionProvider: 'metal',
+  CUDAExecutionProvider: 'cuda',
+  MIGraphXExecutionProvider: 'rocm',
+  OpenVINOExecutionProvider: 'openvino',
+  DmlExecutionProvider: 'directml',
+  VulkanExecutionProvider: 'vulkan',
+};
+
+/**
+ * Computes a desktop computer's static usable memory budget for AI models from its reported
+ * hardware spec (unified memory, discrete GPU VRAM, or system RAM).
+ *
+ * - Unified memory (e.g. Apple Silicon): 75% of unified memory, capped by Metal's
+ *   `recommendedMaxWorkingSetSize` when reported (e.g. ~24 GiB usable on a 32 GiB Mac).
+ * - Discrete GPU: GPU VRAM, capped by 80% of system memory when system memory is reported.
+ * - CPU / integrated without unified memory: 75% of system memory.
+ */
+export function computeDesktopMemoryBudget(
+  hardwareProfile: DesktopHardwareProfile | null | undefined,
+  provider?: string,
+): DesktopMemoryBudget | null {
+  if (!hardwareProfile) {
+    return null;
+  }
+
+  const gpus = hardwareProfile.gpus ?? [];
+  const systemBytes = Math.max(0, hardwareProfile.systemMemoryBytes);
+  const unifiedBytes =
+    typeof hardwareProfile.unifiedMemoryBytes === 'number' && hardwareProfile.unifiedMemoryBytes > 0
+      ? hardwareProfile.unifiedMemoryBytes
+      : 0;
+  const discreteGpus = gpus.filter((gpu) => !gpu.integrated && typeof gpu.vramBytes === 'number' && gpu.vramBytes > 0);
+  const preferredBackend = provider ? PROVIDER_BACKEND[provider] : undefined;
+
+  if (
+    provider === 'CoreMLExecutionProvider' ||
+    (unifiedBytes > 0 && discreteGpus.length === 0 && provider !== 'CPUExecutionProvider')
+  ) {
+    const physicalBytes = Math.max(systemBytes, unifiedBytes);
+    if (physicalBytes <= 0) {
+      return null;
+    }
+    const seventyFivePct = Math.floor(physicalBytes * 0.75);
+    const workingSetCap = systemBytes > 0 && unifiedBytes > 0 && unifiedBytes < physicalBytes ? unifiedBytes : null;
+    const metalVram = gpus.find((gpu) => gpu.backend === 'metal' && (gpu.vramBytes ?? 0) > 0)?.vramBytes ?? null;
+    const caps = [seventyFivePct, workingSetCap, metalVram].filter(
+      (value): value is number => value !== null && value > 0,
+    );
+    const usableBytes = Math.min(...caps);
+    return { usableBytes, totalBytes: physicalBytes };
+  }
+
+  if (provider !== 'CPUExecutionProvider' && discreteGpus.length > 0) {
+    const matchingDiscrete = preferredBackend
+      ? discreteGpus.find((gpu) => gpu.backend === preferredBackend)
+      : undefined;
+    const matchingIntegrated =
+      !matchingDiscrete && preferredBackend
+        ? gpus.some((gpu) => gpu.integrated && gpu.backend === preferredBackend)
+        : false;
+    if (!matchingIntegrated) {
+      const matching = matchingDiscrete ?? [...discreteGpus].sort((a, b) => (b.vramBytes ?? 0) - (a.vramBytes ?? 0))[0];
+      const vramBytes = matching?.vramBytes ?? 0;
+      if (vramBytes > 0) {
+        const systemCap = systemBytes > 0 ? Math.floor(systemBytes * 0.8) : vramBytes;
+        return { usableBytes: Math.min(vramBytes, systemCap), totalBytes: vramBytes };
+      }
+    }
+  }
+
+  if (systemBytes > 0) {
+    return { usableBytes: Math.floor(systemBytes * 0.75), totalBytes: systemBytes };
+  }
+
+  return null;
+}
 
 export const HIGH_PRIORITY_DESKTOP_LANE = 10;
 export const DEFAULT_DESKTOP_LANE = 0;
