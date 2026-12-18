@@ -1116,16 +1116,38 @@ describe(FrameleafCloudService.name, () => {
       await new Promise((resolve) => setImmediate(resolve));
     };
 
-    it('queues no check-in on a server that never linked', async () => {
+    it('checks in nothing on a server that never linked', async () => {
+      const handle = vi.spyOn(sut, 'handleHeartbeat');
       await tick();
-      expect(mocks.job.queue).not.toHaveBeenCalledWith(expect.objectContaining({ name: JobName.FrameleafHeartbeat }));
+      expect(handle).not.toHaveBeenCalled();
       expect(mocks.job.clearRepeatedFailures).toHaveBeenCalledWith(JobName.FrameleafHeartbeat);
     });
 
-    it('queues a check-in while linked', async () => {
+    it('checks in from the tick itself while linked, never behind the job queue (FL-2187)', async () => {
       metadata.set(SystemMetadataKey.FrameleafCloudLink, { status: 'linked', cloudUrl: cloud.url, instanceId: 'x' });
+      const handle = vi.spyOn(sut, 'handleHeartbeat').mockResolvedValue(JobStatus.Success);
       await tick();
-      expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.FrameleafHeartbeat, data: {} });
+      expect(handle).toHaveBeenCalledTimes(1);
+      expect(mocks.job.queue).not.toHaveBeenCalledWith(expect.objectContaining({ name: JobName.FrameleafHeartbeat }));
+    });
+
+    it('skips a tick while the last check-in is still running (FL-2187)', async () => {
+      metadata.set(SystemMetadataKey.FrameleafCloudLink, { status: 'linked', cloudUrl: cloud.url, instanceId: 'x' });
+      let finish!: () => void;
+      const handle = vi
+        .spyOn(sut, 'handleHeartbeat')
+        .mockReturnValue(new Promise((resolve) => (finish = () => resolve(JobStatus.Success))));
+      await sut.onBootstrap();
+      const { onTick } = mocks.cron.create.mock.calls.findLast(([{ name }]) => name === 'frameleafHeartbeat')![0];
+      void (onTick as () => void)();
+      await vi.waitFor(() => expect(handle).toHaveBeenCalledTimes(1));
+      void (onTick as () => void)();
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(handle).toHaveBeenCalledTimes(1);
+      finish();
+      await new Promise((resolve) => setImmediate(resolve));
+      void (onTick as () => void)();
+      await vi.waitFor(() => expect(handle).toHaveBeenCalledTimes(2));
     });
   });
 

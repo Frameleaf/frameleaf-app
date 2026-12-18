@@ -1,6 +1,6 @@
-import type { FrameleafLicense, FrameleafLicenseClaims } from 'src/types.js';
 import { SystemMetadataKey } from 'src/enum.js';
 import { ServerService } from 'src/services/server.service.js';
+import { FRAMELEAF_HOME_ADDRESS_KEY, type FrameleafLicense, type FrameleafLicenseClaims } from 'src/types.js';
 import * as frameleafCloudGateway from 'src/utils/frameleaf-cloud-gateway.js';
 import * as frameleafRemoteAccess from 'src/utils/frameleaf-remote-access.js';
 import { UserFactory } from 'test/factories/user.factory.js';
@@ -460,6 +460,29 @@ describe(ServerService.name, () => {
         name: 'Frameleaf server',
       });
       expect(mocks.systemMetadata.set).not.toHaveBeenCalled();
+    });
+
+    it('saves the home address the LAN discovery sidecar reports, once per change (FL-2187)', async () => {
+      setupPing({ linked: false, storedServerId: { id: 'stored-id-1', createdAt: '2026-01-01T00:00:00.000Z' } });
+      const sidecar = (address: string) => ({
+        headers: { host: '127.0.0.1:2290', 'x-frameleaf-home-address': address },
+        peer: '127.0.0.1',
+      });
+      await sut.ping(sidecar('http://192.168.1.20:2290'));
+      await sut.ping(sidecar('http://192.168.1.20:2290'));
+      expect(mocks.systemMetadata.set).toHaveBeenCalledTimes(1);
+      expect(mocks.systemMetadata.set).toHaveBeenCalledWith(FRAMELEAF_HOME_ADDRESS_KEY, {
+        url: 'http://192.168.1.20:2290',
+        updatedAt: expect.any(String),
+      });
+      await sut.ping(sidecar('http://192.168.1.21:2290'));
+      expect(mocks.systemMetadata.set).toHaveBeenCalledTimes(2);
+      // a visitor's header is never saved
+      await sut.ping({
+        headers: { host: '192.168.1.20:2290', 'x-frameleaf-home-address': 'http://10.0.0.9:80' },
+        peer: '192.168.1.50',
+      });
+      expect(mocks.systemMetadata.set).toHaveBeenCalledTimes(2);
     });
 
     it('falls back to a default display name when none is set', async () => {

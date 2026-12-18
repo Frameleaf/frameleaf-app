@@ -125,12 +125,11 @@ import {
   storeAddress,
 } from 'src/utils/frameleaf-cloud.js';
 import { BoundTokenRefusedError, USE_DPOP_NONCE } from 'src/utils/frameleaf-dpop.js';
-import { localConnectionCandidates } from 'src/utils/frameleaf-lan-discovery.js';
+import { homeConnectionCandidates } from 'src/utils/frameleaf-lan-discovery.js';
 import { acceptPublishedPricing } from 'src/utils/frameleaf-license.js';
 import {
   MAX_CANDIDATES,
   type RemoteHostname,
-  detectHostAddresses,
   edgeStateCurrent,
   heartbeatEndpoints,
   hostnameProblem,
@@ -1501,7 +1500,7 @@ export class FrameleafCloudService extends BaseService {
     this.cronRepository.create({
       name: 'frameleafHeartbeat',
       expression: '* * * * *',
-      onTick: () => handlePromiseError(this.queueHeartbeat(), this.logger),
+      onTick: () => handlePromiseError(this.tickHeartbeat(), this.logger),
       start: !!cloudUrl,
     });
     if (cloudUrl && linkToken) {
@@ -1509,16 +1508,31 @@ export class FrameleafCloudService extends BaseService {
     }
   }
 
-  /** A server that isn't linked (or waiting on a link code) has nothing to check in, so no job is queued. */
-  private async queueHeartbeat() {
-    const cloudUrl = this.configRepository.getEnv().frameleafCloud.url;
-    const link = cloudUrl ? await this.readLink(cloudUrl) : null;
-    if (link?.status === 'linked' || link?.status === 'pending') {
-      await this.jobRepository.queue({ name: JobName.FrameleafHeartbeat, data: {} });
-    } else {
-      await this.jobRepository.clearRepeatedFailures(JobName.FrameleafHeartbeat);
+  /**
+   * The minute tick checks in itself (FL-2187). It used to queue a deduplicated BackgroundTask job, but that queue
+   * claims first in, first out: on a busy server (a first import) the one queued heartbeat waited behind the whole
+   * backlog and every later tick was dropped as its duplicate, so a just-linked server never checked in. A tick still
+   * running (a slow cloud) makes the next one skip. A server that isn't linked (or waiting on a link code) has
+   * nothing to check in.
+   */
+  private async tickHeartbeat() {
+    if (this.heartbeatTicking) {
+      return;
+    }
+    this.heartbeatTicking = true;
+    try {
+      const cloudUrl = this.configRepository.getEnv().frameleafCloud.url;
+      const link = cloudUrl ? await this.readLink(cloudUrl) : null;
+      if (link?.status === 'linked' || link?.status === 'pending') {
+        await this.handleHeartbeat();
+      } else {
+        await this.jobRepository.clearRepeatedFailures(JobName.FrameleafHeartbeat);
+      }
+    } finally {
+      this.heartbeatTicking = false;
     }
   }
+  private heartbeatTicking = false;
 
   /**
    * Link once with `FRAMELEAF_LINK_TOKEN`; a token that was used before is never sent again. FL-433: the token is
@@ -1769,7 +1783,7 @@ export class FrameleafCloudService extends BaseService {
         : null;
     const current = edgeStateCurrent(state) && state?.names?.instanceId === link.instanceId;
     const edge = current && state ? heartbeatEndpoints(state.candidates) : [];
-    let endpoints = link.status === 'linked' ? this.withHomeFallback(edge, config.server.lanDiscovery) : edge;
+    let endpoints = link.status === 'linked' ? await this.withHomeFallback(edge, config.server.lanDiscovery) : edge;
     if (link.status === 'linked' && link.instanceId) {
       endpoints = await this.withBuddyDirect(endpoints, link.instanceId, config.server.externalDomain);
     }
@@ -1794,14 +1808,16 @@ export class FrameleafCloudService extends BaseService {
    * (`server.lanDiscovery`) turns this off together with the DNS-SD broadcast. The cloud's resources API
    * decides which remote-access candidates an account sees.
    */
-  private withHomeFallback(edge: Array<{ kind: string; url: string }>, lanDiscovery: boolean) {
+  private async withHomeFallback(edge: Array<{ kind: string; url: string }>, lanDiscovery: boolean) {
     if (!lanDiscovery || edge.some(({ kind }) => kind === 'local')) {
       return edge;
     }
-    const { port, frameleafCloud } = this.configRepository.getEnv();
-    const { lanAddresses } = detectHostAddresses(frameleafCloud.localUrl);
+    // FL-2187: in a container, the address the LAN discovery sidecar reported when no interface is the LAN's
     const local = heartbeatEndpoints(
-      localConnectionCandidates({ port, addresses: lanAddresses, localUrl: frameleafCloud.localUrl }),
+      await homeConnectionCandidates({
+        configRepository: this.configRepository,
+        systemMetadataRepository: this.systemMetadataRepository,
+      }),
     );
     return [...local.slice(0, Math.max(0, MAX_CANDIDATES - edge.length)), ...edge];
   }

@@ -113,6 +113,8 @@ test('an in-flight response cannot republish after shutdown', async () => {
       }),
   );
   const pending = bridge.refresh();
+  // the ping goes out once the host address is known
+  await new Promise((resolve) => setImmediate(resolve));
   bridge.stop();
   finish({ ok: true, json: async () => ping });
   await pending;
@@ -151,4 +153,15 @@ test('published address records exclude Docker bridge and unrelated interfaces',
     [{ type: 'A', data: '192.168.0.58' }],
   );
   bridge.stop();
+});
+test('tells the server the home address it is reached on (FL-2187)', async () => {
+  const sent = [];
+  const publisher = { publish: () => ({ stop() {}, records: () => [] }), unpublishAll: (done) => done(), destroy() {} };
+  const request = async (_url, init) => {
+    sent.push(init.headers);
+    return { ok: true, json: async () => ping };
+  };
+  await new LanDiscoveryBridge(publisher, 'http://127.0.0.1:2290', request, async () => '192.168.0.58').refresh();
+  await new LanDiscoveryBridge(publisher, 'http://127.0.0.1:2290', request, async () => undefined).refresh();
+  assert.deepEqual(sent, [{ 'x-frameleaf-home-address': 'http://192.168.0.58:2290' }, {}]);
 });

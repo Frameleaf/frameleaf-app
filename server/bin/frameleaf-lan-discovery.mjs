@@ -55,9 +55,11 @@ export class LanDiscoveryBridge {
     let record = null;
     let address;
     try {
-      const response = await this.request(this.url, { signal: AbortSignal.timeout(5000), redirect: 'error' });
+      address = await this.hostAddress();
+      // FL-2187: the server sits on a Docker bridge and cannot see the home network; this tells it where it is reached
+      const headers = isIP(address ?? '') === 4 ? { 'x-frameleaf-home-address': `http://${address}:${this.port}` } : {};
+      const response = await this.request(this.url, { signal: AbortSignal.timeout(5000), redirect: 'error', headers });
       if (response.ok) record = announcement(await response.json(), this.port);
-      if (record) address = await this.hostAddress();
     } catch {
       // Withdraw stale announcements when the server or host address is unavailable.
       record = null;
