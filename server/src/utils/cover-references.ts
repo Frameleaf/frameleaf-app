@@ -5,7 +5,14 @@ import { BEST_PHOTOS_MIN_SCORE } from 'src/dtos/best-photos.dto.js';
 import { AlbumKind, AlbumUserRole, AssetVisibility, JobName, PetObservationState } from 'src/enum.js';
 
 import { DB } from 'src/schema/index.js';
-import { anyUuid, nsfwAssetIdExists } from 'src/utils/database.js';
+import {
+  albumAllowsLockedCover,
+  albumCoverCandidates,
+  isInAlbumOrDescendant,
+  isOwnedByAlbumOwner,
+} from 'src/utils/album-cover.js';
+import { anyUuid, hiddenAssetIdExists, nsfwAssetIdExists } from 'src/utils/database.js';
+import { type HiddenContentQueryOptions, everyOwnersRules } from 'src/utils/hidden-content.js';
 import { isLockedAssetId, isUnlockedAsset } from 'src/utils/locked-state.js';
 import { archivedAllowedInPeople } from 'src/utils/people-visibility.js';
 /**
@@ -94,49 +101,237 @@ export const isSharedAlbum = (eb: ExpressionBuilder<DB, 'album'>) =>
       eb.selectFrom('shared_link').select(sql.lit(1).as('shared')).whereRef('shared_link.albumId', '=', 'album.id'),
     ),
   ]);
+const HIGH_RATING_MIN_STARS = 4;
+
+/** SQL sort key, descending: 4 or 5 stars (`asset_exif.rating >= 4`), otherwise 0. */
+export const highStarRating = (assetId: Expression<unknown>) => sql<number>`coalesce((
+    select exif.rating
+    from public.asset_exif as exif
+    where exif."assetId" = ${assetId}
+      and exif.rating >= ${sql.lit(HIGH_RATING_MIN_STARS)}
+  ), 0)`;
+
 /**
- * The cover an album, collection or shared space takes in place of one that became Locked: one of its
- * own items, neither Locked nor trashed, and not sensitive when it is shared; Best Photos first, then
- * the newest. None when it has no such item (a collection has no items of its own).
+ * SQL sort key, descending: weighted album cover attributes that override newest only when at least
+ * one candidate in the album has them (every plain item ties at 0 and falls through to `fileCreatedAt DESC`):
+ *   4: Favorite + 4-5 stars
+ *   3: Favorite or 5 stars
+ *   2: 4 stars
+ *   1: Best Photo (score >= 0.9)
+ *   0: Plain (unweighted -> newest)
+ */
+export const coverAttributeTier = (scores: BestPhotoScoreTable, assetAlias = 'asset') => {
+  const idRef = sql.ref(`${assetAlias}.id`);
+  const favRef = sql.ref(`${assetAlias}.isFavorite`);
+  const rating = highStarRating(idRef);
+  const best = bestPhotoRank(scores, idRef);
+  return sql<number>`case
+    when ${favRef} and ${rating} >= ${sql.lit(HIGH_RATING_MIN_STARS)} then 4
+    when ${favRef} or ${rating} >= 5 then 3
+    when ${rating} >= ${sql.lit(HIGH_RATING_MIN_STARS)} then 2
+    when ${best} >= ${sql.lit(BEST_PHOTOS_MIN_SCORE)} then 1
+    else 0
+  end`;
+};
+
+/**
+ * The automatic cover an album, collection or shared space takes: one of its own items (or an item
+ * from a nested album when it has none of its own), never trashed; Locked items owned by the album
+ * owner are eligible only when strictly more than 80% of the album's items are Locked. Weighted
+ * attributes (favorites, 4-5 star ratings, Best Photos >= 0.9) override newest only when present;
+ * otherwise the newest item wins.
  */
 export const albumCoverReplacement = (eb: ExpressionBuilder<DB, 'album'>, scores: BestPhotoScoreTable) =>
   eb
     .selectFrom('album_asset')
     .innerJoin('asset', 'asset.id', 'album_asset.assetId')
     .select('album_asset.assetId')
-    .whereRef('album_asset.albumId', '=', 'album.id')
+    .where(isInAlbumOrDescendant(sql.ref('album.id')))
     .where('asset.deletedAt', 'is', null)
-    .where(isUnlockedAsset())
-    .where((inner) => inner.or([inner.not(isSharedAlbum(eb)), isNotSensitive(sql.ref('asset.id'))]))
+    .where((inner) =>
+      inner.or([
+        isUnlockedAsset(),
+        inner.and([albumAllowsLockedCover(sql.ref('album.id')), isOwnedByAlbumOwner(sql.ref('album.id'))]),
+      ]),
+    )
+    .where((inner) =>
+      inner.or([
+        inner.not(isSharedAlbum(eb)),
+        isNotSensitive(sql.ref('asset.id')),
+        inner.and([albumAllowsLockedCover(sql.ref('album.id')), isOwnedByAlbumOwner(sql.ref('album.id'))]),
+      ]),
+    )
     .orderBy(sensitiveLast(sql.ref('asset.id')), 'asc')
+    .orderBy(sql<boolean>`album_asset."albumId" != album.id`, 'asc')
+    .orderBy(coverAttributeTier(scores, 'asset'), 'desc')
+    .orderBy(highStarRating(sql.ref('asset.id')), 'desc')
     .orderBy(bestPhotoRank(scores, sql.ref('asset.id')), 'desc')
     .orderBy('asset.fileCreatedAt', 'desc')
+    .orderBy('asset.id', 'desc')
     .limit(sql.lit(1));
+
+/**
+ * Safe substitute cover shown ONLY in a shared viewer's response (another album/space member or
+ * shared-link visitor) when the album's stored cover is Locked, sensitive, or hidden by rules:
+ * never Locked, never sensitive, never hidden-rule restricted; uses the same weighted ranking.
+ */
+export const sharedViewerAlbumCover = (
+  eb: ExpressionBuilder<DB, 'album'>,
+  scores: BestPhotoScoreTable,
+  options: HiddenContentQueryOptions = {},
+) => {
+  const hidden = hiddenAssetIdExists(sql.ref('asset.id'), {
+    ...options,
+    excludeNsfw: true,
+    ...everyOwnersRules,
+  });
+  return eb
+    .selectFrom('album_asset')
+    .innerJoin('asset', 'asset.id', 'album_asset.assetId')
+    .select('album_asset.assetId')
+    .where(isInAlbumOrDescendant(sql.ref('album.id')))
+    .where('asset.deletedAt', 'is', null)
+    .where(isUnlockedAsset())
+    .where(isNotSensitive(sql.ref('asset.id')))
+    .$if(!!hidden, (qb) => qb.where(sql<boolean>`not ${hidden!}`))
+    .orderBy(sql<boolean>`album_asset."albumId" != album.id`, 'asc')
+    .orderBy(coverAttributeTier(scores, 'asset'), 'desc')
+    .orderBy(highStarRating(sql.ref('asset.id')), 'desc')
+    .orderBy(bestPhotoRank(scores, sql.ref('asset.id')), 'desc')
+    .orderBy('asset.fileCreatedAt', 'desc')
+    .orderBy('asset.id', 'desc')
+    .limit(sql.lit(1));
+};
+
 /**
  * The cover of an album whose cover follows its newest item (FL-83, AL-13): the item taken last
- * (`fileCreatedAt`, the date the album timeline orders items by), under the same rules as any
- * automatic cover — never Locked or trashed, never sensitive when someone besides the owner sees the
- * album, and a sensitive item only when nothing else is left. None when it has no such item.
+ * (`fileCreatedAt`, the date the album timeline orders items by), under the same eligibility rules
+ * as any automatic cover — direct items before nested albums, never trashed, Locked items only when
+ * strictly more than 80% of the album's items are Locked, and sensitive items last (or excluded on
+ * shared albums unless >80% locked).
  */
 export const albumNewestCover = (eb: ExpressionBuilder<DB, 'album'>) =>
   eb
     .selectFrom('album_asset')
     .innerJoin('asset', 'asset.id', 'album_asset.assetId')
     .select('album_asset.assetId')
-    .whereRef('album_asset.albumId', '=', 'album.id')
+    .where(isInAlbumOrDescendant(sql.ref('album.id')))
     .where('asset.deletedAt', 'is', null)
-    .where(isUnlockedAsset())
-    .where((inner) => inner.or([inner.not(isSharedAlbum(eb)), isNotSensitive(sql.ref('asset.id'))]))
+    .where((inner) =>
+      inner.or([
+        isUnlockedAsset(),
+        inner.and([albumAllowsLockedCover(sql.ref('album.id')), isOwnedByAlbumOwner(sql.ref('album.id'))]),
+      ]),
+    )
+    .where((inner) =>
+      inner.or([
+        inner.not(isSharedAlbum(eb)),
+        isNotSensitive(sql.ref('asset.id')),
+        inner.and([albumAllowsLockedCover(sql.ref('album.id')), isOwnedByAlbumOwner(sql.ref('album.id'))]),
+      ]),
+    )
     .orderBy(sensitiveLast(sql.ref('asset.id')), 'asc')
+    .orderBy(sql<boolean>`album_asset."albumId" != album.id`, 'asc')
     .orderBy('asset.fileCreatedAt', 'desc')
     .orderBy('asset.id', 'desc')
     .limit(sql.lit(1));
+
+const inAlbumOrAncestors = (eb: ExpressionBuilder<DB, 'album'>, albumIds: string[]) =>
+  eb.or([
+    eb('album.id', '=', anyUuid(albumIds)),
+    eb(
+      'album.id',
+      'in',
+      eb
+        .selectFrom('album_closure')
+        .select('album_closure.id_ancestor')
+        .where('album_closure.id_descendant', '=', anyUuid(albumIds)),
+    ),
+  ]);
+
+/**
+ * Write-time cover assignment for repositories that insert into `album_asset` directly (smart albums,
+ * classification rules, imports, captures, Connect uploads): assigns a weighted cover to any album in
+ * `albumIds` (or its ancestor collections) that currently has no cover, and updates `coverFollowsNewest`
+ * albums in the same scope. Safe to run inside the caller's transaction.
+ */
+export const assignMissingAlbumCovers = async (db: Kysely<DB>, albumIds: string[]): Promise<void> => {
+  const uniqueIds = [...new Set(albumIds)];
+  if (uniqueIds.length === 0) {
+    return;
+  }
+  await db
+    .updateTable('album')
+    .set((eb) => ({ albumThumbnailAssetId: albumNewestCover(eb) }))
+    .where((eb) => inAlbumOrAncestors(eb, uniqueIds))
+    .where((eb) =>
+      eb.exists(
+        eb
+          .selectFrom(sql.table('public.album_cover_follows_newest').as('newest'))
+          .select(sql.lit(1).as('1'))
+          .where(sql.ref('newest.albumId'), '=', sql.ref('album.id')),
+      ),
+    )
+    .where((eb) => eb('album.albumThumbnailAssetId', 'is distinct from', albumNewestCover(eb)))
+    .execute();
+
+  const scores = await getBestPhotoScoreTable(db);
+  await db
+    .updateTable('album')
+    .set((eb) => ({ albumThumbnailAssetId: albumCoverReplacement(eb, scores) }))
+    .where((eb) => inAlbumOrAncestors(eb, uniqueIds))
+    .where('album.albumThumbnailAssetId', 'is', null)
+    .where((eb) => eb.exists(albumCoverCandidates(eb).select(sql`1`.as('1'))))
+    .execute();
+};
+
 const releaseAlbumCovers = async (db: Kysely<DB>, assetIds: string[], scores: BestPhotoScoreTable) => {
   await db
     .updateTable('album')
     .set((eb) => ({ albumThumbnailAssetId: albumCoverReplacement(eb, scores) }))
     .where('album.albumThumbnailAssetId', '=', anyUuid(assetIds))
     .where(isLockedAssetId(sql.ref('album.albumThumbnailAssetId')))
+    .where((eb) =>
+      eb.not(
+        eb.and([
+          albumAllowsLockedCover(sql.ref('album.id')),
+          eb.exists(
+            eb
+              .selectFrom('asset as cover_asset')
+              .select(sql.lit(1).as('1'))
+              .whereRef('cover_asset.id', '=', 'album.albumThumbnailAssetId')
+              .where(isOwnedByAlbumOwner(sql.ref('album.id'), 'cover_asset')),
+          ),
+        ]),
+      ),
+    )
+    .execute();
+};
+
+/**
+ * When unlocking `assetIds` causes an album holding a Locked cover to drop to 80% or fewer Locked
+ * items, immediately replace that Locked cover with an eligible unlocked photo in the same transaction.
+ */
+export const releaseDisallowedLockedAlbumCovers = async (db: Kysely<DB>, assetIds: string[]): Promise<void> => {
+  if (assetIds.length === 0) {
+    return;
+  }
+  const scores = await getBestPhotoScoreTable(db);
+  await db
+    .updateTable('album')
+    .set((eb) => ({ albumThumbnailAssetId: albumCoverReplacement(eb, scores) }))
+    .where('album.albumThumbnailAssetId', 'is not', null)
+    .where(isLockedAssetId(sql.ref('album.albumThumbnailAssetId')))
+    .where((eb) => eb.not(albumAllowsLockedCover(sql.ref('album.id'))))
+    .where((eb) =>
+      eb.exists(
+        eb
+          .selectFrom('album_asset')
+          .select(sql.lit(1).as('1'))
+          .where('album_asset.assetId', '=', anyUuid(assetIds))
+          .where(isInAlbumOrDescendant(sql.ref('album.id'))),
+      ),
+    )
     .execute();
 };
 /**

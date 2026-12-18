@@ -744,16 +744,26 @@ describe(AlbumService.name, () => {
       expect(await updatedAt(album.id)).not.toEqual(before);
     });
 
-    it('never uses Locked media as the album cover and repairs a Locked cover on read', async () => {
+    it('allows Locked covers only when >80% locked, shows them only when unlocked, and substitutes for shared viewers', async () => {
       const { sut, ctx } = setup(await getKyselyDB());
       const { user: owner } = await ctx.newUser();
+      const { user: member } = await ctx.newUser();
       const { asset: locked } = await ctx.newAsset({ ownerId: owner.id, visibility: AssetVisibility.Locked });
       const { album } = await ctx.newAlbum({ ownerId: owner.id }, [locked.id]);
+      await ctx.newAlbumUser({ albumId: album.id, userId: member.id, role: AlbumUserRole.Viewer });
 
+      // 1/1 = 100% locked (>80%): unlocked owner sees locked cover; locked owner & shared member do not
       await expect(sut.get(elevated(owner.id), album.id)).resolves.toEqual(
-        expect.objectContaining({ assetCount: 1, albumThumbnailAssetId: null }),
+        expect.objectContaining({ assetCount: 1, albumThumbnailAssetId: locked.id }),
+      );
+      await expect(sut.get(ordinary(owner.id), album.id)).resolves.toEqual(
+        expect.objectContaining({ assetCount: 0, albumThumbnailAssetId: null }),
+      );
+      await expect(sut.get(elevated(member.id), album.id)).resolves.toEqual(
+        expect.objectContaining({ assetCount: 0, albumThumbnailAssetId: null }),
       );
 
+      // Adding a plain photo drops to 1/2 = 50% (<=80%): cover becomes plain and picking locked is refused
       const { asset: plain } = await ctx.newAsset({ ownerId: owner.id });
       await sut.addAssets(elevated(owner.id), album.id, { ids: [plain.id] });
       await expect(sut.get(ordinary(owner.id), album.id)).resolves.toEqual(
@@ -770,6 +780,25 @@ describe(AlbumService.name, () => {
         .where('id', '=', album.id)
         .execute();
       await expect(sut.get(ordinary(owner.id), album.id)).resolves.toEqual(
+        expect.objectContaining({ albumThumbnailAssetId: plain.id }),
+      );
+
+      // Adding 4 more locked photos brings ratio to 5/6 = 83.3% (>80%): owner can assign a locked cover;
+      // unlocked owner sees it, locked owner sees null, and shared member sees `plain` in their view only
+      const moreLocked = await Promise.all(
+        Array.from({ length: 4 }, () => ctx.newAsset({ ownerId: owner.id, visibility: AssetVisibility.Locked })),
+      );
+      await sut.addAssets(elevated(owner.id), album.id, { ids: moreLocked.map(({ asset }) => asset.id) });
+      await expect(sut.update(elevated(owner.id), album.id, { albumThumbnailAssetId: locked.id })).resolves.toEqual(
+        expect.objectContaining({ albumThumbnailAssetId: locked.id }),
+      );
+      await expect(sut.get(elevated(owner.id), album.id)).resolves.toEqual(
+        expect.objectContaining({ albumThumbnailAssetId: locked.id }),
+      );
+      await expect(sut.get(ordinary(owner.id), album.id)).resolves.toEqual(
+        expect.objectContaining({ albumThumbnailAssetId: null }),
+      );
+      await expect(sut.get(elevated(member.id), album.id)).resolves.toEqual(
         expect.objectContaining({ albumThumbnailAssetId: plain.id }),
       );
     });

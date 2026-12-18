@@ -1117,11 +1117,13 @@ export class IdenticalFilesService {
         [{ userId: ownerId, role: AlbumUserRole.Owner }],
         ownerId,
       );
+      await this.albumRepository.updateThumbnails([album.id]);
       state.recoveredAlbums[ownerId] = album.id;
       await this.saveState(state);
       return;
     }
     await this.albumRepository.addAssetIds(albumId, [assetId]);
+    await this.albumRepository.updateThumbnails([albumId]);
   }
 
   /* ------------------------------------------------------------------------ */

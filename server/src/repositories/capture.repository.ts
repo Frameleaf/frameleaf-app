@@ -9,6 +9,7 @@ import { AssetSourceRepository } from 'src/repositories/asset-source.repository.
 import { DB } from 'src/schema/index.js';
 import { CaptureReceiptTable } from 'src/schema/tables/capture-receipt.table.js';
 import { captureActor, captureRequestHash } from 'src/utils/capture.js';
+import { assignMissingAlbumCovers } from 'src/utils/cover-references.js';
 import { hiddenFromOthers, lockAssetRowsForExif, tagIsSuppressed } from 'src/utils/database.js';
 import { holdBoardsPreference, showBoardsItemsInPhotos } from 'src/utils/library-scope.js';
 import { isLocked, isNotLocked } from 'src/utils/locked.js';
@@ -270,6 +271,7 @@ export class CaptureRepository {
         .values({ albumId: dto.albumId, assetId: item.itemId })
         .onConflict((oc) => oc.doNothing())
         .execute();
+      await assignMissingAlbumCovers(tx, [dto.albumId]);
       await showBoardsItemsInPhotos(tx, auth.user.id, [item.itemId]);
       if (tagIds.length > 0)
         await tx

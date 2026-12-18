@@ -65,9 +65,12 @@
         albumIds.map((id) => searchAssets({ metadataSearchDto: { albumIds: [id], size: PAGE } })),
       );
       const byId = new Map(pages.flatMap((page) => page.assets.items).map((asset) => [asset.id, asset]));
-      // An album cover is never a Locked photo (owner decision, September 22, 2026); an unlocked
-      // session's search includes them, so they are left out of the choices.
-      assets = [...byId.values()].filter((asset) => asset.visibility !== AssetVisibility.Locked).slice(0, PAGE);
+      const all = [...byId.values()];
+      const lockedCount = all.filter((asset) => asset.visibility === AssetVisibility.Locked).length;
+      // Locked photos may be chosen as a cover only when strictly more than 80% of the album's
+      // items are Locked (the server enforces the exact ratio and owner-only elevated visibility).
+      const allowsLocked = lockedCount * 5 > all.length * 4;
+      assets = (allowsLocked ? all : all.filter((asset) => asset.visibility !== AssetVisibility.Locked)).slice(0, PAGE);
     } catch {
       failed = true;
     } finally {

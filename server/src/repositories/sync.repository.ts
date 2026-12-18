@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Kysely, sql } from 'kysely';
+import { ExpressionBuilder, Kysely, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { SyncAck } from 'src/types.js';
@@ -9,6 +9,7 @@ import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { AlbumUserRole, AssetMetadataKey, ChecksumAlgorithm, LibraryScope, UserMetadataKey } from 'src/enum.js';
 import { TagSync } from 'src/repositories/tag-sync.repository.js';
 import { DB } from 'src/schema/index.js';
+import { sharedViewerAlbumCover } from 'src/utils/cover-references.js';
 import {
   getHiddenContentFilter,
   hiddenAssetIdExists,
@@ -18,6 +19,7 @@ import {
 } from 'src/utils/database.js';
 import {
   type HiddenContentQueryOptions,
+  everyOwnersRules,
   getHiddenContentQueryOptions,
   getOthersRulesQueryOptions,
 } from 'src/utils/hidden-content.js';
@@ -27,6 +29,7 @@ import {
   getLockedOwnerId,
   isDefaultVisible,
   isTimelineVisible,
+  lockedAssetIdExists,
   notLockedOrOwnedBy,
   revealedLockScope,
 } from 'src/utils/locked.js';
@@ -66,15 +69,28 @@ const dummyQueryOptions = {
   },
   excludeNsfw: true,
 };
-// FL-446: a cover another member owns is also withheld when it matches that owner's Locked rules
-const albumThumbnailAssetId = (options: HiddenContentQueryOptions) => {
-  const hidden = hiddenAssetIdExists(sql.ref('album.albumThumbnailAssetId'), options);
-  return hidden
-    ? sql<string | null>`case
-        when ${hidden} then null
-        else album."albumThumbnailAssetId"
-      end`.as('thumbnailAssetId')
-    : sql<string | null>`album."albumThumbnailAssetId"`.as('thumbnailAssetId');
+// Locked covers show only to an unlocked owner; shared members receive a safe substitute cover on read.
+const albumThumbnailAssetId = (eb: ExpressionBuilder<DB, 'album'>, options: SyncQueryOptions) => {
+  const coverRef = sql.ref('album.albumThumbnailAssetId');
+  const locked = lockedAssetIdExists(coverRef);
+  const ownerHidden = hiddenAssetIdExists(coverRef, options);
+  const sharedHidden = hiddenAssetIdExists(coverRef, { ...options, excludeNsfw: true, ...everyOwnersRules });
+  const isOwner = sql<boolean>`album_users.role = ${sql.lit(AlbumUserRole.Owner)}`;
+  const ownerCanSeeLocked = options.revealLockedOwnerId
+    ? sql<boolean>`exists (select 1 from asset as cover_owner where cover_owner.id = ${coverRef} and cover_owner."ownerId" = ${options.revealLockedOwnerId}::uuid)`
+    : sql<boolean>`false`;
+  const substitute = sharedViewerAlbumCover(eb, 'public.asset_best_photo_score', options);
+  return sql<string | null>`case
+    when ${coverRef} is null then null
+    when ${isOwner} then
+      case
+        when ${locked} then case when ${ownerCanSeeLocked} then ${coverRef} else null end
+        ${ownerHidden ? sql`when ${ownerHidden} then null` : sql``}
+        else ${coverRef}
+      end
+    when ${locked} ${sharedHidden ? sql`or ${sharedHidden}` : sql``} then (${substitute})
+    else ${coverRef}
+  end`.as('thumbnailAssetId');
 };
 const personFaceAssetId = (options: HiddenContentQueryOptions) => {
   const hiddenContent = getHiddenContentFilter(options);
@@ -297,13 +313,13 @@ class AlbumSync extends BaseSync {
         .innerJoin('album_user as album_users', 'album.id', 'album_users.albumId')
         .where('album_users.userId', '=', userId)
         .where(personalAlbumScopePredicate(userId, sql.ref('album.id')))
-        .select([
+        .select((eb) => [
           'album.id',
           'album.albumName as name',
           'album.description',
           'album.createdAt',
           'album.updatedAt',
-          albumThumbnailAssetId(options),
+          albumThumbnailAssetId(eb as unknown as ExpressionBuilder<DB, 'album'>, options),
           'album.isActivityEnabled',
           'album.order',
           'album.kind',
@@ -425,13 +441,13 @@ class AlbumSync extends BaseSync {
         .where(personalAlbumScopePredicate(userId, sql.ref('album.id')))
         // A soft-deleted album is sent as a delete by getDeletes; an upsert after it would bring it back.
         .where('album.deletedAt', 'is', null)
-        .select([
+        .select((eb) => [
           'album.id',
           'album.albumName as name',
           'album.description',
           'album.createdAt',
           'album.updatedAt',
-          albumThumbnailAssetId(options),
+          albumThumbnailAssetId(eb as unknown as ExpressionBuilder<DB, 'album'>, options),
           'album.isActivityEnabled',
           'album.order',
           'album.updateId',

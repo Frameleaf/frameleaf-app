@@ -13,6 +13,7 @@ import { publicationDatabase } from 'src/queue/transaction.js';
 import { DB } from 'src/schema/index.js';
 import { ClassificationMatchTable } from 'src/schema/tables/classification-match.table.js';
 import { ClassificationRuleTable } from 'src/schema/tables/classification-rule.table.js';
+import { assignMissingAlbumCovers } from 'src/utils/cover-references.js';
 import { searchFilterPredicate } from 'src/utils/database.js';
 import { libraryScopePredicate } from 'src/utils/library-scope.js';
 import { isLocked, isNotLocked } from 'src/utils/locked.js';
@@ -876,6 +877,7 @@ export class ClassificationRepository {
       .values({ albumId: rule.albumId, assetId: asset.id })
       .onConflict((oc) => oc.doNothing())
       .execute();
+    await assignMissingAlbumCovers(trx, [rule.albumId]);
 
     let tagContributed = row?.tagContributed ?? false;
     if (rule.tagId && !tagContributed) {

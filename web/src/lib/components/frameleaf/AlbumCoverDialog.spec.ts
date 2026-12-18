@@ -1,4 +1,4 @@
-import type { AlbumResponseDto, SearchResponseDto } from '@frameleaf/sdk';
+import { AssetVisibility, type AlbumResponseDto, type SearchResponseDto } from '@frameleaf/sdk';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { init, register, waitLocale } from 'svelte-i18n';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -138,5 +138,44 @@ describe('AlbumCoverDialog', () => {
     await screen.findByText('There are no items to choose a cover from yet.');
     expect(newest()).toBeChecked();
     expect(use()).toBeEnabled();
+  });
+
+  it('hides Locked photos when 80% or fewer items are Locked', async () => {
+    const items = [
+      assetFactory.build({ id: 'l1', originalFileName: 'locked-1.jpg', visibility: AssetVisibility.Locked }),
+      assetFactory.build({ id: 'l2', originalFileName: 'locked-2.jpg', visibility: AssetVisibility.Locked }),
+      assetFactory.build({ id: 'l3', originalFileName: 'locked-3.jpg', visibility: AssetVisibility.Locked }),
+      assetFactory.build({ id: 'l4', originalFileName: 'locked-4.jpg', visibility: AssetVisibility.Locked }),
+      assetFactory.build({ id: 'p1', originalFileName: 'plain.jpg', visibility: AssetVisibility.Timeline }),
+    ];
+    sdkMock.searchAssets.mockResolvedValue(searchResult(items));
+    renderDialog({ albumThumbnailAssetId: 'p1' });
+
+    expect(await screen.findByRole('radio', { name: 'plain.jpg' })).toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: 'locked-1.jpg' })).not.toBeInTheDocument();
+  });
+
+  it('offers Locked photos when strictly more than 80% of items are Locked', async () => {
+    const items = [
+      assetFactory.build({ id: 'l1', originalFileName: 'locked-1.jpg', visibility: AssetVisibility.Locked }),
+      assetFactory.build({ id: 'l2', originalFileName: 'locked-2.jpg', visibility: AssetVisibility.Locked }),
+      assetFactory.build({ id: 'l3', originalFileName: 'locked-3.jpg', visibility: AssetVisibility.Locked }),
+      assetFactory.build({ id: 'l4', originalFileName: 'locked-4.jpg', visibility: AssetVisibility.Locked }),
+      assetFactory.build({ id: 'l5', originalFileName: 'locked-5.jpg', visibility: AssetVisibility.Locked }),
+      assetFactory.build({ id: 'p1', originalFileName: 'plain.jpg', visibility: AssetVisibility.Timeline }),
+    ];
+    sdkMock.searchAssets.mockResolvedValue(searchResult(items));
+    sdkMock.updateAlbumInfo.mockResolvedValue(albumFactory.build({ id: 'album-1', albumThumbnailAssetId: 'l1' }));
+    renderDialog({ albumThumbnailAssetId: 'p1' });
+
+    await fireEvent.click(await screen.findByRole('radio', { name: 'locked-1.jpg' }));
+    await fireEvent.click(use());
+
+    await waitFor(() =>
+      expect(sdkMock.updateAlbumInfo).toHaveBeenCalledWith({
+        id: 'album-1',
+        updateAlbumDto: { albumThumbnailAssetId: 'l1' },
+      }),
+    );
   });
 });

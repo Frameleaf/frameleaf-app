@@ -101,7 +101,7 @@ import {
   getPrivacyQueryOptions,
 } from 'src/utils/hidden-content.js';
 import { scopeMatches } from 'src/utils/library-scope.js';
-import { getLockedVisibilityOptions } from 'src/utils/locked-visibility.js';
+import { getLockedOwnerId, getLockedVisibilityOptions } from 'src/utils/locked-visibility.js';
 import { isLockedRow } from 'src/utils/locked.js';
 import { handlePromiseError } from 'src/utils/misc.js';
 import { getPreferences } from 'src/utils/preferences.js';
@@ -1167,7 +1167,11 @@ export class AlbumService extends BaseService {
       ids: dto.assetIds || [],
     });
     const assetIds = [...allowedAssetIdsSet].map((id) => id);
-    const coverAssetId = await this.firstCoverCandidate(auth, assetIds);
+    const isShared = albumUsers.length > 0 || kind === AlbumKind.Space;
+    const coverAssetId = await this.firstCoverCandidate(auth, assetIds, {
+      ownerId: auth.user.id,
+      shared: isShared,
+    });
 
     const userMetadata = await this.userRepository.getMetadata(auth.user.id);
 
@@ -1211,12 +1215,17 @@ export class AlbumService extends BaseService {
       await this.eventRepository.emit('AlbumInvite', { id: album.id, userId, senderName: auth.user.name });
     }
 
+    if (dto.parentId && assetIds.length > 0) {
+      await this.albumRepository.updateThumbnails([dto.parentId]);
+    }
+
     // FL-326 (spec §4.4): a plain album goes to everyone its owner shares their library with
     if (kind === AlbumKind.Album) {
       await queueAlbumCopies({ partner: this.partnerRepository, job: this.jobRepository }, auth.user.id, album.id);
     }
 
-    return mapAlbum(album);
+    const [safeAlbum] = await this.hideNsfwAlbumThumbnails(auth, [album]);
+    return mapAlbum(safeAlbum);
   }
 
   async update(auth: AuthDto, id: string, dto: UpdateAlbumDto): Promise<AlbumResponseDto> {
@@ -1241,7 +1250,10 @@ export class AlbumService extends BaseService {
 
     if (dto.albumThumbnailAssetId) {
       const visibleAssetIds = new Set(album.assets?.map((asset) => asset.id));
-      if (!visibleAssetIds.has(dto.albumThumbnailAssetId)) {
+      if (
+        !visibleAssetIds.has(dto.albumThumbnailAssetId) &&
+        !(await this.isAllowedLockedCover(auth, album, dto.albumThumbnailAssetId))
+      ) {
         await this.requireNotOwnLockedCover(auth, dto.albumThumbnailAssetId);
         // FL-1584: a collection (or an album holding albums) may take its cover from any album inside it.
         if (!(await this.isNestedCover(album.id, dto.albumThumbnailAssetId))) {
@@ -1294,8 +1306,14 @@ export class AlbumService extends BaseService {
 
     // Unlocking the album only stops new items locking; what it locked stays locked. While the album is
     // locked, the hourly sweep re-locks an item unlocked on its own (owner decision default, FL-1269).
+    let refreshedThumbnailAssetId = updatedAlbum.albumThumbnailAssetId;
     if (dto.isLocked) {
       await this.lockAlbumItems({ albumId: album.id });
+      await this.albumRepository.updateThumbnails([album.id]);
+      const refreshed = await this.albumRepository.getById(album.id, { withAssets: false }, auth.user.id);
+      if (refreshed) {
+        refreshedThumbnailAssetId = refreshed.albumThumbnailAssetId;
+      }
     }
 
     // Members' open pages re-read the album (its shared order, name, cover); no email for an edit.
@@ -1307,7 +1325,7 @@ export class AlbumService extends BaseService {
 
     const [mappedAlbum] = await this.hideNsfwAlbumThumbnails(
       auth,
-      [{ ...updatedAlbum, assets: album.assets }],
+      [{ ...updatedAlbum, albumThumbnailAssetId: refreshedThumbnailAssetId, assets: album.assets }],
       privacyOptions,
     );
     return {
@@ -1479,7 +1497,12 @@ export class AlbumService extends BaseService {
    */
   private async validateAndReparent(
     auth: AuthDto,
-    album: { id: string; kind: string; albumUsers: { role: AlbumUserRole; user: { id: string } }[] },
+    album: {
+      id: string;
+      kind: string;
+      parentId?: string | null;
+      albumUsers: { role: AlbumUserRole; user: { id: string } }[];
+    },
     newParentId: string | null,
     expectedParentId?: string | null,
   ): Promise<void> {
@@ -1507,6 +1530,10 @@ export class AlbumService extends BaseService {
     const subAlbums = await (expectedParentId === undefined
       ? this.albumRepository.reparent(album.id, newParentId)
       : this.albumRepository.reparent(album.id, newParentId, expectedParentId));
+    const affectedParents = [album.parentId, newParentId].filter((parentId): parentId is string => !!parentId);
+    if (affectedParents.length > 0) {
+      await this.albumRepository.updateThumbnails(affectedParents);
+    }
     await this.announceSubAlbumAccess(auth, subAlbums);
   }
 
@@ -1606,16 +1633,35 @@ export class AlbumService extends BaseService {
     await this.classificationRepository.recordAlbumAdditions(id, newAssetIds, auth.user.id);
     if (newAssetIds.length > 0) {
       const shown = await this.shownToMembers(newAssetIds);
+      const isShared =
+        asAlbumKind(album.kind) === AlbumKind.Space ||
+        (album.albumUsers?.length ?? 0) > 1 ||
+        (album.sharedLinks?.length ?? 0) > 0;
       if (shown.length > 0) {
         await this.albumRepository.update(
           id,
           {
             id,
             updatedAt: new Date(),
-            albumThumbnailAssetId: album.albumThumbnailAssetId ?? (await this.firstCoverCandidate(auth, shown)),
+            albumThumbnailAssetId:
+              album.albumThumbnailAssetId ??
+              (await this.firstCoverCandidate(auth, shown, { ownerId: spaceOwnerId(album), shared: isShared })),
           },
           auth.user.id,
         );
+      }
+      const needsCoverRepair =
+        (!album.albumThumbnailAssetId && shown.length === 0) ||
+        (!!album.albumThumbnailAssetId &&
+          shown.length > 0 &&
+          (await this.assetRepository.getLockedAssetIds([album.albumThumbnailAssetId]))?.has(
+            album.albumThumbnailAssetId,
+          ));
+      if (needsCoverRepair) {
+        // Assigns a cover for >80% locked albums or replaces a locked cover if unlocked additions dropped it <=80%.
+        await this.albumRepository.updateThumbnails([id]);
+      } else if (album.parentId) {
+        await this.albumRepository.updateThumbnails([album.parentId]);
       }
       // An album whose cover follows the newest item takes the newest of what was just added (FL-83).
       await this.albumRepository.updateNewestCovers([id]);
@@ -1701,24 +1747,46 @@ export class AlbumService extends BaseService {
     // A locked album locks what it was given before anything decides what members see: covers and
     // notifications only ever come from items still shown to them.
     const events: { id: string; userIds: string[]; recipientIds: string[] }[] = [];
+    const repairThumbnailIds: string[] = [];
     for (const { albumId, album, assetIds } of added) {
       if (album.isCustomOrder) {
         await this.albumRepository.order.placeUnplaced(albumId, album.order);
       }
       await this.lockAddedItems(albumId, assetIds);
       const shown = await this.shownToMembers(assetIds);
+      const isShared =
+        asAlbumKind(album.kind) === AlbumKind.Space ||
+        (album.albumUsers?.length ?? 0) > 1 ||
+        (album.sharedLinks?.length ?? 0) > 0;
       if (shown.length > 0) {
         await this.albumRepository.update(
           albumId,
           {
             id: albumId,
             updatedAt: new Date(),
-            albumThumbnailAssetId: album.albumThumbnailAssetId ?? (await this.firstCoverCandidate(auth, shown)),
+            albumThumbnailAssetId:
+              album.albumThumbnailAssetId ??
+              (await this.firstCoverCandidate(auth, shown, { ownerId: spaceOwnerId(album), shared: isShared })),
           },
           auth.user.id,
         );
       }
+      const needsCoverRepair =
+        (!album.albumThumbnailAssetId && shown.length === 0) ||
+        (!!album.albumThumbnailAssetId &&
+          shown.length > 0 &&
+          (await this.assetRepository.getLockedAssetIds([album.albumThumbnailAssetId]))?.has(
+            album.albumThumbnailAssetId,
+          ));
+      if (needsCoverRepair) {
+        repairThumbnailIds.push(albumId);
+      } else if (album.parentId) {
+        repairThumbnailIds.push(album.parentId);
+      }
       events.push(this.albumUpdateEvent(album, auth, shown.length > 0));
+    }
+    if (repairThumbnailIds.length > 0) {
+      await this.albumRepository.updateThumbnails(repairThumbnailIds);
     }
     if (events.length > 0) {
       await this.albumRepository.updateNewestCovers(events.map(({ id }) => id));
@@ -1819,7 +1887,12 @@ export class AlbumService extends BaseService {
     const isOwner = album.albumUsers.some(({ role, user }) => role === AlbumUserRole.Owner && user.id === auth.user.id);
     await this.recordSmartAlbumRemovals(id, removedIds, auth.user.id, isOwner);
     if (removedIds.length > 0) {
-      if (album.albumThumbnailAssetId && removedIds.includes(album.albumThumbnailAssetId)) {
+      const coverRemoved = !!album.albumThumbnailAssetId && removedIds.includes(album.albumThumbnailAssetId);
+      const coverLocked =
+        !!album.albumThumbnailAssetId &&
+        !coverRemoved &&
+        (await this.assetRepository.getLockedAssetIds([album.albumThumbnailAssetId]))?.has(album.albumThumbnailAssetId);
+      if (coverRemoved || coverLocked) {
         await this.albumRepository.updateThumbnails([id]);
       }
 
@@ -2129,6 +2202,38 @@ export class AlbumService extends BaseService {
    * that is the caller's own Locked photo with an error that says so. Anyone else's asset gets only the
    * generic error, so the answer never reveals whether another person's photo is Locked.
    */
+  /**
+   * True when the elevated album owner is picking one of their own Locked photos in `album` (or a
+   * nested album) and strictly more than 80% of the album's items are Locked.
+   */
+  private async isAllowedLockedCover(
+    auth: AuthDto,
+    album: { id: string; albumUsers?: { role: AlbumUserRole; user: { id: string } }[] },
+    assetId: string,
+  ): Promise<boolean> {
+    const ownerId = album.albumUsers?.find(({ role }) => role === AlbumUserRole.Owner)?.user.id;
+    if (auth.sharedLink || getLockedOwnerId(auth) !== auth.user.id || ownerId !== auth.user.id) {
+      return false;
+    }
+    const asset = await this.assetRepository.getById(assetId);
+    if (!asset || asset.deletedAt || asset.ownerId !== auth.user.id || !isLockedRow(asset)) {
+      return false;
+    }
+    let inSubtree = (await this.albumRepository.getAssetIds(album.id, [assetId])).has(assetId);
+    if (!inSubtree) {
+      for (const descendantId of await this.albumRepository.getDescendantIds(album.id)) {
+        if ((await this.albumRepository.getAssetIds(descendantId, [assetId])).has(assetId)) {
+          inSubtree = true;
+          break;
+        }
+      }
+    }
+    if (!inSubtree) {
+      return false;
+    }
+    return this.albumRepository.allowsLockedCover(album.id);
+  }
+
   /** True when `assetId` is in an album nested anywhere under `albumId` and is not Locked (a cover is seen by every member). */
   private async isNestedCover(albumId: string, assetId: string): Promise<boolean> {
     // ponytail: one query per nested album; batch it if collections grow to hundreds of albums.
@@ -2149,21 +2254,22 @@ export class AlbumService extends BaseService {
   }
 
   /**
-   * The first of `assetIds` that may become the album cover. Callers pass only items shown to members
-   * (`shownToMembers`, read after a locked album has locked its additions). Only an elevated session can
-   * bring other Locked media into an album (see `Permission.AssetShare`), so only then does the choice
-   * still need the database; every other session keeps the first asset, as before.
+   * Picks the best cover candidate from `assetIds` using the unified weighted picker (favorites,
+   * 4-5 star ratings, Best Photos >= 0.9 overriding newest only when present).
    */
-  async firstCoverCandidate(auth: AuthDto, assetIds: string[]): Promise<string | undefined> {
+  async firstCoverCandidate(
+    auth: AuthDto,
+    assetIds: string[],
+    options: { ownerId?: string; shared?: boolean } = {},
+  ): Promise<string | undefined> {
     if (assetIds.length === 0) {
       return undefined;
     }
 
-    if (!auth.session?.hasElevatedPermission) {
-      return assetIds[0];
-    }
-
-    return this.albumRepository.getFirstCoverCandidate(assetIds);
+    return this.albumRepository.getFirstCoverCandidate(assetIds, {
+      ownerId: options.ownerId ?? auth.user.id,
+      shared: options.shared,
+    });
   }
 
   private async hideNsfwAlbumThumbnails<T extends MapAlbumDto>(
@@ -2179,26 +2285,83 @@ export class AlbumService extends BaseService {
       }));
     }
 
-    // FL-446: a cover another member owns is also left out when it matches that owner's Locked rules
-    if (
-      !options.excludeNsfw &&
-      !options.hiddenContent &&
-      !options.onlyHiddenContent &&
-      options.othersRulesViewerId === undefined
-    ) {
-      return albums;
-    }
-
     const thumbnailIds = albums.flatMap(({ albumThumbnailAssetId }) =>
       albumThumbnailAssetId ? [albumThumbnailAssetId] : [],
     );
-    const nsfwThumbnailIds = await this.assetRepository.getHiddenContentAssetIds(thumbnailIds, options);
+    if (thumbnailIds.length === 0) {
+      return albums;
+    }
 
-    return albums.map((album) =>
-      album.albumThumbnailAssetId && nsfwThumbnailIds.has(album.albumThumbnailAssetId)
-        ? { ...album, albumThumbnailAssetId: null }
-        : album,
+    const isOwnerOf = (album: T) => {
+      const ownerId = album.albumUsers?.find(({ role }) => role === AlbumUserRole.Owner)?.user.id;
+      return !auth.sharedLink && (ownerId === undefined || ownerId === auth.user.id);
+    };
+    const elevatedOwnerId = getLockedOwnerId(auth);
+
+    const lockedOwners = (await this.assetRepository.getLockedAssetOwners(thumbnailIds)) ?? new Map<string, string>();
+
+    const checkOwnerHidden =
+      !!options.excludeNsfw ||
+      !!options.hiddenContent ||
+      !!options.onlyHiddenContent ||
+      options.othersRulesViewerId !== undefined;
+    const ownerThumbIds = albums.flatMap((album) =>
+      album.albumThumbnailAssetId && isOwnerOf(album) ? [album.albumThumbnailAssetId] : [],
     );
+    const sharedThumbIds = albums.flatMap((album) =>
+      album.albumThumbnailAssetId && !isOwnerOf(album) ? [album.albumThumbnailAssetId] : [],
+    );
+
+    const [ownerHiddenIds, sharedHiddenIds] = await Promise.all([
+      checkOwnerHidden && ownerThumbIds.length > 0
+        ? this.assetRepository.getHiddenContentAssetIds(ownerThumbIds, options).then((set) => set ?? new Set<string>())
+        : Promise.resolve(new Set<string>()),
+      sharedThumbIds.length > 0
+        ? this.assetRepository
+            .getHiddenContentAssetIds(sharedThumbIds, {
+              ...options,
+              excludeNsfw: true,
+              ...everyOwnersRules,
+            })
+            .then((set) => set ?? new Set<string>())
+        : Promise.resolve(new Set<string>()),
+    ]);
+
+    const needsSubstituteIds: string[] = [];
+    for (const album of albums) {
+      const coverId = album.albumThumbnailAssetId;
+      if (!coverId || isOwnerOf(album)) {
+        continue;
+      }
+      if (lockedOwners.has(coverId) || sharedHiddenIds.has(coverId)) {
+        needsSubstituteIds.push(album.id);
+      }
+    }
+
+    const substitutes =
+      needsSubstituteIds.length > 0
+        ? ((await this.albumRepository.getSharedViewerCoverSubstitutes(needsSubstituteIds, options)) ?? new Map())
+        : new Map<string, string | null>();
+
+    return albums.map((album) => {
+      const coverId = album.albumThumbnailAssetId;
+      if (!coverId) {
+        return album;
+      }
+      if (isOwnerOf(album)) {
+        const lockedOwner = lockedOwners.get(coverId);
+        if (lockedOwner !== undefined) {
+          return elevatedOwnerId === auth.user.id && lockedOwner === auth.user.id
+            ? album
+            : { ...album, albumThumbnailAssetId: null };
+        }
+        return ownerHiddenIds.has(coverId) ? { ...album, albumThumbnailAssetId: null } : album;
+      }
+      if (lockedOwners.has(coverId) || sharedHiddenIds.has(coverId)) {
+        return { ...album, albumThumbnailAssetId: substitutes.get(album.id) ?? null };
+      }
+      return album;
+    });
   }
 
   async findOrFail(id: string, auth: AuthDto, options: AlbumInfoOptions) {
