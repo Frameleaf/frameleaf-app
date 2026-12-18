@@ -1,4 +1,4 @@
-import { Kysely } from 'kysely';
+import { Kysely, sql } from 'kysely';
 import { AssetLockReason, AssetType } from 'src/enum.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
@@ -94,5 +94,37 @@ describe('adjustment companions (FL-2188)', () => {
 
     await expect(assets.addAdjustmentCompanion(ownerId, open, '/a.aae', Buffer.alloc(32), 1)).resolves.toBe(true);
     await expect(assets.addAdjustmentCompanion(ownerId, locked, '/b.aae', Buffer.alloc(32), 1)).resolves.toBe(false);
+  });
+
+  it('waits for a lock being written and then refuses the asset it locked', async () => {
+    const { ownerId, add } = await setup();
+    const assets = new AssetRepository(db);
+    const assetId = await add('IMG_3.HEIC');
+    const { promise: held, resolve: hold } = Promise.withResolvers<void>();
+    const { promise: commit, resolve: release } = Promise.withResolvers<void>();
+    // a lock writer as FL-34 has them: the asset row first, then its lock record, committed later
+    const writer = db.transaction().execute(async (tx) => {
+      await sql`SELECT 1 FROM asset WHERE id = ${assetId}::uuid FOR UPDATE`.execute(tx);
+      await tx.insertInto('asset_lock').values({ assetId, reason: AssetLockReason.Marked, lockedBy: null }).execute();
+      hold();
+      await commit;
+    });
+    await held;
+    const attaching = assets.addAdjustmentCompanion(ownerId, assetId, '/c.aae', Buffer.alloc(32), 1);
+    try {
+      await vi.waitFor(async () => {
+        const { rows } = await sql<{ count: number }>`SELECT count(*)::int AS count FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%FOR SHARE%'`.execute(db);
+        expect(rows[0].count).toBeGreaterThan(0);
+      });
+    } finally {
+      release();
+    }
+    await writer;
+
+    await expect(attaching).resolves.toBe(false);
+    await expect(
+      db.selectFrom('asset_companion_file').select('id').where('assetId', '=', assetId).execute(),
+    ).resolves.toEqual([]);
   });
 });
