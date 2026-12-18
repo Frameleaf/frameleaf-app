@@ -63,8 +63,13 @@ describe('face detection and eye-score selections', () => {
     const { asset: source } = await ctx.newAsset({ ownerId: sharer.id });
     const { asset: copy } = await ctx.newAsset({ ownerId: partner.id });
     for (const { id } of [source, copy]) {
-      await ctx.newJobStatus({ assetId: id });
-      await ctx.newAssetFile({ assetId: id, type: 'preview' as never, path: `/thumbs/${id}_preview.jpeg` });
+      await ctx.newJobStatus({ assetId: id, facesRecognizedAt: null });
+      await ctx.newAssetFile({
+        assetId: id,
+        type: 'preview' as never,
+        path: `/thumbs/${id}_preview.jpeg`,
+        isEdited: false,
+      });
     }
     await ctx.get(PartnerOriginRepository).createAssetOrigin({
       id: copy.id,
@@ -109,7 +114,7 @@ describe('face detection and eye-score selections', () => {
     const { asset: editedOnly } = await ctx.newAsset({ ownerId: user.id });
     const { asset: unedited } = await ctx.newAsset({ ownerId: user.id });
     for (const { id } of [editedOnly, unedited]) {
-      await ctx.newJobStatus({ assetId: id });
+      await ctx.newJobStatus({ assetId: id, facesRecognizedAt: null });
       await ctx.newAssetFace({ assetId: id });
     }
     await ctx.newAssetFile({
