@@ -340,6 +340,9 @@ describe(JobService.name, () => {
           mocks.asset.getById.mockResolvedValue(stub[0]);
           mocks.asset.getByIdsWithAllRelationsButStacks.mockResolvedValue(stub);
         }
+        if (item.name === JobName.AssetDetectFaces) {
+          mocks.person.hasUnscoredFaces.mockResolvedValue(true);
+        }
 
         mocks.job.run.mockResolvedValue(JobStatus.Success);
 
@@ -850,6 +853,7 @@ describe(JobService.name, () => {
 
     it('queues the eye scores, and no Best Photos score, after face detection succeeds', async () => {
       mocks.asset.getById.mockResolvedValue(getForAsset(AssetFactory.create({ id: 'asset-1' })));
+      mocks.person.hasUnscoredFaces.mockResolvedValue(true);
       mocks.systemMetadata.get.mockResolvedValue({
         machineLearning: {
           enabled: true,
@@ -864,6 +868,26 @@ describe(JobService.name, () => {
       });
 
       expect(mocks.job.queue).toHaveBeenCalledExactlyOnceWith({ name: JobName.FaceEyeScore, data: { id: 'asset-1' } });
+      expect(mocks.job.queueAll).not.toHaveBeenCalled();
+    });
+
+    it('does not queue eye scores after face detection finds no unscored faces', async () => {
+      mocks.asset.getById.mockResolvedValue(getForAsset(AssetFactory.create({ id: 'asset-1' })));
+      mocks.person.hasUnscoredFaces.mockResolvedValue(false);
+      mocks.systemMetadata.get.mockResolvedValue({
+        machineLearning: {
+          enabled: true,
+          facialRecognition: { enabled: true },
+        },
+      });
+      mocks.job.run.mockResolvedValue(JobStatus.Success);
+
+      await sut.onJobRun(QueueName.FaceDetection, {
+        name: JobName.AssetDetectFaces,
+        data: { id: 'asset-1' },
+      });
+
+      expect(mocks.job.queue).not.toHaveBeenCalled();
       expect(mocks.job.queueAll).not.toHaveBeenCalled();
     });
 

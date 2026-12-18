@@ -1,7 +1,7 @@
 import { Kysely, sql } from 'kysely';
 import { recordQueueBatches } from 'src/queue/queue-problems.js';
 import { type RunFolded, foldedOf } from 'src/queue/run-query.js';
-import { QUEUE_BATCH } from 'src/queue/types.js';
+import { QUEUE_BATCH, UPLOAD_RUN_KIND } from 'src/queue/types.js';
 import { dropAttemptEvidence, pruneWorkerStopEvidence } from 'src/utils/attempt-evidence.js';
 
 const RETENTION_CURSOR = 'frameleaf-queue-retention-cursor';
@@ -126,10 +126,15 @@ export async function pruneQueueHistoryPage(
 const FOLD_CURSOR = 'frameleaf-queue-fold-cursor';
 
 /**
- * The runs whose photos fold: the imports. An upload or a producer run keeps taking photos in after it is enumerated,
- * so a photo folded out of one could be queued again as new work; an import admits each photo once.
+ * Any enumerated open run may fold once it stops admitting new photos:
+ * - upload burst runs (`UPLOAD_RUN_KIND`) keep taking new photos for up to 12 hours, so they never fold while open;
+ * - producer/selection runs wait until every producer job (`rootItemKey is null`) in the run has finished;
+ * - runs with a parked stage can bring tasks back later, so they keep their rows.
  */
-const FOLDING_RUN_KINDS = ['immich-import-derived', 'library-import-derived'];
+const foldableOpenRun = sql`r."enumerationDone" and r."finishedAt" is null and r.kind <> ${UPLOAD_RUN_KIND}
+  and not coalesce(r.selection->'holds' @? '$.* ? (@ == "parked")', false)
+  and not exists (select 1 from job p where p."runId" = r.id and p."rootItemKey" is null
+    and p.state in ('pending','waiting','active'))`;
 
 /** A photo's task that keeps the photo's rows: not completed an hour ago, or still needed by another photo's work. */
 const keepsPhoto = (task: ReturnType<typeof sql>) => sql`(
@@ -185,8 +190,7 @@ async function foldPage(tx: Kysely<any>): Promise<{ folded: number; more: boolea
   const save = (value: { runId: string; root: string } | null) =>
     sql`insert into system_metadata(key, value) values (${FOLD_CURSOR}, ${JSON.stringify(value ?? {})}::text::jsonb)
       on conflict (key) do update set value = excluded.value`.execute(tx);
-  const foldable = sql`r."enumerationDone" and r."finishedAt" is null and r.kind = any(${FOLDING_RUN_KINDS}::text[])
-    and not coalesce(r.selection->'holds' @? '$.* ? (@ == "parked")', false)`;
+  const foldable = foldableOpenRun;
   // the cursor's import while it is still open, else the next one
   const {
     rows: [chosen],

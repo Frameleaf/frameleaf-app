@@ -1260,6 +1260,7 @@ export class JobRepository {
       | ((after: string | null) => SelectQueryBuilder<any, any, { id: string }>),
     data: Record<string, unknown> = {},
     pageSize = SELECTION_PAGE,
+    cursorKey: string = name,
   ): Promise<{ runId: string; inserted: number }> {
     if (runAdmission.getStore()) throw new Error('Run admission supports queue/queueAll, not queueSelection');
     const context = queueExecution.getStore();
@@ -1293,7 +1294,7 @@ export class JobRepository {
     const runId = producerRun!;
     const cursors = context.claim.data._selectionCursor as
       Record<string, { after: string | null; done: boolean; inserted?: number }> | undefined;
-    const checkpoint = cursors?.[name];
+    const checkpoint = cursors?.[cursorKey];
     inserted = checkpoint?.inserted ?? 0;
     if (checkpoint?.done) return { runId, inserted };
     let after = checkpoint?.after ?? null;
@@ -1301,7 +1302,7 @@ export class JobRepository {
       const page = await this.fenced(context, async (tx) => {
         const page = await this.store.insertSelectionPage({ ...intent, runId }, selectPage(after), after, pageSize, tx);
         await sql`update job set data = jsonb_set(data, '{_selectionCursor}', coalesce(data->'_selectionCursor', '{}'::jsonb)
-          || jsonb_build_object(${name}::text, jsonb_build_object('after', ${page.last}::text, 'done', ${page.last === null},
+          || jsonb_build_object(${cursorKey}::text, jsonb_build_object('after', ${page.last}::text, 'done', ${page.last === null},
             'inserted', ${inserted + page.inserted}::int)))
           where id = ${context.claim.id}::uuid and token = ${context.claim.token}::uuid`.execute(tx);
         return page;

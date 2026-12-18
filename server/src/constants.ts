@@ -14,6 +14,9 @@ import {
 
 export const IMMICH_SERVER_START = 'Frameleaf Server is listening';
 
+/** FL-863: the eye scoring stored in `asset_face.eyeScoreVersion` (FL-843's landmark model and fit). */
+export const EYE_SCORE_VERSION = 1;
+
 /**
  * FL-71: jobs whose data must never be kept or logged: the signup notice carries the new account's
  * password, the mail it queues carries it in the rendered body, and push notices carry private text.

@@ -2845,6 +2845,21 @@ values
 returning
   *
 
+-- PersonRepository.hasUnscoredFaces
+select
+  "id"
+from
+  "asset_face"
+where
+  "assetId" = $1
+  and "deletedAt" is null
+  and (
+    "eyeScoreVersion" is null
+    or "eyeScoreVersion" < $2
+  )
+limit
+  $3
+
 -- PersonRepository.updateEyeScores
 begin
 update "asset_face"

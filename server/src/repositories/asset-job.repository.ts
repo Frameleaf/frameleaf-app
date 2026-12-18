@@ -27,6 +27,7 @@ import {
   processingFailureSteps,
 } from 'src/queue/processing-failure.js';
 import { publicationDatabase } from 'src/queue/transaction.js';
+import { AssetOriginField } from 'src/repositories/partner-origin.repository.js';
 import { DB } from 'src/schema/index.js';
 import {
   anyUuid,
@@ -97,6 +98,36 @@ const waitsForSourceEmbedding = sql<boolean>`EXISTS (
   JOIN asset source ON source.id = origin."sourceAssetId"
   WHERE origin."assetId" = asset.id AND source."deletedAt" IS NULL AND source.status = ${sql.lit(AssetStatus.Active)}
     AND NOT EXISTS (SELECT 1 FROM public.smart_search WHERE smart_search."assetId" = source.id)
+)`;
+/**
+ * A partner copy following a live, non-excluded source's faces never runs face detection of its own:
+ * `PartnerPropagate` copies the source's faces once the source finishes.
+ */
+const followsSourceFaces = sql<boolean>`EXISTS (
+  SELECT 1 FROM public.asset_origin origin
+  JOIN asset source ON source.id = origin."sourceAssetId"
+  WHERE origin."assetId" = asset.id
+    AND origin.following
+    AND NOT (${sql.lit(AssetOriginField.Faces)} = ANY(origin."overriddenFields"))
+    AND source."deletedAt" IS NULL
+    AND source.status = ${sql.lit(AssetStatus.Active)}
+    AND NOT ${faceFolderExcluded('source')}
+)`;
+/**
+ * A partner copy following a live, non-excluded source whose faces have not been detected yet: the source's
+ * detection propagates to the copy once it finishes, so Missing and overnight checks leave the copy out until then.
+ */
+const waitsForSourceFaces = sql<boolean>`EXISTS (
+  SELECT 1 FROM public.asset_origin origin
+  JOIN asset source ON source.id = origin."sourceAssetId"
+  LEFT JOIN asset_job_status source_status ON source_status."assetId" = source.id
+  WHERE origin."assetId" = asset.id
+    AND origin.following
+    AND NOT (${sql.lit(AssetOriginField.Faces)} = ANY(origin."overriddenFields"))
+    AND source."deletedAt" IS NULL
+    AND source.status = ${sql.lit(AssetStatus.Active)}
+    AND NOT ${faceFolderExcluded('source')}
+    AND source_status."facesRecognizedAt" IS NULL
 )`;
 /**
  * FL-1287: a partner copy that rendered its own thumbnail or preview before copies shared them, while its live
@@ -757,7 +788,7 @@ export class AssetJobRepository {
       .execute();
   }
 
-  private assetsWithPreviews() {
+  private assetsWithPreviews(uneditedOnly = false) {
     return (
       this.db
         .selectFrom('asset')
@@ -771,7 +802,8 @@ export class AssetJobRepository {
             qb
               .selectFrom('asset_file')
               .whereRef('assetId', '=', 'asset.id')
-              .where('asset_file.type', '=', AssetFileType.Preview),
+              .where('asset_file.type', '=', AssetFileType.Preview)
+              .$if(uneditedOnly, (q) => q.where('asset_file.isEdited', '=', sql.lit(false))),
           ),
         )
     );
@@ -1358,11 +1390,14 @@ export class AssetJobRepository {
 
   selectionForDetectFacesJob(force?: boolean) {
     return (
-      this.assetsWithPreviews()
+      this.assetsWithPreviews(true)
         .where(libraryScopePredicate(LibraryScope.Personal))
         // FL-934: a folder its owner left out of face recognition is never queued, forced or not
         .where(sql<boolean>`not ${faceFolderExcluded()}`)
-        .$if(force === false, (qb) => qb.where('job_status.facesRecognizedAt', 'is', null))
+        .$if(force === false, (qb) =>
+          qb.where('job_status.facesRecognizedAt', 'is', null).where(sql<boolean>`NOT ${waitsForSourceFaces}`),
+        )
+        .$if(force === true, (qb) => qb.where(sql<boolean>`NOT ${followsSourceFaces}`))
         .select(['asset.id'])
         .orderBy('asset.fileCreatedAt', 'desc')
     );
@@ -1388,7 +1423,7 @@ export class AssetJobRepository {
       join photography_workflow workflow on workflow."albumId" = album.id
       where album_asset."assetId" = asset.id
     )`;
-    return this.assetsWithPreviews()
+    return this.assetsWithPreviews(true)
       .where(libraryScopePredicate(LibraryScope.Personal))
       .where((eb) =>
         eb.exists(
@@ -1402,6 +1437,16 @@ export class AssetJobRepository {
               ),
             ),
         ),
+      )
+      .where(
+        sql<boolean>`not exists (
+          select 1 from job
+          where job.queue = ${QueueName.FaceDetection}
+            and job.name = ${JobName.FaceEyeScore}
+            and job.state in ('pending', 'waiting', 'active')
+            and lower(job.data->>'id') collate "C" = asset.id::text
+          offset 0
+        )`,
       )
       .where(inShoot ? inAShoot : sql<boolean>`not ${inAShoot}`)
       .select(['asset.id']);

@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { RunFailureCause } from 'src/queue/run-failure-cause.js';
 import type { JobItem } from 'src/types.js';
+import { EYE_SCORE_VERSION } from 'src/constants.js';
 import { OnEvent } from 'src/decorators.js';
 import { mapAsset } from 'src/dtos/asset-response.dto.js';
 import {
@@ -658,13 +659,14 @@ export class JobService extends BaseService {
       case JobName.AssetDetectFaces: {
         const { machineLearning } = await this.getConfig({ withCache: true });
         const asset = await this.assetRepository.getById(item.data.id);
-        // FL-863: the faces just found get their eye scores
+        // FL-863: the faces just found get their eye scores (skip photos with no unscored faces)
         if (
           asset &&
           asset.libraryScope !== LibraryScope.Design &&
           isFacialRecognitionEnabled(machineLearning) &&
           response === JobStatus.Success &&
-          machineLearning.eyeScores.enabled
+          machineLearning.eyeScores.enabled &&
+          (await this.personRepository.hasUnscoredFaces(item.data.id, EYE_SCORE_VERSION))
         ) {
           await this.jobRepository.queue({ name: JobName.FaceEyeScore, data: { id: item.data.id } });
         }

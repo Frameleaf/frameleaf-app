@@ -3124,13 +3124,14 @@ describe(PersonService.name, () => {
 
   describe('handleQueueFaceEyeScores', () => {
     it("queues a Clients shoot's photos before the rest of the library", async () => {
+      mocks.machineLearning.hasLocalEyeScoreWorker.mockReturnValue(true);
       mocks.assetJob.selectionForFaceEyeScores.mockImplementation(({ inShoot }) => ({ inShoot }) as never);
 
       await expect(sut.handleQueueFaceEyeScores({})).resolves.toBe(JobStatus.Success);
 
       expect(mocks.job.queueSelection.mock.calls).toEqual([
-        [JobName.FaceEyeScore, { inShoot: true }],
-        [JobName.FaceEyeScore, { inShoot: false }],
+        [JobName.FaceEyeScore, { inShoot: true }, {}, undefined, `${JobName.FaceEyeScore}:shoot`],
+        [JobName.FaceEyeScore, { inShoot: false }, {}, undefined, `${JobName.FaceEyeScore}:library`],
       ]);
       expect(mocks.assetJob.selectionForFaceEyeScores).toHaveBeenCalledWith({
         force: undefined,
@@ -3141,6 +3142,14 @@ describe(PersonService.name, () => {
 
     it('skips while eye scores are off', async () => {
       mocks.systemMetadata.get.mockResolvedValue({ machineLearning: { eyeScores: { enabled: false } } });
+
+      await expect(sut.handleQueueFaceEyeScores({})).resolves.toBe(JobStatus.Skipped);
+      expect(mocks.job.queueSelection).not.toHaveBeenCalled();
+    });
+
+    it('skips when neither a local ML worker nor a ready desktop helper can score eyes', async () => {
+      mocks.machineLearning.hasLocalEyeScoreWorker.mockReturnValue(false);
+      mocks.machineLearning.selectV3DesktopPool.mockResolvedValue({ desktopTask: null } as never);
 
       await expect(sut.handleQueueFaceEyeScores({})).resolves.toBe(JobStatus.Skipped);
       expect(mocks.job.queueSelection).not.toHaveBeenCalled();
@@ -3211,6 +3220,65 @@ describe(PersonService.name, () => {
 
       await expect(sut.handleFaceEyeScore({ id: asset.id })).resolves.toBe(JobStatus.Skipped);
       expect(mocks.person.updateEyeScores).not.toHaveBeenCalled();
+    });
+
+    it('stamps faces with degenerate bounding boxes so they are not re-queued every night', async () => {
+      const asset = AssetFactory.from()
+        .file({ type: AssetFileType.Preview })
+        .exif()
+        .face({
+          imageWidth: 400,
+          imageHeight: 500,
+          boundingBoxX1: 200,
+          boundingBoxY1: 100,
+          boundingBoxX2: 200,
+          boundingBoxY2: 250,
+        })
+        .build();
+      mocks.assetJob.getForDetectFacesJob.mockResolvedValue(getForDetectedFaces(asset));
+      mocks.media.getImageMetadata.mockResolvedValue({ width: 400, height: 500, isTransparent: false });
+
+      await expect(sut.handleFaceEyeScore({ id: asset.id })).resolves.toBe(JobStatus.Success);
+      expect(mocks.machineLearning.faceEyeScoresLocal).not.toHaveBeenCalled();
+      expect(mocks.person.updateEyeScores).toHaveBeenCalledWith(
+        [{ id: asset.faces[0].id, eyesOpen: null, eyeSharpness: null }],
+        EYE_SCORE_VERSION,
+      );
+    });
+
+    it('stamps degenerate boxes alongside valid faces in the same photo', async () => {
+      const asset = AssetFactory.from()
+        .file({ type: AssetFileType.Preview })
+        .exif()
+        .face({
+          imageWidth: 400,
+          imageHeight: 500,
+          boundingBoxX1: 100,
+          boundingBoxY1: 100,
+          boundingBoxX2: 200,
+          boundingBoxY2: 250,
+        })
+        .face({
+          imageWidth: 400,
+          imageHeight: 500,
+          boundingBoxX1: 50,
+          boundingBoxY1: 50,
+          boundingBoxX2: 50,
+          boundingBoxY2: 50,
+        })
+        .build();
+      mocks.assetJob.getForDetectFacesJob.mockResolvedValue(getForDetectedFaces(asset));
+      mocks.media.getImageMetadata.mockResolvedValue({ width: 400, height: 500, isTransparent: false });
+      mocks.machineLearning.faceEyeScoresLocal.mockResolvedValue([{ eyesOpen: 0.85, eyeSharpness: 0.65 }]);
+
+      await expect(sut.handleFaceEyeScore({ id: asset.id })).resolves.toBe(JobStatus.Success);
+      expect(mocks.person.updateEyeScores).toHaveBeenCalledWith(
+        [
+          { id: asset.faces[0].id, eyesOpen: 0.85, eyeSharpness: 0.65 },
+          { id: asset.faces[1].id, eyesOpen: null, eyeSharpness: null },
+        ],
+        EYE_SCORE_VERSION,
+      );
     });
   });
 
@@ -3364,6 +3432,40 @@ describe(PersonService.name, () => {
       mocks.machineLearning.detectFaces.mockResolvedValue({ imageHeight: 1, imageWidth: 1, faces: [] });
       await sut.handleDetectFaces({ id: copy.id });
       expect(mocks.machineLearning.detectFaces).toHaveBeenCalled();
+    });
+
+    it('marks a following partner copy that already has faces as recognized so overnight checks do not loop', async () => {
+      const copy = AssetFactory.from()
+        .file({ type: AssetFileType.Preview })
+        .exif()
+        .face({
+          imageWidth: 400,
+          imageHeight: 500,
+          boundingBoxX1: 10,
+          boundingBoxY1: 10,
+          boundingBoxX2: 100,
+          boundingBoxY2: 100,
+        })
+        .build();
+      mocks.assetJob.getForDetectFacesJob.mockResolvedValue(getForDetectedFaces(copy));
+      mocks.partnerOrigin.getOrigin.mockResolvedValue({
+        id: copy.id,
+        sourceId: 'source',
+        ownerId: 'partner',
+        rootOwnerId: 'owner',
+        partnerSharedById: 'owner',
+        overriddenFields: [],
+        following: true,
+      });
+      mocks.partnerOrigin.getLiveSourceId.mockResolvedValue('source');
+
+      await expect(sut.handleDetectFaces({ id: copy.id })).resolves.toBe(JobStatus.Skipped);
+      expect(mocks.machineLearning.detectFaces).not.toHaveBeenCalled();
+      expect(mocks.job.queueOutsideRun).not.toHaveBeenCalled();
+      expect(mocks.asset.upsertJobStatus).toHaveBeenCalledWith({
+        assetId: copy.id,
+        facesRecognizedAt: expect.any(Date),
+      });
     });
 
     it('waits for a missing preview only while one can still arrive, and never for a hidden asset', async () => {
