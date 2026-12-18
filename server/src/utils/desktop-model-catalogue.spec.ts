@@ -7,6 +7,10 @@ import {
   createDesktopModelChallenge,
   desktopImageModelKey,
   desktopImageModelKeys,
+  loadDesktopModelCatalogueJson,
+  loadDesktopModelCatalogueJsonByKey,
+  loadDesktopV3ModelCatalogue,
+  loadDesktopV3ModelProfilesByKey,
   matchDesktopModelProfile,
   parseDesktopModelCatalogue,
 } from 'src/utils/desktop-model-catalogue.js';
@@ -949,4 +953,19 @@ it('epoch 32 appends protocolVersion 3 profiles across all 24 workloads without 
   expect(v3Profiles.filter((p) => p.spec.provider === 'MIGraphXExecutionProvider')).toHaveLength(23);
   const workloads = new Set(v3Profiles.map((p) => p.workload));
   expect(workloads.size).toBe(24);
+});
+
+it('FL-2189: indexes the released catalogue by model key once, keeping every profile', () => {
+  const byKey = loadDesktopV3ModelProfilesByKey();
+  expect(loadDesktopV3ModelProfilesByKey()).toBe(byKey);
+  const profiles = loadDesktopV3ModelCatalogue().profiles;
+  expect(byKey.values().toArray().flat()).toHaveLength(profiles.length);
+  for (const profile of profiles) {
+    expect(byKey.get(profile.modelKey)).toContain(profile);
+  }
+  const jsonByKey = loadDesktopModelCatalogueJsonByKey();
+  expect(loadDesktopModelCatalogueJsonByKey()).toBe(jsonByKey);
+  const json = loadDesktopModelCatalogueJson().profiles;
+  expect(jsonByKey.values().toArray().flat()).toHaveLength(json.length);
+  expect(jsonByKey.get(String(json[0].modelKey))).toContain(json[0]);
 });

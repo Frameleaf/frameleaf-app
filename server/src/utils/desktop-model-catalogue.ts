@@ -524,6 +524,32 @@ export const loadDesktopV3ModelCatalogue = (): DesktopV3ModelCatalogue => {
   return releasedCatalogue;
 };
 
+const byModelKey = <T extends { modelKey?: unknown }>(profiles: readonly T[]): ReadonlyMap<string, readonly T[]> => {
+  const map = new Map<string, T[]>();
+  for (const profile of profiles) {
+    const key = String(profile.modelKey);
+    const list = map.get(key);
+    if (list) list.push(profile);
+    else map.set(key, [profile]);
+  }
+  return map;
+};
+
+let releasedProfilesByKey: ReadonlyMap<string, readonly DesktopV3ModelProfile[]> | undefined;
+let releasedJsonProfilesByKey: ReadonlyMap<string, readonly Record<string, unknown>[]> | undefined;
+
+/** The released catalogue's profiles by model key (one key can have a profile per provider and runtime). */
+export const loadDesktopV3ModelProfilesByKey = (): ReadonlyMap<string, readonly DesktopV3ModelProfile[]> => {
+  releasedProfilesByKey ??= byModelKey(loadDesktopV3ModelCatalogue().profiles);
+  return releasedProfilesByKey;
+};
+
+/** `loadDesktopModelCatalogueJson`'s profiles by model key. */
+export const loadDesktopModelCatalogueJsonByKey = (): ReadonlyMap<string, readonly Record<string, unknown>[]> => {
+  releasedJsonProfilesByKey ??= byModelKey(loadDesktopModelCatalogueJson().profiles);
+  return releasedJsonProfilesByKey;
+};
+
 export const loadDesktopModelCatalogue = (): DesktopModelCatalogue =>
   loadDesktopV3ModelCatalogue() as unknown as DesktopModelCatalogue;
 

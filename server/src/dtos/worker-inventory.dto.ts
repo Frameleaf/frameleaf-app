@@ -147,6 +147,12 @@ const WorkerDesktopHelperSchema = z
       .optional()
       .describe('Dynamic protocol v3 withdrawn workloads'),
     hardwareProfile: DesktopHardwareProfileSchema.nullable().optional(),
+    usableMemoryBytes: z
+      .number()
+      .int()
+      .nullable()
+      .optional()
+      .describe("The server's memory budget for AI models on its main accelerator; null when it reported no hardware"),
     sleeping: z.boolean().optional(),
     sleepingSince: z.string().meta({ format: 'date-time' }).nullable().optional(),
     sleepState: DesktopSleepStateSchema.optional(),

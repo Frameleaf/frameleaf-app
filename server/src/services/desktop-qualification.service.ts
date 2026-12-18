@@ -46,7 +46,7 @@ import {
   type DesktopModelProfile,
   createDesktopModelChallenge,
   loadDesktopModelCatalogue,
-  loadDesktopModelCatalogueJson,
+  loadDesktopModelCatalogueJsonByKey,
 } from 'src/utils/desktop-model-catalogue.js';
 import { equivalentDesktopModelKeys } from 'src/utils/desktop-model-equivalents.js';
 import { selectDesktopModelInventory, selectDesktopV3ModelInventory } from 'src/utils/desktop-model-inventory.js';
@@ -70,7 +70,7 @@ const parse = <T>(schema: z.ZodType<T>, payload: string): T => {
 @Injectable()
 export class DesktopQualificationService {
   private logger = LoggingRepository.create(DesktopQualificationService.name);
-  private catalogueJson = loadDesktopModelCatalogueJson();
+  private catalogueJsonByKey = loadDesktopModelCatalogueJsonByKey();
   private catalogue = loadDesktopModelCatalogue();
   private spaces = loadDesktopClipSpaces();
   constructor(
@@ -139,6 +139,53 @@ export class DesktopQualificationService {
   }
 
   /**
+   * Saves what `/worker/models` reported about this device, patching only its own fields so it does not
+   * race the other endpoints writing the same entry. Nothing is written when only `reportedAt` changed.
+   */
+  private async recordInventoryTelemetry(
+    deviceId: string,
+    existing: Record<string, unknown> | undefined,
+    protocolVersion: number,
+    hardwareProfile: DesktopHardwareProfile,
+  ): Promise<void> {
+    const repository = this.systemMetadataRepository;
+    if (!repository) return;
+    const sleepState = hardwareProfile.sleepState ?? 'awake';
+    const withoutReportedAt = (profile: unknown) => {
+      if (!profile || typeof profile !== 'object') return profile;
+      const { reportedAt: _reportedAt, ...rest } = profile as Record<string, unknown>;
+      return rest;
+    };
+    if (
+      existing &&
+      existing.protocolVersion === protocolVersion &&
+      existing.sleepState === sleepState &&
+      (existing.sleepingSince ?? null) === null &&
+      canonicalJson(withoutReportedAt(existing.hardwareProfile)) === canonicalJson(withoutReportedAt(hardwareProfile))
+    ) {
+      return;
+    }
+    const patch = {
+      protocolVersion,
+      sleepState,
+      sleepingSince: null,
+      updatedAt: new Date().toISOString(),
+      hardwareProfile,
+    };
+    if (typeof repository.mergeEntry === 'function') {
+      const merged = await repository
+        .mergeEntry(DESKTOP_TELEMETRY_METADATA_KEY as SystemMetadataKey, 'devices', deviceId, patch)
+        .catch(() => false);
+      if (merged) return;
+    }
+    // No entry yet for this device: create it.
+    await repository.setEntry?.(DESKTOP_TELEMETRY_METADATA_KEY as SystemMetadataKey, 'devices', deviceId, {
+      ...existing,
+      ...patch,
+    });
+  }
+
+  /**
    * A desktop that lost a model for failing it waits a few minutes before it can qualify for it again.
    * A conflict it retries, like the rest of the challenge bookkeeping.
    */
@@ -167,32 +214,26 @@ export class DesktopQualificationService {
         if (!(await this.policies.read(ownerId))) throw new ForbiddenException('desktop_pool_policy_required');
         const config = await this.config();
         const { provider, runtimeSourceRevision } = request;
-        if (request.hardwareProfile) {
-          await this.systemMetadataRepository?.setEntry?.(
-            DESKTOP_TELEMETRY_METADATA_KEY as SystemMetadataKey,
-            'devices',
-            grant.deviceId,
-            {
-              protocolVersion: request.protocolVersion ?? 3,
-              sleepState: request.hardwareProfile.sleepState ?? 'awake',
-              sleepingSince: null,
-              updatedAt: new Date().toISOString(),
-              hardwareProfile: request.hardwareProfile,
-            },
-          );
-        }
-        const rawTelemetryPromise =
-          this.systemMetadataRepository?.get?.(DESKTOP_TELEMETRY_METADATA_KEY as SystemMetadataKey) ??
-          Promise.resolve(null);
         const [routedWorkloads, rawTelemetry] = await Promise.all([
           this.desktopRoutedWorkloads(config),
-          rawTelemetryPromise,
+          this.systemMetadataRepository?.get?.(DESKTOP_TELEMETRY_METADATA_KEY as SystemMetadataKey) ??
+            Promise.resolve(null),
         ]);
-        const telemetryEntry = (rawTelemetry as { devices?: Record<string, { hardwareProfile?: unknown }> } | null)
-          ?.devices?.[grant.deviceId];
-        const parsedProfile = telemetryEntry?.hardwareProfile
-          ? DesktopHardwareProfileSchema.safeParse(telemetryEntry.hardwareProfile)
-          : undefined;
+        const telemetryEntry = (
+          rawTelemetry as { devices?: Record<string, Record<string, unknown> & { hardwareProfile?: unknown }> } | null
+        )?.devices?.[grant.deviceId];
+        if (request.hardwareProfile) {
+          await this.recordInventoryTelemetry(
+            grant.deviceId,
+            telemetryEntry,
+            request.protocolVersion ?? 3,
+            request.hardwareProfile,
+          );
+        }
+        const parsedProfile =
+          !request.hardwareProfile && telemetryEntry?.hardwareProfile
+            ? DesktopHardwareProfileSchema.safeParse(telemetryEntry.hardwareProfile)
+            : undefined;
         const hardwareProfile: DesktopHardwareProfile | null =
           request.hardwareProfile ?? (parsedProfile?.success ? parsedProfile.data : null);
         const workloads = selectDesktopModelInventory({
@@ -228,9 +269,8 @@ export class DesktopQualificationService {
           };
         // The desktop runs exactly these profiles: the server's catalogue is the only one.
         const served = (modelKey: string) =>
-          this.catalogueJson.profiles.find(
+          (this.catalogueJsonByKey.get(modelKey) ?? []).find(
             (profile) =>
-              profile.modelKey === modelKey &&
               (profile.spec as { provider?: string }).provider === provider &&
               profile.runtimeSourceRevision === runtimeSourceRevision,
           )!;

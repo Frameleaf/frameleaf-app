@@ -142,6 +142,14 @@ const DesktopFleetWorkloadEstimateSchema = z
   })
   .meta({ id: 'DesktopFleetWorkloadEstimateDto' });
 
+const DesktopFleetMemoryBudgetSchema = z
+  .object({
+    provider: z.string(),
+    usableBytes: z.number().int(),
+    totalBytes: z.number().int(),
+  })
+  .meta({ id: 'DesktopFleetMemoryBudgetDto' });
+
 const DesktopFleetDeviceSchema = z
   .object({
     deviceId: z.string(),
@@ -165,6 +173,24 @@ const DesktopFleetDeviceSchema = z
     runtimeEpoch: z.number().int().nullable().optional(),
     catalogueEpoch: z.number().int().nullable().optional(),
     qualifiedWorkloads: z.array(DesktopFleetWorkloadEstimateSchema).default([]),
+    usableMemoryBytes: z
+      .number()
+      .int()
+      .nullable()
+      .optional()
+      .describe(
+        "The server's memory budget for AI models on this computer's main accelerator (unified memory, its largest discrete GPU, or the processor); null when it reported no hardware",
+      ),
+    totalMemoryBytes: z
+      .number()
+      .int()
+      .nullable()
+      .optional()
+      .describe('The memory behind usableMemoryBytes: physical unified memory, GPU VRAM, or system memory'),
+    memoryBudgets: z
+      .array(DesktopFleetMemoryBudgetSchema)
+      .optional()
+      .describe('The memory budget the server holds models to, per execution provider this computer can use'),
   })
   .meta({ id: 'DesktopFleetDeviceDto' });
 

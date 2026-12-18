@@ -34969,6 +34969,64 @@
         "x-immich-state": "Alpha"
       }
     },
+    "/desktop/worker/pending": {
+      "post": {
+        "operationId": "readDesktopPendingWork",
+        "parameters": [
+          {
+            "name": "x-frameleaf-desktop-proof",
+            "in": "header",
+            "description": "Canonical base64 installation-signed worker request proof. Photo sessions are not accepted.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DesktopWorkerPayloadDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesktopWorkerPendingDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Count the tasks waiting for each of this desktop worker's ready models",
+        "tags": [
+          "Server"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.2.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.2.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-state": "Alpha"
+      }
+    },
     "/desktop/worker/qualifications/{id}": {
       "get": {
         "operationId": "readDesktopAcceptedQualification",
@@ -124092,6 +124150,13 @@
             "nullable": true,
             "type": "string"
           },
+          "memoryBudgets": {
+            "description": "The memory budget the server holds models to, per execution provider this computer can use",
+            "items": {
+              "$ref": "#/components/schemas/DesktopFleetMemoryBudgetDto"
+            },
+            "type": "array"
+          },
           "name": {
             "type": "string"
           },
@@ -124167,7 +124232,21 @@
             "nullable": true,
             "type": "integer"
           },
+          "totalMemoryBytes": {
+            "description": "The memory behind usableMemoryBytes: physical unified memory, GPU VRAM, or system memory",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "nullable": true,
+            "type": "integer"
+          },
           "unifiedMemoryBytes": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "nullable": true,
+            "type": "integer"
+          },
+          "usableMemoryBytes": {
+            "description": "The server's memory budget for AI models on this computer's main accelerator (unified memory, its largest discrete GPU, or the processor); null when it reported no hardware",
             "maximum": 9007199254740991,
             "minimum": -9007199254740991,
             "nullable": true,
@@ -124182,6 +124261,29 @@
           "platform",
           "ready",
           "sleeping"
+        ],
+        "type": "object"
+      },
+      "DesktopFleetMemoryBudgetDto": {
+        "properties": {
+          "provider": {
+            "type": "string"
+          },
+          "totalBytes": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "usableBytes": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "provider",
+          "totalBytes",
+          "usableBytes"
         ],
         "type": "object"
       },
@@ -125393,6 +125495,22 @@
         },
         "required": [
           "payload"
+        ],
+        "type": "object"
+      },
+      "DesktopWorkerPendingDto": {
+        "properties": {
+          "pending": {
+            "additionalProperties": {
+              "maximum": 1000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "pending"
         ],
         "type": "object"
       },
@@ -216526,6 +216644,13 @@
             ],
             "description": "The playback copy it is making now, or null",
             "nullable": true
+          },
+          "usableMemoryBytes": {
+            "description": "The server's memory budget for AI models on its main accelerator; null when it reported no hardware",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "nullable": true,
+            "type": "integer"
           },
           "withdrawn": {
             "description": "Work taken away from it after it failed that work three times in a row",

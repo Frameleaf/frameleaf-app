@@ -270,6 +270,8 @@ describe('Computers (FL-364)', () => {
           sleeping: true,
           lastSeenAt: '2026-12-16T12:00:00.000Z',
           proGpuPack: { available: true, installed: true, version: '3.2.0', backend: 'mps', error: null },
+          // the server's budget for it, which the page shows as it is
+          usableMemoryBytes: 48 * 1024 ** 3,
           hardwareProfile: {
             gpus: [
               { name: 'Apple M4 Max', vendor: 'apple', vramBytes: 48 * 1024 ** 3, backend: 'metal', integrated: true },

@@ -28,6 +28,7 @@ import { MlDestinationRepository, MlDestinationRow } from 'src/repositories/ml-d
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { RenderWorkerService } from 'src/services/render-worker.service.js';
 import { getConfig } from 'src/utils/config.js';
+import { computeDesktopMemoryBudget } from 'src/utils/desktop-gpu-policy.js';
 import { isPublicMediaOperationKind } from 'src/utils/media-operation.js';
 import {
   CloudModelChoices,
@@ -167,7 +168,12 @@ export class WorkerInventoryService {
               })),
             }
           : {}),
-        ...(desktop.hardwareProfile !== undefined ? { hardwareProfile: desktop.hardwareProfile } : {}),
+        ...(desktop.hardwareProfile !== undefined
+          ? {
+              hardwareProfile: desktop.hardwareProfile,
+              usableMemoryBytes: computeDesktopMemoryBudget(desktop.hardwareProfile)?.usableBytes ?? null,
+            }
+          : {}),
         ...(desktop.sleeping !== undefined ? { sleeping: desktop.sleeping } : {}),
         ...(desktop.sleepingSince !== undefined ? { sleepingSince: iso(desktop.sleepingSince) } : {}),
         ...(desktop.sleepState !== undefined ? { sleepState: desktop.sleepState } : {}),

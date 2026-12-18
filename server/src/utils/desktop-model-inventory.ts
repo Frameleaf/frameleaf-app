@@ -129,7 +129,17 @@ export const selectDesktopModelInventory = ({
  * lists downloadable artifacts has not been mirrored to Hugging Face yet and must not be assigned to a
  * desktop worker.
  */
-const isUnmirroredPlaceholderProfile = (profile: DesktopV3ModelProfile): boolean => {
+const unmirroredPlaceholderCache = new WeakMap<DesktopV3ModelProfile, boolean>();
+export const isUnmirroredPlaceholderProfile = (profile: DesktopV3ModelProfile): boolean => {
+  // The catalogue is loaded once and its profile objects live as long as it does: hash each one once.
+  const cached = unmirroredPlaceholderCache.get(profile);
+  if (cached !== undefined) return cached;
+  const unmirrored = computeUnmirroredPlaceholder(profile);
+  unmirroredPlaceholderCache.set(profile, unmirrored);
+  return unmirrored;
+};
+
+const computeUnmirroredPlaceholder = (profile: DesktopV3ModelProfile): boolean => {
   const placeholderRev = createHash('sha256')
     .update(`frameleaf-mirror-snapshot:${profile.modelName}`)
     .digest('hex')

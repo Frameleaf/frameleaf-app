@@ -269,13 +269,28 @@ export type DesktopMemoryBudget = {
   totalBytes: number;
 };
 
+/** Mirrors `discrete_gpu_vram_for_provider` in Desktop's `hardware_profile.rs`. */
 const PROVIDER_BACKEND: Record<string, DesktopGpuInfo['backend']> = {
   CoreMLExecutionProvider: 'metal',
+  MetalExecutionProvider: 'metal',
+  ProGpuMps: 'metal',
   CUDAExecutionProvider: 'cuda',
+  ProGpuCuda: 'cuda',
+  nv_tensorrt_rtx: 'cuda',
   MIGraphXExecutionProvider: 'rocm',
   OpenVINOExecutionProvider: 'openvino',
   DmlExecutionProvider: 'directml',
   VulkanExecutionProvider: 'vulkan',
+};
+
+const largestVram = (gpus: DesktopGpuInfo[]): number | null => {
+  let largest: number | null = null;
+  for (const gpu of gpus) {
+    if (typeof gpu.vramBytes === 'number' && gpu.vramBytes > 0 && (largest === null || gpu.vramBytes > largest)) {
+      largest = gpu.vramBytes;
+    }
+  }
+  return largest;
 };
 
 /**
@@ -305,7 +320,7 @@ export function computeDesktopMemoryBudget(
   const preferredBackend = provider ? PROVIDER_BACKEND[provider] : undefined;
 
   if (
-    provider === 'CoreMLExecutionProvider' ||
+    preferredBackend === 'metal' ||
     (unifiedBytes > 0 && discreteGpus.length === 0 && provider !== 'CPUExecutionProvider')
   ) {
     const physicalBytes = Math.max(systemBytes, unifiedBytes);
@@ -314,7 +329,7 @@ export function computeDesktopMemoryBudget(
     }
     const seventyFivePct = Math.floor(physicalBytes * 0.75);
     const workingSetCap = systemBytes > 0 && unifiedBytes > 0 && unifiedBytes < physicalBytes ? unifiedBytes : null;
-    const metalVram = gpus.find((gpu) => gpu.backend === 'metal' && (gpu.vramBytes ?? 0) > 0)?.vramBytes ?? null;
+    const metalVram = largestVram(gpus.filter((gpu) => gpu.backend === 'metal'));
     const caps = [seventyFivePct, workingSetCap, metalVram].filter(
       (value): value is number => value !== null && value > 0,
     );
@@ -323,16 +338,16 @@ export function computeDesktopMemoryBudget(
   }
 
   if (provider !== 'CPUExecutionProvider' && discreteGpus.length > 0) {
-    const matchingDiscrete = preferredBackend
-      ? discreteGpus.find((gpu) => gpu.backend === preferredBackend)
-      : undefined;
+    // Several cards on the provider's backend: the runtime can use the biggest one.
+    const matchingDiscreteVram = preferredBackend
+      ? largestVram(discreteGpus.filter((gpu) => gpu.backend === preferredBackend))
+      : null;
     const matchingIntegrated =
-      !matchingDiscrete && preferredBackend
+      matchingDiscreteVram === null && preferredBackend
         ? gpus.some((gpu) => gpu.integrated && gpu.backend === preferredBackend)
         : false;
     if (!matchingIntegrated) {
-      const matching = matchingDiscrete ?? [...discreteGpus].sort((a, b) => (b.vramBytes ?? 0) - (a.vramBytes ?? 0))[0];
-      const vramBytes = matching?.vramBytes ?? 0;
+      const vramBytes = matchingDiscreteVram ?? largestVram(discreteGpus) ?? 0;
       if (vramBytes > 0) {
         const systemCap = systemBytes > 0 ? Math.floor(systemBytes * 0.8) : vramBytes;
         return { usableBytes: Math.min(vramBytes, systemCap), totalBytes: vramBytes };
@@ -345,6 +360,32 @@ export function computeDesktopMemoryBudget(
   }
 
   return null;
+}
+
+export type DesktopProviderMemoryBudget = DesktopMemoryBudget & { provider: string };
+
+/**
+ * The budget for each execution provider this computer can use: the processor always, plus every provider
+ * whose backend one of its GPUs reports. Each is `computeDesktopMemoryBudget` for that provider, so it is
+ * the figure `/worker/models` and `/worker/ready` hold a model against.
+ */
+export function computeDesktopMemoryBudgetsByProvider(
+  hardwareProfile: DesktopHardwareProfile | null | undefined,
+): DesktopProviderMemoryBudget[] {
+  if (!hardwareProfile) {
+    return [];
+  }
+  const backends = new Set((hardwareProfile.gpus ?? []).map((gpu) => gpu.backend));
+  const providers = [
+    'CPUExecutionProvider',
+    ...Object.entries(PROVIDER_BACKEND)
+      .filter(([, backend]) => backends.has(backend))
+      .map(([provider]) => provider),
+  ];
+  return providers.flatMap((provider) => {
+    const budget = computeDesktopMemoryBudget(hardwareProfile, provider);
+    return budget ? [{ provider, ...budget }] : [];
+  });
 }
 
 export const HIGH_PRIORITY_DESKTOP_LANE = 10;

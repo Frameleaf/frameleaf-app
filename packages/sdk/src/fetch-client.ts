@@ -2906,6 +2906,11 @@ export type HardwareBenchmarkDto = {
     /** Throughput per kind of work, or why there is none */
     workloads: HardwareWorkloadBenchmarkDto[];
 };
+export type DesktopFleetMemoryBudgetDto = {
+    provider: string;
+    totalBytes: number;
+    usableBytes: number;
+};
 export type DesktopFleetWorkloadEstimateDto = {
     modelName: string | null;
     perHour?: number | null;
@@ -2931,6 +2936,8 @@ export type DesktopFleetDeviceDto = {
     hardwareEncoders?: DesktopHardwareEncoder[];
     installedEngines?: string[];
     lastSeenAt: string | null;
+    /** The memory budget the server holds models to, per execution provider this computer can use */
+    memoryBudgets?: DesktopFleetMemoryBudgetDto[];
     name: string;
     platform: DesktopHardwareProfilePlatform;
     proGpuPack?: {
@@ -2947,7 +2954,11 @@ export type DesktopFleetDeviceDto = {
     sleeping: boolean;
     sleepingSince?: string | null;
     systemMemoryBytes?: number | null;
+    /** The memory behind usableMemoryBytes: physical unified memory, GPU VRAM, or system memory */
+    totalMemoryBytes?: number | null;
     unifiedMemoryBytes?: number | null;
+    /** The server's memory budget for AI models on this computer's main accelerator (unified memory, its largest discrete GPU, or the processor); null when it reported no hardware */
+    usableMemoryBytes?: number | null;
 };
 export type HardwareFindingDto = {
     /** nvidia-bf16: the card's CUDA compute capability */
@@ -5438,6 +5449,8 @@ export type WorkerDesktopHelperDto = {
     transcodeEveryone?: boolean;
     /** The playback copy it is making now, or null */
     transcoding?: (WorkerDesktopTranscodingDto) | null;
+    /** The server's memory budget for AI models on its main accelerator; null when it reported no hardware */
+    usableMemoryBytes?: number | null;
     /** Work taken away from it after it failed that work three times in a row */
     withdrawn?: {
         /** Held back from qualifying again until then; null once it only has to qualify again */
@@ -11466,6 +11479,11 @@ export type DesktopModelInventoryDto = {
         state: DesktopModelAvailability;
         workload: DesktopLibraryWorkload;
     }[];
+};
+export type DesktopWorkerPendingDto = {
+    pending: {
+        [key: string]: number;
+    };
 };
 export type DesktopAcceptedQualificationDto = {
     authorizationEpoch: number;
@@ -37915,6 +37933,25 @@ export function readDesktopModelInventory({ xFrameleafDesktopProof, desktopWorke
         status: 200;
         data: DesktopModelInventoryDto;
     }>("/desktop/worker/models", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: desktopWorkerPayloadDto,
+        headers: oazapfts.mergeHeaders(opts?.headers, {
+            "x-frameleaf-desktop-proof": xFrameleafDesktopProof
+        })
+    })));
+}
+/**
+ * Count the tasks waiting for each of this desktop worker's ready models
+ */
+export function readDesktopPendingWork({ xFrameleafDesktopProof, desktopWorkerPayloadDto }: {
+    xFrameleafDesktopProof: string;
+    desktopWorkerPayloadDto: DesktopWorkerPayloadDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: DesktopWorkerPendingDto;
+    }>("/desktop/worker/pending", oazapfts.json({
         ...opts,
         method: "POST",
         body: desktopWorkerPayloadDto,

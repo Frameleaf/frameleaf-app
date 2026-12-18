@@ -40,6 +40,7 @@ import { DesktopAssistancePolicyService } from 'src/services/desktop-assistance-
 import { DesktopMlService } from 'src/services/desktop-ml.service.js';
 import { type DesktopModelProfile, parseDesktopModelCatalogue } from 'src/utils/desktop-model-catalogue.js';
 import { desktopImageModelKey } from 'src/utils/desktop-model-catalogue.js';
+import { equivalentDesktopModelKeys } from 'src/utils/desktop-model-equivalents.js';
 import {
   DESKTOP_CANCELS_BEFORE_FAILURE,
   DESKTOP_CANCELS_PER_TASK,
@@ -1958,4 +1959,89 @@ describe("a computer that works on everyone's photos (FL-1484)", () => {
     expect(policy?.household?.devices ?? []).not.toContain(deviceId);
     await expect(household(deviceId, true)).rejects.toThrow('Computer not found');
   });
+});
+
+describe('pendingCounts (FL-2189)', () => {
+  const household = async (deviceId: string, enabled: boolean) => {
+    const { ctx } = newMediumService(BaseService, { database: db, real: [], mock: [LoggingRepository] });
+    const { user: administrator } = await ctx.newUser({ isAdmin: true });
+    const { session } = await ctx.newSession({ userId: administrator.id });
+    await new DesktopAssistancePolicyService(new SystemMetadataRepository(db)).setHousehold(
+      { user: administrator, session } as never,
+      deviceId,
+      enabled,
+    );
+  };
+
+  it('counts per ready key across equivalent keys, leaves out keys the worker is not ready for, and leases nothing', async () => {
+    const clip = desktopProfiles.find((profile) => equivalentDesktopModelKeys(profile.modelKey).length > 1)!;
+    const twin = equivalentDesktopModelKeys(clip.modelKey).find((key) => key !== clip.modelKey)!;
+    const { sut, grants, request } = await setup(false, clip);
+    await sut.create(request);
+    await sut.create({ ...request, modelKey: twin });
+    const notReady = `face:${'0'.repeat(64)}`;
+    await sut.create({ ...request, modelKey: notReady });
+    const pending = await sut.pendingCounts(grants[0], [clip.modelKey, notReady, twin]);
+    expect(pending).toEqual({ [clip.modelKey]: 2 });
+    // nothing was leased: both tasks are still waiting and a claim takes them
+    const states = await brokerDb
+      .selectFrom('desktop_ml_task')
+      .select('state')
+      .where('ownerId', '=', request.ownerId)
+      .execute();
+    expect(states.every((row) => row.state === 'pending')).toBe(true);
+    expect(await sut.claim(grants[0], [clip.modelKey])).toBeDefined();
+    // a task with a live lease is not waiting any more
+    expect(await sut.pendingCounts(grants[1], [clip.modelKey])).toEqual({ [clip.modelKey]: 1 });
+  });
+
+  it('leaves out another account’s tasks unless the computer works on everyone’s photos', async () => {
+    const own = await setup();
+    const other = await setup();
+    const modelKey = own.request.modelKey;
+    const deviceId = own.grants[0].deviceId;
+    await own.sut.create(own.request);
+    await own.sut.create({ ...other.request, modelKey });
+    expect(await own.sut.pendingCounts(own.grants[0], [modelKey])).toEqual({ [modelKey]: 1 });
+    try {
+      await household(deviceId, true);
+      const helping = await own.regrant(deviceId);
+      expect(await own.sut.pendingCounts(helping, [modelKey])).toEqual({ [modelKey]: 2 });
+    } finally {
+      await household(deviceId, false);
+    }
+  });
+
+  it('answers nothing for a revoked worker', async () => {
+    const { sut, grants, request } = await setup();
+    await sut.create(request);
+    await new DesktopWorkerRepository(db).revoke(grants[0]);
+    expect(await sut.pendingCounts(grants[0], [request.modelKey])).toEqual({});
+  });
+});
+
+it('reads holds once per readiness refresh and clears expired withdrawals in one write (FL-2189)', async () => {
+  const { sut, grants, request } = await setup();
+  const [one] = grants;
+  expect(await sut.readyHolds(one.deviceId, [request.modelKey, 'another-model'])).toEqual({
+    held: new Set(),
+    expired: new Set(),
+  });
+  expect(await sut.withdraw(one, request.modelKey)).toBe(true);
+  expect(await sut.readyHolds(one.deviceId, [request.modelKey, 'another-model'])).toEqual({
+    held: new Set([request.modelKey]),
+    expired: new Set(),
+  });
+  // an active hold is not cleared
+  await sut.clearExpiredWithdrawals(one.deviceId, [request.modelKey]);
+  expect(await sut.withdrawnModels(one.deviceId, [request.modelKey])).toEqual([request.modelKey]);
+  await sql`UPDATE system_metadata SET value = jsonb_set(value, ${`{${one.deviceId}:${request.modelKey},heldUntil}`}::text[],
+    to_jsonb(to_char(now() AT TIME ZONE 'UTC' - interval '1 second', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')))
+    WHERE key = ${SystemMetadataKey.FrameleafDesktopModelFailures}`.execute(db);
+  expect(await sut.readyHolds(one.deviceId, [request.modelKey])).toEqual({
+    held: new Set(),
+    expired: new Set([request.modelKey]),
+  });
+  await sut.clearExpiredWithdrawals(one.deviceId, [request.modelKey, 'another-model']);
+  expect(await sut.withdrawnModels(one.deviceId, [request.modelKey])).toEqual([]);
 });

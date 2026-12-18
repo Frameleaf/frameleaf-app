@@ -11,6 +11,7 @@ import {
   HIGH_PRIORITY_DESKTOP_LANE,
   PRO_GPU_WORKLOAD_KEYS,
   computeDesktopMemoryBudget,
+  computeDesktopMemoryBudgetsByProvider,
   getCategoryForDesktopWorkload,
   getMlWorkloadForDesktopKey,
   isDesktopWorkloadCategoryEnabled,
@@ -336,5 +337,90 @@ describe('desktop-gpu-policy', () => {
     expect(getMlWorkloadForDesktopKey('clip')).toBe(MlWorkload.Clip);
     expect(getMlWorkloadForDesktopKey('face')).toBe(MlWorkload.Face);
     expect(getMlWorkloadForDesktopKey('description')).toBe(MlWorkload.Enrichment);
+  });
+
+  describe('FL-2189 memory budgets', () => {
+    const gib = 1024 ** 3;
+    const base = {
+      platform: 'windows',
+      architecture: 'x86_64',
+      cpuCores: 16,
+      unifiedMemoryBytes: null,
+      installedEngines: [],
+      proGpuPack: { available: true, installed: true, backend: 'cuda', version: null, error: null },
+      hardwareEncoders: [],
+      reportedAt: '2026-12-18T00:00:00.000Z',
+    };
+    const gpu = (name: string, vramBytes: number | null, backend: string, integrated = false) => ({
+      vendor: 'nvidia',
+      name,
+      vramBytes,
+      integrated,
+      driverVersion: null,
+      backend,
+    });
+
+    it('uses the largest of several cards on the provider backend, not the first', () => {
+      const twoCards = DesktopHardwareProfileSchema.parse({
+        ...base,
+        systemMemoryBytes: 64 * gib,
+        gpus: [gpu('RTX 3060', 12 * gib, 'cuda'), gpu('RTX 4090', 24 * gib, 'cuda')],
+      });
+      expect(computeDesktopMemoryBudget(twoCards, 'CUDAExecutionProvider')).toEqual({
+        usableBytes: 24 * gib,
+        totalBytes: 24 * gib,
+      });
+    });
+
+    it('maps the Pro GPU and TensorRT RTX providers to CUDA and Metal', () => {
+      const pc = DesktopHardwareProfileSchema.parse({
+        ...base,
+        systemMemoryBytes: 32 * gib,
+        gpus: [gpu('Arc A770', 16 * gib, 'vulkan'), gpu('RTX 4070', 12 * gib, 'cuda')],
+      });
+      for (const provider of ['ProGpuCuda', 'nv_tensorrt_rtx', 'CUDAExecutionProvider']) {
+        expect(computeDesktopMemoryBudget(pc, provider)).toEqual({ usableBytes: 12 * gib, totalBytes: 12 * gib });
+      }
+      // An unknown provider still borrows the biggest card, as Desktop does.
+      expect(computeDesktopMemoryBudget(pc, 'SomethingNew')?.usableBytes).toBe(16 * gib);
+
+      // Metal providers take the unified-memory path, with the working-set cap, like CoreML.
+      const mac = DesktopHardwareProfileSchema.parse({
+        ...base,
+        platform: 'macos',
+        architecture: 'aarch64',
+        systemMemoryBytes: 36 * gib,
+        unifiedMemoryBytes: 24 * gib,
+        gpus: [{ ...gpu('Apple M3 Pro', null, 'metal', true), vendor: 'apple' }],
+      });
+      for (const provider of ['MetalExecutionProvider', 'ProGpuMps', 'CoreMLExecutionProvider']) {
+        expect(computeDesktopMemoryBudget(mac, provider)).toEqual({ usableBytes: 24 * gib, totalBytes: 36 * gib });
+      }
+    });
+
+    it('falls back to 75% of RAM when a discrete card reports no VRAM', () => {
+      const unknownVram = DesktopHardwareProfileSchema.parse({
+        ...base,
+        systemMemoryBytes: 32 * gib,
+        gpus: [gpu('RTX 4070', null, 'cuda')],
+      });
+      expect(computeDesktopMemoryBudget(unknownVram, 'CUDAExecutionProvider')).toEqual({
+        usableBytes: 24 * gib,
+        totalBytes: 32 * gib,
+      });
+    });
+
+    it('lists a budget for the processor and each provider the computer has a backend for', () => {
+      const pc = DesktopHardwareProfileSchema.parse({
+        ...base,
+        systemMemoryBytes: 32 * gib,
+        gpus: [{ ...gpu('Radeon RX 7600', 8 * gib, 'vulkan'), vendor: 'amd' }],
+      });
+      expect(computeDesktopMemoryBudgetsByProvider(pc)).toEqual([
+        { provider: 'CPUExecutionProvider', usableBytes: 24 * gib, totalBytes: 32 * gib },
+        { provider: 'VulkanExecutionProvider', usableBytes: 8 * gib, totalBytes: 8 * gib },
+      ]);
+      expect(computeDesktopMemoryBudgetsByProvider(null)).toEqual([]);
+    });
   });
 });

@@ -20,7 +20,7 @@ import type { Translations } from 'svelte-i18n';
 import { formatDateTime as displayDateTime } from '$lib/frameleaf/date-format';
 import {
   bandFor,
-  desktopUsableVramGb,
+  desktopBudgetGb,
   estimateCost,
   gpuProfileFor,
   ladderFor,
@@ -364,11 +364,12 @@ export const desktopFleetFromHardware = (check: HardwareCheckResponseDto | null 
   return fleet
     .map((device): DesktopGpuCandidate | null => {
       const primaryGpu = device.gpus?.[0];
-      const vramGb = desktopUsableVramGb(device);
+      // The server's own budget for this computer: the same figure it holds models to.
+      const vramGb = desktopBudgetGb(device.usableMemoryBytes);
       if (!primaryGpu && vramGb <= 0) {
         return null;
       }
-      const totalBytes = device.unifiedMemoryBytes ?? primaryGpu?.vramBytes ?? device.systemMemoryBytes ?? null;
+      const totalBytes = device.totalMemoryBytes ?? null;
       const totalMemoryGb = totalBytes && totalBytes > 0 ? Math.round(totalBytes / BYTES_PER_GB) : null;
       return {
         id: device.deviceId ?? device.id ?? device.name,
