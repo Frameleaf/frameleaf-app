@@ -462,6 +462,29 @@ describe(ServerService.name, () => {
       expect(mocks.systemMetadata.set).not.toHaveBeenCalled();
     });
 
+    it('saves the home address the LAN discovery sidecar reports, once per change (FL-2187)', async () => {
+      setupPing({ linked: false, storedServerId: { id: 'stored-id-1', createdAt: '2026-01-01T00:00:00.000Z' } });
+      const sidecar = (address: string) => ({
+        headers: { host: '127.0.0.1:2290', 'x-frameleaf-home-address': address },
+        peer: '127.0.0.1',
+      });
+      await sut.ping(sidecar('http://192.168.1.20:2290'));
+      await sut.ping(sidecar('http://192.168.1.20:2290'));
+      expect(mocks.systemMetadata.set).toHaveBeenCalledTimes(1);
+      expect(mocks.systemMetadata.set).toHaveBeenCalledWith(SystemMetadataKey.FrameleafHomeAddress, {
+        url: 'http://192.168.1.20:2290',
+        updatedAt: expect.any(String),
+      });
+      await sut.ping(sidecar('http://192.168.1.21:2290'));
+      expect(mocks.systemMetadata.set).toHaveBeenCalledTimes(2);
+      // a visitor's header is never saved
+      await sut.ping({
+        headers: { host: '192.168.1.20:2290', 'x-frameleaf-home-address': 'http://10.0.0.9:80' },
+        peer: '192.168.1.50',
+      });
+      expect(mocks.systemMetadata.set).toHaveBeenCalledTimes(2);
+    });
+
     it('falls back to a default display name when none is set', async () => {
       setupPing({ linked: false, storedServerId: { id: 'stored-id-1', createdAt: '2026-01-01T00:00:00.000Z' } });
       await expect(sut.ping()).resolves.toMatchObject({ name: 'Frameleaf server' });

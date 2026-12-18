@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { IncomingHttpHeaders } from 'node:http';
 import type { FrameleafKeySigner } from 'src/utils/frameleaf-dpop.js';
 import { serverVersion } from 'src/constants.js';
 import { StorageCore } from 'src/cores/storage.core.js';
@@ -20,6 +21,7 @@ import {
   ServerStorageResponseDto,
   UsageByUserDto,
 } from 'src/dtos/server.dto.js';
+import { defaultGateways } from 'src/edge/edge-direct.service.js';
 import { StorageFolder, SystemMetadataKey } from 'src/enum.js';
 import { UserStatsQueryResponse } from 'src/repositories/user.repository.js';
 import { BaseService } from 'src/services/base.service.js';
@@ -27,9 +29,12 @@ import { DEFAULT_RAW_PROMPT_TEMPLATE } from 'src/services/prompt-assembler.servi
 import { withBasePath } from 'src/utils/base-path.js';
 import { asHumanReadable } from 'src/utils/bytes.js';
 import { loadInstanceIdentity, readCloudLink } from 'src/utils/frameleaf-cloud-gateway.js';
-import { localConnectionCandidates } from 'src/utils/frameleaf-lan-discovery.js';
+import {
+  HOME_ADDRESS_SAVE_MS,
+  homeConnectionCandidates,
+  reportedHomeAddress,
+} from 'src/utils/frameleaf-lan-discovery.js';
 import { entitlementFlags, isLicensed } from 'src/utils/frameleaf-license.js';
-import { detectHostAddresses } from 'src/utils/frameleaf-remote-access.js';
 import { assertIdentityNonce, signLanIdentity } from 'src/utils/frameleaf-server-identity-proof.js';
 import { serverIdentity } from 'src/utils/frameleaf-server-identity.js';
 import { type FrameleafVia, isRemoteVia, signInClient } from 'src/utils/frameleaf-sign-in.js';
@@ -306,7 +311,10 @@ export class ServerService extends BaseService {
    * FL-229 (NAPI-005): identity on every route, unauthenticated, so an app can confirm it reached
    * the server it expects before signing in - see serverIdentity() for what `id`/`linked` mean.
    */
-  async ping(): Promise<ServerPingResponse> {
+  async ping(request?: { headers: IncomingHttpHeaders; peer: string | undefined }): Promise<ServerPingResponse> {
+    if (request) {
+      await this.rememberHomeAddress(reportedHomeAddress({ ...request, gateways: defaultGateways }));
+    }
     const deps = { configRepository: this.configRepository, systemMetadataRepository: this.systemMetadataRepository };
     const [{ id, linked }, config, admin] = await Promise.all([
       serverIdentity(deps),
@@ -323,6 +331,20 @@ export class ServerService extends BaseService {
       cloud: this.configRepository.getEnv().frameleafCloud.url ? 'available' : 'unavailable',
     };
   }
+
+  /** FL-2187: saved when it changes, else at most every ten minutes (the sidecar reports every 30 s). */
+  private async rememberHomeAddress(url: string | null) {
+    const now = Date.now();
+    if (!url || (this.homeAddressSaved?.url === url && now - this.homeAddressSaved.at < HOME_ADDRESS_SAVE_MS)) {
+      return;
+    }
+    await this.systemMetadataRepository.set(SystemMetadataKey.FrameleafHomeAddress, {
+      url,
+      updatedAt: new Date(now).toISOString(),
+    });
+    this.homeAddressSaved = { url, at: now };
+  }
+  private homeAddressSaved: { url: string; at: number } | null = null;
 
   async getFeatures(): Promise<ServerFeaturesDto> {
     const {
@@ -514,9 +536,10 @@ export class ServerService extends BaseService {
     if (publication.connections.some((connection) => connection.kind === 'local')) {
       return publication;
     }
-    const { port, frameleafCloud } = this.configRepository.getEnv();
-    const { lanAddresses } = detectHostAddresses(frameleafCloud.localUrl);
-    const local = localConnectionCandidates({ port, addresses: lanAddresses, localUrl: frameleafCloud.localUrl });
+    const local = await homeConnectionCandidates({
+      configRepository: this.configRepository,
+      systemMetadataRepository: this.systemMetadataRepository,
+    });
     return { ...publication, connections: [...publication.connections, ...local] };
   }
 

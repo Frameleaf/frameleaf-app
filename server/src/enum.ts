@@ -622,6 +622,8 @@ export enum SystemMetadataKey {
    * candidates. Written by the edge worker, read by the API.
    */
   FrameleafRemoteAccess = 'frameleaf-remote-access',
+  /** FL-2187: the home address the LAN discovery sidecar reported, for a server in a container (written by the API). */
+  FrameleafHomeAddress = 'frameleaf-home-address',
   /** FL-1197: this server's chosen name on frameleaf.net, as Frameleaf Cloud last reported it. */
   FrameleafRemoteName = 'frameleaf-remote-name',
   /** FL-165: the last remote access self-check an administrator ran (written by the API only). */

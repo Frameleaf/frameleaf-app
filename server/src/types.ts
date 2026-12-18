@@ -1839,6 +1839,7 @@ export interface SystemMetadata extends Record<SystemMetadataKey, Record<string,
   [SystemMetadataKey.FrameleafCloudBackup]: FrameleafCloudBackup;
   [SystemMetadataKey.FrameleafRemoteAccess]: FrameleafRemoteAccess;
   [SystemMetadataKey.FrameleafRemoteName]: FrameleafRemoteName;
+  [SystemMetadataKey.FrameleafHomeAddress]: { url: string; updatedAt: string };
   [SystemMetadataKey.FrameleafRemoteAccessTest]: FrameleafRemoteAccessTest;
   [SystemMetadataKey.HardwareCheck]: HardwareCheck;
   [SystemMetadataKey.HelpIndex]: { index: HelpIndex; etag: string | null; fetchedAt: string };

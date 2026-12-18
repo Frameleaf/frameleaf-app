@@ -109,8 +109,8 @@ export class ServerController {
     description: 'Pong',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  pingServer(): Promise<ServerPingResponse> {
-    return this.service.ping();
+  pingServer(@Req() request: Request): Promise<ServerPingResponse> {
+    return this.service.ping({ headers: request.headers, peer: request.socket.remoteAddress });
   }
 
   @Get('identity')

@@ -63,6 +63,8 @@ export const FRAMELEAF_REQUEST_HEADERS: Readonly<Record<string, 'keep' | 'local'
   // offline albums are handed to a desktop on this host only (`offlineAlbumHost`)
   'x-frameleaf-offline-handoff': 'local',
   'x-frameleaf-offline-grant': 'local',
+  // FL-2187: the home address the LAN discovery sidecar on this host reports (`reportedHomeAddress` checks the sender)
+  'x-frameleaf-home-address': 'local',
   [RequestHeader.FrameleafVia]: 'arrival',
   [RequestHeader.FrameleafViaAuth]: 'arrival',
 };
