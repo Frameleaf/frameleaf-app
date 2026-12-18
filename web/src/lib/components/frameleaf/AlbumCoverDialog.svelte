@@ -70,7 +70,7 @@
       );
       const byId = new Map(pages.flatMap((page) => page.assets.items).map((asset) => [asset.id, asset]));
       const all = [...byId.values()];
-      const viewerId = currentUserId ?? (authManager.isAuthenticated ? authManager.user.id : undefined);
+      const viewerId = currentUserId ?? (authManager.authenticated ? authManager.user.id : undefined);
       const albumOwnerId = ownerOf(album)?.id;
       const isAlbumOwner = !!viewerId && !!albumOwnerId && albumOwnerId === viewerId;
       let allowsLocked = false;
