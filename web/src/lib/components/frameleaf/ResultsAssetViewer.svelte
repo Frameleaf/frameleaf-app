@@ -16,7 +16,7 @@
   import { handlePromiseError } from '$lib/utils';
   import { getNextAsset, getPreviousAsset, navigateToAsset } from '$lib/utils/asset-utils';
   import { handleError } from '$lib/utils/handle-error';
-  import { navigate } from '$lib/utils/navigation';
+  import { isAssetViewerRoute, navigate } from '$lib/utils/navigation';
   import { toTimelineAsset } from '$lib/utils/timeline-util';
   import AlbumTextCardPage from '$lib/components/frameleaf/AlbumTextCardPage.svelte';
   import { SlideshowNavigation, SlideshowState, slideshowStore } from '$lib/stores/slideshow.store';
@@ -24,6 +24,7 @@
   import { assetCacheManager } from '$lib/managers/AssetCacheManager.svelte';
   import type { TimelineAsset } from '$lib/managers/timeline-manager/types';
   import { afterNavigate, goto } from '$app/navigation';
+  import { page } from '$app/state';
   import { onDestroy, untrack, type Snippet } from 'svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { t } from 'svelte-i18n';
@@ -412,7 +413,12 @@
         ownPage={shownCard ? cardPageView : undefined}
         onClose={() => {
           cardPage = undefined;
-          assetViewerManager.showAssetViewer(false);
+          // On route-driven viewer pages (`[[assetId=id]]`), `(user)/+layout.svelte` closes the
+          // viewer inside the navigation so `viewerZoomTransition` can capture the viewer hero
+          // before it unmounts. Non-route viewers (e.g. `?assetId=`) close immediately here.
+          if (!isAssetViewerRoute(page)) {
+            assetViewerManager.showAssetViewer(false);
+          }
           // Closing the viewer is not a new place to go back to (FL-50): return to the list's own
           // entry, or replace the viewer's entry when it was the first one.
           if (viewerDepth > 0) {

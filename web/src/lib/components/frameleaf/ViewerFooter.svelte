@@ -254,6 +254,16 @@
     box-shadow: inset 0 1px var(--fl-viewer-border);
     background: color-mix(in srgb, var(--fl-viewer-panel) 60%, transparent);
     backdrop-filter: var(--fl-material-blur);
+    transition: opacity var(--fl-motion-slow) var(--fl-ease);
+  }
+
+  .fl-viewer-foot > * {
+    transition: opacity var(--fl-motion-slow) var(--fl-ease);
+  }
+
+  :global(.chrome-hidden) .fl-viewer-foot::before,
+  :global(.chrome-hidden) .fl-viewer-foot > * {
+    opacity: 0;
   }
 
   .fl-foot-group {
@@ -438,6 +448,13 @@
     .fl-viewer-foot::before {
       background: var(--fl-viewer-panel);
       backdrop-filter: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .fl-viewer-foot::before,
+    .fl-viewer-foot > * {
+      transition: opacity var(--fl-duration-reduced) var(--fl-ease);
     }
   }
 </style>

@@ -7,12 +7,14 @@ import type { TimelineAsset } from '$lib/managers/timeline-manager/types';
 import { SlideshowNavigation, SlideshowState, slideshowStore } from '$lib/stores/slideshow.store';
 import { navigateToAsset } from '$lib/utils/asset-utils';
 import { handleError } from '$lib/utils/handle-error';
+import { navigate } from '$lib/utils/navigation';
 import { deferredPromise } from '@test-data/deferred';
 import { assetFactory } from '@test-data/factories/asset-factory';
 import ResultsAssetViewer from './ResultsAssetViewer.svelte';
 
 type ViewerProps = {
   onRandom: () => Promise<{ id: string } | undefined>;
+  onClose?: () => void;
   onStep?: (order: 'previous' | 'next') => Promise<boolean>;
   ownPage?: unknown;
   position: { index: number; total: number } | null;
@@ -21,8 +23,13 @@ type ViewerProps = {
 const mock = vi.hoisted(() => ({
   random: undefined as (() => Promise<{ id: string } | undefined>) | undefined,
   viewer: undefined as ViewerProps | undefined,
+  page: {
+    route: { id: '/(user)/search/[[photos=photos]]/[[assetId=id]]' as string | null },
+    params: {} as Record<string, string>,
+  },
 }));
 vi.mock('$app/navigation', () => ({ afterNavigate: vi.fn(), goto: vi.fn() }));
+vi.mock('$app/state', () => ({ page: mock.page }));
 vi.mock('$lib/components/asset-viewer/AssetViewer.svelte', () => ({
   default: (_anchor: unknown, props: ViewerProps) => {
     mock.random = props.onRandom;
@@ -30,11 +37,17 @@ vi.mock('$lib/components/asset-viewer/AssetViewer.svelte', () => ({
   },
 }));
 vi.mock('$lib/utils/asset-utils', async (original) => ({ ...(await original<object>()), navigateToAsset: vi.fn() }));
+vi.mock('$lib/utils/navigation', async (original) => ({
+  ...(await original<typeof import('$lib/utils/navigation')>()),
+  navigate: vi.fn().mockResolvedValue(undefined),
+}));
 vi.mock('$lib/utils/handle-error', async (original) => ({ ...(await original<object>()), handleError: vi.fn() }));
 beforeEach(() => {
   vi.clearAllMocks();
   mock.random = undefined;
   mock.viewer = undefined;
+  mock.page.route.id = '/(user)/search/[[photos=photos]]/[[assetId=id]]';
+  mock.page.params = {};
   authManager.reset();
 });
 
@@ -222,5 +235,32 @@ describe('text cards as pages of their own (FL-1936)', () => {
     expect(mock.viewer!.onStep).toBeUndefined();
     expect(mock.viewer!.ownPage).toBeUndefined();
     expect(mock.viewer!.position).toEqual({ index: 0, total: 2 });
+  });
+});
+
+describe('closing the viewer', () => {
+  it('keeps the viewer mounted during route-driven close so the return view transition can capture it', async () => {
+    const asset = assetFactory.build();
+    mock.page.route.id = '/(user)/albums/[albumId=id]/[[photos=photos]]/[[assetId=id]]';
+    mock.page.params = { albumId: 'album-1', assetId: asset.id };
+    assetViewerManager.setAsset(asset);
+    render(ResultsAssetViewer, { assets: [asset] });
+    await waitFor(() => expect(mock.viewer).toBeDefined());
+
+    mock.viewer!.onClose!();
+    expect(assetViewerManager.isViewing).toBe(true);
+    expect(navigate).toHaveBeenCalledWith({ targetRoute: 'current', assetId: null }, { replaceState: true });
+  });
+
+  it('closes non-route viewers immediately on close', async () => {
+    const asset = assetFactory.build();
+    mock.page.route.id = '/(user)/sharing';
+    mock.page.params = {};
+    assetViewerManager.setAsset(asset);
+    render(ResultsAssetViewer, { assets: [asset] });
+    await waitFor(() => expect(mock.viewer).toBeDefined());
+
+    mock.viewer!.onClose!();
+    expect(assetViewerManager.isViewing).toBe(false);
   });
 });

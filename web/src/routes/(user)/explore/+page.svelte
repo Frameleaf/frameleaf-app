@@ -10,6 +10,7 @@
   import ExplorePanel from '$lib/components/frameleaf/ExplorePanel.svelte';
   import UserPageLayout from '$lib/components/layouts/UserPageLayout.svelte';
   import OnEvents from '$lib/components/OnEvents.svelte';
+  import { viewerZoomInPlace } from '$lib/frameleaf/viewer-zoom';
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { Route } from '$lib/route';
@@ -120,7 +121,11 @@
     try {
       const asset = cached ?? (await getAssetInfo({ ...authManager.params, id }));
       if (isCurrent()) {
-        assetViewerManager.setAsset(asset);
+        if (assetViewerManager.isViewing) {
+          assetViewerManager.setAsset(asset);
+        } else {
+          await viewerZoomInPlace({ kind: 'open', assetId: asset.id }, () => assetViewerManager.setAsset(asset));
+        }
       }
     } catch (error) {
       if (isCurrent()) {
@@ -215,7 +220,14 @@
         onNavigateToAsset={openInPlace}
         onClose={() => {
           openRequest++;
-          assetViewerManager.showAssetViewer(false);
+          const closingId = assetViewerManager.asset?.id;
+          if (closingId) {
+            void viewerZoomInPlace({ kind: 'close', assetId: closingId }, () =>
+              assetViewerManager.showAssetViewer(false),
+            );
+          } else {
+            assetViewerManager.showAssetViewer(false);
+          }
         }}
         onAssetUpdate={(updatedAsset) => {
           // assetCursor is `$derived` from `assetViewerManager.asset`. Mutating cursor.current

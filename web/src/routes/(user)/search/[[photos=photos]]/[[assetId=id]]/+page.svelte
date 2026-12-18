@@ -68,6 +68,7 @@
   import { readAllText, withArchivePreference } from '$lib/frameleaf/search-palette';
   import { requestFilterPanel, SEARCH_SHORTCUT_EVENT } from '$lib/frameleaf/search-shortcuts';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
+  import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { mediaQueryManager } from '$lib/stores/media-query-manager.svelte';
@@ -126,7 +127,7 @@
   const followScroll = (node: HTMLElement) => {
     scroller = node;
     const onScroll = () => {
-      if (node.scrollTop) {
+      if (!assetViewerManager.isViewing) {
         scrollYHistory = node.scrollTop;
       }
     };

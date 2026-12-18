@@ -347,13 +347,14 @@
     /* media-viewer.css:47-56: 16px on the trailing side, 12px before Close. */
     padding: max(var(--fl-space-2), env(safe-area-inset-top)) max(var(--fl-space-4), env(safe-area-inset-right))
       var(--fl-space-2) max(var(--fl-space-3), env(safe-area-inset-left));
-    border-bottom: 1px solid var(--fl-viewer-border);
     color: var(--fl-viewer-text);
   }
 
   /*
    * The frosted material lives on a pseudo-element: backdrop-filter on the header itself would make it
    * the containing block of the fixed phone toolbar and of the More menu (apple-style.css:785-789).
+   * Fade the pseudo-element and content directly (never their ancestor) so backdrop-filter stays active
+   * throughout the chrome hide/show transition.
    */
   .fl-viewer-header::before,
   .fl-viewer-toolbar::before {
@@ -361,8 +362,22 @@
     position: absolute;
     inset: 0;
     z-index: -1;
+    box-shadow: inset 0 -1px var(--fl-viewer-border);
     background: color-mix(in srgb, var(--fl-viewer-panel) 60%, transparent);
     backdrop-filter: var(--fl-material-blur);
+    transition: opacity var(--fl-motion-slow) var(--fl-ease);
+  }
+
+  .fl-viewer-header > :not(.fl-viewer-toolbar),
+  .fl-viewer-toolbar > * {
+    transition: opacity var(--fl-motion-slow) var(--fl-ease);
+  }
+
+  :global(.chrome-hidden) .fl-viewer-header::before,
+  :global(.chrome-hidden) .fl-viewer-header > :not(.fl-viewer-toolbar),
+  :global(.chrome-hidden) .fl-viewer-toolbar::before,
+  :global(.chrome-hidden) .fl-viewer-toolbar > * {
+    opacity: 0;
   }
 
   .fl-viewer-toolbar {
@@ -484,9 +499,7 @@
       display: block;
       padding: var(--fl-space-1) max(var(--fl-space-2), env(safe-area-inset-right)) var(--fl-space-1)
         max(var(--fl-space-2), env(safe-area-inset-left));
-      transition:
-        opacity 260ms ease,
-        translate 420ms var(--fl-spring);
+      transition: translate 420ms var(--fl-spring);
     }
 
     .fl-viewer-toolbar::before {
@@ -502,7 +515,6 @@
     }
 
     :global(.chrome-hidden) .fl-viewer-toolbar {
-      opacity: 0;
       translate: 0 12px;
       pointer-events: none;
     }
@@ -522,8 +534,15 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
+    .fl-viewer-header::before,
+    .fl-viewer-header > :not(.fl-viewer-toolbar),
+    .fl-viewer-toolbar::before,
+    .fl-viewer-toolbar > * {
+      transition: opacity var(--fl-duration-reduced) var(--fl-ease);
+    }
+
     .fl-viewer-toolbar {
-      transition: opacity 150ms ease;
+      transition: none;
     }
 
     :global(.chrome-hidden) .fl-viewer-toolbar {

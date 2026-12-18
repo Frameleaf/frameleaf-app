@@ -73,7 +73,11 @@
   );
 </script>
 
-<div class:display-none={assetViewerManager.isViewing}>
+<div
+  class:viewer-hidden={assetViewerManager.isViewing}
+  inert={assetViewerManager.isViewing}
+  aria-hidden={assetViewerManager.isViewing || undefined}
+>
   <!-- FL-851: a waiting request from your legacy contact is said on every page until it is decided (never on public shared links). -->
   {#if authManager.authenticated && !isPublicShare}
     {#await import('$lib/components/frameleaf/LegacyClaimBanner.svelte') then { default: LegacyClaimBanner }}
@@ -94,7 +98,13 @@
   :root {
     overscroll-behavior: none;
   }
-  .display-none {
-    display: none;
+  /*
+   * Keep the underlying page's layout and scroll offsets intact while the viewer is open:
+   * `display: none` resets `scrollTop` to 0 on every inner scroll container and tears down
+   * virtualized grid geometry, breaking both scroll position and the return view transition.
+   */
+  .viewer-hidden {
+    visibility: hidden;
+    pointer-events: none;
   }
 </style>
