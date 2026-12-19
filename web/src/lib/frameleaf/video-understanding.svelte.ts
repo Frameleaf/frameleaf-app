@@ -17,6 +17,7 @@ import {
 import { untrack } from 'svelte';
 import { SvelteMap } from 'svelte/reactivity';
 import { goto } from '$app/navigation';
+import { inPlayedTime, type PlayedPart } from '$lib/frameleaf/video-played-time';
 import { videoSeek } from '$lib/frameleaf/video-seek.svelte';
 import { currentUrlReplaceAssetId, VIEWER_MOMENT_PARAMS } from '$lib/utils/navigation';
 
@@ -132,10 +133,29 @@ class VideoUnderstandingStore {
   chosen = $state<{ assetId: string; key: string } | null>(null);
   /** A face just named, for "Named X. Frameleaf will look for them in your other videos too." */
   named = $state<{ assetId: string; key: string; name: string } | null>(null);
+  /** The open video when it plays an edited file: the parts of the original that file plays, null while not known. */
+  #edited = $state.raw<{ assetId: string; parts: PlayedPart[] | null } | null>(null);
   #player: { assetId: string; seek: (ms: number) => void } | null = null;
 
+  /** What was read, at the times the open player shows; without data while an edited file's times are not known. */
   entry(assetId: string): Entry | undefined {
-    return this.#entries.get(assetId);
+    const entry = this.#entries.get(assetId);
+    if (!entry?.data || this.#edited?.assetId !== assetId) {
+      return entry;
+    }
+    const { parts } = this.#edited;
+    return { ...entry, data: parts ? inPlayedTime(entry.data, parts) : undefined };
+  }
+
+  /** The open player plays an edited file made of these parts of the original. */
+  playEdited(assetId: string, parts: PlayedPart[] | null) {
+    const edited = { assetId, parts };
+    this.#edited = edited;
+    return () => {
+      if (this.#edited === edited) {
+        this.#edited = null;
+      }
+    };
   }
 
   /**

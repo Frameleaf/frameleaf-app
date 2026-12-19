@@ -1,4 +1,10 @@
-import { AssetMediaSize, AssetTypeEnum, AssetVisibility, VideoUnderstandingState } from '@frameleaf/sdk';
+import {
+  AssetEditAction,
+  AssetMediaSize,
+  AssetTypeEnum,
+  AssetVisibility,
+  VideoUnderstandingState,
+} from '@frameleaf/sdk';
 import '@testing-library/jest-dom';
 import { fireEvent, render, waitFor } from '@testing-library/svelte';
 import Hls from 'hls.js';
@@ -344,6 +350,104 @@ describe('VideoNativeViewer component', () => {
         URL.createObjectURL = createObjectURL;
         URL.revokeObjectURL = revokeObjectURL;
       }
+    });
+
+    describe('in an edited video (FL-2192)', () => {
+      const trimmed = [
+        { action: AssetEditAction.Trim, parameters: { startMs: 60_000, endMs: 260_000 } },
+        { action: AssetEditAction.Speed, parameters: { rate: 2 } },
+      ];
+      const { createObjectURL, revokeObjectURL } = URL;
+      let fetchMock: ReturnType<typeof vi.spyOn>;
+      const asked = (path: string) =>
+        (fetchMock.mock.calls as unknown[][]).filter(([input]) => String(input).includes(path));
+      const open = async (props: Partial<ViewerProps>, edits: unknown[] | null, duration: number, isEdited = true) => {
+        loadUnderstanding.mockRestore();
+        URL.createObjectURL = vi.fn(() => 'blob:chapters');
+        URL.revokeObjectURL = vi.fn();
+        fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+          if (String(input).includes('/video-understanding')) {
+            return Promise.resolve(
+              Response.json({
+                state: VideoUnderstandingState.Ready,
+                enabled: true,
+                progress: 1,
+                durationMs: 300_000,
+                readUpToMs: null,
+                people: [],
+                chapters: [
+                  chapter('c1', 0, 100_000, 'Arriving'),
+                  chapter('c2', 100_000, 200_000, 'Lunch'),
+                  chapter('c3', 200_000, 300_000, 'Swimming'),
+                ],
+              }),
+            );
+          }
+          return Promise.resolve(
+            String(input).includes('/edit-versions')
+              ? edits
+                ? Response.json([
+                    { id: 'next', isCurrent: false, isRequested: true, edits: [] },
+                    { id: 'playing', isCurrent: true, isRequested: false, edits },
+                  ])
+                : new Response('{}', { status: 403 })
+              : new Response(),
+          );
+        });
+        const base = videoProps();
+        const viewer = renderViewer({ ...base, ...props, asset: { ...base.asset, isEdited } });
+        const video = viewer.container.querySelector('video')!;
+        Object.defineProperty(video, 'duration', { configurable: true, value: duration });
+        await fireEvent.loadedMetadata(video);
+        return { viewer, video, id: base.assetId };
+      };
+      const nextButtons = { name: 'frameleaf_video_next_chapter' };
+
+      afterEach(() => {
+        fetchMock.mockRestore();
+        videoSeek.pending = null;
+        URL.createObjectURL = createObjectURL;
+        URL.revokeObjectURL = revokeObjectURL;
+      });
+
+      it('puts chapters and moments where the trimmed, faster file plays them', async () => {
+        const { viewer, video, id } = await open({}, trimmed, 100);
+        const [next] = await viewer.findAllByRole('button', nextButtons);
+        await fireEvent.click(next);
+        expect(video.currentTime).toBe(20);
+        expect(videoUnderstanding.entry(id)?.data?.chapters.map(({ startMs, endMs }) => [startMs, endMs])).toEqual([
+          [0, 20_000],
+          [20_000, 70_000],
+          [70_000, 100_000],
+        ]);
+        videoSeek.request(id, 160_000);
+        await waitFor(() => expect(video.currentTime).toBe(50));
+        viewer.unmount();
+        expect(videoUnderstanding.entry(id)?.data?.chapters[1].startMs).toBe(100_000);
+      });
+
+      it.each<[string, unknown[] | null, number]>([
+        ['its edits cannot be read', null, 100],
+        ['the file does not have the length its edits give', trimmed, 180],
+      ])('shows no chapters when %s', async (_name, edits, duration) => {
+        const { viewer, id } = await open({}, edits, duration);
+        await waitFor(() => expect(asked('/edit-versions')).toHaveLength(1));
+        await waitFor(() => expect(asked('/video-understanding')).toHaveLength(1));
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(viewer.queryByRole('button', nextButtons)).toBeNull();
+        expect(videoUnderstanding.entry(id)?.data).toBeUndefined();
+      });
+
+      it.each([
+        ['the original of an edited video', { playOriginalVideo: true }, true],
+        ['a video that is not edited', {}, false],
+      ])('keeps the times for %s, without asking for edits', async (_name, props, isEdited) => {
+        const { viewer, video } = await open(props, trimmed, 300, isEdited);
+        const [next] = await viewer.findAllByRole('button', nextButtons);
+        await fireEvent.click(next);
+        expect(video.currentTime).toBe(100);
+        expect(asked('/edit-versions')).toHaveLength(0);
+      });
     });
 
     it.each([true, false])('asks what was read in the video only while reading videos is on (%s)', async (on) => {
