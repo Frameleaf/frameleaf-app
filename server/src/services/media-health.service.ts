@@ -603,7 +603,7 @@ export class MediaHealthService {
    * on from its checkpoint, and an account with a scan already open keeps it instead of getting a
    * second one (a scan somebody paused stays paused). Returns how many accounts have a scan.
    */
-  async startScheduledScans(): Promise<number> {
+  async startScheduledScans(options: { skipUntrackedRestore?: boolean } = {}): Promise<number> {
     const { healthScan } = await this.careSettings({ withCache: false });
     if (!healthScan) {
       return 0;
@@ -613,7 +613,12 @@ export class MediaHealthService {
       try {
         const { changedSince, slice } = await this.scheduledScanScope(user.id);
         await this.mediaHealthRepository.withLibraryCareLock(user.id, () =>
-          this.admitDurableScan(user.id, { changedSince, slice, scheduled: true }),
+          this.admitDurableScan(user.id, {
+            changedSince,
+            slice,
+            scheduled: true,
+            ...(options.skipUntrackedRestore && { skipUntrackedRestore: true }),
+          }),
         );
         scheduled++;
       } catch (error) {
@@ -4121,6 +4126,7 @@ export class MediaHealthService {
       changedSince?: string;
       slice?: { after: string | null; to: string | null };
       scheduled?: boolean;
+      skipUntrackedRestore?: boolean;
       assetIds?: string[];
       resumeFrom?: MediaHealthScanResult;
     } = {},
@@ -4159,6 +4165,7 @@ export class MediaHealthService {
       ...(options.changedSince && { changedSince: options.changedSince }),
       ...(options.changedSince && options.slice && { slice: options.slice }),
       ...(options.scheduled && { scheduled: true }),
+      ...(options.skipUntrackedRestore && { skipUntrackedRestore: true }),
       ...(options.assetIds && { assetIds: options.assetIds }),
     };
     try {

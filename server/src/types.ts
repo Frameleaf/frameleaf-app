@@ -625,6 +625,10 @@ export interface IIntegrityJob {
   refreshOnly?: boolean;
   /** Run now: read every original, including ones a recent pass already matched (FL-1686). */
   manual?: boolean;
+  /** Combine untracked-file and missing-file checks into one sorted disk walk (FL-2205). */
+  includeMissing?: boolean;
+  /** Skip external libraries whose LibraryScan completed at or after this ISO timestamp. */
+  skipExternalLibrariesSince?: string;
 }
 
 export interface IIntegrityDeleteReportTypeJob {

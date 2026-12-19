@@ -15,7 +15,7 @@ import {
   SystemMetadataKey,
 } from 'src/enum.js';
 import { BaseService } from 'src/services/base.service.js';
-import { closeAttemptSweep } from 'src/utils/attempt-sweep.js';
+import { ATTEMPT_SWEEP_COOLDOWN_MS, closeAttemptSweep } from 'src/utils/attempt-sweep.js';
 import { attemptIdentity } from 'src/utils/attempt-tree.js';
 import { executionSignal } from 'src/utils/execution-signal.js';
 import { moveFileWithin } from 'src/utils/file-trash.js';
@@ -31,9 +31,12 @@ export class StorageService extends BaseService {
 
   @OnEvent({ name: 'AppBootstrap', workers: [FrameleafWorker.Microservices] })
   startAttemptSweep() {
-    this.attemptSweepTimer ??= setInterval(() => void this.sweepAttemptOutputs(), 60_000);
+    this.attemptSweepTimer ??= setInterval(
+      () => void this.sweepAttemptOutputs({ cooldownMs: ATTEMPT_SWEEP_COOLDOWN_MS }),
+      60_000,
+    );
     this.attemptSweepTimer.unref();
-    void this.sweepAttemptOutputs();
+    void this.sweepAttemptOutputs({ cooldownMs: ATTEMPT_SWEEP_COOLDOWN_MS });
   }
 
   @OnEvent({ name: 'AppShutdown' })
@@ -45,12 +48,12 @@ export class StorageService extends BaseService {
   }
 
   @OnEvent({ name: 'NightlyDatabaseCleanup' })
-  sweepAttemptOutputs(): Promise<void> {
+  sweepAttemptOutputs(options?: { cooldownMs?: number }): Promise<void> {
     return (this.attemptSweepActive ??= this.physicalFileRepository
-      .sweepAttempts([
-        StorageCore.getBaseFolder(StorageFolder.Thumbnails),
-        StorageCore.getBaseFolder(StorageFolder.EncodedVideo),
-      ])
+      .sweepAttempts(
+        [StorageCore.getBaseFolder(StorageFolder.Thumbnails), StorageCore.getBaseFolder(StorageFolder.EncodedVideo)],
+        options,
+      )
       .then((result) => {
         if (result?.deleted) this.logger.log(`Attempt output cleanup: ${result.deleted} files removed`);
       })

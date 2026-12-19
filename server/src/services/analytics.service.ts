@@ -191,6 +191,8 @@ type KeptReport = Omit<AnalyticsReportResponseDto, 'host'>;
  * real reading time shown, so a change made meanwhile shows on the next reading.
  */
 const REPORT_REUSE_MS = 5 * 60_000;
+/** FL-2205: re-measure generated folder sizes weekly instead of lstatting every thumbnail every night. */
+const GENERATED_FOLDER_RECHECK_MS = 7 * 86_400_000;
 
 /**
  * Scoped library analytics (FL-79): the report behind the command center's Library analytics
@@ -712,6 +714,16 @@ export class AnalyticsService {
     // each read on its own so one failure keeps the other's reading. A folder on another device than
     // the library is recorded as on another disk, so it is never subtracted from the library volume.
     const libraryDevice = await this.storageRepository.getDevice(StorageCore.getBaseFolder(StorageFolder.Library));
+    const latestGenerated = new Map(
+      (
+        await this.analyticsRepository.getLatestHostSamples([
+          AnalyticsSeriesId.HostThumbnailBytes,
+          AnalyticsSeriesId.HostThumbnailOtherDiskBytes,
+          AnalyticsSeriesId.HostEncodedVideoBytes,
+          AnalyticsSeriesId.HostEncodedVideoOtherDiskBytes,
+        ])
+      ).map((sample) => [sample.series, sample]),
+    );
     const folders = [
       [StorageFolder.Thumbnails, AnalyticsSeriesId.HostThumbnailBytes, AnalyticsSeriesId.HostThumbnailOtherDiskBytes],
       [
@@ -726,11 +738,16 @@ export class AnalyticsService {
         const device = await this.storageRepository.getDevice(path);
         if (device === null || libraryDevice === null) continue;
         const elsewhere = device !== libraryDevice;
-        add(
-          { kind: AnalyticsScopeKind.Host },
-          elsewhere ? otherDisk : onVolume,
-          await this.storageRepository.getFolderBytes(path),
-        );
+        const series = elsewhere ? otherDisk : onVolume;
+        const otherSeries = elsewhere ? onVolume : otherDisk;
+        const latest = latestGenerated.get(series);
+        const movedFromOther = latestGenerated.get(otherSeries);
+        const fresh =
+          latest &&
+          (!movedFromOther || latest.observedAt >= movedFromOther.observedAt) &&
+          now.getTime() - latest.observedAt.getTime() < GENERATED_FOLDER_RECHECK_MS;
+        if (fresh) continue;
+        add({ kind: AnalyticsScopeKind.Host }, series, await this.storageRepository.getFolderBytes(path));
       } catch (error) {
         this.logger.warn(
           `Analytics could not measure the ${folder} folder: ${error instanceof Error ? error.message : error}`,

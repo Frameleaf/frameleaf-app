@@ -388,9 +388,13 @@ describe(OvernightService.name, () => {
     vi.setSystemTime(new Date('2026-10-18T00:00:00Z')); // the weekly day, Sunday
     const sunday = setup();
     await sunday.sut.handleStart();
-    expect(sunday.mocks.job.queue).toHaveBeenCalledWith(missing);
-    expect(sunday.mocks.job.queue).toHaveBeenCalledWith(untracked);
+    expect(sunday.mocks.job.queue).toHaveBeenCalledWith({
+      name: JobName.IntegrityUntrackedFilesQueueAll,
+      data: { includeMissing: true, skipExternalLibrariesSince: '2026-10-18T00:00:00.000Z' },
+    });
+    expect(sunday.mocks.job.queue).not.toHaveBeenCalledWith(missing);
     expect(sunday.mocks.job.queue).toHaveBeenCalledWith(damage);
+    expect(sunday.mocks.mediaHealth.startScheduledScans).toHaveBeenCalledWith({ skipUntrackedRestore: true });
   });
 
   it('FL-2054: makes up a weekly scan the server missed, the next night it runs', async () => {
@@ -411,7 +415,10 @@ describe(OvernightService.name, () => {
         ) as never,
     );
     await sut.handleStart();
-    expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.IntegrityMissingFilesQueueAll, data: {} });
+    expect(mocks.job.queue).toHaveBeenCalledWith({
+      name: JobName.IntegrityMissingFilesQueueAll,
+      data: { skipExternalLibrariesSince: '2026-12-11T06:00:00.000Z' },
+    });
     expect(mocks.job.queue).not.toHaveBeenCalledWith({ name: JobName.IntegrityUntrackedFilesQueueAll, data: {} });
   });
 

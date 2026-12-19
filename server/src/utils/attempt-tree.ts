@@ -137,7 +137,8 @@ export async function sweepAttemptTree(options: {
         visited++;
         continue;
       }
-      const names = await windows.read(frame.path, frame.after, budget);
+      const inAttempts = frame.path.split(sep).includes('.attempts');
+      const names = await windows.read(frame.path, frame.after, budget, { skipRegularFiles: !inAttempts });
       if (!names) break;
       const name = names.find((name) => name > frame.after);
       if (!name) {
@@ -162,11 +163,17 @@ export async function sweepAttemptTree(options: {
         !(SHARP_STAGING.test(name) && attemptIdentity(join(path, '_empty')))
       )
         continue;
-      const entry = await realAttemptEntry(path);
-      if (!entry || (entry.isDirectory() && cursor.stack.length >= 16)) incomplete = true;
-      if (entry?.isDirectory() && cursor.stack.length < 16) {
+      // Ancestors of `frame.path` were already verified symlink-free by `realAttemptEntry(frame.path)` above;
+      // a single `lstat(path)` suffices to classify the direct child (`unlinkOldAttempt`/`removeEmptyAttempt`
+      // still re-verify the full path via `realAttemptEntry` before any mutation).
+      const entry = await lstat(path).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') return;
+        throw error;
+      });
+      if (!entry || entry.isSymbolicLink() || (entry.isDirectory() && cursor.stack.length >= 16)) incomplete = true;
+      if (entry && !entry.isSymbolicLink() && entry.isDirectory() && cursor.stack.length < 16) {
         cursor.stack.push({ path, after: '' });
-      } else if (entry?.isFile()) {
+      } else if (entry && !entry.isSymbolicLink() && entry.isFile()) {
         const identity = attemptIdentity(path);
         if (!identity) continue;
         examined++;
