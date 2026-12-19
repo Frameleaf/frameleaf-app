@@ -434,6 +434,23 @@ export class IdenticalFilesRepository {
     });
   }
 
+  /**
+   * The originals stored under each of these file names, whatever the letter case or Unicode form: the ones a file of
+   * that name could be another spelling of, on a drive that treats those alike or through a linked folder. No index
+   * serves this, so a whole batch of names is asked for at once.
+   */
+  async getOriginalsNamed(names: string[]): Promise<Array<{ name: string; originalPath: string }>> {
+    if (names.length === 0) {
+      return [];
+    }
+    const { rows } = await sql<{ name: string; originalPath: string }>`
+      SELECT DISTINCT file.name, asset."originalPath"
+      FROM unnest(${names}::text[]) AS file(name)
+      JOIN public.asset
+        ON lower(normalize(split_part(asset."originalPath", '/', -1))) = lower(normalize(file.name))`.execute(this.db);
+    return rows;
+  }
+
   /** Users by id and by storage label, for working out who owns a folder. */
   async getOwners() {
     return this.db

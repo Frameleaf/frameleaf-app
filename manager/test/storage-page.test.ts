@@ -108,6 +108,16 @@ test('FL-2152: a fresh thumbnail move lists its own steps, and a failed or cance
     ['Start Frameleaf', 'complete'],
     ['Queue new thumbnails', 'complete'],
   ]);
+  // FL-2191: the record above is an earlier Manager's, which copied nothing; one running now shows its copy.
+  const running = operationProgress({ kind: 'move-thumbnails', state: 'running', step: 'move-freeze', completed: ['move-stop-writers'], error: null, thumbnailMove: fresh });
+  assert.deepEqual(running.steps.map((step) => step.label), [
+    'Pause uploads and background work',
+    'Copy files that can’t be made again',
+    'Check every file',
+    'Switch to the new folder',
+    'Start Frameleaf',
+    'Queue new thumbnails',
+  ]);
   const copy = { root: '/fast/thumbs', exact: true, fresh: false };
   const failed = { kind: 'move-thumbnails', state: 'failed', step: 'move-verify', completed: [], error: 'media_copy_mismatch', canCancel: true, thumbnailMove: copy };
   assert.equal(freshRetryable(failed), true);

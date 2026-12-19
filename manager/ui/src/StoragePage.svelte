@@ -30,7 +30,7 @@
       pick: 'Choose a folder for thumbnails',
       notes: [
         'Frameleaf is unavailable until the copy finishes. Uploads and background work pause first.',
-        'Manager checks every copy before switching. If that drive ever fails, Frameleaf can make new thumbnails from your photos.',
+        'Manager checks every copy before switching. If that drive ever fails, Frameleaf can make new thumbnails from your photos, but not the other files kept with them: versions developed in another app, restorations and creator pictures. Include this folder in your backups.',
       ],
       confirm: 'Use this folder',
     },
@@ -39,6 +39,7 @@
       notes: [
         'Frameleaf starts straight away and makes new thumbnails in the background. On a large library this can take many hours.',
         'Your photos and videos are not touched.',
+        'Versions developed in another app, restorations and creator pictures were on the missing drive too, and can’t be made again. If you can, connect it instead. Otherwise keep the drive: once it works, those files can be copied into the new folder.',
       ],
       confirm: 'Put back and rebuild',
     },
@@ -46,12 +47,13 @@
   /** The chosen folder already holds these thumbnails (the same files, reached another way): nothing is copied. */
   const SAME_FOLDER_NOTES = [
     'Frameleaf restarts, which takes about a minute. Nothing is copied: these are the thumbnails you already have, reached at this folder.',
-    'If thumbnails are ever missing from this folder, Frameleaf makes them again from your photos.',
+    'If thumbnails are ever missing from this folder, Frameleaf can make them again from your photos.',
   ];
-  /** FL-2152: start fresh. Nothing is copied; Frameleaf makes every thumbnail again on the new, empty folder. */
+  /** FL-2152: start fresh. Only files that can't be made again are copied; Frameleaf makes every thumbnail again. */
   const FRESH_NOTES = [
-    'Frameleaf restarts, which takes about a minute, then makes new thumbnails from your photos in the background. Until each one is made, its photo shows a placeholder. On a large library this can take many hours.',
-    'Your current thumbnails folder is kept as it is. You can delete it once the new thumbnails are made.',
+    'Frameleaf is unavailable while Manager copies and checks the files it can’t make again, such as versions developed in another app, restorations and creator pictures. Nothing is switched until every one is checked.',
+    'Frameleaf then makes new thumbnails from your photos in the background. Until each one is made, its photo shows a placeholder. On a large library this can take many hours.',
+    'Your current thumbnails folder is kept as it is. Keep it until the new thumbnails are made and you have checked that your photos look right. If an original turns out to be damaged, its only picture may be in there.',
   ];
   const NETWORK_SHARE_NOTE = 'This is a network share. Thumbnails load more slowly from one, and Frameleaf can’t start while it is offline.';
   /** Which review and start each move uses on the Manager API. */
@@ -253,7 +255,7 @@
       const answer = await api(
         route,
         // FL-1784: a browsed thumbnails folder is used as it is; a saved root still gets a folder of Manager's own inside it.
-        // FL-2152: starting fresh copies nothing, so the review measures nothing.
+        // FL-2152: starting fresh, the review measures only the files that can't be made again.
         kind === 'rebuild' ? {} : kind === 'database' ? { databaseRoot: path } : kind === 'thumbs' ? { root: path, ...(exact && { exact: true }), ...(fresh && { fresh: true }) } : { root: path },
       );
       if (request === opened) review = answer;
@@ -303,7 +305,10 @@
   }
   /** What the review measured, in the prototype's words. */
   const size = (kind: MoveKind, value: any) => {
-    if (kind === 'thumbs' && value.fresh) return value.assets == null ? 'Nothing to copy' : `Nothing to copy · ${value.assets.toLocaleString()} thumbnails to make again`;
+    if (kind === 'thumbs' && value.fresh) {
+      const copied = value.files ? `${value.files.toLocaleString()} ${value.files === 1 ? 'file' : 'files'} · ${amount(value.bytes)} to copy` : 'Nothing to copy';
+      return value.assets == null ? copied : `${copied} · ${value.assets.toLocaleString()} thumbnails to make again`;
+    }
     if (kind === 'thumbs') return value.same ? `${value.files.toLocaleString()} files already here · nothing to copy` : `${value.files.toLocaleString()} files · ${amount(value.bytes)} to copy`;
     if (kind === 'database') return `${amount(value.databaseBytes)} to copy`;
     if (kind === 'rebuild') return value.assets == null ? '' : `${value.assets.toLocaleString()} thumbnails to make again`;
@@ -375,10 +380,10 @@
         <button type="button" class="button quiet" disabled={checking} onclick={load}>{checking ? 'Checking…' : 'Check again'}</button>
         <button type="button" class="button quiet" {disabled} onclick={() => open('rebuild')}>Put back with your photos…</button>
       {/snippet}
-      {@render place('image-outline', 'The thumbnail drive isn’t connected', usage.thumbnails.path, '', 'Frameleaf can’t start without it. Your photos are safe. Connect the drive and check again, or put thumbnails back with your photos and make them again.', true, null, missingActions)}
+      {@render place('image-outline', 'The thumbnail drive isn’t connected', usage.thumbnails.path, '', 'Frameleaf can’t start without it. Your photos are safe. Connect the drive and check again, or put thumbnails back with your photos and make them again. Developed versions, restorations and creator pictures on that drive can’t be made again.', true, null, missingActions)}
     {:else if view === 'fast'}
       {#snippet fastActions()}<button type="button" class="button quiet" {disabled} onclick={() => choose('thumbs')}>Change folder…</button>{/snippet}
-      {@render place('image-outline', 'Thumbnails', usage.thumbnails.path, used(usage.thumbnails.bytes), 'If this drive fails, Frameleaf can make new thumbnails from your photos.', false, null, fastActions)}
+      {@render place('image-outline', 'Thumbnails', usage.thumbnails.path, used(usage.thumbnails.bytes), 'If this drive fails, Frameleaf can make new thumbnails from your photos, but not the developed versions, restorations and creator pictures kept with them.', false, null, fastActions)}
     {:else}
       {@const direct = usage.thumbnails.direct}
       {#snippet thumbsAdvice()}
@@ -437,7 +442,7 @@
     {#if moving.kind === 'thumbs' && !review?.same}
       <div class="st-choices sp-move-choices" role="radiogroup" aria-label="How to move thumbnails">
         {@render choice(!moving.fresh, () => chooseFresh(false), 'mdi-copy', 'Copy thumbnails', 'Every thumbnail is ready as soon as Frameleaf starts.')}
-        {@render choice(!!moving.fresh, () => chooseFresh(true), 'refresh', 'Start fresh', 'Nothing is copied. Frameleaf makes new thumbnails from your photos.')}
+        {@render choice(!!moving.fresh, () => chooseFresh(true), 'refresh', 'Start fresh', 'Frameleaf makes new thumbnails from your photos. Only files it can’t make again are copied.')}
       </div>
     {/if}
     {#if review}
@@ -451,7 +456,7 @@
       <p class="sp-move-problem" role="note"><Icon name="info-outline" /><span>{OWN_FOLDER_NOTE}</span></p>
     {/if}
     {#if review?.missingFiles}
-      <p class="sp-move-problem" role="status"><Icon name="info-outline" /><span>{review.missingFiles.toLocaleString()} of your thumbnails aren’t in this folder: they are on another drive. Frameleaf makes those again from your photos.</span></p>
+      <p class="sp-move-problem" role="status"><Icon name="info-outline" /><span>{review.missingFiles.toLocaleString()} of the files in your thumbnails folder aren’t in this one: they are on another drive. Frameleaf can make missing thumbnails again, but not versions developed in another app, restorations or creator pictures. If you have any, move all the files to this drive first.</span></p>
     {/if}
     {#if review?.networkShare}
       <p class="sp-move-problem" role="status"><Icon name="info-outline" /><span>{NETWORK_SHARE_NOTE}</span></p>
