@@ -168,8 +168,9 @@ const mediaService = () => {
       PartnerOriginRepository,
       SystemMetadataRepository,
     ],
-    mock: [JobRepository, LoggingRepository, MediaRepository, StorageRepository],
+    mock: [EventRepository, JobRepository, LoggingRepository, MediaRepository, StorageRepository],
   });
+  media.ctx.getMock(EventRepository).emit.mockResolvedValue();
   media.ctx.getMock(JobRepository).queue.mockResolvedValue();
   return media;
 };

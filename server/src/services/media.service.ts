@@ -718,7 +718,7 @@ export class MediaService extends BaseService {
       }
       const sharedTypes = types[0];
       if (!sharedTypes || sharedTypes.includes(AssetFileType.Preview)) {
-        await this.eventRepository.emit('PartnerCopyPreviewsLinked', { sourceAssetId: assetId });
+        await this.eventRepository?.emit('PartnerCopyPreviewsLinked', { sourceAssetId: assetId });
       }
     });
   }
