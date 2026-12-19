@@ -11,9 +11,11 @@ import {
 } from 'src/dtos/connect.dto.js';
 import { JobName } from 'src/enum.js';
 import { ConnectRepository } from 'src/repositories/connect.repository.js';
+import { AlbumOriginField } from 'src/repositories/partner-origin.repository.js';
 import { AlbumService } from 'src/services/album.service.js';
 import { AssetService } from 'src/services/asset.service.js';
 import { BaseService } from 'src/services/base.service.js';
+import { recordAlbumEdit } from 'src/services/partner-copy.service.js';
 import { TagService } from 'src/services/tag.service.js';
 import { ConnectWorkspace, requireConnectPolicy, requireConnectScope } from 'src/utils/connect-policy.js';
 import { stableServerId } from 'src/utils/frameleaf-server-identity.js';
@@ -145,7 +147,7 @@ export class ConnectService extends BaseService {
   }
 
   async updateAlbum(auth: AuthDto, id: string, dto: ConnectUpdateAlbumDto) {
-    return this.connectRepository.withGrantWrite(auth, async (current) => {
+    const result = await this.connectRepository.withGrantWrite(auth, async (current) => {
       requireConnectScope(current, 'albums:write');
       await this.connectRepository.requireWritableAlbum(current, id);
       if (dto.parentAlbumId) {
@@ -159,6 +161,17 @@ export class ConnectService extends BaseService {
       }
       return this.connectRepository.updateAlbum(current, id, dto);
     });
+    // FL-2203: on a partner's album copy these are the person's own from now on; copies of this album follow it
+    await recordAlbumEdit(
+      { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
+      [id],
+      [
+        ...(dto.name === undefined ? [] : [AlbumOriginField.Title]),
+        ...(dto.albumThumbnailAssetId === undefined ? [] : [AlbumOriginField.Cover]),
+        ...(dto.parentAlbumId === undefined ? [] : [AlbumOriginField.Parent]),
+      ],
+    );
+    return result;
   }
 
   async assetComments(auth: AuthDto, id: string) {

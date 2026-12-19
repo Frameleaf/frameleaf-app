@@ -28,7 +28,7 @@ import { AlbumDateHealService } from 'src/services/album-date-heal.service.js';
 import { AlbumMergeService, chooseMergeWinner } from 'src/services/album-merge.service.js';
 import { BaseService } from 'src/services/base.service.js';
 import { LockedEncryptionService } from 'src/services/locked-encryption.service.js';
-import { recordAlbumEdit } from 'src/services/partner-copy.service.js';
+import { propagateAlbumFields, recordAlbumEdit } from 'src/services/partner-copy.service.js';
 import {
   CLEANUP_APPLY_STALLED_MINUTES,
   CLEANUP_MAX_LOST_DATES_PER_ALBUM,
@@ -1065,6 +1065,12 @@ export class AlbumCleanupService extends BaseService {
         AlbumOriginField.Membership,
       ]);
     }
+    // FL-2203: moves and merges change where albums sit; a copy already in its place is left alone
+    await propagateAlbumFields(
+      { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
+      [...context.candidates.keys(), ...winners],
+      [AlbumOriginField.Parent],
+    );
     // One change is enough to make an open Albums page read the directory again.
     await this.eventRepository.emit('AlbumUpdate', {
       id: winners[0] ?? context.runId,

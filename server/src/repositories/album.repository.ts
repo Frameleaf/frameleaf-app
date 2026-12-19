@@ -24,6 +24,7 @@ import { ALBUM_CHANGE_SOFT_DELETED } from 'src/repositories/album-change-run.rep
 import { AlbumOrderRepository } from 'src/repositories/album-order.repository.js';
 import { AlbumSuggestionRepository } from 'src/repositories/album-suggestion.repository.js';
 import { visible as bookmarkVisible } from 'src/repositories/bookmark.repository.js';
+import { AlbumOriginField } from 'src/repositories/partner-origin.repository.js';
 import { SmartAlbumRepository } from 'src/repositories/smart-album.repository.js';
 import { DB } from 'src/schema/index.js';
 import { AlbumChangeRunStatus } from 'src/schema/tables/album-change-run.table.js';
@@ -1310,11 +1311,41 @@ export class AlbumRepository {
   ): Promise<SubAlbumAccessChange[]> {
     return this.db.transaction().execute((tx) => this.reparentIn(tx, id, newParentId, expectedParentId));
   }
+  /**
+   * FL-2203: moves a partner's album copy to where `findParentId` says its source's place is, unless its owner
+   * arranged it themselves. Takes the hierarchy lock before the origin row, as every other move does.
+   */
+  async followParent(
+    id: string,
+    findParentId: (tx: Transaction<DB>) => Promise<string | null>,
+  ): Promise<{ parentIds: string[]; access: SubAlbumAccessChange[] } | undefined> {
+    return this.db.transaction().execute(async (tx) => {
+      await lockAlbumHierarchy(tx);
+      const { rows } = await sql<{ parentId: string | null }>`
+        SELECT album."parentId" FROM public.album_origin origin JOIN album ON album.id = origin."albumId"
+        WHERE origin."albumId" = ${id}::uuid AND origin.following AND album."deletedAt" IS NULL
+          AND NOT (${AlbumOriginField.Parent} = ANY(origin."overriddenFields"))
+        FOR UPDATE OF origin
+      `.execute(tx);
+      if (!rows[0]) {
+        return;
+      }
+      const previous = rows[0].parentId;
+      const parentId = await findParentId(tx);
+      if (parentId === previous) {
+        return;
+      }
+      const access = await this.reparentIn(tx, id, parentId, undefined, { following: true });
+      return { parentIds: [previous, parentId].filter((parent): parent is string => !!parent), access };
+    });
+  }
   async reparentIn(
     tx: Transaction<DB>,
     id: string,
     newParentId: string | null,
     expectedParentId?: string | null,
+    /** FL-2203: a partner copy moving because its source did, not because somebody moved it. */
+    { following = false }: { following?: boolean } = {},
   ): Promise<SubAlbumAccessChange[]> {
     await lockAlbumHierarchy(tx);
     if (newParentId === id) throw new BadRequestException('An album cannot be its own parent');
@@ -1355,6 +1386,13 @@ export class AlbumRepository {
     `.execute(tx);
     await assertAlbumDepth(tx, newParentId, heights[0]?.height ?? 1);
     await tx.updateTable('album').set({ parentId: newParentId }).where('id', '=', id).execute();
+    if (!following) {
+      // every other move is the copy owner's own arrangement, however it was made: it stops following
+      await sql`
+        UPDATE public.album_origin SET "overriddenFields" = array_append("overriddenFields", ${AlbumOriginField.Parent})
+        WHERE "albumId" = ${id}::uuid AND NOT (${AlbumOriginField.Parent} = ANY("overriddenFields"))
+      `.execute(tx);
+    }
     await tx
       .deleteFrom('album_closure')
       .where('id_descendant', 'in', (eb) =>

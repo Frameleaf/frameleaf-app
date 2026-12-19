@@ -68,6 +68,7 @@ import { mapTextCard } from 'src/services/album-order.service.js';
 import { BaseService } from 'src/services/base.service.js';
 import {
   getAlbumEditFields,
+  propagateAlbumFields,
   queueAlbumCopies,
   recordAlbumEdit,
   recordAssetEdit,
@@ -1220,8 +1221,8 @@ export class AlbumService extends BaseService {
       await this.albumRepository.updateThumbnails([dto.parentId]);
     }
 
-    // FL-326 (spec §4.4): a plain album goes to everyone its owner shares their library with
-    if (kind === AlbumKind.Album) {
+    // FL-326 (spec §4.4): an album or collection goes to everyone its owner shares their library with
+    if (kind !== AlbumKind.Space) {
       await queueAlbumCopies({ partner: this.partnerRepository, job: this.jobRepository }, auth.user.id, album.id);
     }
 
@@ -1536,6 +1537,14 @@ export class AlbumService extends BaseService {
       await this.albumRepository.updateThumbnails(affectedParents);
     }
     await this.announceSubAlbumAccess(auth, subAlbums);
+    await this.propagatePlaces([album.id]);
+  }
+
+  /** FL-2203: partners' copies of these albums move as they did. */
+  private propagatePlaces(albumIds: string[]): Promise<void> {
+    return propagateAlbumFields({ partnerOrigin: this.partnerOriginRepository, job: this.jobRepository }, albumIds, [
+      AlbumOriginField.Parent,
+    ]);
   }
 
   private async requireParentAlbum(auth: AuthDto, id: string): Promise<void> {
@@ -1552,7 +1561,9 @@ export class AlbumService extends BaseService {
   async delete(auth: AuthDto, id: string): Promise<void> {
     await this.requireAccess({ auth, permission: Permission.AlbumDelete, ids: [id] });
     await this.findOrFail(id, auth, { withAssets: false });
+    const childIds = await this.albumRepository.getChildIds(id);
     await this.announceSubAlbumAccess(auth, await this.albumRepository.deleteCollection(id));
+    await this.propagatePlaces(childIds);
   }
 
   async addAssets(

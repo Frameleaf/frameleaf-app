@@ -19,7 +19,7 @@ import { AlbumOriginField } from 'src/repositories/partner-origin.repository.js'
 import { AlbumChangeRunKind, AlbumChangeRunStatus } from 'src/schema/tables/album-change-run.table.js';
 import { AlbumChangeRunService, ReversesAlbumChange } from 'src/services/album-change-run.service.js';
 import { BaseService } from 'src/services/base.service.js';
-import { recordAlbumEdit } from 'src/services/partner-copy.service.js';
+import { propagateAlbumFields, recordAlbumEdit } from 'src/services/partner-copy.service.js';
 import { getHiddenContentQueryOptions, getOthersRulesQueryOptions } from 'src/utils/hidden-content.js';
 import { getLockedVisibilityOptions } from 'src/utils/locked-visibility.js';
 
@@ -448,6 +448,12 @@ export class AlbumMergeService extends BaseService {
         [AlbumOriginField.Membership],
       );
     }
+    // FL-2203: the merge can have moved the winner, and moved the other album's children into it
+    await propagateAlbumFields(
+      { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
+      [winnerId, ...(await this.albumRepository.getChildIds(winnerId))],
+      [AlbumOriginField.Parent],
+    );
     for (const { id, userIds } of members) {
       // Open pages re-read the album; a merge sends no email.
       await this.eventRepository.emit('AlbumUpdate', { id, userIds, recipientIds: [] });
