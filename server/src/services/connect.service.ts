@@ -153,8 +153,9 @@ export class ConnectService extends BaseService {
       ...(dto.parentAlbumId === undefined ? [] : [AlbumOriginField.Parent]),
     ];
     // FL-2203: on a partner's album copy these are the person's own from now on, marked in the same transaction
-    const result = await this.partnerOriginRepository.withOriginEdit('album', [id], fields, () =>
-      this.connectRepository.withGrantWrite(auth, async (current) => {
+    const result = await this.connectRepository.withGrantWrite(
+      auth,
+      async (current) => {
         requireConnectScope(current, 'albums:write');
         await this.connectRepository.requireWritableAlbum(current, id);
         if (dto.parentAlbumId) {
@@ -167,7 +168,8 @@ export class ConnectService extends BaseService {
           await this.connectRepository.requireReadableAssets(current, dto.assetOrder);
         }
         return this.connectRepository.updateAlbum(current, id, dto);
-      }),
+      },
+      (write) => this.partnerOriginRepository.withOriginEdit('album', [id], fields, write),
     );
     if (fields.length > 0) {
       await propagateAlbumFields(

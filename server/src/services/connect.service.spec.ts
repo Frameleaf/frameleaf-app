@@ -29,7 +29,7 @@ describe('ConnectService additive writes', () => {
   const setup = () => {
     const { sut, mocks } = newTestService(ConnectService);
     const repo = {
-      withGrantWrite: vi.fn((_auth, work) => work(auth)),
+      withGrantWrite: vi.fn((_auth, work, fence = (write: () => unknown) => write()) => fence(() => work(auth))),
       requireWritableAlbum: vi.fn().mockResolvedValue(undefined),
       requireReadableAssets: vi.fn().mockResolvedValue(undefined),
       asset: vi.fn().mockResolvedValue({ id: assetId, description: 'Updated', isFavorite: true, rating: 5 }),
