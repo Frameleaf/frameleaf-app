@@ -14,21 +14,25 @@ import {
   DesktopTranscodeUploadRequestSchema,
 } from 'src/dtos/desktop-transcode.dto.js';
 import { DesktopWorkerAckDto, DesktopWorkerHeartbeatDto } from 'src/dtos/desktop-worker-job.dto.js';
-import { CacheControl, FrameleafWorker, MediaOperationStatus } from 'src/enum.js';
+import { CacheControl, FrameleafWorker, MediaOperationStatus, SystemMetadataKey } from 'src/enum.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { DesktopTranscodeRepository, DesktopTranscodeUpload } from 'src/repositories/desktop-transcode.repository.js';
 import { MediaOperationRepository } from 'src/repositories/media-operation.repository.js';
 import { StorageRepository } from 'src/repositories/storage.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { DesktopWorkerAuthService } from 'src/services/desktop-worker-auth.service.js';
+import { DESKTOP_TELEMETRY_METADATA_KEY, DesktopHardwareProfileSchema } from 'src/utils/desktop-gpu-policy.js';
+import { intelMacCommand } from 'src/utils/desktop-hardware-encode.js';
 import {
   DESKTOP_TRANSCODE_HW_FAILURE_CODE,
   DESKTOP_TRANSCODE_LEASE_MS,
   DESKTOP_TRANSCODE_PRESENCE_KEY,
+  type DesktopTranscodeCommand,
+  desktopTranscodeCommandAllowed,
   desktopTranscodeMaxOutputBytes,
   desktopTranscodeStagingFolder,
+  selectDesktopHardwareVideoEncoder,
   stripDesktopHardwareTranscodeArgsToSoftware,
-  validateDesktopHardwareTranscodeArgs,
 } from 'src/utils/desktop-transcode.js';
 
 const DesktopTranscodeFailureExtendedSchema = z.object({
@@ -42,12 +46,18 @@ import { receiveRenderArtifact } from 'src/utils/render-artifact.js';
 
 const PRESENCE_WRITE_MS = 30_000;
 const STAGING_SWEEP_MS = 60 * 60 * 1000;
+/** A computer whose encoder failed is sent software commands for this long, so it does not fetch each video to fail. */
+const HARDWARE_REST_MS = 60 * 60 * 1000;
 
 type TranscodeSnapshot = {
   assetId: string;
   checksum: string;
   sourceBytes: number;
-  command: { inputOptions: string[]; outputOptions: string[]; twoPass: boolean; frameCount: number };
+  /** The software command, which every desktop can run. */
+  command: DesktopTranscodeCommand;
+  /** FL-2196: the same copy by hardware encoder (`desktopHardwareCommands`). Removed once one has failed. */
+  hardware?: Record<string, DesktopTranscodeCommand>;
+  expected?: { videoCodec?: string | null };
 };
 
 const tokenHash = (token: string) => createHash('sha256').update(token).digest('hex');
@@ -57,6 +67,7 @@ const leaseLost = () => new ForbiddenException('desktop_lease_invalid');
 export class DesktopTranscodeService {
   private presence = new Map<string, number>();
   private softwareFallbackOps = new Set<string>();
+  private hardwareRestUntil = new Map<string, number>();
   private timer?: ReturnType<typeof setInterval>;
 
   constructor(
@@ -99,29 +110,44 @@ export class DesktopTranscodeService {
     const owner = operation?.workerOwnerId ?? (await this.repository.ownerOf(grant));
     if (owner) await this.notePresent(grant.deviceId, owner);
     if (!operation) return { task: null };
-    const { sourceBytes, command, expected } = operation.snapshot as TranscodeSnapshot & {
-      expected?: { videoCodec?: string | null };
-    };
-    const finalCommand = this.softwareFallbackOps.has(operation.id)
-      ? stripDesktopHardwareTranscodeArgsToSoftware(command, expected?.videoCodec)
-      : command;
-    const validation = validateDesktopHardwareTranscodeArgs([
-      ...finalCommand.inputOptions,
-      ...finalCommand.outputOptions,
-    ]);
-    const safeCommand = validation.ok
-      ? finalCommand
-      : stripDesktopHardwareTranscodeArgsToSoftware(finalCommand, expected?.videoCodec);
+    const snapshot = operation.snapshot as TranscodeSnapshot;
+    const { sourceBytes, command, expected } = snapshot;
+    const software = stripDesktopHardwareTranscodeArgsToSoftware(command, expected?.videoCodec);
+    const hardware = this.softwareFallbackOps.has(operation.id)
+      ? undefined
+      : await this.hardwareCommand(grant.deviceId, snapshot);
     return {
       task: {
         id: operation.id,
         claimToken: operation.claimToken!,
-        ...safeCommand,
+        ...(hardware ?? software),
+        // A desktop that knows it encodes the file it already has when its hardware fails
+        ...(hardware && {
+          softwareFallback: {
+            inputOptions: software.inputOptions,
+            outputOptions: software.outputOptions,
+            twoPass: software.twoPass,
+          },
+        }),
         sourceBytes,
         maxOutputBytes: desktopTranscodeMaxOutputBytes(sourceBytes),
         expiresAt: new Date(operation.claimExpiresAt as unknown as string).toISOString(),
       },
     };
+  }
+
+  /** The command for an encoder the computer that claimed the video reported, or none: it encodes in software. */
+  private async hardwareCommand(deviceId: string, { hardware, expected }: TranscodeSnapshot) {
+    if (!hardware || (this.hardwareRestUntil.get(deviceId) ?? 0) > Date.now()) return;
+    const telemetry = (await this.metadata
+      .get(DESKTOP_TELEMETRY_METADATA_KEY as SystemMetadataKey)
+      .catch(() => null)) as { devices?: Record<string, { hardwareProfile?: unknown }> } | null;
+    const { data: profile } = DesktopHardwareProfileSchema.safeParse(telemetry?.devices?.[deviceId]?.hardwareProfile);
+    const encoder = selectDesktopHardwareVideoEncoder(expected?.videoCodec ?? null, profile?.hardwareEncoders);
+    if (!profile || !encoder) return;
+    const intelMac = profile.platform === 'macos' && profile.architecture === 'x86_64';
+    const command = hardware[intelMac ? intelMacCommand(encoder) : encoder];
+    return command && desktopTranscodeCommandAllowed(command) ? command : undefined;
   }
 
   /** The original, only while the claim holds and the file is still the one the job was planned from. */
@@ -246,10 +272,11 @@ export class DesktopTranscodeService {
     const isHardwareFallback = code === DESKTOP_TRANSCODE_HW_FAILURE_CODE;
     if (isHardwareFallback) {
       this.softwareFallbackOps.add(id);
-      const snap = claimed.snapshot as (TranscodeSnapshot & { expected?: { videoCodec?: string | null } }) | undefined;
+      this.hardwareRestUntil.set(grant.deviceId, Date.now() + HARDWARE_REST_MS);
+      const snap = claimed.snapshot as TranscodeSnapshot | undefined;
       if (snap?.command && this.db) {
         const swCommand = stripDesktopHardwareTranscodeArgsToSoftware(snap.command, snap.expected?.videoCodec);
-        await sql`UPDATE media_operation SET snapshot = jsonb_set(snapshot, '{command}', ${JSON.stringify(swCommand)}::text::jsonb) WHERE id = ${id}::uuid AND "claimToken" = ${claimToken}::uuid`
+        await sql`UPDATE media_operation SET snapshot = jsonb_set(snapshot - 'hardware', '{command}', ${JSON.stringify(swCommand)}::text::jsonb) WHERE id = ${id}::uuid AND "claimToken" = ${claimToken}::uuid`
           .execute(this.db)
           .catch(() => {});
       }

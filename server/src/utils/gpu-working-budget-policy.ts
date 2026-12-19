@@ -71,6 +71,10 @@ export const GpuWorkingBudgetApprovalSchema = z.strictObject({
 });
 export type GpuWorkingBudgetApproval = z.infer<typeof GpuWorkingBudgetApprovalSchema>;
 
+/** Without an administrator's approval every admission of the worker is refused, whatever it reports. */
+export const hasGpuWorkingBudgetApproval = (worker: { gpuWorkingBudgetApproval: unknown }): boolean =>
+  GpuWorkingBudgetApprovalSchema.safeParse(worker.gpuWorkingBudgetApproval).success;
+
 type ApprovedBudgetInput = Pick<
   GpuWorkingBudgetContext,
   'reportedBytes' | 'phase' | 'now' | 'conformanceExpiresAt' | 'credentialExpiresAt'

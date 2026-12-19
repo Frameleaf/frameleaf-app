@@ -125092,6 +125092,31 @@
                 },
                 "type": "array"
               },
+              "softwareFallback": {
+                "properties": {
+                  "inputOptions": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "outputOptions": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "twoPass": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "inputOptions",
+                  "outputOptions",
+                  "twoPass"
+                ],
+                "type": "object"
+              },
               "sourceBytes": {
                 "exclusiveMinimum": true,
                 "maximum": 9007199254740991,

@@ -86,19 +86,19 @@ import { BaseService } from 'src/services/base.service.js';
 import { getAssetFile, getDimensions } from 'src/utils/asset.util.js';
 import { DesignPreviewUnavailableError } from 'src/utils/design-preview.js';
 import { desktopAssistancePolicySchema } from 'src/utils/desktop-assistance-policy.js';
-import { DESKTOP_TELEMETRY_METADATA_KEY, DesktopHardwareProfileSchema } from 'src/utils/desktop-gpu-policy.js';
+import { desktopHardwareCommands } from 'src/utils/desktop-hardware-encode.js';
 import {
   DESKTOP_TRANSCODE_FALLBACK_MS,
   DESKTOP_TRANSCODE_PRESENCE_KEY,
+  type DesktopTranscodeCommand,
   type DesktopTranscodeExpectation,
   type DesktopTranscodePresence,
   type DesktopTranscodeSource,
+  desktopTranscodeCommandAllowed,
   desktopTranscodeOutputProblem,
   desktopTranscodeRefusal,
   desktopTranscodeStagingFolder,
   hasDesktopForTranscode,
-  selectDesktopHardwareVideoEncoder,
-  validateDesktopHardwareTranscodeArgs,
 } from 'src/utils/desktop-transcode.js';
 import { straightenScale } from 'src/utils/develop-recipe.js';
 import { EditOperationRun, EditOperationTracker } from 'src/utils/edit-operation-tracker.js';
@@ -2037,6 +2037,7 @@ export class MediaService extends BaseService {
         const short = Math.min(stream.width, stream.height);
         return {
           command: software.getCommand(target, stream, audioStream),
+          hardware: desktopHardwareCommands(ffmpeg, target, stream, audioStream),
           expected: {
             durationSeconds: format.duration,
             videoCodec: videoChanges ? ffmpeg.targetVideoCodec : stream.codecName,
@@ -2206,12 +2207,16 @@ export class MediaService extends BaseService {
   /**
    * FL-1758: offers a video to a desktop and keeps its job waiting while one has it. True means a validated
    * desktop file is at `output`; false means the server encodes: no desktop can take it, or the last attempt
-   * ended. A software command, since the desktop's hardware is not this server's.
+   * ended. The software command any desktop can run is sent with those for its own encoders.
    */
   private async waitForDesktopTranscode(
     asset: { id: string; ownerId: string; originalPath: string; checksum: Buffer },
     output: string,
-    plan: () => { command: TranscodeCommand; expected: DesktopTranscodeExpectation },
+    plan: () => {
+      command: TranscodeCommand;
+      hardware?: Record<string, DesktopTranscodeCommand>;
+      expected: DesktopTranscodeExpectation;
+    },
     source: DesktopTranscodeSource,
   ): Promise<boolean> {
     const context = queueExecution.getStore();
@@ -2260,40 +2265,12 @@ export class MediaService extends BaseService {
     if (!available || desktopTranscodeRefusal({ ...source, locked })) return false;
     const {
       command: { inputOptions, outputOptions, twoPass, progress },
+      hardware,
       expected,
     } = plan();
-    let plannedInputOptions = [...inputOptions];
-    let plannedOutputOptions = [...outputOptions];
-    const rawTelemetry = (await this.systemMetadataRepository
-      .get(DESKTOP_TELEMETRY_METADATA_KEY as SystemMetadataKey)
-      .catch(() => null)) as { devices?: Record<string, { hardwareProfile?: unknown }> } | null;
-    const reportedEncoders = new Set<string>();
-    for (const entry of Object.values(rawTelemetry?.devices ?? {})) {
-      const parsed = entry?.hardwareProfile ? DesktopHardwareProfileSchema.safeParse(entry.hardwareProfile) : null;
-      if (parsed?.success) {
-        for (const enc of parsed.data.hardwareEncoders) reportedEncoders.add(enc);
-      }
-    }
-    const preferredHwEncoder = selectDesktopHardwareVideoEncoder(expected.videoCodec, [...reportedEncoders]);
-    if (preferredHwEncoder) {
-      const hwOutputOptions = [...plannedOutputOptions];
-      const codecFlagIdx = hwOutputOptions.findIndex((token) => token === '-c:v' || token === '-vcodec');
-      if (codecFlagIdx !== -1 && codecFlagIdx + 1 < hwOutputOptions.length) {
-        hwOutputOptions[codecFlagIdx + 1] = preferredHwEncoder;
-        const validation = validateDesktopHardwareTranscodeArgs(
-          [...plannedInputOptions, ...hwOutputOptions],
-          [...reportedEncoders],
-        );
-        if (validation.ok) {
-          plannedOutputOptions = hwOutputOptions;
-        }
-      }
-    }
-    const baseValidation = validateDesktopHardwareTranscodeArgs([...plannedInputOptions, ...plannedOutputOptions]);
-    if (!baseValidation.ok) {
-      plannedInputOptions = [...inputOptions];
-      plannedOutputOptions = [...outputOptions];
-    }
+    const command = { inputOptions, outputOptions, twoPass, frameCount: progress.frameCount };
+    // A desktop would refuse it and hand it back, so it is made here at once.
+    if (!desktopTranscodeCommandAllowed(command)) return false;
     const { size } = await this.storageRepository.stat(asset.originalPath);
     await this.mediaOperationRepository.createUnlessActive(
       {
@@ -2306,12 +2283,9 @@ export class MediaService extends BaseService {
           assetId: asset.id,
           checksum: asset.checksum.toString('hex'),
           sourceBytes: size,
-          command: {
-            inputOptions: plannedInputOptions,
-            outputOptions: plannedOutputOptions,
-            twoPass,
-            frameCount: progress.frameCount,
-          },
+          command,
+          // FL-2196: one for each encoder a desktop could have; its own is chosen when it claims the video
+          ...(hardware && Object.keys(hardware).length > 0 && { hardware }),
           expected,
         },
         settings: {},
