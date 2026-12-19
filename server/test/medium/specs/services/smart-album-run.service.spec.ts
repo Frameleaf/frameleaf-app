@@ -27,7 +27,7 @@ import { SmartAlbumRepository } from 'src/repositories/smart-album.repository.js
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
 import { DB } from 'src/schema/index.js';
-import { SmartAlbumService } from 'src/services/smart-album.service.js';
+import { SmartAlbumService, clearSmartAlbumQueryCache } from 'src/services/smart-album.service.js';
 import { clearConfigCache } from 'src/utils/config.js';
 import { mediumFactory, newMediumService } from 'test/medium.factory.js';
 import { getKyselyDB } from 'test/utils.js';
@@ -59,6 +59,7 @@ const durableFixture = async (db: Kysely<DB>) => {
     ],
     mock: [JobRepository, LoggingRepository, MachineLearningRepository, MlDestinationRepository],
   });
+  ctx.getMock(MachineLearningRepository).clipCacheKey.mockResolvedValue('legacy');
   const config = await ctx.getConfig({ withCache: false });
   config.smartAlbums.enabled = true;
   config.machineLearning.clip.enabled = false;
@@ -174,10 +175,12 @@ describe('durable smart-album reevaluation', () => {
   let db: Kysely<DB>;
   beforeEach(async () => {
     clearConfigCache();
+    clearSmartAlbumQueryCache();
     db = await getKyselyDB();
   });
   afterEach(async () => {
     clearConfigCache();
+    clearSmartAlbumQueryCache();
     await db.destroy();
   });
 

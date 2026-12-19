@@ -12,7 +12,7 @@ import {
 /** Predictions are associations only: no EXIF, sidecars, originals or network requests are involved. */
 export const inferLandmarks = async (db: Kysely<DB>, assetId?: string): Promise<void> => {
   // Owners who have at least one eligible geotagged photo matched to a real landmark can donate places;
-  // assets of other owners only need visiting if they carry stale inferred rows to clear.
+  // assets of other owners only need a per-asset transaction if that owner still has stale inferred rows to clear.
   const donorOwnerRows = await db
     .selectFrom('asset as donor')
     .innerJoin('asset_exif as donor_exif', 'donor_exif.assetId', 'donor.id')
@@ -30,8 +30,17 @@ export const inferLandmarks = async (db: Kysely<DB>, assetId?: string): Promise<
     )
     .distinct()
     .execute();
-  const donorOwnerIds = donorOwnerRows.map(({ ownerId }) => ownerId);
-  const donorOwners = new Set(donorOwnerIds);
+  const donorOwners = new Set(donorOwnerRows.map(({ ownerId }) => ownerId));
+
+  const staleOwnerRows = await db
+    .selectFrom('asset_landmark as inferred')
+    .innerJoin('asset', 'asset.id', 'inferred.assetId')
+    .select('asset.ownerId')
+    .where('inferred.inference', 'is not', null)
+    .$if(!!assetId, (qb) => qb.where('inferred.assetId', '=', assetId!).limit(1))
+    .distinct()
+    .execute();
+  const staleOwners = new Set(staleOwnerRows.map(({ ownerId }) => ownerId));
 
   let after = '';
   for (;;) {
@@ -49,18 +58,6 @@ export const inferLandmarks = async (db: Kysely<DB>, assetId?: string): Promise<
         select 1 from smart_search where "assetId" = asset.id and "producerModelKey" is not null
       ))`,
       )
-      .where((eb) => {
-        const hasStaleInferred = eb.exists((qb) =>
-          qb
-            .selectFrom('asset_landmark')
-            .select('asset_landmark.assetId')
-            .whereRef('asset_landmark.assetId', '=', 'asset.id')
-            .where('asset_landmark.inference', 'is not', null),
-        );
-        return donorOwnerIds.length > 0
-          ? eb.or([eb('asset.ownerId', 'in', donorOwnerIds), hasStaleInferred])
-          : hasStaleInferred;
-      })
       .$if(!!assetId, (qb) => qb.where('asset.id', '=', assetId!))
       .$if(!!after, (qb) => qb.where('asset.id', '>', after))
       .orderBy('asset.id')
@@ -68,7 +65,10 @@ export const inferLandmarks = async (db: Kysely<DB>, assetId?: string): Promise<
       .execute();
     for (const { id, ownerId } of targets) {
       jobSignal()?.throwIfAborted();
-      await inferOne(db, id, donorOwners.has(ownerId));
+      const hasDonors = donorOwners.has(ownerId);
+      if (hasDonors || staleOwners.has(ownerId)) {
+        await inferOne(db, id, hasDonors);
+      }
       advanceJobProgress(1);
     }
     if (targets.length < 100 || assetId) return;

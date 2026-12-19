@@ -6,14 +6,19 @@ describe('inferLandmarks efficiency guards', () => {
   const donorId = '00000000-0000-4000-8000-000000000010';
   const targetId = '00000000-0000-4000-8000-000000000020';
 
-  it('restricts targets to stale inferred rows when no owner has recorded landmark donors', async () => {
-    const { db, queries } = scriptedKysely(() => ({ rows: [] }));
+  it('skips per-asset transactions when an owner has neither recorded donors nor stale inferred rows', async () => {
+    const { db, queries } = scriptedKysely(({ sql }) => {
+      if (sql.includes('select "asset"."id", "asset"."ownerId" from "asset"')) {
+        return { rows: [{ id: targetId, ownerId }] };
+      }
+      return { rows: [] };
+    });
     try {
       await inferLandmarks(db);
-      expect(queries).toHaveLength(2);
+      expect(queries).toHaveLength(3);
       expect(queries[0].sql).toContain('inner join "asset_landmark" as "recorded"');
-      expect(queries[1].sql).toContain('exists (select "asset_landmark"."assetId" from "asset_landmark"');
-      expect(queries[1].sql).not.toContain('"asset"."ownerId" in');
+      expect(queries[1].sql).toContain('from "asset_landmark" as "inferred"');
+      expect(queries.some(({ sql }) => sql.includes('for update'))).toBe(false);
     } finally {
       await db.destroy();
     }

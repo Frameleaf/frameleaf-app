@@ -388,7 +388,7 @@ export class SmartAlbumService extends BaseService {
     }
     for (const query of queries) {
       try {
-        const queryVector = await this.getClipQueryEmbedding(clip, query);
+        const queryVector = await this.getClipQueryEmbedding(clip, query, assetVector.length);
         if (queueExecution.getStore() && queryVector && queryVector.length !== assetVector.length) {
           throw new Error('Invalid smart-album query embedding dimensions');
         }
@@ -410,10 +410,11 @@ export class SmartAlbumService extends BaseService {
   private async getClipQueryEmbedding(
     clip: SystemConfig['machineLearning']['clip'],
     query: string,
+    expectedDimensions?: number,
   ): Promise<Float32Array | undefined> {
-    const producer = await this.machineLearningRepository.clipCacheKey(clip.modelName);
     if (queueExecution.getStore()) {
       const selection = await this.selectClipTextDestination();
+      const producer = await this.machineLearningRepository.clipCacheKey(clip.modelName);
       const cacheKey = `${selection.destinationId}\u{0}${clip.modelName}\u{0}${producer}\u{0}${query}`;
       const ready = queueClipQueryCache.get(cacheKey);
       if (ready) {
@@ -425,6 +426,9 @@ export class SmartAlbumService extends BaseService {
         const raw = await this.machineLearningRepository.encodeText(selection, query, { modelName: clip.modelName });
         const parsed = parseEmbedding(raw);
         if (!parsed || parsed.every((value) => value === 0)) throw new Error('Invalid smart-album query embedding');
+        if (expectedDimensions !== undefined && parsed.length !== expectedDimensions) {
+          throw new Error('Invalid smart-album query embedding dimensions');
+        }
         const normalized = l2Normalize(parsed);
         if (queueClipQueryCache.size >= 500) {
           const oldest = queueClipQueryCache.keys().next().value;
@@ -440,6 +444,7 @@ export class SmartAlbumService extends BaseService {
         throw error;
       }
     }
+    const producer = await this.machineLearningRepository.clipCacheKey(clip.modelName);
     const cacheKey = `${clip.modelName}\u{0}${producer}\u{0}${query}`;
     const cached = clipQueryCache.get(cacheKey);
     if (cached) {
