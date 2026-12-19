@@ -20,7 +20,6 @@ from huggingface_hub import snapshot_download
 from PIL import Image
 
 from frameleaf_ml.config import HUGGING_FACE_HOST, log, model_repository_url, model_source, model_source_token, settings
-from frameleaf_ml.container_resources import container_resources
 from frameleaf_ml.models.base import InferenceModel, ModelRuntimeUnavailable, ModelUnavailableError
 from frameleaf_ml.models.florence_manifest import florence_manifest, verify_florence_snapshot
 from frameleaf_ml.models.hub_trust import check_repository_trust
@@ -514,13 +513,17 @@ class ImageDescriptionModel(InferenceModel):
 
         device = self._torch_device(torch)
         if device == "cpu" and not self._is_florence_model():
+            # Local imports keep _load_cuda self-contained for isolated AST boundary tests.
+            from frameleaf_ml.container_resources import container_resources
+            from frameleaf_ml.models.base import ModelRuntimeUnavailable as RuntimeUnavailable
+
             memory = container_resources()["memoryBytes"]
             if (
                 memory["status"] == "limited"
                 and memory["value"] is not None
-                and int(memory["value"]) < MIN_CPU_LARGE_VLM_MEMORY_BYTES
+                and int(memory["value"]) < 6 * 1024**3
             ):
-                raise ModelRuntimeUnavailable(
+                raise RuntimeUnavailable(
                     f"Container memory limit ({int(memory['value']) // (1024**2)} MiB) is too low to load "
                     f"'{self.hf_model_name}' on CPU without risking OOM."
                 )

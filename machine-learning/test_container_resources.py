@@ -211,7 +211,7 @@ class TestMemoryAwareDefaults(unittest.TestCase):
             "cpuCores": {"status": "limited", "value": 4},
         }
         with (
-            patch("frameleaf_ml.models.image_description.container_resources", lambda: resources),
+            patch("frameleaf_ml.container_resources.container_resources", lambda: resources),
             patch.object(model, "_torch_device", return_value="cpu"),
             self.assertRaises(ModelRuntimeUnavailable),
         ):
