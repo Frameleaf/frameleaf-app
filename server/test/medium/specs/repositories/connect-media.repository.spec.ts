@@ -4,7 +4,15 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { DB } from 'src/schema/index.js';
 import { ConnectUploadStartDto } from 'src/dtos/connect-media.dto.js';
-import { AlbumUserRole, AssetStatus, AssetType, ChecksumAlgorithm, LibraryScope, Permission } from 'src/enum.js';
+import {
+  AlbumUserRole,
+  AssetStatus,
+  AssetType,
+  ChecksumAlgorithm,
+  LibraryScope,
+  Permission,
+  PhysicalFileType,
+} from 'src/enum.js';
 import { AlbumRepository } from 'src/repositories/album.repository.js';
 import { AssetUploadResourceRepository } from 'src/repositories/asset-upload-resource.repository.js';
 import { ConnectMediaRepository } from 'src/repositories/connect-media.repository.js';
@@ -462,5 +470,139 @@ describe('Connect media real transactions on the canonical migration chain', () 
       (await db.selectFrom('user').select('quotaUsageInBytes').where('id', '=', f.user.id).executeTakeFirstOrThrow())
         .quotaUsageInBytes,
     ).toBe(f.user.quotaUsageInBytes);
+  });
+});
+
+/** A grant that may replace photos in place, and the commit the upload service makes. */
+const photoFixture = async () => {
+  const f = await fixture();
+  await db.updateTable('album').set({ libraryScope: LibraryScope.Personal }).where('id', '=', f.album.id).execute();
+  const scopes = ['photos:upload', 'photos:replace', 'albums:write', 'library:read'];
+  const policy = { ...f.grant.accessPolicy!, writeWorkspaces: ['photo' as const] };
+  await db.updateTable('oauth_grant').set({ scopes, accessPolicy: policy }).where('id', '=', f.grant.id).execute();
+  Object.assign(f.auth.oauthApp!, { scopes, accessPolicy: policy });
+  const { asset } = await f.ctx.newAsset({
+    ownerId: f.user.id,
+    checksum: randomBytes(32),
+    checksumAlgorithm: ChecksumAlgorithm.sha256File,
+    originalPath: `/sanitized/upload/${randomUUID()}.jpg`,
+    originalFileName: 'before.jpg',
+    type: AssetType.Image,
+  });
+  await f.ctx.newExif({ assetId: asset.id, fileSizeInByte: 400 });
+  await db.insertInto('album_asset').values({ albumId: f.album.id, assetId: asset.id }).execute();
+  await db.updateTable('user').set({ quotaUsageInBytes: 400 }).where('id', '=', f.user.id).execute();
+  Object.assign(f.dto, { workspace: 'photo' });
+  const publish = async (bind: { replaceAssetId?: string; stackOverAssetId?: string }, displace = vi.fn()) => {
+    Object.assign(f.dto, { requestId: randomUUID(), sha256: randomBytes(32).toString('hex') });
+    const { replaceAssetId: _replace, stackOverAssetId: _stack, ...dto } = f.dto;
+    f.dto = { ...dto, ...bind } as typeof f.dto;
+    const id = await stage(f);
+    const receipt = await f.uploads.locked(id, f.user.id, (tx, resource) =>
+      f.repo.commit(
+        tx,
+        f.auth,
+        resource,
+        { requestId: f.dto.requestId, sha256: f.dto.sha256 },
+        () =>
+          f.uploads.publish(tx, resource, {
+            asset: {
+              ownerId: f.user.id,
+              checksum: resource.verifiedChecksum!,
+              checksumAlgorithm: ChecksumAlgorithm.sha256File,
+              originalPath: resource.finalPath!,
+              originalFileName: 'after.jpg',
+              fileCreatedAt: new Date(f.dto.fileCreatedAt),
+              fileModifiedAt: new Date(f.dto.fileModifiedAt),
+              localDateTime: new Date(f.dto.fileCreatedAt),
+              libraryScope: LibraryScope.Personal,
+              type: AssetType.Image,
+            },
+            lock: undefined,
+          }),
+        displace,
+      ),
+    );
+    return { id, receipt, displace };
+  };
+  const usage = async () =>
+    (await db.selectFrom('user').select('quotaUsageInBytes').where('id', '=', f.user.id).executeTakeFirstOrThrow())
+      .quotaUsageInBytes;
+  return { ...f, asset, publish, usage };
+};
+
+describe('Connect in-place replacement (FL-2194)', () => {
+  it('hands over the original it takes out of use and counts only the new file', async () => {
+    const f = await photoFixture();
+    const { id, receipt, displace } = await f.publish({ replaceAssetId: f.asset.id });
+    expect(receipt.assetId).toBe(f.asset.id);
+    expect(displace).toHaveBeenCalledExactlyOnceWith({
+      path: f.asset.originalPath,
+      ownerId: f.user.id,
+      assetId: f.asset.id,
+      originalFileName: 'before.jpg',
+      checksum: f.asset.checksum,
+      sizeInBytes: 400,
+      physicalFileId: null,
+    });
+    expect(await f.usage()).toBe(10);
+
+    // replaced again before its metadata was read: the size given back is the one that was charged
+    const again = await f.publish({ replaceAssetId: f.asset.id });
+    expect(again.displace).toHaveBeenCalledWith(
+      expect.objectContaining({ path: `/sanitized/${id}.png`, sizeInBytes: 10 }),
+    );
+    expect(await f.usage()).toBe(10);
+  });
+
+  it('leaves the photo as it was when the original cannot be handed over', async () => {
+    const f = await photoFixture();
+    const displace = vi.fn().mockRejectedValue(new Error('queue unavailable'));
+    await expect(f.publish({ replaceAssetId: f.asset.id }, displace)).rejects.toThrow('queue unavailable');
+    const asset = await db.selectFrom('asset').selectAll().where('ownerId', '=', f.user.id).execute();
+    expect(asset).toEqual([expect.objectContaining({ id: f.asset.id, originalPath: f.asset.originalPath })]);
+    expect(await f.usage()).toBe(400);
+  });
+
+  it('releases a stored file other photos share', async () => {
+    const f = await photoFixture();
+    const physical = await db
+      .insertInto('physical_file')
+      .values({
+        canonicalAssetId: f.asset.id,
+        checksum: f.asset.checksum,
+        path: f.asset.originalPath,
+        sizeInBytes: 400,
+        type: PhysicalFileType.Original,
+      })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    await db.updateTable('asset').set({ physicalOriginalFileId: physical.id }).where('id', '=', f.asset.id).execute();
+    const { displace } = await f.publish({ replaceAssetId: f.asset.id });
+    expect(displace).toHaveBeenCalledWith(expect.objectContaining({ physicalFileId: physical.id }));
+    expect(
+      await db
+        .selectFrom('physical_file')
+        .select('canonicalAssetId')
+        .where('id', '=', physical.id)
+        .executeTakeFirstOrThrow(),
+    ).toEqual({ canonicalAssetId: null });
+  });
+
+  it('never replaces a file an external library owns: the new version goes over it as a stack', async () => {
+    const f = await photoFixture();
+    await db.updateTable('asset').set({ isExternal: true }).where('id', '=', f.asset.id).execute();
+    const { receipt, displace } = await f.publish({ replaceAssetId: f.asset.id });
+    expect(displace).not.toHaveBeenCalled();
+    expect(receipt.assetId).not.toBe(f.asset.id);
+    const external = await db.selectFrom('asset').selectAll().where('id', '=', f.asset.id).executeTakeFirstOrThrow();
+    expect(external).toMatchObject({ originalPath: f.asset.originalPath, checksum: f.asset.checksum });
+    const stack = await db
+      .selectFrom('stack')
+      .selectAll()
+      .where('id', '=', external.stackId!)
+      .executeTakeFirstOrThrow();
+    expect(stack.primaryAssetId).toBe(receipt.assetId);
+    expect(await f.usage()).toBe(410);
   });
 });
