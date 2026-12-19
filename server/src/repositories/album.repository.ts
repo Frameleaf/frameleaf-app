@@ -2008,7 +2008,7 @@ export class AlbumRepository {
       .selectFrom('album')
       .innerJoin(
         sql<{ albumId: string; coverId: string }>`unnest(
-          ${[...shown.keys()]}::uuid[], ${[...shown.values()]}::uuid[]
+          ${shown.keys().toArray()}::uuid[], ${shown.values().toArray()}::uuid[]
         )`.as<'shown'>(sql`shown("albumId", "coverId")`),
         'shown.albumId',
         'album.id',
