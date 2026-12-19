@@ -18,7 +18,7 @@ import {
   groupAutoStackPairs,
   groupAutoStacks,
   isAppleEditName,
-  pickBestFrame,
+  pickBurstPrimary,
   pickPairPrimary,
 } from 'src/utils/auto-stack.js';
 import { getPreferences } from 'src/utils/preferences.js';
@@ -99,21 +99,18 @@ export class AutoStackService extends BaseService {
     for (const assetIds of groups) {
       // one burst that cannot be stacked (the owner changed it meanwhile) never stops the rest
       try {
-        const best = pickBestFrame(await this.stackRepository.getAutoStackScores(assetIds));
-        let stackId: string | undefined;
+        const best = pickBurstPrimary(await this.stackRepository.getAutoStackScores(assetIds), pairOptions);
+        let stack: { id: string; joined: boolean } | undefined;
         await this.write(
           async (capture) => {
-            const stack = await this.stackRepository.createAutomatic(
+            stack = await this.stackRepository.createAutomatic(
               userId,
               [best, ...assetIds.filter((id) => id !== best)],
               AUTO_STACK_VERSION,
               capture,
             );
-            stackId = stack?.id;
           },
-          async () => {
-            if (stackId) await this.eventRepository.emit('StackCreate', { stackId, userId });
-          },
+          () => this.announce(userId, stack),
         );
       } catch (error) {
         this.logger.warn(`Automatic stack skipped for ${userId}: ${error instanceof Error ? error.message : error}`);
@@ -122,7 +119,7 @@ export class AutoStackService extends BaseService {
 
     for (const stack of await this.stackRepository.getAutoPickedStacks(userId)) {
       try {
-        const best = pickBestFrame(await this.stackRepository.getAutoStackScores(stack.assetIds));
+        const best = pickBurstPrimary(await this.stackRepository.getAutoStackScores(stack.assetIds), pairOptions);
         if (best !== stack.primaryAssetId) {
           await this.write(
             (capture) => this.stackRepository.setAutoPrimary(stack.id, userId, best, capture),
@@ -148,24 +145,20 @@ export class AutoStackService extends BaseService {
   }
 
   private async createPairStacks(userId: string, candidates: AutoStackPairCandidate[], groups: AutoStackPairGroup[]) {
+    const stackIds = new Map(candidates.map(({ id, stackId }) => [id, stackId]));
     for (const { assetIds } of groups) {
+      // stacked together already
+      const [first, ...others] = assetIds.map((id) => stackIds.get(id) ?? null);
+      if (first && others.every((id) => id === first)) continue;
       try {
-        let stackId: string | undefined;
+        let stack: { id: string; joined: boolean } | undefined;
         await this.write(
           async (capture) => {
-            const stack = await this.stackRepository.createAutomatic(
-              userId,
-              assetIds,
-              AUTO_STACK_PAIR_VERSION,
-              capture,
-            );
-            stackId = stack?.id;
+            stack = await this.stackRepository.createAutomatic(userId, assetIds, AUTO_STACK_PAIR_VERSION, capture);
           },
-          async () => {
-            if (stackId) await this.eventRepository.emit('StackCreate', { stackId, userId });
-          },
+          () => this.announce(userId, stack),
         );
-        if (stackId) await this.keepAppleAdjustment(userId, candidates, assetIds);
+        if (stack) await this.keepAppleAdjustment(userId, candidates, assetIds);
       } catch (error) {
         this.logger.warn(
           `Automatic pair stack skipped for ${userId}: ${error instanceof Error ? error.message : error}`,
@@ -203,6 +196,12 @@ export class AutoStackService extends BaseService {
         await this.storageRepository.readFile(source),
       );
       return;
+    }
+  }
+
+  private async announce(userId: string, stack?: { id: string; joined: boolean }) {
+    if (stack) {
+      await this.eventRepository.emit(stack.joined ? 'StackUpdate' : 'StackCreate', { stackId: stack.id, userId });
     }
   }
 

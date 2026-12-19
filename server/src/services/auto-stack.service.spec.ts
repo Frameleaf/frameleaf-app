@@ -22,7 +22,7 @@ describe(AutoStackService.name, () => {
     mocks.stack.getAutoStackPairCandidates.mockResolvedValue([]);
     mocks.stack.getAutoPickedStacks.mockResolvedValue([]);
     mocks.stack.getAutoPairStacks.mockResolvedValue([]);
-    mocks.stack.createAutomatic.mockResolvedValue({ id: 'stack-1' });
+    mocks.stack.createAutomatic.mockResolvedValue({ id: 'stack-1', joined: false });
     mocks.stack.setAutoPrimary.mockResolvedValue(true);
     mocks.stack.deleteAll.mockResolvedValue();
   });
@@ -48,9 +48,30 @@ describe(AutoStackService.name, () => {
       })),
     );
     mocks.stack.getAutoStackScores.mockResolvedValue([
-      { id: 'a', fileCreatedAt: at(0), technicalScore: 0.5, aestheticScore: 0.5, eyeScore: 0.2 },
-      { id: 'b', fileCreatedAt: at(0.5), technicalScore: 0.8, aestheticScore: 0.6, eyeScore: 0.9 },
-      { id: 'c', fileCreatedAt: at(1), technicalScore: 0.6, aestheticScore: 0.5, eyeScore: 0.9 },
+      {
+        id: 'a',
+        originalFileName: 'a.jpg',
+        fileCreatedAt: at(0),
+        technicalScore: 0.5,
+        aestheticScore: 0.5,
+        eyeScore: 0.2,
+      },
+      {
+        id: 'b',
+        originalFileName: 'b.jpg',
+        fileCreatedAt: at(0.5),
+        technicalScore: 0.8,
+        aestheticScore: 0.6,
+        eyeScore: 0.9,
+      },
+      {
+        id: 'c',
+        originalFileName: 'c.jpg',
+        fileCreatedAt: at(1),
+        technicalScore: 0.6,
+        aestheticScore: 0.5,
+        eyeScore: 0.9,
+      },
     ]);
 
     await sut.handleAutoStack({ userId });
@@ -63,8 +84,22 @@ describe(AutoStackService.name, () => {
     setting(true);
     mocks.stack.getAutoPickedStacks.mockResolvedValue([{ id: 'stack-1', primaryAssetId: 'a', assetIds: ['a', 'b'] }]);
     mocks.stack.getAutoStackScores.mockResolvedValue([
-      { id: 'a', fileCreatedAt: at(0), technicalScore: 0.1, aestheticScore: null, eyeScore: null },
-      { id: 'b', fileCreatedAt: at(1), technicalScore: 0.9, aestheticScore: null, eyeScore: null },
+      {
+        id: 'a',
+        originalFileName: 'a.jpg',
+        fileCreatedAt: at(0),
+        technicalScore: 0.1,
+        aestheticScore: null,
+        eyeScore: null,
+      },
+      {
+        id: 'b',
+        originalFileName: 'b.jpg',
+        fileCreatedAt: at(1),
+        technicalScore: 0.9,
+        aestheticScore: null,
+        eyeScore: null,
+      },
     ]);
 
     await sut.handleAutoStack({ userId });
@@ -85,7 +120,14 @@ describe(AutoStackService.name, () => {
     mocks.stack.getAutoStackCandidates.mockResolvedValue([...frames('a', 0), ...frames('b', 60)]);
     mocks.stack.getAutoStackScores.mockImplementation((ids: string[]) =>
       Promise.resolve(
-        ids.map((id) => ({ id, fileCreatedAt: at(0), technicalScore: null, aestheticScore: null, eyeScore: null })),
+        ids.map((id) => ({
+          id,
+          originalFileName: `${id}.jpg`,
+          fileCreatedAt: at(0),
+          technicalScore: null,
+          aestheticScore: null,
+          eyeScore: null,
+        })),
       ),
     );
     mocks.stack.createAutomatic.mockRejectedValueOnce(new Error('edit_manual_stack_conflict'));
@@ -104,6 +146,7 @@ describe(AutoStackService.name, () => {
         originalPath: '/upload/IMG_1001.CR3',
         fileCreatedAt: at(0),
         libraryId: null,
+        stackId: null,
         partitionKey: ':timeline:false',
       },
       {
@@ -112,6 +155,7 @@ describe(AutoStackService.name, () => {
         originalPath: '/upload/IMG_1001.JPG',
         fileCreatedAt: at(0),
         libraryId: null,
+        stackId: null,
         partitionKey: ':timeline:false',
       },
     ]);
@@ -149,6 +193,7 @@ describe(AutoStackService.name, () => {
         originalPath: '/u/a',
         fileCreatedAt: new Date(0),
         libraryId: null,
+        stackId: null,
         partitionKey: 'p',
       },
       {
@@ -157,6 +202,7 @@ describe(AutoStackService.name, () => {
         originalPath: '/u/b',
         fileCreatedAt: new Date(0),
         libraryId: null,
+        stackId: null,
         partitionKey: 'p',
       },
     ]);
@@ -179,6 +225,7 @@ describe(AutoStackService.name, () => {
       originalPath: `/mnt/photos/trip/${name}`,
       fileCreatedAt: new Date(0),
       libraryId: 'lib',
+      stackId: null,
       partitionKey: 'p',
     });
     mocks.stack.getAutoStackPairCandidates.mockResolvedValue([file('o', 'IMG_7.HEIC'), file('e', 'IMG_E7.HEIC')]);
@@ -202,6 +249,7 @@ describe(AutoStackService.name, () => {
       originalPath: `/mnt/photos/trip/${name}`,
       fileCreatedAt: new Date(0),
       libraryId: 'lib',
+      stackId: null,
       partitionKey: 'p',
     });
     mocks.stack.getAutoStackPairCandidates.mockResolvedValue([file('o', 'IMG_7.HEIC'), file('e', 'IMG_E7.HEIC')]);
@@ -227,6 +275,7 @@ describe(AutoStackService.name, () => {
       originalPath: `/upload/${name}`,
       fileCreatedAt: at(seconds),
       libraryId: null,
+      stackId: null,
       partitionKey: 'p',
     });
 

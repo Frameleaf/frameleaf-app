@@ -127,6 +127,7 @@ export class ConnectMediaRepository {
     operation: Receipt['operation'],
     requestId: string,
     payload: unknown,
+    ...earlierPayloads: unknown[]
   ) {
     const row = await tx
       .selectFrom('connect_receipt')
@@ -135,7 +136,7 @@ export class ConnectMediaRepository {
       .where('operation', '=', operation)
       .where('requestId', '=', requestId)
       .executeTakeFirst();
-    if (row && !row.requestHash.equals(connectRequestHash(payload)))
+    if (row && ![payload, ...earlierPayloads].some((value) => row.requestHash.equals(connectRequestHash(value))))
       throw new ConflictException('Request ID payload changed');
     return row;
   }
@@ -255,7 +256,10 @@ export class ConnectMediaRepository {
           throw new BadRequestException('In-place replacement is only supported for photos and videos');
         }
       }
-      const existing = await this.findReceipt(tx, current, 'upload-start', dto.requestId, dto);
+      // The checksum says which file it is; its modification time differs each time an app renders the same bytes. A
+      // receipt from before that was left out still knows the request it was given for.
+      const { fileModifiedAt: _fileModifiedAt, ...payload } = dto;
+      const existing = await this.findReceipt(tx, current, 'upload-start', dto.requestId, payload, dto);
       if (existing) {
         const row = await tx
           .selectFrom('asset_upload_resource')
@@ -302,7 +306,7 @@ export class ConnectMediaRepository {
         size: dto.size,
         maxSize,
       });
-      await this.saveReceipt(tx, current, 'upload-start', dto.requestId, dto, id, { uploadId: id }, 'pending');
+      await this.saveReceipt(tx, current, 'upload-start', dto.requestId, payload, id, { uploadId: id }, 'pending');
       return resource;
     });
   }
@@ -597,7 +601,8 @@ export class ConnectMediaRepository {
     if (prior.stackId) {
       await tx
         .updateTable('stack')
-        .set({ primaryAssetId: newAssetId })
+        // the new version stays on top, and the stack stays: automatic stacking neither picks its top nor removes it
+        .set({ primaryAssetId: newAssetId, isAutomatic: false, autoVersion: null })
         .where('id', '=', prior.stackId)
         .where('ownerId', '=', auth.user.id)
         .execute();

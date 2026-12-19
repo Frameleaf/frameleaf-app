@@ -7,6 +7,7 @@ import {
   groupAutoStacks,
   normalizeAutoStackSuffixes,
   pickBestFrame,
+  pickBurstPrimary,
   pickPairPrimary,
 } from 'src/utils/auto-stack.js';
 
@@ -30,11 +31,13 @@ const pair = (
   originalPath: `/upload/${originalFileName}`,
   fileCreatedAt: at(seconds),
   libraryId: null,
+  stackId: null,
   partitionKey: ':timeline:false',
   ...extra,
 });
 const scores = (id: string, seconds: number, extra: Partial<AutoStackScores> = {}): AutoStackScores => ({
   id,
+  originalFileName: `${id}.jpg`,
   fileCreatedAt: at(seconds),
   technicalScore: null,
   aestheticScore: null,
@@ -304,6 +307,7 @@ describe('Apple edited videos (FL-2188)', () => {
       originalPath: `/upload/${name}`,
       fileCreatedAt: new Date(id === 'o' ? 0 : 2000),
       libraryId: null,
+      stackId: null,
       partitionKey: 'VIDEO::timeline:false',
     });
     expect(
@@ -314,5 +318,21 @@ describe('Apple edited videos (FL-2188)', () => {
         preferSuffixOnTop: false,
       }),
     ).toEqual([{ primaryAssetId: 'e', assetIds: ['e', 'o'] }]);
+  });
+});
+
+describe(pickBurstPrimary.name, () => {
+  it('puts the version of the best frame the owner prefers on top of a RAW+JPEG burst (FL-2194)', () => {
+    const frames = [
+      scores('raw1', 0, { originalFileName: 'IMG_1.CR3', technicalScore: 0.2 }),
+      scores('jpg1', 0, { originalFileName: 'IMG_1.JPG', technicalScore: 0.3 }),
+      scores('raw2', 1, { originalFileName: 'IMG_2.CR3', technicalScore: 0.9 }),
+      scores('jpg2', 1, { originalFileName: 'IMG_2.JPG', technicalScore: 0.8 }),
+      scores('edit2', 9, { originalFileName: 'IMG_2-Edit.jpg', technicalScore: 0.1 }),
+    ];
+    const options = { rawJpeg: true, filenameSuffixes: ['-Edit'], preferSuffixOnTop: false };
+    expect(pickBurstPrimary(frames, { ...options, rawJpegPrimary: 'jpeg' })).toBe('jpg2');
+    expect(pickBurstPrimary(frames, { ...options, rawJpegPrimary: 'raw' })).toBe('raw2');
+    expect(pickBurstPrimary(frames, { ...options, rawJpegPrimary: 'raw', preferSuffixOnTop: true })).toBe('edit2');
   });
 });

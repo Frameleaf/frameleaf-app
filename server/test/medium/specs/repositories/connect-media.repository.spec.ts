@@ -15,7 +15,7 @@ import {
 } from 'src/enum.js';
 import { AlbumRepository } from 'src/repositories/album.repository.js';
 import { AssetUploadResourceRepository } from 'src/repositories/asset-upload-resource.repository.js';
-import { ConnectMediaRepository } from 'src/repositories/connect-media.repository.js';
+import { ConnectMediaRepository, connectRequestHash } from 'src/repositories/connect-media.repository.js';
 import { canonicalTestContext, expectCanonicalTables } from 'test/fixtures/canonical-database.js';
 import { connectCompetitor, publicationBarrier } from 'test/fixtures/connect-concurrency.js';
 import { getKyselyDB } from 'test/utils.js';
@@ -178,6 +178,17 @@ describe('Connect media real transactions on the canonical migration chain', () 
       1,
     );
     await expect(f.repo.start(f.auth, { ...f.dto, size: 11 }, 1000)).rejects.toThrow('Request ID payload changed');
+
+    // FL-2194: the same bytes rendered again have another modification time, and are the same request
+    const again = { ...f.dto, fileModifiedAt: '2030-01-01T00:00:00.000Z' };
+    expect((await f.repo.start(f.auth, again, 1000)).id).toBe(results[0].id);
+    // a receipt kept from before the modification time was left out
+    await db
+      .updateTable('connect_receipt')
+      .set({ requestHash: connectRequestHash(f.dto) })
+      .where('grantId', '=', f.grant.id)
+      .execute();
+    expect((await f.repo.start(f.auth, f.dto, 1000)).id).toBe(results[0].id);
   });
 
   it('publishes once under concurrent commits and keeps a 30 day receipt without overwriting the original', async () => {
@@ -604,5 +615,22 @@ describe('Connect in-place replacement (FL-2194)', () => {
       .executeTakeFirstOrThrow();
     expect(stack.primaryAssetId).toBe(receipt.assetId);
     expect(await f.usage()).toBe(410);
+  });
+});
+
+describe('Connect stacking over an earlier version (FL-2194)', () => {
+  it('takes an automatic stack out of automatic stacking, so the new version stays on top', async () => {
+    const f = await photoFixture();
+    const { asset: raw } = await f.ctx.newAsset({ ownerId: f.user.id, originalFileName: 'before.CR3' });
+    const stack = await db
+      .insertInto('stack')
+      .values({ ownerId: f.user.id, primaryAssetId: f.asset.id, isAutomatic: true, autoVersion: 2 })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    await db.updateTable('asset').set({ stackId: stack.id }).where('id', 'in', [f.asset.id, raw.id]).execute();
+    const { receipt } = await f.publish({ stackOverAssetId: f.asset.id });
+    expect(await db.selectFrom('stack').selectAll().where('id', '=', stack.id).executeTakeFirstOrThrow()).toMatchObject(
+      { primaryAssetId: receipt.assetId, isAutomatic: false, autoVersion: null },
+    );
   });
 });
