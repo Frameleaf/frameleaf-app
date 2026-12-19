@@ -363,12 +363,15 @@ export const desktopFleetFromHardware = (check: HardwareCheckResponseDto | null 
   }
   return fleet
     .map((device): DesktopGpuCandidate | null => {
-      // With several cards the budget is the biggest one's, so that is the card named.
+      // With several cards the budget is the biggest one's, so that is the card named. When none has that much
+      // (a card's memory is unknown), only a computer's one card can be named; otherwise the computer is.
+      const gpus = device.gpus ?? [];
       const primaryGpu =
-        device.gpus?.find((gpu) => !gpu.integrated && gpu.vramBytes === device.totalMemoryBytes) ?? device.gpus?.[0];
+        gpus.find((gpu) => !gpu.integrated && gpu.vramBytes === device.totalMemoryBytes) ??
+        (gpus.length === 1 ? gpus[0] : undefined);
       // The server's own budget for this computer: the same figure it holds models to.
       const vramGb = desktopBudgetGb(device.usableMemoryBytes);
-      if (!primaryGpu && vramGb <= 0) {
+      if (gpus.length === 0 && vramGb <= 0) {
         return null;
       }
       const totalBytes = device.totalMemoryBytes ?? null;
@@ -380,7 +383,8 @@ export const desktopFleetFromHardware = (check: HardwareCheckResponseDto | null 
         vramGb,
         totalMemoryGb,
         unifiedMemory: !!device.unifiedMemoryBytes,
-        backend: formatBackendName(primaryGpu?.backend, device.installedEngines ?? []),
+        // The named card's own backend; the engines are the whole computer's, so only without a card.
+        backend: formatBackendName(primaryGpu?.backend, primaryGpu ? [] : device.installedEngines),
         videoEngine: formatVideoEngine(device.hardwareEncoders ?? []),
         proPack: !!device.proGpuPack?.installed,
         sleeping: !!device.sleeping || !device.ready,

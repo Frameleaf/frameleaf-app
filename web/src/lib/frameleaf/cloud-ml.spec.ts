@@ -335,6 +335,30 @@ describe('desktop fleet memory (FL-2189)', () => {
     expect(desktop).toMatchObject({ chip: 'RTX 4090', vramGb: 24, totalMemoryGb: 24 });
   });
 
+  it("names the chosen card's own backend, not another card's engine", () => {
+    const [nvidia, amd] = entry({}).gpus;
+    const [desktop] = desktopFleetFromHardware({
+      desktopFleet: [
+        entry({
+          gpus: [nvidia, { ...amd, vendor: 'amd', name: 'RX 7900 XTX', backend: 'rocm' }],
+          installedEngines: ['cudaExecutionProvider'],
+          usableMemoryBytes: 24 * gb,
+          totalMemoryBytes: 24 * gb,
+        }),
+      ],
+    } as unknown as HardwareCheckResponseDto);
+    expect(desktop).toMatchObject({ chip: 'RX 7900 XTX', backend: 'ROCm' });
+  });
+
+  it('names the computer when no card has the budget, and its card when it has only one', () => {
+    const gpus = entry({}).gpus.map((gpu) => ({ ...gpu, vramBytes: null }));
+    const memory = { usableMemoryBytes: 48 * gb, totalMemoryBytes: 64 * gb };
+    const chips = desktopFleetFromHardware({
+      desktopFleet: [entry({ ...memory, gpus }), entry({ ...memory, gpus: gpus.slice(0, 1) })],
+    } as unknown as HardwareCheckResponseDto).map(({ chip }) => chip);
+    expect(chips).toEqual(['Gaming PC', 'RTX 3060']);
+  });
+
   it('knows no budget when the server reported none', () => {
     const [desktop] = desktopFleetFromHardware({ desktopFleet: [entry({})] } as unknown as HardwareCheckResponseDto);
     expect(desktop).toMatchObject({ vramGb: 0, totalMemoryGb: null });

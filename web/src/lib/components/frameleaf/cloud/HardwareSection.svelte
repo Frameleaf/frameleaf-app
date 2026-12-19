@@ -280,12 +280,8 @@
                       : 'frameleaf_gpucheck_on_desktop',
                     { values: { name: desktopVideoHost.name } },
                   ),
-                  note: $t('frameleaf_gpucheck_desktop_coverage_note', {
-                    values: {
-                      chip: desktopVideoHost.chip,
-                      memory: desktopVideoHost.totalMemoryGb ?? desktopVideoHost.vramGb,
-                    },
-                  }),
+                  // The engine, not `chip`: that is the AI card, and another card may do the video.
+                  note: desktopVideoHost.videoEngine ?? '',
                 }
               : {
                   tone: 'off',
