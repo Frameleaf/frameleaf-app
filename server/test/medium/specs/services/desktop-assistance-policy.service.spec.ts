@@ -1,12 +1,15 @@
 import { type Kysely } from 'kysely';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { SystemMetadataKey } from 'src/enum.js';
 import { DesktopDeviceRepository } from 'src/repositories/desktop-device.repository.js';
+import { DesktopWorkerRepository } from 'src/repositories/desktop-worker.repository.js';
+import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
 import { DB } from 'src/schema/index.js';
+import { BaseService } from 'src/services/base.service.js';
 import { DesktopAssistancePolicyService } from 'src/services/desktop-assistance-policy.service.js';
-import { mediumFactory } from 'test/medium.factory.js';
+import { mediumFactory, newMediumService } from 'test/medium.factory.js';
 import { getKyselyDB } from 'test/utils.js';
 
 let db: Kysely<DB>;
@@ -56,4 +59,57 @@ it('refuses corrupt policy in the database and never overwrites it during enroll
     .execute();
   await expect(service.enable(randomUUID())).rejects.toThrow('desktop_pool_policy_invalid');
   expect(await metadata.get(SystemMetadataKey.FrameleafDesktopAssistance)).toEqual(corrupted);
+});
+
+it('lets the owner link a computer an administrator removed, without what it had before', async () => {
+  const { ctx } = newMediumService(BaseService, { database: db, real: [], mock: [LoggingRepository] });
+  const { user: administrator } = await ctx.newUser({ isAdmin: true });
+  const { session: adminSession } = await ctx.newSession({ userId: administrator.id });
+  const auth = { user: administrator, session: adminSession } as never;
+  const { user: member } = await ctx.newUser();
+  await service.setMemberApproval(auth, member.id, true);
+  const devices = new DesktopDeviceRepository(db);
+  const workers = new DesktopWorkerRepository(db);
+  const computer = {
+    userId: member.id,
+    installationId: randomUUID(),
+    publicKey: Buffer.alloc(32).toString('base64'),
+    name: 'synthetic helper',
+    platform: 'macos' as const,
+    architecture: 'arm64' as const,
+    mode: 'client-worker' as const,
+  };
+  const signIn = async () => (await ctx.newSession({ userId: member.id })).session.id!;
+  const work = (authorizationEpoch: number, photoSessionId: string) =>
+    workers.issue({
+      deviceId: first.id,
+      authorizationEpoch,
+      photoSessionId,
+      tokenHash: createHash('sha256').update(randomUUID()).digest(),
+      modelKeys: [randomUUID()],
+    });
+  const before = await signIn();
+  const first = (await devices.enroll({ ...computer, state: 'preparing' }, before))!;
+  const old = (await work(first.authorizationEpoch, before))!;
+  expect(await workers.session(old.id, old.tokenHash)).toBeDefined();
+  await service.setHousehold(auth, first.id, true);
+
+  await service.removeHelper(auth, first.id);
+  expect(await devices.enroll({ ...computer, state: 'preparing' }, before)).toBeUndefined();
+  const after = await signIn();
+  const again = (await devices.enroll({ ...computer, state: 'preparing' }, after))!;
+  expect(again.id).toBe(first.id);
+  // nothing from before the removal works, and helping everyone is the administrator's to give again
+  expect(await workers.session(old.id, old.tokenHash)).toBeUndefined();
+  expect(await work(first.authorizationEpoch, after)).toBeUndefined();
+  expect((await service.snapshot()).household?.devices ?? []).not.toContain(first.id);
+  expect(await work(again.authorizationEpoch, after)).toBeDefined();
+
+  // an account that lost its access may sign in, but its computer gets no work
+  await service.setMemberApproval(auth, member.id, false);
+  await service.removeHelper(auth, first.id);
+  const later = await signIn();
+  const waiting = (await devices.enroll({ ...computer, state: 'awaiting-approval' }, later))!;
+  expect(waiting.state).toBe('awaiting-approval');
+  expect(await work(waiting.authorizationEpoch, later)).toBeUndefined();
 });

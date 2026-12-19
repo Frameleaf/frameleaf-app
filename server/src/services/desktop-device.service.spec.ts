@@ -65,6 +65,8 @@ describe('desktop enrollment authority', () => {
     );
     const result = await service.enroll(auth, request());
     expect(policy.enable).toHaveBeenCalledWith(accountId);
+    // which sign-in asks: a removed computer comes back only through one made after its removal
+    expect(repository.enroll).toHaveBeenCalledWith(expect.anything(), 'session');
     expect(result).toMatchObject({ id: 'device', state: 'preparing', routeEffects: { changed: [], preserved: 'all' } });
     expect(result).not.toHaveProperty('publicKey');
     expect(result).not.toHaveProperty('workerToken');

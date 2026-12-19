@@ -87,16 +87,19 @@ export class DesktopDeviceService {
       throw new ForbiddenException('device_proof_invalid');
     }
     const permitted = auth.user.isAdmin || (await this.policy.read(auth.user.id))?.memberApproved === true;
-    const row = await this.repository.enroll({
-      userId: auth.user.id,
-      installationId: dto.installationId,
-      publicKey: dto.publicKey,
-      name: dto.name,
-      platform: dto.platform,
-      architecture: dto.architecture,
-      mode: dto.mode,
-      state: permitted ? 'preparing' : 'awaiting-approval',
-    });
+    const row = await this.repository.enroll(
+      {
+        userId: auth.user.id,
+        installationId: dto.installationId,
+        publicKey: dto.publicKey,
+        name: dto.name,
+        platform: dto.platform,
+        architecture: dto.architecture,
+        mode: dto.mode,
+        state: permitted ? 'preparing' : 'awaiting-approval',
+      },
+      auth.session!.id,
+    );
     if (!row) throw new ConflictException('desktop_identity_revoked_or_changed');
     if (auth.user.isAdmin && dto.mode === 'client-worker') await this.policy.enable(auth.user.id);
     if ((dto.hardwareProfile || dto.protocolVersion > 1) && this.systemMetadataRepository?.setEntry) {

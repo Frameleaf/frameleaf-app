@@ -14,19 +14,45 @@ export type DesktopDeviceCreate = Omit<
 export class DesktopDeviceRepository {
   constructor(@InjectKysely() private db: Kysely<DB>) {}
 
-  /** Unique account/installation identity survives retries; neither key replacement nor revival is an upsert. */
-  enroll(row: DesktopDeviceCreate): Promise<DesktopDeviceRow | undefined> {
+  /**
+   * Unique account/installation identity survives retries; a replaced key is refused. A removed computer comes back
+   * only through a sign-in made after its removal (`photoSessionId`): Desktop enrolls again on its own with the
+   * session it had, which would undo the removal at once. It returns under a new authorization epoch, so nothing it
+   * was given before the removal works again.
+   */
+  enroll(row: DesktopDeviceCreate, photoSessionId?: string): Promise<DesktopDeviceRow | undefined> {
     return this.db
       .insertInto('desktop_device')
       .values(row)
       .onConflict((oc) =>
         oc
           .columns(['userId', 'installationId'])
-          .doUpdateSet({ name: row.name, mode: row.mode, state: row.state })
+          .doUpdateSet({
+            name: row.name,
+            mode: row.mode,
+            state: row.state,
+            revokedAt: null,
+            authorizationEpoch: sql`desktop_device."authorizationEpoch"
+              + CASE WHEN desktop_device."revokedAt" IS NULL THEN 0 ELSE 1 END`,
+          })
           .where('desktop_device.publicKey', '=', row.publicKey)
           .where('desktop_device.platform', '=', row.platform)
           .where('desktop_device.architecture', '=', row.architecture)
-          .where('desktop_device.revokedAt', 'is', null),
+          .where((eb) =>
+            eb.or([
+              eb('desktop_device.revokedAt', 'is', null),
+              eb.exists(
+                eb
+                  .selectFrom('session')
+                  .select('session.id')
+                  .where('session.id', '=', photoSessionId ?? null)
+                  .where('session.userId', '=', row.userId)
+                  // a session made from another one is no sign-in: it may come from one older than the removal
+                  .where('session.parentId', 'is', null)
+                  .whereRef('session.createdAt', '>', 'desktop_device.revokedAt'),
+              ),
+            ]),
+          ),
       )
       .returningAll()
       .executeTakeFirst();
