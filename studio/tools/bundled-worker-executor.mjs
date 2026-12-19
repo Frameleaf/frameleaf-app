@@ -212,6 +212,8 @@ async function settleFailure(claim, client, { failure, cancelled, reason, log })
     log(`Export ${claim.operationId} failed: ${refusal ? failure.code : failure?.message}`);
     return refusal ? 'refused' : 'failed';
   } catch {
+    // Said too: a desktop waits for the end of an export before it loads its AI models again (FL-2197).
+    log(`Export ${claim.operationId} stopped: LEASE_LOST`);
     return 'lease_lost';
   }
 }
