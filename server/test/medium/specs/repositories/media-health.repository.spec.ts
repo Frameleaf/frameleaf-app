@@ -2147,10 +2147,10 @@ describe(MediaHealthRepository.name, () => {
       const { ctx, sut, user, asset, finding, repairedPath, keptPath, damaged, undo, assetRow } =
         await arrangeRepaired();
 
-      // another photo of the same account already has the damaged file's checksum: the relink fails, and
-      // with it every other write of the undo
+      // another photo of the same account already has the damaged file's checksum (FL-2202): it is answered without
+      // a database error, and nothing is written
       const { result: twin } = await ctx.newAsset({ ownerId: user.id, checksum: damaged.sha256 });
-      await expect(sut.undoFix(undo)).rejects.toThrow();
+      await expect(sut.undoFix(undo)).resolves.toBe('duplicate');
       await expect(assetRow()).resolves.toMatchObject({ originalPath: repairedPath });
       await expect(sut.getByIds([finding.id])).resolves.toEqual([
         expect.objectContaining({ status: MediaHealthStatus.Resolved, resolvedAt: expect.any(Date) }),

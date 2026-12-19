@@ -151,7 +151,8 @@ it('reconstructs the actual policy and destination from storage and refuses thei
         } = await sql<{
           acquired: boolean;
         }>`select pg_try_advisory_xact_lock(hashtextextended(${EFFECTIVE_CONFIG_LOCK},0)) acquired`.execute(otherTx);
-        expect(config.acquired).toBe(false);
+        // FL-2202: nor are the settings: a job saving a result must not hold up a change until it commits.
+        expect(config.acquired).toBe(true);
         const {
           rows: [route],
         } = await sql<{

@@ -399,7 +399,7 @@ export class ConnectRepository {
         .select('id')
         .where('id', '=', auth.user.id)
         .where('deletedAt', 'is', null)
-        .forUpdate()
+        .forNoKeyUpdate()
         .executeTakeFirst();
       if (!owner) throw new NotFoundException('Connect operation unavailable');
       const current = await refreshConnectAuth(tx, auth, true);

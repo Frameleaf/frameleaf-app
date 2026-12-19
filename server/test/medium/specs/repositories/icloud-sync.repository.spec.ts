@@ -1274,7 +1274,17 @@ describe(ICloudSyncRepository.name, () => {
         SET "createdAt" = timestamp with time zone '2026-01-01T00:00:00Z' + make_interval(secs => ${index})
         WHERE "connectionId" = ${connection.id}::uuid AND "sourceAssetId" = ${sourceAssetId}`.execute(db);
     }
-    const batch = await repository.claimBatch(connection.id, 1000, 4);
+    // FL-2202: while this connection is busy (a sign-in, a listing), its claim waits without the lock every account shares
+    let waiting!: ReturnType<typeof repository.claimBatch>;
+    await db.transaction().execute(async (tx) => {
+      await sql`SELECT id FROM public.icloud_connection WHERE id=${connection.id}::uuid FOR UPDATE`.execute(tx);
+      waiting = repository.claimBatch(connection.id, 1000, 4);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const { rows } = await sql<{ free: boolean }>`
+        SELECT pg_try_advisory_xact_lock(hashtextextended('icloud-staging-reservations',0)) AS free`.execute(tx);
+      expect(rows[0].free).toBe(true);
+    });
+    const batch = await waiting;
     expect(batch.map((item) => item.sourceAssetId)).toEqual(['asset-1', 'asset-3', 'asset-4']);
     // After the small items finish, the 950-byte item fits and can be claimed.
     for (const item of batch) {

@@ -1068,7 +1068,8 @@ export class AlbumRepository {
       // setting is read after a save of it in flight, never beside it.
       const ownerId = albumUsers.find((u) => u.role === AlbumUserRole.Owner)!.userId;
       if (album.libraryScope === LibraryScope.Design) await holdBoardsPreference(tx, ownerId);
-      await lockAlbumHierarchy(tx);
+      // an album on its own is under no other, so it waits for nobody's album moves (FL-2202)
+      if (album.parentId) await lockAlbumHierarchy(tx);
       await assertAlbumDepth(tx, album.parentId, 1);
       const values =
         album.libraryScope === LibraryScope.Design && (await showsBoardsInPhotos(tx, ownerId))

@@ -209,27 +209,24 @@ export class AssetUploadResourceRepository {
           }
           rows.push(current);
         }
-        // Capture and Connect callbacks take FOR UPDATE on the owner row (`CaptureRepository.assertActor`,
-        // `ConnectMediaRepository.current`); take FOR UPDATE upfront so concurrent requests never deadlock
-        // upgrading a weaker owner lock.
-        const fullUpdate = rows.some((row) => ['capture', 'connect'].includes(row.metadata.publication ?? ''));
-        // Media import authority and verified upload publication debit quota (`FOR NO KEY UPDATE`); take
-        // FOR NO KEY UPDATE upfront so two uploads for one owner never deadlock upgrading a shared lock.
+        // Capture, Connect and media import authority, and verified upload publication, debit quota or lock the owner
+        // row as a debit does (`FOR NO KEY UPDATE`); take that upfront so two uploads for one owner never deadlock
+        // upgrading a shared lock.
         const noKeyUpdate =
-          !fullUpdate &&
-          (ids.length > 1 ||
-            hasEditConfiguration(tx) ||
-            rows.some(
-              (row) => ['verified', 'pair-verified'].includes(row.state) || row.metadata.publication === 'media-import',
-            ));
+          ids.length > 1 ||
+          hasEditConfiguration(tx) ||
+          rows.some(
+            (row) =>
+              ['verified', 'pair-verified'].includes(row.state) ||
+              ['capture', 'connect', 'media-import'].includes(row.metadata.publication ?? ''),
+          );
         const owner = await tx
           .selectFrom('user')
           .select('id')
           .where('id', '=', ownerId)
           .where('deletedAt', 'is', null)
-          .$if(fullUpdate, (qb) => qb.forUpdate())
           .$if(noKeyUpdate, (qb) => qb.forNoKeyUpdate())
-          .$if(!fullUpdate && !noKeyUpdate, (qb) => qb.forKeyShare())
+          .$if(!noKeyUpdate, (qb) => qb.forKeyShare())
           .executeTakeFirst();
         if (!owner) {
           throw new NotFoundException('Upload owner unavailable');

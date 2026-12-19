@@ -34,7 +34,7 @@ export class CaptureRepository {
       .select(['id', 'uploadsPaused'])
       .where('id', '=', auth.user.id)
       .where('deletedAt', 'is', null)
-      .forUpdate()
+      .forNoKeyUpdate()
       .executeTakeFirst();
     if (!user) throw new NotFoundException('Capture unavailable');
     if (file && user.uploadsPaused) throw new ForbiddenException('New uploads are paused for this account');

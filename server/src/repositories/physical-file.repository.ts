@@ -959,7 +959,9 @@ export class PhysicalFileRepository {
       .where('state', '=', 'published')
       .where('ingested', '=', false)
       .where('uploadOwner.deletedAt', 'is', null)
-      .forShare()
+      // the account's row only as far as keeping it from being deleted: its other uploads charge it meanwhile
+      .forShare('asset_upload_resource')
+      .forKeyShare('uploadOwner')
       .executeTakeFirst();
     if (!claim) {
       throw new ConflictException('Upload ingestion claim expired');
@@ -1301,7 +1303,8 @@ export class PhysicalFileRepository {
           .where('state', '=', 'published')
           .where('ingested', '=', false)
           .where('uploadOwner.deletedAt', 'is', null)
-          .forShare()
+          .forShare('asset_upload_resource')
+          .forKeyShare('uploadOwner')
           .executeTakeFirst();
         if (!claim) {
           throw new ConflictException('Upload ingestion claim expired');
@@ -1326,7 +1329,8 @@ export class PhysicalFileRepository {
           .where('asset_exif.fileSizeInByte', '=', expected.size)
           .where('asset.originalPath', '=', physicalFile.path)
           .where('masterOwner.deletedAt', 'is', null)
-          .forShare()
+          .forShare(['physical_file', 'asset', 'asset_exif'])
+          .forKeyShare('masterOwner')
           .executeTakeFirst();
         if (!current) {
           throw new ConflictException('Physical upload target changed');

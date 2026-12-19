@@ -340,7 +340,7 @@ describe('FL-934 face folder exclusions', () => {
       // the check waits for the owner's face-write lock, which leaving a folder out holds
       const order: string[] = [];
       mocks.assetJob.getOwnerId.mockResolvedValue(asset.ownerId);
-      mocks.person.lockOwnerFaceWritesShared.mockImplementation(() => {
+      mocks.person.lockFaceFoldersShared.mockImplementation(() => {
         order.push('lock');
         return Promise.resolve();
       });
@@ -357,7 +357,7 @@ describe('FL-934 face folder exclusions', () => {
         faces: [{ boundingBox: { x1: 1, y1: 1, x2: 5, y2: 5 }, embedding: '[1,2,3]' }],
       });
 
-      expect(mocks.person.lockOwnerFaceWritesShared).toHaveBeenCalledWith(asset.ownerId);
+      expect(mocks.person.lockFaceFoldersShared).toHaveBeenCalledWith(asset.ownerId);
       expect(mocks.person.lockOwnerFaceWrites).not.toHaveBeenCalled();
       expect(order).toEqual(['lock', 'read']);
       expect(mocks.person.refreshFaces).not.toHaveBeenCalled();

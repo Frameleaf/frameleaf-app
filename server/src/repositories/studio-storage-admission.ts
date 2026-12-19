@@ -13,7 +13,10 @@ export const STUDIO_REVISION_MAX_BYTES = 256 * 1024 ** 2;
 export const STUDIO_BUNDLE_DOCUMENT_RESERVATION = 2 * STUDIO_BUNDLE_MAX_JSON_BYTES;
 export const STUDIO_BUNDLE_EXPORT_RESERVATION = STUDIO_BUNDLE_MAX_BYTES + STUDIO_BUNDLE_DOCUMENT_RESERVATION;
 
-/** Serialize all Studio storage admissions on the owner, including imports and document history. */
+/**
+ * Serialize all Studio storage admissions on the owner, including imports and document history. `FOR NO KEY UPDATE`
+ * (FL-2202) does that and leaves everything else that adds a row for this account, jobs and sign-ins too, free.
+ */
 export async function assertStudioStorageAdmission(
   db: Kysely<DB>,
   ownerId: string,
@@ -28,7 +31,7 @@ export async function assertStudioStorageAdmission(
     .select(['quotaSizeInBytes', 'quotaUsageInBytes'])
     .where('id', '=', ownerId)
     .where('deletedAt', 'is', null)
-    .forUpdate()
+    .forNoKeyUpdate()
     .executeTakeFirst();
   if (!owner) throw new NotFoundException('Studio owner not found');
   if (bytes === 0 && !kind && !options.excludePublicationId && !options.excludeUploadId && !options.checkExisting)

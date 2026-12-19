@@ -1,5 +1,6 @@
 import { Kysely, sql } from 'kysely';
 import { AssetFileType, AssetVisibility, SourceType, UserMetadataKey } from 'src/enum.js';
+import { publicationTransaction } from 'src/queue/transaction.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { PersonRepository } from 'src/repositories/person.repository.js';
 import { DB } from 'src/schema/index.js';
@@ -35,6 +36,29 @@ afterAll(async () => {
 });
 
 describe(PersonRepository.name, () => {
+  it('publishes found faces during a merge, and not while a folder is being left out (FL-2202)', async () => {
+    const { ctx, sut } = setup();
+    const { user } = await ctx.newUser();
+    // `exit`: a job of its own, not part of the merge's transaction
+    const publishing = () =>
+      publicationTransaction.exit(() =>
+        ctx.database.transaction().execute(async (tx) => {
+          await sql`SET LOCAL lock_timeout = '300ms'`.execute(tx);
+          await new PersonRepository(tx).lockFaceFoldersShared(user.id);
+        }),
+      );
+    await sut.withMergeWrite(async () => {
+      await publishing();
+      await sut.lockFaceFolders(user.id);
+      await expect(publishing()).rejects.toThrow('lock timeout');
+    }, user.id);
+    // a partner's copy deletes and copies faces: it still excludes both
+    await ctx.database.transaction().execute(async (tx) => {
+      await new PersonRepository(tx).lockOwnerFaceWrites(user.id);
+      await expect(publishing()).rejects.toThrow('lock timeout');
+    });
+  });
+
   it('updates only selected face visibilities atomically, with hidden IDs taking precedence', async () => {
     const { ctx, sut } = setup();
     const { user } = await ctx.newUser();

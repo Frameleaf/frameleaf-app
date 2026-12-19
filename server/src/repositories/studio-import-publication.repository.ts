@@ -572,7 +572,7 @@ export class StudioImportPublicationRepository implements JournalPort {
       const ready = await readStudioImport(tx, key.projectId, key.importId, true);
       await lockPaths(tx, [...(file ? [file.stagedPath, file.targetPath] : []), ...(ready ? [ready.path] : [])]);
       if (project) await assertStudioStorageAdmission(tx, key.ownerId, 0);
-      else await tx.selectFrom('user').select('id').where('id', '=', key.ownerId).forUpdate().execute();
+      else await tx.selectFrom('user').select('id').where('id', '=', key.ownerId).forNoKeyUpdate().execute();
       if (current?.state === 'published')
         return { status: 'already-published', receipt: await this.receipt(tx, current) };
       if (current?.state === 'preparing' && file && ready) {
@@ -625,7 +625,7 @@ export class StudioImportPublicationRepository implements JournalPort {
       throw new BadRequestException('invalid_publication_stage');
     return this.db.transaction().execute(async (tx) => {
       await lockFilePath(tx, path);
-      await tx.selectFrom('user').select('id').where('id', '=', ownerId).forUpdate().execute();
+      await tx.selectFrom('user').select('id').where('id', '=', ownerId).forNoKeyUpdate().execute();
       const { rows: reservations } = await sql<{ id: string; ownerId: string; digest: string; expired: boolean }>`
         SELECT id,"ownerId",digest,"expiresAt"<=clock_timestamp() AS expired
         FROM public.studio_bundle_upload WHERE path=${path} FOR UPDATE`.execute(tx);
@@ -665,7 +665,7 @@ export class StudioImportPublicationRepository implements JournalPort {
       if (!row || (row.state !== 'registered' && row.state !== 'preparing')) return;
       const file = fileOf(row);
       await lockPaths(tx, file ? [file.stagedPath, file.targetPath] : []);
-      await tx.selectFrom('user').select('id').where('id', '=', key.ownerId).forUpdate().execute();
+      await tx.selectFrom('user').select('id').where('id', '=', key.ownerId).forNoKeyUpdate().execute();
       if (!project || project.deletedAt || project.ownerDeletedAt || (await this.expired(tx, row)))
         await this.state(tx, row, 'aborted');
     });
@@ -683,7 +683,7 @@ export class StudioImportPublicationRepository implements JournalPort {
       const file = fileOf(row);
       const ready = await readStudioImport(tx, key.projectId, key.importId, true);
       await lockPaths(tx, [...(file ? [file.stagedPath, file.targetPath] : []), ...(ready ? [ready.path] : [])]);
-      await tx.selectFrom('user').select('id').where('id', '=', key.ownerId).forUpdate().execute();
+      await tx.selectFrom('user').select('id').where('id', '=', key.ownerId).forNoKeyUpdate().execute();
       const current = row;
       if (!file) return;
       if (current.state !== 'aborted' && current.state !== 'published')
