@@ -108,6 +108,8 @@ export class DesktopDeviceService {
     ) {
       throw new ForbiddenException('device_proof_invalid');
     }
+    // First, so a server that cannot take the account does not keep a computer that can never work
+    if (dto.mode === 'client-worker') await this.policy.enable(auth.user.id);
     const row = await this.repository.enroll(
       {
         userId: auth.user.id,
@@ -122,7 +124,6 @@ export class DesktopDeviceService {
       auth.session!.id,
     );
     if (!row) throw new ConflictException('desktop_identity_revoked_or_changed');
-    if (dto.mode === 'client-worker') await this.policy.enable(auth.user.id);
     if ((dto.hardwareProfile || dto.protocolVersion > 1) && this.systemMetadataRepository?.setEntry) {
       await this.systemMetadataRepository.setEntry(
         DESKTOP_TELEMETRY_METADATA_KEY as SystemMetadataKey,

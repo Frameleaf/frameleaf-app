@@ -93,6 +93,11 @@ describe('desktop enrollment authority', () => {
       features: { worker: false },
     });
   });
+  it('keeps no computer when its account cannot be set up for work', async () => {
+    policy.enable.mockRejectedValue(new Error('desktop_pool_policy_capacity'));
+    await expect(service.enroll(auth, request())).rejects.toThrow('desktop_pool_policy_capacity');
+    expect(repository.enroll).not.toHaveBeenCalled();
+  });
   it('refuses an enrollment replayed for another account or server', async () => {
     await expect(
       service.enroll({ user: { id: 'other', isAdmin: true }, session: { id: 'session' } } as never, request()),
