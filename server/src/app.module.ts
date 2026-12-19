@@ -22,6 +22,8 @@ import { LoggingInterceptor } from 'src/middleware/logging.interceptor.js';
 import { PrivateJsonCacheInterceptor } from 'src/middleware/private-json-cache.interceptor.js';
 import { RateLimitFailureInterceptor, RateLimitGuard } from 'src/middleware/rate-limit.guard.js';
 import { ServedMarkerInterceptor } from 'src/middleware/served-marker.interceptor.js';
+import { type DatabasePoolRole, automaticDatabasePoolSize, readDatabasePoolSize } from 'src/queue/configuration.js';
+import { QUEUE_EXECUTION_CAPACITY } from 'src/queue/types.js';
 import { AppRepository } from 'src/repositories/app.repository.js';
 import { BuddyBackupRepository } from 'src/repositories/buddy-backup.repository.js';
 import { CloudBackupKeyRepository } from 'src/repositories/cloud-backup-key.repository.js';
@@ -76,9 +78,16 @@ const apiMiddleware = [
 const configRepository = new ConfigRepository();
 const { cls, database, metrics } = configRepository.getEnv();
 
-const commonImports = [
+const moduleImports = (role: DatabasePoolRole) => [
   ClsModule.forRoot(cls.config),
-  KyselyModule.forRoot(getKyselyConfig(database.config, metrics?.enabled)),
+  KyselyModule.forRootAsync({
+    useFactory: () =>
+      getKyselyConfig(
+        database.config,
+        metrics?.enabled,
+        readDatabasePoolSize() ?? automaticDatabasePoolSize(role, QUEUE_EXECUTION_CAPACITY),
+      ),
+  }),
 ];
 
 // eslint-disable-next-line unicorn/no-top-level-side-effects
@@ -117,14 +126,14 @@ export class BaseModule implements OnModuleInit, OnModuleDestroy {
 }
 
 @Module({
-  imports: [...commonImports, ScheduleModule.forRoot()],
+  imports: [...moduleImports('api'), ScheduleModule.forRoot()],
   controllers: [...controllers],
   providers: [...common, ...apiMiddleware, { provide: IWorker, useValue: FrameleafWorker.Api }],
 })
 export class ApiModule extends BaseModule {}
 
 @Module({
-  imports: [...commonImports],
+  imports: [...moduleImports('maintenance')],
   controllers: [MaintenanceWorkerController],
   providers: [
     ConfigRepository,
@@ -162,13 +171,13 @@ export class MaintenanceModule {
 }
 
 @Module({
-  imports: [...commonImports],
+  imports: [...moduleImports('microservices')],
   providers: [...common, { provide: IWorker, useValue: FrameleafWorker.Microservices }, SchedulerRegistry],
 })
 export class MicroservicesModule extends BaseModule {}
 
 @Module({
-  imports: [...commonImports],
+  imports: [...moduleImports('admin')],
   providers: [...common, ...commandsAndQuestions, MaintenanceHealthRepository, SchedulerRegistry],
 })
 export class ImmichAdminModule implements OnModuleInit, OnModuleDestroy {

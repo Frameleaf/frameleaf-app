@@ -3,6 +3,7 @@ import { PostgresJSDialect } from 'kysely-postgres-js';
 import { performance } from 'node:perf_hooks';
 import { type MessagePort, parentPort, workerData } from 'node:worker_threads';
 import type { ConfigRepository } from 'src/repositories/config.repository.js';
+import { QueueName } from 'src/enum.js';
 import { coalescedTask } from 'src/queue/coalesced-task.js';
 import { createQueueClient } from 'src/queue/connection.js';
 import { queueNotifications } from 'src/queue/notifications.js';
@@ -15,6 +16,25 @@ import { QueueWatchdog, monitorQueueProgress } from 'src/queue/watchdog.js';
 /** Report hold reconciliation on its third failure in a row, then every 120th (about every ten minutes). */
 const HOLDS_FAILURE_REPORT = 3;
 const HOLDS_FAILURE_REPEAT = 120;
+
+/**
+ * Deterministic model-affinity drain order for non-front ML backlogs.
+ * Draining one ML stage before moving to the next keeps the ML container from evicting and reloading
+ * multi-gigabyte models on every settled job during initial library imports on low-RAM hosts.
+ * Heavy video conversion runs ahead of ML (Priority 1) so thumbnails/metadata (Priority 0) finish first.
+ */
+const ML_STAGE_ORDER: readonly string[] = [
+  QueueName.SmartSearch,
+  QueueName.PetRecognition,
+  QueueName.FaceDetection,
+  QueueName.FacialRecognition,
+  QueueName.Ocr,
+  QueueName.NsfwDetection,
+  QueueName.ImageEnrichment,
+  QueueName.ImageDescription,
+];
+const ML_STAGE_RANK = new Map<string, number>(ML_STAGE_ORDER.map((queue, rank) => [queue, rank]));
+const VIDEO_STAGE_QUEUES = new Set<string>([QueueName.VideoConversion]);
 
 type CoordinatorData = {
   workerId: string;
@@ -223,17 +243,24 @@ export async function coordinate({
         const front = new Set(await store.queuesWithFrontWork(queues));
         const order = (start: number) =>
           Array.from({ length: queues.length }, (_, offset) => (start + offset) % queues.length);
-        for (const index of [
-          ...order(nextFront).filter((i) => front.has(queues[i])),
-          ...order(nextQueue).filter((i) => !front.has(queues[i])),
-        ]) {
+        const frontIndices = order(nextFront).filter((i) => front.has(queues[i]));
+        const backlogIndices = order(nextQueue).filter((i) => !front.has(queues[i]));
+        const primaryBacklog = backlogIndices.filter(
+          (i) => !VIDEO_STAGE_QUEUES.has(queues[i]) && !ML_STAGE_RANK.has(queues[i]),
+        );
+        const videoBacklog = backlogIndices.filter((i) => VIDEO_STAGE_QUEUES.has(queues[i]));
+        const mlBacklog = backlogIndices
+          .filter((i) => ML_STAGE_RANK.has(queues[i]))
+          .sort((a, b) => ML_STAGE_RANK.get(queues[a])! - ML_STAGE_RANK.get(queues[b])!);
+        for (const index of [...frontIndices, ...primaryBacklog, ...videoBacklog, ...mlBacklog]) {
           const capacity = executionCapacity - active.size;
           if (stopping || capacity <= 0) break;
           const queue = queues[index];
           if (outstanding && !outstanding.has(queue)) continue;
           // Resume at the next queue after filling the shared budget, so a deep queue cannot starve others.
+          // ML backlog queues intentionally drain in fixed stage order to avoid model-cache thrashing.
           if (front.has(queue)) nextFront = (index + 1) % queues.length;
-          else nextQueue = (index + 1) % queues.length;
+          else if (!ML_STAGE_RANK.has(queue) && !VIDEO_STAGE_QUEUES.has(queue)) nextQueue = (index + 1) % queues.length;
           const claims = await store.claim(queue, workerId, capacity);
           claimed += claims.length;
           for (const claim of claims) {

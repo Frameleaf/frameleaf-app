@@ -20,6 +20,7 @@ from huggingface_hub import snapshot_download
 from PIL import Image
 
 from frameleaf_ml.config import HUGGING_FACE_HOST, log, model_repository_url, model_source, model_source_token, settings
+from frameleaf_ml.container_resources import container_resources
 from frameleaf_ml.models.base import InferenceModel, ModelRuntimeUnavailable, ModelUnavailableError
 from frameleaf_ml.models.florence_manifest import florence_manifest, verify_florence_snapshot
 from frameleaf_ml.models.hub_trust import check_repository_trust
@@ -138,6 +139,10 @@ def openvino_genai_importable() -> bool:
 
 
 DEFAULT_OPENVINO_MAX_IMAGE_EDGE = 512
+DEFAULT_TORCH_MAX_IMAGE_EDGE = 512
+# Multi-billion-parameter CPU FP32 VLMs (e.g. Qwen2.5-VL-3B/7B) exceed 6 GiB RSS at load;
+# refuse cleanly in tight cgroup containers so the server steps down to Florence instead of OOMing.
+MIN_CPU_LARGE_VLM_MEMORY_BYTES = 6 * 1024**3
 PHI_OPENVINO_IMAGE_TAG = "<|image_1|>"
 QWEN_OPENVINO_IMAGE_TAG = "<|vision_start|><|image_pad|><|vision_end|>"
 
@@ -508,6 +513,17 @@ class ImageDescriptionModel(InferenceModel):
             ) from error
 
         device = self._torch_device(torch)
+        if device == "cpu" and not self._is_florence_model():
+            memory = container_resources()["memoryBytes"]
+            if (
+                memory["status"] == "limited"
+                and memory["value"] is not None
+                and int(memory["value"]) < MIN_CPU_LARGE_VLM_MEMORY_BYTES
+            ):
+                raise ModelRuntimeUnavailable(
+                    f"Container memory limit ({int(memory['value']) // (1024**2)} MiB) is too low to load "
+                    f"'{self.hf_model_name}' on CPU without risking OOM."
+                )
         torch_dtype = torch.float16 if str(device).startswith("cuda") else torch.float32
         trust_remote_code = self._is_florence_model() and manifest is None
         # AutoProcessor's dynamic factory is unannotated in Transformers 5.x.
@@ -580,11 +596,17 @@ class ImageDescriptionModel(InferenceModel):
         processor = session["processor"]
         device = session["device"]
         torch = session["torch"]
+        rgb = image.convert("RGB")
+        max_image_edge = self._torch_max_image_edge()
+        if max(rgb.size) > max_image_edge:
+            original_size = rgb.size
+            rgb.thumbnail((max_image_edge, max_image_edge), Image.Resampling.LANCZOS)
+            log.info(f"Resized PyTorch image description input from {original_size} to {rgb.size}.")
         messages = [
             {
                 "role": "user",
                 "content": [
-                    {"type": "image", "image": image},
+                    {"type": "image", "image": rgb},
                     {"type": "text", "text": prompt},
                 ],
             }
@@ -603,7 +625,7 @@ class ImageDescriptionModel(InferenceModel):
                 return_tensors="pt",
             )
         except ImportError:
-            inputs = processor(text=[text], images=[image], padding=True, return_tensors="pt")
+            inputs = processor(text=[text], images=[rgb], padding=True, return_tensors="pt")
 
         inputs = inputs.to(device)
         # Serialize CUDA generate() calls per model instance. The shared
@@ -788,6 +810,23 @@ class ImageDescriptionModel(InferenceModel):
             log.info(f"Resized OpenVINO image description input from {original_size} to {rgb.size}.")
         image_data = np.asarray(rgb, dtype=np.uint8)[None]
         return Tensor(image_data)
+
+    def _torch_max_image_edge(self) -> int:
+        value = os.getenv("MACHINE_LEARNING_IMAGE_DESCRIPTION__TORCH_MAX_IMAGE_EDGE")
+        if value is not None:
+            try:
+                return max(1, int(value))
+            except ValueError:
+                log.warning(
+                    "Invalid MACHINE_LEARNING_IMAGE_DESCRIPTION__TORCH_MAX_IMAGE_EDGE "
+                    f"value '{value}'. Using settings default."
+                )
+
+        configured = settings.image_description.torch_max_image_edge
+        if configured > 0:
+            return configured
+
+        return DEFAULT_TORCH_MAX_IMAGE_EDGE
 
     def _openvino_max_image_edge(self) -> int:
         # Settings group is parsed once at boot (see config.ImageDescriptionRuntimeSettings).

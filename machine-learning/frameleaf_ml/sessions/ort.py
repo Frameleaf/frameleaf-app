@@ -740,11 +740,13 @@ class OrtSession:
         elif settings.model_inter_op_threads == 0 and self.providers == ["CPUExecutionProvider"]:
             sess_options.inter_op_num_threads = 1
 
-        # Set intra_op threads
+        # Set intra_op threads (capped by cgroup/affinity request_threads so small containers don't oversubscribe)
         if settings.model_intra_op_threads > 0:
             sess_options.intra_op_num_threads = settings.model_intra_op_threads
         elif settings.model_intra_op_threads == 0 and self.providers == ["CPUExecutionProvider"]:
-            sess_options.intra_op_num_threads = self.threads
+            req = settings.request_threads
+            cap = max(1, req) if type(req) is int and req > 0 else self.threads
+            sess_options.intra_op_num_threads = max(1, min(self.threads, cap))
 
         if sess_options.inter_op_num_threads > 1:
             sess_options.execution_mode = ort.ExecutionMode.ORT_PARALLEL

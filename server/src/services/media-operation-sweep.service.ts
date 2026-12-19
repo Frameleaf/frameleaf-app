@@ -1,9 +1,16 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { performance } from 'node:perf_hooks';
 import { OnEvent } from 'src/decorators.js';
 import { FrameleafWorker } from 'src/enum.js';
+import { createQueueClient } from 'src/queue/connection.js';
+import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { JobRepository } from 'src/repositories/job.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
-import { MediaOperationRecovery, MediaOperationRepository } from 'src/repositories/media-operation.repository.js';
+import {
+  MEDIA_OPERATION_CHANNEL,
+  MediaOperationRecovery,
+  MediaOperationRepository,
+} from 'src/repositories/media-operation.repository.js';
 import { EditOperationTracker } from 'src/utils/edit-operation-tracker.js';
 
 /** How often lapsed claims are recovered. */
@@ -14,6 +21,40 @@ export const MEDIA_OPERATION_LEASE_EXPIRED = {
   errorCode: 'lease_expired',
   error: 'The worker stopped responding before the job finished and it ran out of attempts',
 } as const;
+
+type OperationListener = {
+  connect: () => void;
+  close: () => Promise<void>;
+};
+
+const createOperationListener = (client: ReturnType<typeof createQueueClient>, wake: () => void): OperationListener => {
+  let subscribed = false;
+  let pending = false;
+  let closed = false;
+  let nextConnect = 0;
+  return {
+    connect() {
+      if (closed || subscribed || pending || performance.now() < nextConnect) return;
+      pending = true;
+      nextConnect = performance.now() + MEDIA_OPERATION_SWEEP_MS;
+      void client
+        .listen(MEDIA_OPERATION_CHANNEL, wake, wake)
+        .then(() => {
+          subscribed = true;
+        })
+        .catch(() => {
+          // Idle backoff still re-checks queued operations even while LISTEN is unavailable.
+        })
+        .finally(() => {
+          pending = false;
+        });
+    },
+    async close() {
+      closed = true;
+      await client.end({ timeout: 1 }).catch(() => {});
+    },
+  };
+};
 
 /**
  * The one recovery pass for media operations (FL-104).
@@ -33,6 +74,7 @@ export const MEDIA_OPERATION_LEASE_EXPIRED = {
 export class MediaOperationSweepService {
   private timer?: ReturnType<typeof setInterval>;
   private active?: Promise<MediaOperationRecovery | undefined>;
+  private listener?: OperationListener;
 
   private edits: EditOperationTracker;
 
@@ -40,15 +82,35 @@ export class MediaOperationSweepService {
     private logger: LoggingRepository,
     private operations: MediaOperationRepository,
     jobs: JobRepository,
+    @Optional() private configRepository?: ConfigRepository,
   ) {
     this.logger.setContext(MediaOperationSweepService.name);
     this.edits = new EditOperationTracker(operations, jobs, logger);
   }
 
+  /** API workers publish NOTIFY invalidations so microservices pollers wake immediately on new operations. */
+  @OnEvent({ name: 'AppBootstrap', workers: [FrameleafWorker.Api] })
+  onApiBootstrap() {
+    this.operations.enableChangeNotifications?.();
+  }
+
   /** Starts at once as well as on the interval, so a restart settles what it left behind promptly. */
   @OnEvent({ name: 'AppBootstrap', workers: [FrameleafWorker.Microservices] })
   onBootstrap() {
-    this.timer ??= setInterval(() => void this.tick(), MEDIA_OPERATION_SWEEP_MS);
+    this.operations.enableChangeNotifications?.();
+    this.operations.enableIdleCoalescing?.();
+    if (!this.listener && this.configRepository) {
+      const { database } = this.configRepository.getEnv();
+      if (database?.config) {
+        const client = createQueueClient(database.config, 1);
+        this.listener = createOperationListener(client, () => this.operations.invalidateIdleCache?.());
+        this.listener.connect();
+      }
+    }
+    this.timer ??= setInterval(() => {
+      this.listener?.connect();
+      void this.tick();
+    }, MEDIA_OPERATION_SWEEP_MS);
     void this.tick();
   }
 
@@ -57,6 +119,13 @@ export class MediaOperationSweepService {
     if (this.timer) {
       clearInterval(this.timer);
       this.timer = undefined;
+    }
+    this.operations.disableIdleCoalescing?.();
+    this.operations.disableChangeNotifications?.();
+    if (this.listener) {
+      const listener = this.listener;
+      this.listener = undefined;
+      await listener.close();
     }
     await this.active;
   }

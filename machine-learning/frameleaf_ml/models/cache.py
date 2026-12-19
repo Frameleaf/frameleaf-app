@@ -1,4 +1,6 @@
 import asyncio
+import gc
+import sys
 import time
 from asyncio import Lock
 from collections import OrderedDict
@@ -7,6 +9,7 @@ from typing import Any
 
 from aiocache.backends.memory import SimpleMemoryCache
 
+from frameleaf_ml import allocator
 from frameleaf_ml.models import from_model_type
 from frameleaf_ml.models.base import InferenceModel
 
@@ -80,6 +83,7 @@ class ModelCache:
             await self.cache.delete(key)
             self._recent.pop(key, None)
             model = None
+            self._release_evicted_memory()
         if model is None:
             # Serialize synchronous construction and publication, but leave cache hits unlocked.
             async with self._create_lock:
@@ -113,9 +117,21 @@ class ModelCache:
         # Entries the TTL already dropped are only forgotten; live ones go least recently used first.
         for key in [key for key in self._recent if key not in self.cache._cache]:
             del self._recent[key]
+        evicted = False
         while len(self._recent) > self.max_entries:
             key, _ = self._recent.popitem(last=False)
             await self.cache.delete(key)
+            evicted = True
+        if evicted:
+            self._release_evicted_memory()
+
+    @staticmethod
+    def _release_evicted_memory() -> None:
+        gc.collect()
+        allocator.release()
+        torch = sys.modules.get("torch")
+        if torch is not None and getattr(torch, "cuda", None) is not None and torch.cuda.is_available():
+            torch.cuda.empty_cache()
 
     @staticmethod
     def _expired(model: Any) -> bool:

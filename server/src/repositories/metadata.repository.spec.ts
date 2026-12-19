@@ -76,4 +76,17 @@ describe('metadata reads', () => {
     read.mockResolvedValue({} as Tags);
     await expect(sut.readJpegSignature('original.jpg')).resolves.toBeNull();
   });
+
+  it('lazily initializes ExifTool pools only on first use and tears down cleanly when unused', async () => {
+    const endSpy = vi.spyOn(ExifTool.prototype, 'end').mockResolvedValue(undefined);
+    sut.setMaxConcurrency(2);
+    await sut.teardown();
+    expect(endSpy).not.toHaveBeenCalled();
+
+    vi.spyOn(ExifTool.prototype, 'read').mockResolvedValue({ FileType: 'JPEG', errors: [] } as Tags);
+    await sut.readTags('original.jpg');
+    await sut.teardown();
+    // Only the metadata pool was instantiated; locationTool remained uninitialized.
+    expect(endSpy).toHaveBeenCalledTimes(1);
+  });
 });

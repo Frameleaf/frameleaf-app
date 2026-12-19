@@ -5,7 +5,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from frameleaf_ml.container_resources import container_resources
 
@@ -154,6 +154,68 @@ class TestRequestThreads(unittest.TestCase):
         self.assertEqual(self.threads({"status": "limited", "value": 0.1}), 1)
         self.assertEqual(self.threads({"status": "unlimited", "value": None}), 16)
         self.assertEqual(self.threads({"status": "unavailable", "value": None}), 16)
+
+
+class TestMemoryAwareDefaults(unittest.TestCase):
+    def _with_memory(self, memory: dict[str, object]) -> tuple[int, bool]:
+        from frameleaf_ml import config
+
+        resources = {"memoryBytes": memory, "cpuCores": {"status": "unlimited", "value": None}}
+        with patch("frameleaf_ml.container_resources.container_resources", lambda: resources):
+            return config.default_model_cache_max_entries(), config.default_model_arena()
+
+    def test_low_ram_containers_cap_model_cache_and_disable_ort_arena(self) -> None:
+        gib = 1024**3
+        self.assertEqual(self._with_memory({"status": "limited", "value": 2 * gib}), (1, False))
+        self.assertEqual(self._with_memory({"status": "limited", "value": 4 * gib}), (2, False))
+        self.assertEqual(self._with_memory({"status": "limited", "value": 6 * gib}), (2, True))
+        self.assertEqual(self._with_memory({"status": "limited", "value": 8 * gib}), (4, True))
+        self.assertEqual(self._with_memory({"status": "limited", "value": 16 * gib}), (32, True))
+        self.assertEqual(self._with_memory({"status": "unlimited", "value": None}), (32, True))
+        self.assertEqual(self._with_memory({"status": "unavailable", "value": None}), (32, True))
+
+    def test_model_cache_eviction_releases_allocator_memory(self) -> None:
+        import asyncio
+
+        from frameleaf_ml.models.cache import ModelCache
+
+        cache = ModelCache(timeout=300, max_entries=1)
+        first = MagicMock()
+        first.loaded = True
+        first.configure = MagicMock()
+        second = MagicMock()
+        second.loaded = True
+        second.configure = MagicMock()
+
+        async def run() -> None:
+            with (
+                patch("frameleaf_ml.models.cache.from_model_type", side_effect=[first, second]),
+                patch("frameleaf_ml.models.cache.allocator.release") as release_mock,
+            ):
+                await cache.get("model-a", "textual", "clip")
+                await cache.get("model-b", "textual", "clip")
+                self.assertGreaterEqual(release_mock.call_count, 1)
+
+        asyncio.run(run())
+
+    def test_large_vlm_refuses_cpu_load_on_sub_6gib_container(self) -> None:
+        from frameleaf_ml.models.image_description import (
+            ImageDescriptionModel,
+            ModelRuntimeUnavailable,
+        )
+
+        gib = 1024**3
+        model = ImageDescriptionModel("Qwen/Qwen2.5-VL-3B-Instruct")
+        resources = {
+            "memoryBytes": {"status": "limited", "value": 4 * gib},
+            "cpuCores": {"status": "limited", "value": 4},
+        }
+        with (
+            patch("frameleaf_ml.models.image_description.container_resources", lambda: resources),
+            patch.object(model, "_torch_device", return_value="cpu"),
+            self.assertRaises(ModelRuntimeUnavailable),
+        ):
+            model._load_cuda()
 
 
 if __name__ == "__main__":
