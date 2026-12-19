@@ -490,7 +490,8 @@ export class ICloudSyncService {
     if (!secure) {
       throw new BadRequestException('icloud_requires_https');
     }
-    if (dto.action === 'login' && before.lastError === ACCOUNT_LOCKED && !accountUnlocked) {
+    // every action, not only a login: the others would clear the stored lock and let the next login through
+    if (before.lastError === ACCOUNT_LOCKED && !accountUnlocked) {
       throw new BadRequestException(ACCOUNT_LOCKED);
     }
     if (!(await this.repository.admitAuth(id, auth.user.id))) {
@@ -935,7 +936,8 @@ export class ICloudSyncService {
       downloaded: false,
       admitAfter: 0,
       succeededSinceThrottle: 0,
-      strainSeenAt: Date.now(),
+      // a server already behind when the run starts is slowed down for from its first download
+      strainSeenAt: Date.now() - ICLOUD_STRAIN_CLEAR_MS,
       stage: 'starting',
       stageAt: Date.now(),
     };

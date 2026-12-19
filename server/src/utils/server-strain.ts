@@ -13,11 +13,18 @@ export const noteServerStrain = () => {
   strainedAt = Date.now();
 };
 
+/** Notes a failure that says the server is behind, and no other: a photo over the size limit is not one. */
+export const noteIfServerStrain = (error: unknown) => {
+  if (isServerStrain(error)) noteServerStrain();
+};
+
 export const serverStrainedSince = (time: number) => strainedAt > time;
 
-/** The messages are our own (`superviseMediaProcess`, the job deadline) and fluent-ffmpeg's for a killed process. */
+/** The messages are our own (the process and job deadlines, the image workers, ffprobe) and fluent-ffmpeg's. */
 export const isServerStrain = (error: unknown) =>
   isLockContention(error) ||
   (error instanceof Error &&
     (error.name === 'TimeoutError' ||
-      /deadline (exceeded|or lease expired)|stopped making progress|killed with signal SIGKILL/.test(error.message)));
+      /deadline (exceeded|or lease expired)|stopped making progress|(killed with signal |child closed \()SIGKILL|exited with code null/.test(
+        error.message,
+      )));

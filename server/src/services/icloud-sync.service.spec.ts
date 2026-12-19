@@ -155,6 +155,10 @@ describe(ICloudSyncService.name, () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    // strain is remembered for the whole process: forget what the test before caused
+    vi.setSystemTime(0);
+    noteServerStrain();
+    vi.useRealTimers();
     repository.missingRecords.mockResolvedValue([]);
     repository.finish.mockImplementation(async (item, status, _error, cleanup) => {
       if (['needs-review', 'preserve-trashed', 'unsupported', 'failed'].includes(status)) await cleanup(item);
@@ -1252,9 +1256,11 @@ describe(ICloudSyncService.name, () => {
         const calls = repository.withSession.mock.calls.length;
         repository.withSession.mockRejectedValueOnce(Object.assign(new Error('lock timeout'), { code: '55P03' }));
         const run = sut.run(operation(), 'token');
-        await vi.advanceTimersByTimeAsync(5000);
+        // the wait before the retry is a real one: `timers/promises` is not faked
+        await vi.waitUntil(() => repository.withSession.mock.calls.length > calls + 1, { timeout: 10_000 });
+        // a lost lock wait is also a sign of a busy server: new downloads pause before the run goes on
+        await vi.advanceTimersByTimeAsync(2 * ICLOUD_STRAIN_PAUSE_MS);
         await run;
-        expect(repository.withSession.mock.calls.length).toBeGreaterThan(calls + 1);
         expect(repository.block).not.toHaveBeenCalled();
         expect(repository.defer).not.toHaveBeenCalled();
         expect(operations.fail).not.toHaveBeenCalled();
@@ -1507,6 +1513,31 @@ describe(ICloudSyncService.name, () => {
       }
     });
 
+    it('starts slowed down when the server was already behind', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      try {
+        repository.get.mockResolvedValue({ ...connection, config: { ...connection.config, concurrency: 16 } });
+        const asked: { at: number; needed: number }[] = [];
+        (repository as Record<string, unknown>).claimBatch = vi.fn((_id: string, _bytes: number, needed: number) => {
+          asked.push({ at: Date.now(), needed });
+          return Promise.resolve([]);
+        });
+        noteServerStrain();
+        const strained = Date.now();
+        vi.advanceTimersByTime(1000);
+
+        const done = sut.run(operation(), 'token');
+        await vi.runAllTimersAsync();
+        await done;
+
+        expect(asked[0].needed).toBe(8);
+        expect(asked[0].at - strained).toBeGreaterThanOrEqual(ICLOUD_STRAIN_PAUSE_MS);
+      } finally {
+        delete (repository as Record<string, unknown>).claimBatch;
+        vi.useRealTimers();
+      }
+    });
+
     it.each([
       { name: 'halves the downloads and pauses new ones', concurrency: 16, next: 8 },
       { name: 'goes as low as one at a time', concurrency: 1, next: 1 },
@@ -1543,9 +1574,6 @@ describe(ICloudSyncService.name, () => {
         expect(after.needed).toBe(next);
         expect(after.at - strained!).toBeGreaterThanOrEqual(ICLOUD_STRAIN_PAUSE_MS);
       } finally {
-        // the strain is remembered for the whole process: forget it before the next test
-        vi.setSystemTime(0);
-        noteServerStrain();
         delete (repository as Record<string, unknown>).claimBatch;
         vi.useRealTimers();
       }
@@ -2089,6 +2117,9 @@ describe(ICloudSyncService.name, () => {
       expect(connectionStateCode(locked)).toBe('account_locked');
       repository.get.mockResolvedValue(locked);
       await expect(sut.authenticate(auth, 'connection', dto, true)).rejects.toThrow('account_locked');
+      await expect(sut.authenticate(auth, 'connection', { action: 'validate' }, true)).rejects.toThrow(
+        'account_locked',
+      );
       expect(transport.authenticate).not.toHaveBeenCalled();
       expect(repository.admitAuth).not.toHaveBeenCalled();
 

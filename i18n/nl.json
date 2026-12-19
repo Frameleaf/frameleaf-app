@@ -12919,7 +12919,7 @@
   "frameleaf_icloud_library_personal": "Persoonlijke bibliotheek",
   "frameleaf_icloud_library_shared": "Gedeelde bibliotheek",
   "frameleaf_icloud_library_totals": "In je iCloud-bibliotheek: {photos, plural, one {# foto} other {# foto's}}, {videos, plural, one {# video} other {# video's}} en {hidden, plural, other {# verborgen}}",
-  "frameleaf_icloud_limits_hint": "Downloads wachten wanneer de tijdelijke opslagruimte vol is en gaan vanzelf langzamer terwijl je server bijwerkt.",
+  "frameleaf_icloud_limits_hint": "Downloads wachten wanneer de tijdelijke opslagruimte vol is en gaan vanzelf langzamer terwijl je server de achterstand inhaalt.",
   "frameleaf_icloud_locked_confirm": "Ik heb het ontgrendeld",
   "frameleaf_icloud_locked_help": "Probeer pas opnieuw te verbinden als het ontgrendeld is. Meer pogingen kunnen het vergrendeld houden. Als je bij Apple een nieuw wachtwoord instelt, gebruik dat dan hier.",
   "frameleaf_icloud_locked_unlock": "Ontgrendelen bij Apple",
