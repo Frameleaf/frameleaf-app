@@ -3984,7 +3984,15 @@ class TestPredictBatch:
 
 class TestPredictTextBatch:
     def _make_encoder(self, batch_dim: int | str | None) -> OpenClipTextualEncoder:
-        encoder = OpenClipTextualEncoder("ViT-B-32__openai")
+        session_input = mock.MagicMock()
+        session_input.shape = [batch_dim, 4]
+        session = mock.MagicMock()
+        session.providers = ["CPUExecutionProvider"]
+        session.get_inputs.return_value = [session_input]
+        session.run.side_effect = lambda _out, feed: [
+            np.arange(feed["text"].shape[0] * 4, dtype=np.float32).reshape(feed["text"].shape[0], 4)
+        ]
+        encoder = OpenClipTextualEncoder("ViT-B-32__openai", session=session)
         encoder.canonicalize = False
         encoder.is_nllb = False
         encoder.tokenizer = mock.MagicMock()
@@ -3996,17 +4004,6 @@ class TestPredictTextBatch:
 
         encoder.tokenizer.encode.side_effect = encode_one
         encoder.tokenizer.encode_batch.side_effect = lambda texts: [encode_one(t) for t in texts]
-
-        session_input = mock.MagicMock()
-        session_input.shape = [batch_dim, 4]
-        session = mock.MagicMock()
-        session.providers = ["CPUExecutionProvider"]
-        session.get_inputs.return_value = [session_input]
-        session.run.side_effect = lambda _out, feed: [
-            np.arange(feed["text"].shape[0] * 4, dtype=np.float32).reshape(feed["text"].shape[0], 4)
-        ]
-        encoder.session = session
-        encoder.load = mock.MagicMock()  # type: ignore[method-assign]
         return encoder
 
     @pytest.mark.parametrize(("batch_dim", "expected_runs"), [("batch", 1), (None, 1), (1, 3)])
