@@ -974,6 +974,17 @@ export class AssetRepository {
       }))
       .execute();
   }
+
+  /** Whether the asset's details have been read before (FL-2192). */
+  async isMetadataExtracted(assetId: string): Promise<boolean> {
+    const row = await this.db
+      .selectFrom('asset_job_status')
+      .select('metadataExtractedAt')
+      .where('assetId', '=', asUuid(assetId))
+      .executeTakeFirst();
+    return !!row?.metadataExtractedAt;
+  }
+
   async upsertJobStatus(...jobStatus: Insertable<AssetJobStatusTable>[]): Promise<void> {
     if (jobStatus.length === 0) {
       return;

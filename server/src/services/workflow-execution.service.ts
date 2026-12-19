@@ -1035,13 +1035,16 @@ export class WorkflowExecutionService extends BaseService {
    * fail-open window where a freshly-uploaded NSFW asset could reach plugins
    * before its `asset_metadata.MlEnrichment` row exists. Both the AssetCreate
    * and AssetMetadataExtraction workflow triggers therefore fire here, behind
-   * the same eligibility gate.
+   * the same eligibility gate, and only the first time the photo's details are read (FL-2192): a later
+   * "Refresh metadata" changes the photo, it does not add it.
    */
   @OnEvent({ name: 'AssetMetadataExtracted' })
-  async onAssetMetadataExtracted({ userId, assetId, source }: ArgOf<'AssetMetadataExtracted'>) {
+  async onAssetMetadataExtracted({ userId, assetId, source, firstExtraction }: ArgOf<'AssetMetadataExtracted'>) {
     // prevent loops
     // TODO loop detection in job service directly
-    if (source === 'sidecar-write') {
+    // a write to the photo's sidecar can overtake its upload's own extraction, and then is the one that adds it
+    const isWriteBack = source === 'sidecar-write';
+    if (isWriteBack && !firstExtraction) {
       return;
     }
     // no workflow anyone has runs on an added or changed photo: the eligibility read below is skipped too
@@ -1062,8 +1065,13 @@ export class WorkflowExecutionService extends BaseService {
     }
 
     // FL-2025: "when added" workflows are held until that check is over, as nothing announces the photo again then
-    for (const trigger of ADDED_TRIGGERS) {
-      await this.onAddedTrigger({ userId, assetId, trigger });
+    if (firstExtraction !== false) {
+      for (const trigger of ADDED_TRIGGERS) {
+        await this.onAddedTrigger({ userId, assetId, trigger });
+      }
+    }
+    if (isWriteBack) {
+      return;
     }
     if (requireEnrichment && !(await this.workflowRepository.isWorkflowEligible(assetId, { requireEnrichment }))) {
       return;

@@ -678,8 +678,9 @@ export class MetadataService extends BaseService {
       mimeTypes.isBoardOriginal(asset.originalFileName)
     ) {
       await publishJobResult(async () => {
+        const firstExtraction = !(await this.assetRepository.isMetadataExtracted(asset.id));
         await this.assetRepository.upsertJobStatus({ assetId: asset.id, metadataExtractedAt: new Date() });
-        await this.jobRepository.queue({ name: JobName.AssetMetadataPostprocess, data });
+        await this.jobRepository.queue({ name: JobName.AssetMetadataPostprocess, data: { ...data, firstExtraction } });
       });
       await this.queueLockedSeal([asset.id]);
       return;
@@ -1066,6 +1067,8 @@ export class MetadataService extends BaseService {
         await this.linkLivePhotos(asset, exifData);
       }
 
+      // FL-2192: read and saved together with the result, so an attempt that failed leaves the photo new
+      const firstExtraction = !(await this.assetRepository.isMetadataExtracted(asset.id));
       await this.assetRepository.upsertJobStatus({ assetId: asset.id, metadataExtractedAt: new Date() });
 
       if (data.source === 'motion-photo') {
@@ -1074,12 +1077,13 @@ export class MetadataService extends BaseService {
       }
 
       if (queueExecution.getStore()) {
-        await this.jobRepository.queue({ name: JobName.AssetMetadataPostprocess, data });
+        await this.jobRepository.queue({ name: JobName.AssetMetadataPostprocess, data: { ...data, firstExtraction } });
       } else {
         await this.eventRepository.emit('AssetMetadataExtracted', {
           assetId: asset.id,
           userId: asset.ownerId,
           source: data.source,
+          firstExtraction,
         });
       }
     });
@@ -1190,7 +1194,12 @@ export class MetadataService extends BaseService {
   }
 
   @OnJob({ name: JobName.AssetMetadataPostprocess, queue: QueueName.MetadataExtraction })
-  async handleMetadataPostprocess({ id, source, replacementSidecar }: JobOf<JobName.AssetMetadataPostprocess>) {
+  async handleMetadataPostprocess({
+    id,
+    source,
+    replacementSidecar,
+    firstExtraction,
+  }: JobOf<JobName.AssetMetadataPostprocess>) {
     const asset = await this.assetRepository.getById(id);
     if (!asset) {
       return JobStatus.Skipped;
@@ -1200,7 +1209,12 @@ export class MetadataService extends BaseService {
       return JobStatus.Skipped;
     }
     if (replacementSidecar) await this.storageRepository.unlink(`${replacementSidecar}.bak`);
-    await this.eventRepository.emit('AssetMetadataExtracted', { assetId: id, userId: asset.ownerId, source });
+    await this.eventRepository.emit('AssetMetadataExtracted', {
+      assetId: id,
+      userId: asset.ownerId,
+      source,
+      firstExtraction,
+    });
     return JobStatus.Success;
   }
 

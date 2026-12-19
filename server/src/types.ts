@@ -778,7 +778,8 @@ export type JobItem =
   | { name: JobName.SmartSearchQueueAll; data: IBaseJob }
   | { name: JobName.SmartSearch; data: IEntityJob & { onThisServer?: boolean } }
   | { name: JobName.SmartSearchPostprocess; data: IEntityJob }
-  | { name: JobName.AssetMetadataPostprocess; data: IEntityJob }
+  /** `firstExtraction`: the photo's details were read for the first time; a job queued before FL-2192 does not say */
+  | { name: JobName.AssetMetadataPostprocess; data: IEntityJob & { firstExtraction?: boolean } }
   | {
       name: JobName.ImageEnrichmentPostprocess;
       data: IEntityJob & {

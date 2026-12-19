@@ -326,7 +326,10 @@ describe(MetadataService.name, () => {
         assetId: asset.id,
         metadataExtractedAt: expect.any(Date),
       });
-      expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.AssetMetadataPostprocess, data });
+      expect(mocks.job.queue).toHaveBeenCalledWith({
+        name: JobName.AssetMetadataPostprocess,
+        data: { ...data, firstExtraction: true },
+      });
     });
 
     it('reads the tags of a sealed original from a plain copy and seals the item again (FL-721)', async () => {
@@ -3467,6 +3470,30 @@ describe(MetadataService.name, () => {
       expect(mocks.album.removeAssetsFromAll).not.toHaveBeenCalled();
     });
 
+    it('says whether the details were read for the first time, which a failed attempt leaves open (FL-2192)', async () => {
+      const asset = AssetFactory.create();
+      mocks.assetJob.getForMetadataExtraction.mockResolvedValue(getForMetadataExtraction(asset));
+      mockReadTags({ ContentIdentifier: 'CID' });
+      let extracted = false;
+      mocks.asset.isMetadataExtracted.mockImplementation(() => Promise.resolve(extracted));
+      mocks.asset.upsertJobStatus.mockRejectedValueOnce(new Error('connection lost')).mockImplementation(() => {
+        extracted = true;
+        return Promise.resolve();
+      });
+
+      await expect(sut.handleMetadataExtraction({ id: asset.id })).rejects.toThrow('connection lost');
+      mockReadTags({ ContentIdentifier: 'CID' });
+      await sut.handleMetadataExtraction({ id: asset.id });
+      mockReadTags({ ContentIdentifier: 'CID' });
+      await sut.handleMetadataExtraction({ id: asset.id });
+
+      expect(
+        mocks.event.emit.mock.calls
+          .filter(([name]) => name === 'AssetMetadataExtracted')
+          .map(([, event]) => (event as { firstExtraction?: boolean }).firstExtraction),
+      ).toEqual([true, false]);
+    });
+
     it('should search by libraryId', async () => {
       const motionAsset = AssetFactory.create({ type: AssetType.Video, libraryId: 'library-id' });
       const asset = AssetFactory.create({ libraryId: 'library-id' });
@@ -3479,6 +3506,7 @@ describe(MetadataService.name, () => {
       expect(mocks.event.emit).toHaveBeenCalledWith('AssetMetadataExtracted', {
         assetId: asset.id,
         userId: asset.ownerId,
+        firstExtraction: true,
       });
       expect(mocks.asset.findLivePhotoMatch).toHaveBeenCalledWith({
         ownerId: asset.ownerId,

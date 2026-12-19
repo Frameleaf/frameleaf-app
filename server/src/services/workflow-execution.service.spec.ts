@@ -3077,6 +3077,37 @@ describe('photo-contents conditions on photos that were just added (FL-1970)', (
     });
   });
 
+  // FL-2192
+  it('does not add a photo again when its details are read again, which still counts as a change', async () => {
+    const { sut, mocks, assetId, plain, looksLike, changed, runsOf } = setup({ embedding: true });
+    const read = (firstExtraction: boolean, source?: string) =>
+      sut.onAssetMetadataExtracted({ userId: plain.ownerId, assetId, source, firstExtraction } as never);
+
+    await read(false);
+    expect([plain, looksLike].flatMap(({ id }) => runsOf(id))).toEqual([]);
+    expect(mocks.workflow.holdForContents).not.toHaveBeenCalled();
+    expect(runsOf(changed.id)).toHaveLength(1);
+
+    await read(true, 'upload');
+    expect(runsOf(plain.id)).toHaveLength(1);
+    expect(runsOf(looksLike.id)).toHaveLength(1);
+  });
+
+  it('adds a photo whose sidecar was written before its own details were first read', async () => {
+    const { sut, assetId, plain, changed, runsOf } = setup();
+    const read = (firstExtraction: boolean) =>
+      sut.onAssetMetadataExtracted({
+        userId: plain.ownerId,
+        assetId,
+        source: 'sidecar-write',
+        firstExtraction,
+      });
+    await read(true);
+    await read(false);
+    expect(runsOf(plain.id)).toHaveLength(1);
+    expect(runsOf(changed.id)).toEqual([]);
+  });
+
   it('looks at the held photos again when an analysis is switched off, not on any other change', async () => {
     const { sut, mocks, assetId, byTrigger, workflow, runsOf, added } = setup();
     const byQuality = workflow('AssetCreate', { filter: { color: { eq: 'red' } } });
