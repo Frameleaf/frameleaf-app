@@ -288,13 +288,24 @@ export class StorageTemplateService extends BaseService {
       const originals = new Set<string>();
       const generated = new Set<string>();
       const finished: PendingAssetMove[] = [];
-      for (const move of pending) {
-        const isTemplateMove = move.pathType === AssetPathType.Original || move.pathType === AssetFileType.Sidecar;
-        if (await this.isMoveFinished(move, isTemplateMove)) {
-          finished.push(move);
-          continue;
+      const reachableCache = new Map<string, Promise<boolean>>();
+      const batchSize = 16;
+      for (let offset = 0; offset < pending.length; offset += batchSize) {
+        const batch = pending.slice(offset, offset + batchSize);
+        const statuses = await Promise.all(
+          batch.map(async (move) => {
+            const isTemplateMove = move.pathType === AssetPathType.Original || move.pathType === AssetFileType.Sidecar;
+            const done = await this.isMoveFinished(move, isTemplateMove, reachableCache);
+            return { move, isTemplateMove, done };
+          }),
+        );
+        for (const { move, isTemplateMove, done } of statuses) {
+          if (done) {
+            finished.push(move);
+            continue;
+          }
+          (isTemplateMove ? originals : generated).add(move.entityId);
         }
-        (isTemplateMove ? originals : generated).add(move.entityId);
       }
       if (finished.length > 0) {
         this.logger.log(`Forgetting ${finished.length} recorded storage moves that cannot finish`);
@@ -309,7 +320,11 @@ export class StorageTemplateService extends BaseService {
     }
   }
 
-  private async isMoveFinished(move: PendingAssetMove, isTemplateMove: boolean): Promise<boolean> {
+  private async isMoveFinished(
+    move: PendingAssetMove,
+    isTemplateMove: boolean,
+    reachableCache?: Map<string, Promise<boolean>>,
+  ): Promise<boolean> {
     if (!move.assetExists || move.currentPath === move.newPath) {
       return true;
     }
@@ -319,10 +334,20 @@ export class StorageTemplateService extends BaseService {
     ) {
       return true;
     }
+    const isReachable = (file: string) => {
+      if (!reachableCache) return this.isMediaFolderReachable(file);
+      const key = path.dirname(file);
+      let cached = reachableCache.get(key);
+      if (!cached) {
+        cached = this.isMediaFolderReachable(file);
+        reachableCache.set(key, cached);
+      }
+      return cached;
+    };
     // Only a file that is certainly gone ends the record: a storage that cannot be read tonight (an
     // offline mount, EIO, EACCES) may still hold the only copy the record can recover.
     for (const file of [move.oldPath, move.newPath]) {
-      if ((await this.getFileState(file)) !== 'missing' || !(await this.isMediaFolderReachable(file))) {
+      if ((await this.getFileState(file)) !== 'missing' || !(await isReachable(file))) {
         return false;
       }
     }

@@ -3974,12 +3974,74 @@ class TestPredictBatch:
         mocker.patch("frameleaf_ml.main.model_cache.get", return_value=encoder)
 
         entries = orjson.dumps({"clip": {"visual": {"modelName": "ViT-B-32__openai"}}}).decode()
-        files = [
-            ("images", (f"f{i}.png", _png_bytes(10 + i, 6 + i, (10, 20, 30)), "image/png"))
-            for i in range(4)
-        ]
+        files = [("images", (f"f{i}.png", _png_bytes(10 + i, 6 + i, (10, 20, 30)), "image/png")) for i in range(4)]
         response = deployed_app.post("/predict-batch", data={"entries": entries}, files=files)
 
         assert response.status_code == 200
         assert len(response.json()["results"]) == 4
         assert max_live == 1
+
+
+class TestPredictTextBatch:
+    def _make_encoder(self, batch_dim: int | str | None) -> OpenClipTextualEncoder:
+        encoder = OpenClipTextualEncoder("ViT-B-32__openai")
+        encoder.canonicalize = False
+        encoder.is_nllb = False
+        encoder.tokenizer = mock.MagicMock()
+
+        def encode_one(text: str) -> mock.MagicMock:
+            enc = mock.MagicMock()
+            enc.ids = [1, 2, 3, 4]
+            return enc
+
+        encoder.tokenizer.encode.side_effect = encode_one
+        encoder.tokenizer.encode_batch.side_effect = lambda texts: [encode_one(t) for t in texts]
+
+        session_input = mock.MagicMock()
+        session_input.shape = [batch_dim, 4]
+        session = mock.MagicMock()
+        session.providers = ["CPUExecutionProvider"]
+        session.get_inputs.return_value = [session_input]
+        session.run.side_effect = lambda _out, feed: [
+            np.arange(feed["text"].shape[0] * 4, dtype=np.float32).reshape(feed["text"].shape[0], 4)
+        ]
+        encoder.session = session
+        encoder.load = mock.MagicMock()  # type: ignore[method-assign]
+        return encoder
+
+    @pytest.mark.parametrize(("batch_dim", "expected_runs"), [("batch", 1), (None, 1), (1, 3)])
+    def test_predict_text_batch_batches_dynamic_models_and_falls_back_on_static(
+        self,
+        deployed_app: TestClient,
+        mocker: MockerFixture,
+        batch_dim: int | str | None,
+        expected_runs: int,
+    ) -> None:
+        encoder = self._make_encoder(batch_dim)
+        mocker.patch("frameleaf_ml.main.model_cache.get", return_value=encoder)
+
+        entries = orjson.dumps({"clip": {"textual": {"modelName": "ViT-B-32__openai"}}}).decode()
+        texts = orjson.dumps(["a photo of a dog", "a photo of a beach", "a photo of snow"]).decode()
+        response = deployed_app.post("/predict-text-batch", data={"entries": entries, "texts": texts})
+
+        assert response.status_code == 200
+        body = response.json()
+        assert len(body["clip"]) == 3
+        for item in body["clip"]:
+            assert isinstance(item, str) and item.startswith("[")
+        assert encoder.session.run.call_count == expected_runs
+
+    def test_predict_text_batch_rejects_invalid_payloads(self, deployed_app: TestClient) -> None:
+        entries = orjson.dumps({"clip": {"textual": {"modelName": "ViT-B-32__openai"}}}).decode()
+        assert deployed_app.post("/predict-text-batch", data={"entries": entries, "texts": "[]"}).status_code == 400
+        assert (
+            deployed_app.post("/predict-text-batch", data={"entries": entries, "texts": "not-json"}).status_code == 400
+        )
+        visual_entries = orjson.dumps({"clip": {"visual": {"modelName": "ViT-B-32__openai"}}}).decode()
+        assert (
+            deployed_app.post(
+                "/predict-text-batch",
+                data={"entries": visual_entries, "texts": orjson.dumps(["dog"]).decode()},
+            ).status_code
+            == 400
+        )

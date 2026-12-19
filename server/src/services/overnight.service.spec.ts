@@ -337,6 +337,22 @@ describe(OvernightService.name, () => {
     expect(mocks.database.vacuum).toHaveBeenCalledWith({ analyze: true });
   });
 
+  it('defers database VACUUM ANALYZE until after all overnight steps finish', async () => {
+    const { sut, mocks, stored, busy } = setup();
+    busy[QueueName.Library] = true;
+    await sut.handleStart();
+
+    expect(stored.state?.run?.step).toBe('folders');
+    expect(stored.state?.run?.results.cleanup).toBe('done');
+    expect(mocks.database.vacuum).not.toHaveBeenCalled();
+
+    busy[QueueName.Library] = false;
+    await sut.move();
+    expect(stored.state?.run).toBeNull();
+    expect(mocks.database.vacuum).toHaveBeenCalledOnce();
+    expect(mocks.database.vacuum).toHaveBeenCalledWith({ analyze: true });
+  });
+
   it('leaves out a step that is not set up', async () => {
     const { sut, mocks, stored } = setup();
     mocks.icloud.hasConnections.mockResolvedValue(false);

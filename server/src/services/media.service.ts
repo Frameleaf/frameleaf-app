@@ -110,6 +110,12 @@ import { isBusy } from 'src/utils/file-problem.js';
 import { FONT_PARSE_LIMIT, fontFactsFromName } from 'src/utils/font-file.js';
 import { FONT_SPECIMEN } from 'src/utils/font-specimen.js';
 import { HDR_RENDITION_RENDERER_VERSION, imageRenditionIdentity } from 'src/utils/image-rendition.js';
+import {
+  type InlinePaletteResult,
+  type InlineQualityResult,
+  stashInlinePalette,
+  stashInlineQuality,
+} from 'src/utils/inline-media-cache.js';
 import { isLockedKeyUnavailable, isLockedPath, isPlainCopyPath, withPlainCopy } from 'src/utils/locked-read.js';
 import { DJI_SRT_HEAD_BYTES, getDjiSrtCandidates, parseDjiSrtColorMode } from 'src/utils/log-video-srt.js';
 import {
@@ -731,7 +737,10 @@ export class MediaService extends BaseService {
     { handOffDamage = true }: { handOffDamage?: boolean } = {},
   ): Promise<JobStatus> {
     const id = asset.id;
-    let generated: Awaited<ReturnType<MediaService['generateImageThumbnails']>>;
+    let generated: Omit<Awaited<ReturnType<MediaService['generateImageThumbnails']>>, 'palette' | 'quality'> & {
+      palette?: InlinePaletteResult;
+      quality?: InlineQualityResult;
+    };
     if (asset.type === AssetType.Video || asset.originalFileName.toLowerCase().endsWith('.gif')) {
       this.logger.verbose(`Thumbnail generation for video ${id} ${asset.originalPath}`);
       let videoStream: VideoStreamInfo | null = asset.videoStream;
@@ -889,6 +898,15 @@ export class MediaService extends BaseService {
       await publishJobResult(async () => {
         await this.assetRepository.update({ id: asset.id, thumbhash });
       });
+    }
+
+    const activePalette = editedGenerated ? editedGenerated.palette : generated.palette;
+    const activeQuality = editedGenerated?.quality ?? generated.quality;
+    if (activePalette) {
+      stashInlinePalette(asset.id, Boolean(editedGenerated), activePalette);
+    }
+    if (activeQuality) {
+      stashInlineQuality(asset.id, activeQuality);
     }
 
     return JobStatus.Success;
@@ -1185,7 +1203,7 @@ export class MediaService extends BaseService {
         ? await this.makeHdrCopies(asset, image)
         : undefined;
 
-    const { info, thumbhash, convertFullsize, isTransparent } = await this.extractOriginalImage(
+    const { info, thumbhash, convertFullsize, isTransparent, palette, quality } = await this.extractOriginalImage(
       asset,
       image,
       useEdits,
@@ -1228,7 +1246,7 @@ export class MediaService extends BaseService {
     const decodedDimensions = { width: info.width, height: info.height };
     const fullsizeDimensions = useEdits ? getOutputDimensions(asset.edits, decodedDimensions) : decodedDimensions;
 
-    return { files, thumbhash, fullsizeDimensions };
+    return { files, thumbhash, fullsizeDimensions, palette, quality };
   }
 
   @OnJob({ name: JobName.PersonGenerateThumbnail, queue: QueueName.ThumbnailGeneration })

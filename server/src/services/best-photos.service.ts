@@ -36,6 +36,7 @@ import { AESTHETIC_HEAD_SCORE_VERSION, getAestheticHead, scoreAesthetic } from '
 import { getConfig } from 'src/utils/config.js';
 import { asDateTimeString } from 'src/utils/date.js';
 import { getHiddenContentQueryOptions } from 'src/utils/hidden-content.js';
+import { takeInlineQuality } from 'src/utils/inline-media-cache.js';
 import { isLockedKeyUnavailable, makeWorkDirFor, withPlainCopy } from 'src/utils/locked-read.js';
 import { ThumbnailConfig } from 'src/utils/media.js';
 import { isFacialRecognitionEnabled, isOcrEnabled, isSmartSearchEnabled } from 'src/utils/misc.js';
@@ -334,8 +335,11 @@ export class BestPhotosService {
   }
 
   private async scoreImageAsset(asset: BestPhotoScoringAsset): Promise<BestPhotoScoreUpsert> {
-    // FL-721: an encrypted Locked preview is read through a plain copy
-    const quality = await withPlainCopy(asset.previewFile!, (path) => this.mediaRepository.measureImageQuality(path));
+    // Reuse optical stats already computed during thumbnail generation when available, avoiding a second Sharp decode.
+    const quality =
+      takeInlineQuality(asset.id) ??
+      // FL-721: an encrypted Locked preview is read through a plain copy
+      (await withPlainCopy(asset.previewFile!, (path) => this.mediaRepository.measureImageQuality(path)));
     return this.buildScoreUpsert(asset, quality, asset.width, asset.height, await this.learnedAesthetic(asset));
   }
 

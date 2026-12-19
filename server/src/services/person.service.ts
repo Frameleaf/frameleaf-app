@@ -1580,16 +1580,17 @@ export class PersonService extends BaseService {
     const { machineLearning } = await this.getConfig({ withCache: true });
     const { maxDistance } = machineLearning.facialRecognition;
     // the stored pairs were kept under the distance of that night: a wider one since can add pairs
-    if (
-      state?.mergeCandidatesAt &&
-      (state.mergeCandidatesDistance ?? 0) >= maxDistance &&
-      !(await this.personRepository.hasFaceChangesSince(careSince(state.mergeCandidatesAt)))
-    ) {
+    const incremental = Boolean(state?.mergeCandidatesAt && (state.mergeCandidatesDistance ?? 0) >= maxDistance);
+    const since = incremental ? careSince(state!.mergeCandidatesAt!) : undefined;
+    if (since && !(await this.personRepository.hasFaceChangesSince(since))) {
       return;
     }
     const mergeCandidatesAt = new Date().toISOString();
+    const ownerIds = since
+      ? await this.personRepository.getPersonOwnerIdsWithFaceChangesSince(since)
+      : await this.personRepository.getPersonOwnerIds();
     let pairs = 0;
-    for (const ownerId of await this.personRepository.getPersonOwnerIds()) {
+    for (const ownerId of ownerIds) {
       pairs += await this.personRepository.refreshMergeCandidates(ownerId, maxDistance);
       advanceJobProgress(1);
     }

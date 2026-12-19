@@ -519,9 +519,6 @@ export class OvernightService {
           result = 'failed';
         }
       }
-      if (step === 'cleanup' && (result === 'done' || result === 'unfinished')) {
-        this.optimizeDatabase();
-      }
       // The counts that run every night go with the first step, whether or not it runs.
       if (step === 'cleanup' && result !== 'done' && result !== 'unfinished') {
         const night = { startedAt: run.startedAt, manual: run.manual };
@@ -537,6 +534,11 @@ export class OvernightService {
         run = { ...run, step: next, begunAt: null, results, waitingForBackupSince: null };
         state = { ...state, run };
       } else {
+        // Defer whole-database VACUUM ANALYZE until after all overnight steps finish so it does not
+        // compete with folder scans, iCloud sync, or file checks for disk and Postgres I/O.
+        if (results.cleanup === 'done' || results.cleanup === 'unfinished') {
+          this.optimizeDatabase();
+        }
         state = {
           ...state,
           run: null,

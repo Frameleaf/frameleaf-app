@@ -37,6 +37,7 @@ from frameleaf_ml import allocator
 from frameleaf_ml.models import assistant_planner, generative_edit, get_model_deps
 from frameleaf_ml.models.base import InferenceModel, ModelDownloadError, ModelRuntimeUnavailable, ModelUnavailableError
 from frameleaf_ml.models.clip.hugging_face import inspect_custom_clip_model
+from frameleaf_ml.models.clip.textual import BaseCLIPTextualEncoder
 from frameleaf_ml.models.clip.visual import BaseCLIPVisualEncoder
 from frameleaf_ml.models.constants import SUPPORTED_PROVIDERS, get_model_source, is_custom_clip_model
 from frameleaf_ml.models.facial_recognition.landmarks import LANDMARK_REPO, FaceLandmarker, eye_scores, grey_image
@@ -758,6 +759,8 @@ async def predict(
 
 MAX_PREDICT_BATCH_IMAGES = 16
 MAX_PREDICT_BATCH_IMAGE_BYTES = 16 * 1024 * 1024
+MAX_PREDICT_BATCH_TEXTS = 256
+MAX_PREDICT_BATCH_TEXT_LENGTH = 4096
 
 
 def _validate_batch_headers(raw_images: list[bytes]) -> None:
@@ -841,6 +844,60 @@ async def predict_batch(
             ]
         }
     )
+
+
+@app.post("/predict-text-batch", dependencies=[Depends(update_state)])
+async def predict_text_batch(
+    entries: InferenceEntries = Depends(get_entries),
+    texts: str = Form(),
+) -> ORJSONResponse:
+    """Batch CLIP textual encoding for multiple prompts in a single HTTP request."""
+    without_deps, with_deps = entries
+    if (
+        with_deps
+        or len(without_deps) != 1
+        or without_deps[0]["task"] != ModelTask.SEARCH
+        or without_deps[0]["type"] != ModelType.TEXTUAL
+    ):
+        raise HTTPException(400, "Batch text prediction supports a single CLIP textual entry")
+    try:
+        parsed = orjson.loads(texts)
+    except Exception as error:
+        raise HTTPException(400, "texts must be a JSON array of strings") from error
+    if not isinstance(parsed, list) or not 1 <= len(parsed) <= MAX_PREDICT_BATCH_TEXTS:
+        raise HTTPException(400, f"A text batch requires between 1 and {MAX_PREDICT_BATCH_TEXTS} strings")
+    if not all(isinstance(item, str) and len(item) <= MAX_PREDICT_BATCH_TEXT_LENGTH for item in parsed):
+        raise HTTPException(400, f"Each text must be a string of at most {MAX_PREDICT_BATCH_TEXT_LENGTH} characters")
+
+    entry = without_deps[0]
+    model = await model_cache.get(
+        entry["name"], entry["type"], entry["task"], ttl=settings.model_ttl, **entry["options"]
+    )
+    if isinstance(model, InferenceModel) and (reason := await _missing_runtime(model)) is not None:
+        _refuse_missing_runtime(entry["name"], reason)
+    model = await load(model)
+    if not isinstance(model, BaseCLIPTextualEncoder):
+        raise HTTPException(400, "Batch text prediction supports CLIP textual models only")
+
+    try:
+        if inference_metrics is None:
+            embeddings = await run(model.predict_batch, parsed, **entry["options"])
+        else:
+            name = model.model_name
+            label = name if get_model_source(name) is not None and not is_custom_clip_model(name) else "other"
+            providers = getattr(getattr(model, "session", None), "providers", [])
+            provider = next((p for p in providers if p in SUPPORTED_PROVIDERS), model.model_format.value)
+            prediction = inference_metrics.inference_duration.labels(
+                task=str(entry["task"]), model=label, provider=provider
+            )
+            with prediction.time():
+                embeddings = await run(model.predict_batch, parsed, **entry["options"])
+    except InferenceBusy:
+        raise
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
+
+    return ORJSONResponse({ModelTask.SEARCH.value: embeddings})
 
 
 @app.get("/transcribe/info")

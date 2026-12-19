@@ -2061,6 +2061,18 @@ export class PersonRepository {
     const rows = await this.db.selectFrom('person').select('person.ownerId').distinct().execute();
     return rows.map(({ ownerId }) => ownerId);
   }
+  /** Owners whose assigned faces actually changed since `since`, avoiding full-household merge recomputes. */
+  async getPersonOwnerIdsWithFaceChangesSince(since: Date): Promise<string[]> {
+    const rows = await this.db
+      .selectFrom('asset_face')
+      .innerJoin('person', 'person.personGroupId', 'asset_face.personGroupId')
+      .select('person.ownerId')
+      .where('asset_face.updateId', '>=', uuidV7Floor(since))
+      .where('asset_face.updatedAt', '>', since)
+      .distinct()
+      .execute();
+    return rows.map(({ ownerId }) => ownerId);
+  }
   @GenerateSql({ params: [DummyValue.DATE] })
   async hasFaceChangesSince(since: Date): Promise<boolean> {
     const row = await this.db
