@@ -40,6 +40,7 @@ import * as ownerPaths from 'src/utils/cloud-backup-owner-path.js';
 import { executionSignal } from 'src/utils/execution-signal.js';
 import { tryPromise } from 'src/utils/promise.js';
 import { SDR_TEN_BIT_PROFILE } from 'src/utils/render-admission.js';
+import { STUDIO_ENGINE_REVISION } from 'src/utils/studio-commands.generated.js';
 import { sealStudioEmbeddedSubtitles } from 'src/utils/studio-embedded-subtitles.js';
 import { studioExportStagingFolder } from 'src/utils/studio-export.js';
 import { StudioResourceKind } from 'src/utils/studio-resources.js';
@@ -805,6 +806,63 @@ describe(StudioExportService.name, () => {
         response: { reason: 'insufficient-memory' },
       });
       expect(repository.createWithRender).not.toHaveBeenCalled();
+    });
+
+    describe('workers the server enrolled (FL-2197)', () => {
+      const bundled = { bundled: 'frameleaf-bundled-studio-worker-v1' };
+      const desktop = { desktop: 'frameleaf-paired-desktop-v1', deviceId: '11111111-1111-4111-8111-111111111111' };
+      const serverSession = (id: string, approval: object, gpuMemoryBytes: number) => {
+        const entry = liveSession({ gpuMemoryBytes: String(gpuMemoryBytes) });
+        Object.assign(entry.worker, {
+          id,
+          engineDigest: STUDIO_ENGINE_REVISION,
+          gpuWorkingBudgetApproval: approval,
+        });
+        Object.assign(entry.session, {
+          workerId: id,
+          engineDigest: STUDIO_ENGINE_REVISION,
+          gpuWorkingBudgetEvidence: null,
+          lastUsedAt: new Date(),
+        });
+        return entry;
+      };
+      const GIB = 1024 ** 3;
+
+      it.each([MediaOperationDestination.Local, MediaOperationDestination.Lan])(
+        'accepts a %s export only a paired desktop can render',
+        async (destination) => {
+          studio.authorizeRevision.mockResolvedValue(authorized());
+          mockRenderSessions([serverSession('bundled', bundled, 2 * GIB), serverSession('desktop', desktop, 4 * GIB)]);
+          repository.createWithRender.mockResolvedValue({
+            operation: operation({ status: MediaOperationStatus.Queued }),
+            version: versionRow({ state: StudioExportVersionState.Rendering }),
+          });
+          const large = { ...dto, destination, resolution: '1080p' } as never;
+          await expect(sut.create(auth(), PROJECT, large)).resolves.toBeDefined();
+
+          mockRenderSessions([serverSession('bundled', bundled, 2 * GIB)]);
+          await expect(sut.create(auth(), PROJECT, large)).rejects.toMatchObject({
+            response: { code: 'studio_export_unsupported', reason: 'insufficient-memory' },
+          });
+        },
+      );
+
+      it('finds another worker for a failed export only when it can render it', async () => {
+        const failed = (resolution: string, overrides = {}) =>
+          operation({
+            destination: MediaOperationDestination.Local,
+            settings: { format: 'mp4-h264', color: 'preserve', resolution, quality: 'high', audio: 'preserve' },
+            ...overrides,
+          });
+        mockRenderSessions([serverSession('bundled', bundled, 2 * GIB), serverSession('desktop', desktop, 4 * GIB)]);
+
+        await expect(sut.canRenderElsewhere(failed('720p'), ['desktop'])).resolves.toBe(true);
+        await expect(sut.canRenderElsewhere(failed('1080p'), ['desktop'])).resolves.toBe(false);
+        await expect(sut.canRenderElsewhere(failed('720p'), ['desktop', 'bundled'])).resolves.toBe(false);
+        await expect(
+          sut.canRenderElsewhere(failed('720p', { destinationDetail: 'desktop' }), ['desktop']),
+        ).resolves.toBe(false);
+      });
     });
 
     it('refuses split encoder and container evidence before creating any work', async () => {

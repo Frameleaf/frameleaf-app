@@ -4,6 +4,7 @@ import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { DesktopWorkerService } from 'src/services/desktop-worker.service.js';
 import { loadDesktopV3ModelProfilesByKey } from 'src/utils/desktop-model-catalogue.js';
 import { assertDesktopResult } from 'src/utils/desktop-result.js';
+import { STUDIO_ENGINE_REVISION } from 'src/utils/studio-commands.generated.js';
 
 const grant = { deviceId: 'device', sessionId: 'session', authorizationEpoch: 2, credentialHash: Buffer.alloc(32, 7) };
 const auth = { authenticate: vi.fn(), renew: vi.fn() };
@@ -27,33 +28,7 @@ const broker = {
 };
 const warn = vi.spyOn(LoggingRepository.prototype, 'warn').mockImplementation(() => {});
 const warnings = () => warn.mock.calls.map(([message]) => message);
-const sessions = { revoke: vi.fn(), registerReadyModels: vi.fn() };
-// The shape of an administrator's approval; not a real measurement.
-const gpuWorkingBudgetApproval = {
-  evidence: {
-    metric: 'measured-usable-gpu-working-budget-v1',
-    profileDigest: 'a'.repeat(64),
-    measurementId: '11111111-1111-4111-8111-111111111111',
-    receiptDigest: 'b'.repeat(64),
-    engineDigest: 'sha256:engine',
-    buildDigest: 'c'.repeat(64),
-    browserIdentity: 'reviewed-browser-build',
-    deviceLifetimeId: '22222222-2222-4222-8222-222222222222',
-    bindingMethod: 'same-export-device',
-    topology: 'unknown',
-    topologyEvidenceDigest: null,
-    hardwareBackend: 'hardware',
-    encoderEvidenceDigest: 'd'.repeat(64),
-    pressureEnvelopeDigest: 'e'.repeat(64),
-    outputReceiptDigest: 'f'.repeat(64),
-    measuredBytes: '2147483648',
-    headroomBytes: '536870912',
-    completedAt: '2026-10-12T00:00:00.000Z',
-    validUntil: '2026-10-12T00:01:00.000Z',
-    status: 'passed',
-  },
-  capabilities: { codecs: ['h264'], formats: ['mp4'], colorPrecision: null },
-};
+const sessions = { revoke: vi.fn(), registerReadyModels: vi.fn(), deviceName: vi.fn() };
 let service: DesktopWorkerService;
 beforeEach(() => {
   vi.resetAllMocks();
@@ -562,15 +537,9 @@ it('claims batches with inline inputs and nullable qualification fields', async 
   expect(result.tasks).toHaveLength(1);
 });
 
-it('supports v3 12 MiB binary-base64 completion, chunked artifact upload, wake-on-resume, render admission, and zero-RAM streamInput', async () => {
+it('supports v3 12 MiB binary-base64 completion, chunked artifact upload, wake-on-resume, and zero-RAM streamInput', async () => {
   const metadata = { get: vi.fn().mockResolvedValue(null), setEntry: vi.fn().mockResolvedValue(undefined) };
   const jobs = { wakeDestinationDeferrals: vi.fn().mockResolvedValue(3) };
-  const renderWorkerId = '22222222-2222-4222-8222-222222222222';
-  const renderWorkers = {
-    createWorker: vi.fn().mockResolvedValue({ id: renderWorkerId }),
-    getWorker: vi.fn(),
-    setEnrolmentSecret: vi.fn().mockResolvedValue(true),
-  };
   const v3Broker = {
     ...broker,
     notifyWork: vi.fn(),
@@ -587,7 +556,6 @@ it('supports v3 12 MiB binary-base64 completion, chunked artifact upload, wake-o
     undefined,
     metadata as never,
     jobs as never,
-    renderWorkers as never,
   );
 
   // 1. streamInput returns streamPath without buffering large files into RAM
@@ -658,30 +626,119 @@ it('supports v3 12 MiB binary-base64 completion, chunked artifact upload, wake-o
   await expect(v3Service.resume('token', 'proof', '{"modelKeys":["clip:a"]}')).resolves.toEqual({ accepted: true });
   expect(v3Broker.notifyWork).toHaveBeenCalled();
   expect(jobs.wakeDestinationDeferrals).toHaveBeenCalled();
+});
 
-  // 5. renderAdmission gives a desktop one render worker, and a secret for it only once that is approved (FL-2196)
-  metadata.get.mockResolvedValue({ devices: { [grant.deviceId]: { protocolVersion: 3 } } });
-  await expect(v3Service.renderAdmission('token', 'proof', '{}')).rejects.toThrow('desktop_render_approval_required');
-  expect(metadata.setEntry).toHaveBeenCalledWith(
-    'frameleaf-desktop-render-link',
-    'devices',
-    grant.deviceId,
-    expect.objectContaining({ renderWorkerId }),
-  );
-  metadata.get.mockResolvedValue({ devices: { [grant.deviceId]: { protocolVersion: 3, renderWorkerId } } });
-  renderWorkers.getWorker.mockResolvedValue({ id: renderWorkerId, gpuWorkingBudgetApproval: null });
-  metadata.setEntry.mockClear();
-  await expect(v3Service.renderAdmission('token', 'proof', '{}')).rejects.toThrow('desktop_render_approval_required');
-  expect(renderWorkers.createWorker).toHaveBeenCalledTimes(1);
-  expect(renderWorkers.setEnrolmentSecret).not.toHaveBeenCalled();
-  expect(metadata.setEntry).not.toHaveBeenCalled();
+describe('render admission (FL-2197)', () => {
+  const deviceId = '11111111-1111-4111-8111-111111111111';
+  const renderWorkerId = '0199a000-0000-7000-8000-000000000001';
+  const metadata = { get: vi.fn(), setEntry: vi.fn() };
+  const renderWorkers = {
+    createWorker: vi.fn(),
+    getWorker: vi.fn(),
+    updateWorker: vi.fn(),
+    setEnrolmentSecret: vi.fn(),
+    recordAudit: vi.fn(),
+  };
+  const profile = {
+    name: 'Office PC',
+    kinds: ['studio_export'],
+    engineDigest: STUDIO_ENGINE_REVISION,
+    maxConcurrentOperations: 1,
+    gpuWorkingBudgetApproval: { desktop: 'frameleaf-paired-desktop-v1', deviceId },
+  };
+  const unlimited = { maxWallClockMs: null, maxOutputBytes: null, gpuMemoryBytes: null };
+  const current = JSON.stringify({ studioEngine: STUDIO_ENGINE_REVISION });
+  let admit: (payload: string) => Promise<unknown>;
 
-  renderWorkers.getWorker.mockResolvedValue({ id: renderWorkerId, gpuWorkingBudgetApproval });
-  const admitted = await v3Service.renderAdmission('token', 'proof', '{}');
-  expect(renderWorkers.createWorker).toHaveBeenCalledTimes(1);
-  expect(admitted.renderWorkerId).toBe(renderWorkerId);
-  expect(admitted.destination).toBe('lan');
-  expect(admitted.enrollmentSecret).toBeTruthy();
+  const linked = (worker: Record<string, unknown>) => {
+    const row = { id: renderWorkerId, destination: 'lan', ...worker };
+    metadata.get.mockResolvedValue({ devices: { [deviceId]: { renderWorkerId } } });
+    renderWorkers.getWorker.mockResolvedValue(row);
+    return row;
+  };
+
+  beforeEach(() => {
+    auth.authenticate.mockResolvedValue({ ...grant, deviceId });
+    sessions.deviceName.mockResolvedValue('Office PC');
+    metadata.get.mockResolvedValue(null);
+    renderWorkers.createWorker.mockResolvedValue({ id: renderWorkerId, destination: 'lan' });
+    renderWorkers.updateWorker.mockImplementation((id, patch) => Promise.resolve({ id, destination: 'lan', ...patch }));
+    renderWorkers.setEnrolmentSecret.mockResolvedValue(true);
+    const sut = new DesktopWorkerService(
+      auth as never,
+      broker as never,
+      sessions as never,
+      broker as never,
+      undefined,
+      metadata as never,
+      undefined,
+      renderWorkers as never,
+    );
+    admit = (payload) => sut.renderAdmission('token', 'proof', payload);
+  });
+
+  it('enrols a paired desktop to render exports without asking anyone', async () => {
+    const admitted = await admit(current);
+    expect(admitted).toEqual({
+      renderWorkerId,
+      enrollmentSecret: expect.stringMatching(/^[a-f0-9]{64}$/),
+      destination: 'lan',
+      kinds: ['studio_export'],
+    });
+    const { enrollmentSecret } = admitted as { enrollmentSecret: string };
+    expect(renderWorkers.createWorker).toHaveBeenCalledWith({
+      ...profile,
+      ...unlimited,
+      destination: 'lan',
+      enrolmentSecret: createHash('sha256').update(enrollmentSecret).digest(),
+    });
+    expect(metadata.setEntry).toHaveBeenCalledWith(
+      'frameleaf-desktop-render-link',
+      'devices',
+      deviceId,
+      expect.objectContaining({ renderWorkerId }),
+    );
+    expect(renderWorkers.recordAudit).toHaveBeenCalledWith(
+      expect.objectContaining({ workerId: renderWorkerId, event: 'enrolled' }),
+    );
+  });
+
+  it('upgrades the unapproved worker an older server made, in place', async () => {
+    linked({ kinds: ['restoration', 'quick_edit'], engineDigest: null, gpuWorkingBudgetApproval: null });
+    await expect(admit(current)).resolves.toMatchObject({ renderWorkerId });
+    expect(renderWorkers.updateWorker).toHaveBeenCalledWith(renderWorkerId, { ...profile, ...unlimited });
+    expect(renderWorkers.setEnrolmentSecret).toHaveBeenCalledWith(renderWorkerId, expect.any(Buffer));
+    expect(renderWorkers.createWorker).not.toHaveBeenCalled();
+  });
+
+  it('keeps the limits an administrator set on a desktop that is already enrolled', async () => {
+    linked(profile);
+    await expect(admit(current)).resolves.toMatchObject({ renderWorkerId });
+    expect(renderWorkers.updateWorker).toHaveBeenCalledWith(renderWorkerId, profile);
+    expect(renderWorkers.recordAudit).not.toHaveBeenCalled();
+  });
+
+  it('leaves a worker that was revoked revoked', async () => {
+    linked({ ...profile, status: 'revoked' });
+    renderWorkers.updateWorker.mockResolvedValue(undefined);
+    await expect(admit(current)).rejects.toThrow('desktop_render_unavailable');
+    expect(renderWorkers.createWorker).not.toHaveBeenCalled();
+    expect(renderWorkers.setEnrolmentSecret).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { name: 'names no engine', payload: '{"capabilities":["render"]}', code: 'desktop_render_unavailable' },
+    { name: 'sends nothing', payload: '', code: 'desktop_render_unavailable' },
+    { name: 'runs another engine', payload: '{"studioEngine":"older"}', code: 'desktop_render_engine_mismatch' },
+  ])('gives nothing to a desktop that $name', async ({ payload, code }) => {
+    linked({ gpuWorkingBudgetApproval: null });
+    await expect(admit(payload)).rejects.toMatchObject({ status: 403, message: code });
+    expect(renderWorkers.createWorker).not.toHaveBeenCalled();
+    expect(renderWorkers.updateWorker).not.toHaveBeenCalled();
+    expect(renderWorkers.setEnrolmentSecret).not.toHaveBeenCalled();
+    expect(metadata.setEntry).not.toHaveBeenCalled();
+    expect(warnings()).toEqual([]);
+  });
 });
 
 describe('FL-2189 desktop GPU memory policy', () => {

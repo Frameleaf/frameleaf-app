@@ -233,6 +233,11 @@ export class DesktopWorkerRepository {
       .executeTakeFirst();
   }
 
+  async deviceName(id: string): Promise<string | undefined> {
+    const row = await this.db.selectFrom('desktop_device').select('name').where('id', '=', id).executeTakeFirst();
+    return row?.name;
+  }
+
   async device(userId: string, id: string) {
     const row = await this.db
       .selectFrom('desktop_device as device')

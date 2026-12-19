@@ -82,7 +82,14 @@ import { StudioExportService } from 'src/services/studio-export.service.js';
 import { StudioPreviewStreamService } from 'src/services/studio-preview-stream.service.js';
 import { StudioPreviewService } from 'src/services/studio-preview.service.js';
 import { StudioAuthorizedManifest, StudioResourceService } from 'src/services/studio-resource.service.js';
-import { RenderWorkerOrigin, isBundledRenderWorker, isInternalWorkerOrigin } from 'src/utils/bundled-render-worker.js';
+import {
+  RenderWorkerOrigin,
+  isBundledRenderWorker,
+  isInternalWorkerOrigin,
+  isPairedDesktopRenderWorker,
+  isServerEnrolledRenderWorker,
+  renderDestinationsOf,
+} from 'src/utils/bundled-render-worker.js';
 import { FileDownloadResponse } from 'src/utils/file.js';
 import {
   GpuMemoryBytesSchema,
@@ -94,6 +101,7 @@ import {
   RENDER_WORKER_MEDIA_OPERATION_KINDS,
   StoredChunk,
   canReuseChunk,
+  failedRenderWorkersOf,
   isPublicMediaOperationKind,
   isRenderWorkerMediaOperationKind,
 } from 'src/utils/media-operation.js';
@@ -101,6 +109,7 @@ import { mimeTypes } from 'src/utils/mime-types.js';
 import {
   AuthorizedManifest,
   DESTINATION_HEALTH_PROVIDER,
+  DestinationHealth,
   INPUT_GRANT_TTL_MS,
   LocalDestinationHealthProvider,
   RenderLimits,
@@ -190,8 +199,8 @@ const mapWorker = (worker: RenderWorker, activeOperations: number): RenderWorker
   maxWallClockMs: asBigIntString(worker.maxWallClockMs),
   maxOutputBytes: asBigIntString(worker.maxOutputBytes),
   gpuMemoryBytes: asBigIntString(worker.gpuMemoryBytes),
-  // FL-408: the bundled worker's server-written trust marker is not an approved hardware profile.
-  gpuWorkingBudgetApproval: isBundledRenderWorker(worker)
+  // FL-408: the trust marker of a worker the server enrolled is not an approved hardware profile.
+  gpuWorkingBudgetApproval: isServerEnrolledRenderWorker(worker)
     ? null
     : (worker.gpuWorkingBudgetApproval as GpuWorkingBudgetApproval | null),
   activeOperations,
@@ -460,9 +469,9 @@ export class RenderWorkerService {
       requireRenderKinds(dto.kinds);
     }
     const existing = await this.findWorker(id);
-    if (isBundledRenderWorker(existing) && dto.gpuWorkingBudgetApproval !== undefined) {
-      // The bundled worker is trusted by the server's own enrolment, not by an approved profile.
-      throw new BadRequestException('The bundled Studio worker has no hardware profile to approve');
+    if (isServerEnrolledRenderWorker(existing) && dto.gpuWorkingBudgetApproval !== undefined) {
+      // The bundled worker and paired desktops are trusted by the server's own enrolment.
+      throw new BadRequestException('This worker has no hardware profile to approve');
     }
 
     const updated = await this.repository.updateWorker(id, {
@@ -657,6 +666,18 @@ export class RenderWorkerService {
   /* Worker: claims                                                      */
   /* ------------------------------------------------------------------ */
 
+  /** A paired desktop that is asking for work is up; its destination needs no probe (FL-2197). */
+  private destinationHealthOf(worker: RenderWorker, destinationDetail: string | null): Promise<DestinationHealth> {
+    return isPairedDesktopRenderWorker(worker)
+      ? Promise.resolve({
+          destination: worker.destination,
+          state: 'available',
+          reason: null,
+          checkedAt: new Date(),
+        })
+      : this.destinationHealth.check(worker.destination, destinationDetail);
+  }
+
   /**
    * Claim the oldest queued operation this worker is admitted to run, or nothing.
    *
@@ -687,7 +708,7 @@ export class RenderWorkerService {
     const [workerActive, instanceLimit, destinationHealth] = await Promise.all([
       this.repository.countActiveForWorker(worker.id),
       this.repository.getLimit(RENDER_WORKER_LIMIT_INSTANCE_SUBJECT),
-      this.destinationHealth.check(worker.destination as MediaOperationDestination, null),
+      this.destinationHealthOf(worker, null),
     ]);
     const workerLimits = limitsOf(worker);
     const instanceLimits = instanceLimit ? limitsOf(instanceLimit) : DEFAULT_INSTANCE_LIMITS;
@@ -698,7 +719,7 @@ export class RenderWorkerService {
 
     while (skipped.length < CLAIM_CANDIDATES) {
       const candidates = await this.repository.peekQueued({
-        destination: worker.destination as MediaOperationDestination,
+        destinations: renderDestinationsOf(worker),
         kinds,
         excludeIds: skipped,
         take: 5,
@@ -708,6 +729,16 @@ export class RenderWorkerService {
       }
 
       for (const candidate of candidates) {
+        const failedWorkers = failedRenderWorkersOf(candidate.result);
+        if (
+          failedWorkers.includes(worker.id) &&
+          (await this.studioExports.canRenderElsewhere(candidate as unknown as MediaOperation, failedWorkers))
+        ) {
+          // FL-2197: this worker already failed the export; it waits for one that has not.
+          skipped.push(candidate.id);
+          continue;
+        }
+
         if (!ownerCounts.has(candidate.ownerId)) {
           ownerCounts.set(candidate.ownerId, await this.repository.countActiveForOwner(candidate.ownerId));
           const userLimit = await this.repository.getLimit(candidate.ownerId);
@@ -718,7 +749,7 @@ export class RenderWorkerService {
           worker: {
             id: worker.id,
             name: worker.name,
-            destination: worker.destination as MediaOperationDestination,
+            destinations: renderDestinationsOf(worker),
             revoked: worker.status === RenderWorkerStatus.Revoked,
             kinds: worker.kinds as MediaOperationKind[],
             gpuMemoryBytes: null,
@@ -789,10 +820,7 @@ export class RenderWorkerService {
           sessionId: session.id,
           sessionTokenHash: session.token,
           expected: candidate,
-          destinationHealth: await this.destinationHealth.check(
-            worker.destination as MediaOperationDestination,
-            candidate.destinationDetail,
-          ),
+          destinationHealth: await this.destinationHealthOf(worker, candidate.destinationDetail),
           defaultInstanceLimits: DEFAULT_INSTANCE_LIMITS,
           leaseMs: RENDER_WORKER_LEASE_MS,
         });
@@ -1582,12 +1610,18 @@ export class RenderWorkerService {
     const { worker } = await this.authenticate(sessionToken);
     const operation = await this.requireClaimed(worker.id, operationId, dto.claimToken);
 
+    // FL-2197: an export one worker could not render goes to another that can, if there is one.
+    const handOver =
+      operation.kind === MediaOperationKind.StudioExport &&
+      (await this.studioExports.canRenderElsewhere(operation, [...failedRenderWorkersOf(operation.result), worker.id]));
     // The report is accepted whether the job fails outright or goes back to the queue for its one
     // automatic retry (FL-104); either way this worker's claim is spent.
-    const outcome = await this.operations.fail(operation.id, dto.claimToken, {
-      error: dto.error,
-      errorCode: dto.errorCode,
-    });
+    const outcome = await this.operations.fail(
+      operation.id,
+      dto.claimToken,
+      { error: dto.error, errorCode: dto.errorCode },
+      ...(handOver ? [{ handOverFrom: worker.id }] : []),
+    );
     if (dto.errorCode === RENDER_DEVICE_LOST) {
       // FL-95: the GPU the session was admitted on is gone, so its evidence no longer holds. Every
       // session of the worker ends; it is given nothing until it re-admits with a fresh check.
@@ -1609,7 +1643,7 @@ export class RenderWorkerService {
     }
     if (accepted) {
       this.logger.warn(
-        `Render worker ${worker.id} failed media operation ${operation.id}: ${dto.errorCode} (${outcome === 'retrying' ? 'retrying once' : 'reported'})`,
+        `Render worker ${worker.id} failed media operation ${operation.id}: ${dto.errorCode} (${outcome === 'retrying' ? (handOver ? 'handed to another worker' : 'retrying once') : 'reported'})`,
       );
     }
 

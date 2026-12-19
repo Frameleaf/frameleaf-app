@@ -15,12 +15,18 @@
  *    honestly, whether its renderer is software, the encoders/containers its start-up conformance
  *    encode actually produced, and the working memory it may use. Claim admission still applies
  *    every other rule: scopes, destination, engine digest, verified output, limits, leases.
+ *
+ * FL-2197: a paired desktop runs the same worker program, and the server enrols it the same way when
+ * the desktop asks ({@link PairedDesktopRenderWorkerApproval}); nobody approves it. Its secret travels
+ * over the desktop's own signed worker session, so it is admitted from the home network, and it is
+ * trusted only for as long as the desktop stays paired.
  */
 import { BlockList, isIP } from 'node:net';
 import z from 'zod';
 import type { GpuWorkingBudgetDecision } from 'src/utils/gpu-working-budget.js';
-import { MediaOperationKind, RenderWorkerStatus } from 'src/enum.js';
+import { MediaOperationDestination, MediaOperationKind, RenderWorkerStatus } from 'src/enum.js';
 import { isQualifiedRenderSession } from 'src/utils/render-admission.js';
+import { STUDIO_ENGINE_REVISION } from 'src/utils/studio-commands.generated.js';
 
 export const BUNDLED_RENDER_WORKER_MARKER = 'frameleaf-bundled-studio-worker-v1';
 
@@ -35,7 +41,21 @@ export const BUNDLED_RENDER_WORKER_APPROVAL: BundledRenderWorkerApproval = Objec
 
 export const BUNDLED_RENDER_WORKER_NAME = 'Studio worker (machine learning)';
 
-/** What the bundled worker may claim: whole exports only, not remote previews or conforms. */
+const PAIRED_DESKTOP_RENDER_WORKER_MARKER = 'frameleaf-paired-desktop-v1';
+
+const PairedDesktopRenderWorkerApprovalSchema = z.strictObject({
+  desktop: z.literal(PAIRED_DESKTOP_RENDER_WORKER_MARKER),
+  deviceId: z.uuid(),
+});
+/** FL-2197: the render worker of a paired desktop. Server-written, like the bundled marker. */
+export type PairedDesktopRenderWorkerApproval = z.infer<typeof PairedDesktopRenderWorkerApprovalSchema>;
+
+export const pairedDesktopRenderWorkerApproval = (deviceId: string): PairedDesktopRenderWorkerApproval => ({
+  desktop: PAIRED_DESKTOP_RENDER_WORKER_MARKER,
+  deviceId,
+});
+
+/** What the bundled worker program may claim: whole exports only, not remote previews or conforms. */
 export const BUNDLED_RENDER_WORKER_KINDS: readonly MediaOperationKind[] = Object.freeze([
   MediaOperationKind.StudioExport,
 ]);
@@ -55,6 +75,25 @@ export const BUNDLED_RENDER_WORKER_MIN_MEMORY = 2n * 1024n ** 3n;
 
 export const isBundledRenderWorker = (worker: { gpuWorkingBudgetApproval: unknown }): boolean =>
   BundledRenderWorkerApprovalSchema.safeParse(worker.gpuWorkingBudgetApproval).success;
+
+export const isPairedDesktopRenderWorker = (worker: { gpuWorkingBudgetApproval: unknown }): boolean =>
+  PairedDesktopRenderWorkerApprovalSchema.safeParse(worker.gpuWorkingBudgetApproval).success;
+
+/** The workers this server enrols itself: the bundled one and every paired desktop. */
+export const isServerEnrolledRenderWorker = (worker: { gpuWorkingBudgetApproval: unknown }): boolean =>
+  isBundledRenderWorker(worker) || isPairedDesktopRenderWorker(worker);
+
+/**
+ * The destinations a worker takes jobs for. The server's own workers share one queue, so whichever is
+ * free first renders the export; every other worker serves only the destination it was enrolled for.
+ */
+export const renderDestinationsOf = (worker: {
+  destination: MediaOperationDestination;
+  gpuWorkingBudgetApproval: unknown;
+}): MediaOperationDestination[] =>
+  isServerEnrolledRenderWorker(worker)
+    ? [MediaOperationDestination.Local, MediaOperationDestination.Lan]
+    : [worker.destination];
 
 /** Where an admission request came from: the socket peer, and whether any proxy forwarded it. */
 export type RenderWorkerOrigin = { remoteAddress: string | undefined | null; forwarded: boolean };
@@ -120,7 +159,7 @@ export const evaluateBundledAdmissionBudget = (input: {
   return { valid: true, measuredBytes: reported, qualifiedBytes: reported, expiresAt: expiresAt.toISOString() };
 };
 
-/** Is a live bundled session still qualified to render, and with how much working memory? */
+/** Is a live session of a server-enrolled worker still qualified to render, and with how much working memory? */
 export const evaluateBundledRenderSession = (input: {
   worker: {
     id: string;
@@ -129,6 +168,7 @@ export const evaluateBundledRenderSession = (input: {
     engineDigest: string | null;
     conformanceMaxAgeMs: number;
     maxConcurrentOperations: number;
+    gpuWorkingBudgetApproval: unknown;
   };
   session: {
     workerId: string;
@@ -152,6 +192,8 @@ export const evaluateBundledRenderSession = (input: {
     !capabilities ||
     JSON.stringify(session.codecs) !== JSON.stringify(capabilities.codecs) ||
     worker.maxConcurrentOperations !== 1 ||
+    // A desktop keeps the session it had before this server was updated to another engine.
+    (isPairedDesktopRenderWorker(worker) && session.engineDigest !== STUDIO_ENGINE_REVISION) ||
     !isQualifiedRenderSession({
       worker: { ...worker, revoked: worker.status !== RenderWorkerStatus.Active },
       session: {

@@ -282,6 +282,10 @@ export type ChunkReuseRejection =
 
 export type ChunkReuseDecision = { reusable: true } | { reusable: false; reason: ChunkReuseRejection };
 
+/** The render workers that failed an export before it was handed to another one (FL-2197). */
+export const failedRenderWorkersOf = (result: Record<string, unknown> | null): string[] =>
+  Array.isArray(result?.failedWorkers) ? result.failedWorkers.map(String) : [];
+
 /**
  * Whether a stored chunk may be reused for a planned one.
  *

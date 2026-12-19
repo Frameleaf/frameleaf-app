@@ -37,6 +37,7 @@ import {
   SystemMetadataKey,
 } from 'src/enum.js';
 import { BaseService } from 'src/services/base.service.js';
+import { renderDestinationsOf } from 'src/utils/bundled-render-worker.js';
 import {
   DEFAULT_DESKTOP_AFFINITY_CONFIG,
   DESKTOP_AFFINITY_METADATA_KEY,
@@ -914,12 +915,14 @@ export class MlDestinationService extends BaseService {
       workloads.find((entry) => entry.workload === workload)?.available ?? false;
 
     // FL-42: what qualified sessions verified, per destination, so the Studio host can offer only
-    // exports some worker can actually produce.
+    // exports some worker can actually produce. The server's own workers, paired desktops included,
+    // share its queue, so what they can do is what "this server" can do (FL-2197).
     const byDestination = new Map<MediaOperationDestination, typeof qualified>();
     for (const entry of qualified) {
-      const list = byDestination.get(entry.worker.destination) ?? [];
+      const [destination] = renderDestinationsOf(entry.worker);
+      const list = byDestination.get(destination) ?? [];
       list.push(entry);
-      byDestination.set(entry.worker.destination, list);
+      byDestination.set(destination, list);
     }
     const render = [...byDestination].map(([destination, entries]) => {
       const memories = entries

@@ -80,6 +80,7 @@ import {
   assertOwnerRestorePath,
   captureOwnerRestoreFile,
 } from 'src/utils/cloud-backup-owner-path.js';
+import { renderDestinationsOf } from 'src/utils/bundled-render-worker.js';
 import { getConfig } from 'src/utils/config.js';
 import { assertExecutionActive, settleOperationExecution } from 'src/utils/execution-signal.js';
 import { FileDownloadResponse } from 'src/utils/file.js';
@@ -89,7 +90,7 @@ import { getHiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import { getLockedOwnerId } from 'src/utils/locked.js';
 import { isNsfwHidingEnabled } from 'src/utils/misc.js';
 import { settleOperationStop, withOperationExecution } from 'src/utils/operation-execution.js';
-import { RenderOutputRequest, evaluateRenderOutput } from 'src/utils/render-admission.js';
+import { RenderOutputRequest, evaluateRenderOutput, operationOutputRequest } from 'src/utils/render-admission.js';
 import { openRenderArtifact } from 'src/utils/render-artifact.js';
 import {
   embeddedSubtitleSealOf,
@@ -716,12 +717,34 @@ export class StudioExportService {
    * waiting in the queue for a worker that can never take it.
    */
   private async requireRenderableOutput(destination: MediaOperationDestination, settings: RenderOutputRequest) {
+    const verdict = evaluateRenderOutput(await this.renderCandidates(destination), settings);
+    if (!verdict.supported) {
+      throw new ConflictException({
+        message: `No qualified render worker can produce this export (${verdict.refusal})`,
+        code: 'studio_export_unsupported',
+        reason: verdict.refusal,
+      });
+    }
+  }
+
+  /** FL-2197: is another worker up that can render this queued export, besides the ones named? */
+  async canRenderElsewhere(operation: MediaOperation, exceptWorkerIds: readonly string[]): Promise<boolean> {
+    if (operation.destinationDetail) {
+      return false;
+    }
+    const candidates = await this.renderCandidates(operation.destination, exceptWorkerIds);
+    return evaluateRenderOutput(candidates, operationOutputRequest(operation.settings, operation.snapshot)).supported;
+  }
+
+  /** What each live, qualified session that takes exports for the destination proved it can write. */
+  private async renderCandidates(destination: MediaOperationDestination, exceptWorkerIds: readonly string[] = []) {
     const sessions = await this.renderWorkers.listLiveSessions();
     const evaluated = await Promise.all(
       sessions
         .filter(
           ({ worker, session }) =>
-            worker.destination === destination &&
+            renderDestinationsOf(worker).includes(destination) &&
+            !exceptWorkerIds.includes(worker.id) &&
             worker.kinds.includes(MediaOperationKind.StudioExport) &&
             session.scopes.includes(MediaOperationKind.StudioExport),
         )
@@ -741,15 +764,7 @@ export class StudioExportService {
             : [];
         }),
     );
-    const candidates = evaluated.flat();
-    const verdict = evaluateRenderOutput(candidates, settings);
-    if (!verdict.supported) {
-      throw new ConflictException({
-        message: `No qualified render worker can produce this export (${verdict.refusal})`,
-        code: 'studio_export_unsupported',
-        reason: verdict.refusal,
-      });
-    }
+    return evaluated.flat();
   }
 
   /** The project's exports, newest first. Owner only; a Locked result needs an unlocked session. */

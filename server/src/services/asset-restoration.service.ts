@@ -278,8 +278,7 @@ export class AssetRestorationService {
       try {
         const desktopHelpers = (await this.mlDestinationRepository.getDesktopHelpers?.()) ?? [];
         cachedHasProGpuDesktop = desktopHelpers.some(
-          (helper) =>
-            helper.ready && !helper.sleeping && (helper.proGpuPack?.installed || !!helper.linkedRenderWorkerId),
+          (helper) => helper.ready && !helper.sleeping && helper.proGpuPack?.installed,
         );
       } catch {
         cachedHasProGpuDesktop = false;
@@ -782,8 +781,7 @@ export class AssetRestorationService {
       try {
         const desktopHelpers = (await this.mlDestinationRepository.getDesktopHelpers?.()) ?? [];
         cachedHasProGpuDesktop = desktopHelpers.some(
-          (helper) =>
-            helper.ready && !helper.sleeping && (helper.proGpuPack?.installed || !!helper.linkedRenderWorkerId),
+          (helper) => helper.ready && !helper.sleeping && helper.proGpuPack?.installed,
         );
       } catch {
         cachedHasProGpuDesktop = false;
@@ -1370,8 +1368,7 @@ export class AssetRestorationService {
           helpers = [];
         }
         const hasProGpuDesktop = helpers.some(
-          (helper) =>
-            helper.ready && !helper.sleeping && (helper.proGpuPack?.installed || !!helper.linkedRenderWorkerId),
+          (helper) => helper.ready && !helper.sleeping && helper.proGpuPack?.installed,
         );
         if (hasProGpuDesktop) {
           await selectMlDestination(deps, {

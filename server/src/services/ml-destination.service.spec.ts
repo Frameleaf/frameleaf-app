@@ -25,9 +25,11 @@ import {
 } from 'src/enum.js';
 import { FRAMELEAF_CLOUD_ENDPOINT } from 'src/repositories/machine-learning.repository.js';
 import { ML_URL_REMOVED_SUMMARY, MlDestinationService } from 'src/services/ml-destination.service.js';
+import { pairedDesktopRenderWorkerApproval } from 'src/utils/bundled-render-worker.js';
 import { clearConfigCache } from 'src/utils/config.js';
 import { FrameleafCloudError, errorEnvelopeSchema } from 'src/utils/frameleaf-cloud.js';
 import { MlDestinationRefusedError } from 'src/utils/ml-destination.js';
+import { STUDIO_ENGINE_REVISION } from 'src/utils/studio-commands.generated.js';
 import { authStub } from 'test/fixtures/auth.stub.js';
 import { cloudContractFixture } from 'test/fixtures/frameleaf-cloud-contracts.js';
 import { withSyntheticGpuBudget } from 'test/fixtures/gpu-working-budget.stub.js';
@@ -1515,6 +1517,24 @@ describe(MlDestinationService.name, () => {
                 dolbyVision: false,
               },
             ],
+          }),
+        ]);
+      });
+
+      it('publishes what a paired desktop can render as what this server can render (FL-2197)', async () => {
+        const entry = liveSession(
+          { destination: MediaOperationDestination.Lan, engineDigest: STUDIO_ENGINE_REVISION },
+          { engineDigest: STUDIO_ENGINE_REVISION, gpuMemoryBytes: String(8 * 1024 ** 3), lastUsedAt: new Date() },
+        );
+        entry.worker.gpuWorkingBudgetApproval = pairedDesktopRenderWorkerApproval(
+          '11111111-1111-4111-8111-111111111111',
+        );
+        mocks.renderWorker.listLiveSessions.mockResolvedValue([entry]);
+        const { studio } = await sut.getCapabilities();
+        expect(studio.render).toEqual([
+          expect.objectContaining({
+            destination: MediaOperationDestination.Local,
+            candidates: [expect.objectContaining({ gpuMemoryBytes: 8 * 1024 ** 3, outputFormats: ['mp4-h264'] })],
           }),
         ]);
       });

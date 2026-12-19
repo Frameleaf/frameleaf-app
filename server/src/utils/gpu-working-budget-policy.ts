@@ -1,6 +1,6 @@
 import z from 'zod';
 import { MediaOperationKind, RenderWorkerStatus } from 'src/enum.js';
-import { evaluateBundledRenderSession, isBundledRenderWorker } from 'src/utils/bundled-render-worker.js';
+import { evaluateBundledRenderSession, isServerEnrolledRenderWorker } from 'src/utils/bundled-render-worker.js';
 import {
   GpuWorkingBudgetContext,
   GpuWorkingBudgetDecision,
@@ -70,10 +70,6 @@ export const GpuWorkingBudgetApprovalSchema = z.strictObject({
   capabilities: CapabilitiesSchema,
 });
 export type GpuWorkingBudgetApproval = z.infer<typeof GpuWorkingBudgetApprovalSchema>;
-
-/** Without an administrator's approval every admission of the worker is refused, whatever it reports. */
-export const hasGpuWorkingBudgetApproval = (worker: { gpuWorkingBudgetApproval: unknown }): boolean =>
-  GpuWorkingBudgetApprovalSchema.safeParse(worker.gpuWorkingBudgetApproval).success;
 
 type ApprovedBudgetInput = Pick<
   GpuWorkingBudgetContext,
@@ -147,8 +143,8 @@ export const evaluateApprovedRenderSession = (input: {
   now: Date;
 }): GpuWorkingBudgetDecision => {
   const { worker, session, capabilities, now } = input;
-  // FL-408: the server-enrolled bundled worker reports its renderer instead of hardware evidence.
-  if (isBundledRenderWorker(worker)) {
+  // FL-408: a server-enrolled worker reports its renderer instead of hardware evidence.
+  if (isServerEnrolledRenderWorker(worker)) {
     return evaluateBundledRenderSession({ worker, session, capabilities, now });
   }
   if (

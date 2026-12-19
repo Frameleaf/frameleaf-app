@@ -28,7 +28,6 @@ import {
   DesktopCategorySwitchesSchema,
 } from 'src/utils/desktop-gpu-policy.js';
 import { stableServerId } from 'src/utils/frameleaf-server-identity.js';
-import { hasGpuWorkingBudgetApproval } from 'src/utils/gpu-working-budget-policy.js';
 
 @Injectable()
 export class DesktopDeviceService {
@@ -62,32 +61,11 @@ export class DesktopDeviceService {
         sources: false,
         nativeHost: false,
         workerProtocolV3: true,
-        renderAdmission: await this.offersRenderAdmission(auth.user.id),
+        renderAdmission: true,
         hardwareTranscode: true,
         supportedWorkloads: [...DESKTOP_V3_WORKLOAD_KEYS],
       },
     };
-  }
-
-  /**
-   * FL-2196: a desktop asks to render for as long as this says so. It is worth asking once, to have a worker an
-   * administrator can approve, and again once one is approved.
-   */
-  private async offersRenderAdmission(userId: string): Promise<boolean> {
-    if (!this.renderWorkers) return true;
-    const links = (
-      (await this.systemMetadataRepository.get(DESKTOP_RENDER_LINK_METADATA_KEY as SystemMetadataKey)) as {
-        devices?: Record<string, { renderWorkerId?: string }>;
-      } | null
-    )?.devices;
-    const devices = (await this.repository.list(userId)).filter(({ revokedAt }) => !revokedAt);
-    if (devices.length === 0) return true;
-    for (const { id } of devices) {
-      const workerId = links?.[id]?.renderWorkerId;
-      const worker = workerId ? await this.renderWorkers.getWorker(workerId) : undefined;
-      if (!worker || hasGpuWorkingBudgetApproval(worker)) return true;
-    }
-    return false;
   }
 
   async enroll(auth: AuthDto, input: DesktopEnrollmentDto): Promise<DesktopDeviceDto> {
@@ -219,11 +197,22 @@ export class DesktopDeviceService {
   async endSession(auth: AuthDto, id: string): Promise<void> {
     this.requirePhotoSession(auth);
     if (!(await this.repository.endSession(auth.user.id, id))) throw new NotFoundException('Desktop device not found');
+    const renderWorkerId = await this.renderWorkerIdOf(id);
+    if (renderWorkerId) await this.renderWorkers?.revokeSessions(renderWorkerId);
   }
 
   async revoke(auth: AuthDto, id: string): Promise<void> {
     this.requirePhotoSession(auth);
     if (!(await this.repository.revoke(auth.user.id, id))) throw new NotFoundException('Desktop device not found');
+    const renderWorkerId = await this.renderWorkerIdOf(id);
+    if (renderWorkerId) await this.renderWorkers?.revokeWorker(renderWorkerId);
+  }
+
+  private async renderWorkerIdOf(deviceId: string): Promise<string | undefined> {
+    const links = (await this.systemMetadataRepository.get(DESKTOP_RENDER_LINK_METADATA_KEY as SystemMetadataKey)) as {
+      devices?: Record<string, { renderWorkerId?: string }>;
+    } | null;
+    return links?.devices?.[deviceId]?.renderWorkerId;
   }
 
   private requirePhotoSession(auth: AuthDto): void {

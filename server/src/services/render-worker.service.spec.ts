@@ -213,7 +213,8 @@ describe(RenderWorkerService.name, () => {
     | 'onRenderFailed'
     | 'onRenderCancelAcknowledged'
     | 'listRemoteReferences'
-    | 'acknowledgeRemoteReference',
+    | 'acknowledgeRemoteReference'
+    | 'canRenderElsewhere',
     ReturnType<typeof vi.fn>
   >;
   let studioPreviews: Record<'onRenderClaimed' | 'onRenderCompleted' | 'onRenderFailed', ReturnType<typeof vi.fn>>;
@@ -312,6 +313,7 @@ describe(RenderWorkerService.name, () => {
       onRenderCancelAcknowledged: vi.fn().mockResolvedValue(undefined),
       listRemoteReferences: vi.fn().mockResolvedValue([]),
       acknowledgeRemoteReference: vi.fn().mockResolvedValue(true),
+      canRenderElsewhere: vi.fn().mockResolvedValue(false),
     };
     studioStreams = {
       workerSignal: vi.fn().mockResolvedValue({ close: false }),
@@ -469,6 +471,24 @@ describe(RenderWorkerService.name, () => {
           }),
         ).resolves.toEqual(expect.objectContaining({ workerId: committed.workerId }));
         expect(workers.admitSession).toHaveBeenCalledOnce();
+      });
+
+      it('admits a paired desktop from the home network, which is not the container network (FL-2197)', async () => {
+        vi.mocked(workers.getWorker).mockResolvedValue(
+          workerStub({
+            gpuWorkingBudgetApproval: {
+              desktop: 'frameleaf-paired-desktop-v1',
+              deviceId: '11111111-1111-4111-8111-111111111111',
+            },
+          } as never),
+        );
+        vi.mocked(workers.admitSession).mockResolvedValue({
+          admitted: true,
+          session: sessionStub(workerA, SESSION_A),
+        });
+        await expect(
+          sut.admit(admission as never, { remoteAddress: '172.18.0.1', forwarded: true }),
+        ).resolves.toMatchObject({ workerId: workerA.id });
       });
 
       it('never offers the bundled trust marker as an approved hardware profile', async () => {
@@ -1328,8 +1348,64 @@ describe(RenderWorkerService.name, () => {
       await sut.claim(SESSION_A, {} as never);
 
       expect(workers.peekQueued).toHaveBeenCalledWith(
-        expect.objectContaining({ destination: MediaOperationDestination.Lan, kinds: workerA.kinds }),
+        expect.objectContaining({ destinations: [MediaOperationDestination.Lan], kinds: workerA.kinds }),
       );
+    });
+
+    describe('paired desktop (FL-2197)', () => {
+      const desktop = workerStub({
+        kinds: [MediaOperationKind.StudioExport],
+        maxConcurrentOperations: 1,
+        gpuWorkingBudgetApproval: {
+          desktop: 'frameleaf-paired-desktop-v1',
+          deviceId: '11111111-1111-4111-8111-111111111111',
+        },
+      } as never);
+      beforeEach(() => installSessions({ worker: desktop, session: sessionStub(desktop, SESSION_A) }));
+
+      it('claims an export sent to this server, with its own session as its health', async () => {
+        const local = operationStub({ destination: MediaOperationDestination.Local });
+        vi.mocked(workers.peekQueued).mockReset();
+        vi.mocked(workers.peekQueued)
+          .mockResolvedValueOnce([local] as never)
+          .mockResolvedValue([]);
+
+        await expect(sut.claim(SESSION_A, {} as never)).resolves.toMatchObject({ operationId: local.id });
+        expect(workers.peekQueued).toHaveBeenCalledWith(
+          expect.objectContaining({ destinations: [MediaOperationDestination.Local, MediaOperationDestination.Lan] }),
+        );
+        expect(workers.claimQueued).toHaveBeenCalledWith(
+          expect.objectContaining({
+            destinationHealth: expect.objectContaining({
+              destination: MediaOperationDestination.Lan,
+              state: 'available',
+            }),
+          }),
+        );
+      });
+
+      it('leaves an export it already failed to another worker, but takes it when there is none', async () => {
+        const failed = operationStub({
+          destination: MediaOperationDestination.Local,
+          result: { failedWorkers: [desktop.id] },
+        });
+        const offer = () => {
+          vi.mocked(workers.peekQueued).mockReset();
+          vi.mocked(workers.peekQueued)
+            .mockResolvedValueOnce([failed] as never)
+            .mockResolvedValue([]);
+        };
+
+        offer();
+        studioExports.canRenderElsewhere.mockResolvedValue(true);
+        await expect(sut.claim(SESSION_A, {} as never)).resolves.toBeUndefined();
+        expect(studioExports.canRenderElsewhere).toHaveBeenCalledWith(failed, [desktop.id]);
+        expect(workers.claimQueued).not.toHaveBeenCalled();
+
+        offer();
+        studioExports.canRenderElsewhere.mockResolvedValue(false);
+        await expect(sut.claim(SESSION_A, {} as never)).resolves.toMatchObject({ operationId: failed.id });
+      });
     });
 
     it('never asks the queue for a server-side kind, even one a saved scope still lists (FL-73)', async () => {
@@ -1564,6 +1640,34 @@ describe(RenderWorkerService.name, () => {
       } as never);
 
       expect(result).toEqual({ accepted: true, refusal: null });
+    });
+
+    it('hands an export it could not render to another worker that can (FL-2197)', async () => {
+      vi.mocked(workers.getClaimed).mockResolvedValue({
+        ...claimedByA,
+        kind: MediaOperationKind.StudioExport,
+        result: { failedWorkers: ['earlier'] },
+      } as never);
+      vi.mocked(operations.fail).mockResolvedValue('retrying');
+      studioExports.canRenderElsewhere.mockResolvedValue(true);
+
+      await sut.fail(SESSION_A, claimedByA.id, {
+        claimToken: 'claim-1',
+        error: 'no encoder',
+        errorCode: 'bundled_render_failed',
+      } as never);
+
+      expect(studioExports.canRenderElsewhere).toHaveBeenCalledWith(expect.objectContaining({ id: claimedByA.id }), [
+        'earlier',
+        workerA.id,
+      ]);
+      expect(operations.fail).toHaveBeenCalledWith(
+        claimedByA.id,
+        'claim-1',
+        { error: 'no encoder', errorCode: 'bundled_render_failed' },
+        { handOverFrom: workerA.id },
+      );
+      expect(studioExports.onRenderFailed).not.toHaveBeenCalled();
     });
 
     it('does not accept a failure report the job no longer takes', async () => {

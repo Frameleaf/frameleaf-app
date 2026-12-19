@@ -37,7 +37,7 @@ import {
   DesktopRenderAdmissionResponseDto,
   DesktopSessionDto,
 } from 'src/dtos/desktop-worker.dto.js';
-import { MediaOperationDestination, MediaOperationKind, SystemMetadataKey } from 'src/enum.js';
+import { MediaOperationDestination, MediaOperationKind, RenderWorkerAuditEvent, SystemMetadataKey } from 'src/enum.js';
 import { DesktopClipIndexRepository } from 'src/repositories/desktop-clip-index.repository.js';
 import { DesktopMlRepository } from 'src/repositories/desktop-ml.repository.js';
 import { type DesktopWorkerGrant, DesktopWorkerRepository } from 'src/repositories/desktop-worker.repository.js';
@@ -47,6 +47,7 @@ import { RenderWorkerRepository } from 'src/repositories/render-worker.repositor
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { DesktopMlService, type DesktopTaskInputPayload } from 'src/services/desktop-ml.service.js';
 import { DesktopWorkerAuthService, proofSequence, proofSessionId } from 'src/services/desktop-worker-auth.service.js';
+import { isPairedDesktopRenderWorker, pairedDesktopRenderWorkerApproval } from 'src/utils/bundled-render-worker.js';
 import {
   DESKTOP_ARTIFACT_METADATA_KEY,
   DESKTOP_RENDER_LINK_METADATA_KEY,
@@ -62,8 +63,11 @@ import { type DesktopV3ModelProfile, loadDesktopV3ModelProfilesByKey } from 'src
 import { logDesktopNotAccepted, logDesktopRefusals } from 'src/utils/desktop-refusal-log.js';
 import { assertDesktopResult } from 'src/utils/desktop-result.js';
 import { DESKTOP_CANCELS_BEFORE_FAILURE, DESKTOP_FAILURES_BEFORE_WITHDRAWAL } from 'src/utils/desktop-worker-timing.js';
-import { hasGpuWorkingBudgetApproval } from 'src/utils/gpu-working-budget-policy.js';
 import { canonicalJson } from 'src/utils/object.js';
+import { STUDIO_ENGINE_REVISION } from 'src/utils/studio-commands.generated.js';
+
+/** The Studio engine the desktop's renderer was built from; other fields are for older servers. */
+const DesktopRenderAdmissionSchema = z.object({ studioEngine: z.string().optional() });
 
 const parse = <T>(schema: z.ZodType<T>, payload: string, maxBytes = 4 * 1024 * 1024): T => {
   try {
@@ -690,106 +694,82 @@ export class DesktopWorkerService {
     payload: string,
   ): Promise<DesktopRenderAdmissionResponseDto> {
     const admission = await this.linkRenderWorker(authorization, proof, payload);
-    // Outside `logged`: Desktop 1.3.12 asks every 15 seconds, and the answer changes only when a person acts.
-    if (!admission) throw new ForbiddenException('desktop_render_approval_required');
+    // Outside `logged`: Desktop 1.3.12 asks every 15 seconds and gets the same answer each time.
+    if (typeof admission === 'string') throw new ForbiddenException(admission);
     return admission;
   }
 
-  /** The desktop's render worker and a new secret for it, or null while no administrator has approved it. */
+  /**
+   * FL-2197: the desktop's render worker and a new secret for it, or why it gets none. Any paired desktop
+   * that carries this server's Studio engine renders exports; nobody approves it.
+   */
   private linkRenderWorker(
     authorization: string | undefined,
     proof: string | undefined,
     payload: string,
-  ): Promise<DesktopRenderAdmissionResponseDto | null> {
+  ): Promise<DesktopRenderAdmissionResponseDto | string> {
     return this.logged('render admission', authorization, proof, 'render-admission', payload, async (grant) => {
-      const protocolVersion = await this.getProtocolVersion(grant.deviceId);
-      if (protocolVersion < 3 && !this.renderWorkers) {
+      if (!this.renderWorkers || !this.systemMetadataRepository) {
         throw new BadRequestException('desktop_render_admission_unavailable');
       }
-      let requestedCapabilities: string[] = [];
-      try {
-        const parsed = payload ? (JSON.parse(payload) as { capabilities?: unknown }) : {};
-        if (Array.isArray(parsed.capabilities)) {
-          requestedCapabilities = parsed.capabilities.filter((item): item is string => typeof item === 'string');
-        }
-      } catch {
-        // Empty or non-JSON payload uses default restoration render kinds.
-      }
-      const links = this.systemMetadataRepository
-        ? ((await this.systemMetadataRepository.get(DESKTOP_RENDER_LINK_METADATA_KEY as SystemMetadataKey)) as {
-            devices?: Record<string, { renderWorkerId?: string }>;
-          } | null)
-        : null;
-      const existingWorkerId = links?.devices?.[grant.deviceId]?.renderWorkerId;
-      const kinds: DesktopRenderAdmissionResponseDto['kinds'] = [
-        MediaOperationKind.Restoration,
-        MediaOperationKind.RestorationPreview,
-        MediaOperationKind.QuickEdit,
-        ...(requestedCapabilities.includes('render')
-          ? ([MediaOperationKind.StudioExport, MediaOperationKind.StudioPreview] as const)
-          : []),
-      ];
-      const renderWorkerKinds = kinds.filter(
-        (
-          kind,
-        ): kind is
-          MediaOperationKind.Restoration | MediaOperationKind.RestorationPreview | MediaOperationKind.QuickEdit =>
-          (
-            [
-              MediaOperationKind.Restoration,
-              MediaOperationKind.RestorationPreview,
-              MediaOperationKind.QuickEdit,
-            ] as readonly MediaOperationKind[]
-          ).includes(kind),
-      );
+      const { studioEngine } = parse(DesktopRenderAdmissionSchema, payload || '{}');
+      // Desktops up to 1.3.12 name no engine: they cannot render an export, whatever they report.
+      if (!studioEngine) return 'desktop_render_unavailable';
+      if (studioEngine !== STUDIO_ENGINE_REVISION) return 'desktop_render_engine_mismatch';
+
+      const links = (await this.systemMetadataRepository.get(
+        DESKTOP_RENDER_LINK_METADATA_KEY as SystemMetadataKey,
+      )) as { devices?: Record<string, { renderWorkerId?: string }> } | null;
+      const linkedId = links?.devices?.[grant.deviceId]?.renderWorkerId;
       const enrollmentSecret = randomBytes(32).toString('hex');
-      const secretHash = createHash('sha256').update(enrollmentSecret).digest();
-      let renderWorkerId = existingWorkerId ?? randomUUID();
-      let approved = true;
-      if (this.renderWorkers) {
-        const existing = existingWorkerId ? await this.renderWorkers.getWorker(existingWorkerId) : undefined;
-        if (existing) {
-          // FL-2196: a new secret for a worker that cannot be admitted only earns another refusal and audit row.
-          // One that was revoked stays revoked.
-          if (!hasGpuWorkingBudgetApproval(existing)) return null;
-          if (!(await this.renderWorkers.setEnrolmentSecret(existing.id, secretHash))) return null;
-        } else {
-          const created = await this.renderWorkers.createWorker({
-            name: `desktop-${grant.deviceId.slice(0, 8)}`,
-            destination: MediaOperationDestination.Lan,
-            enrolmentSecret: secretHash,
-            kinds: renderWorkerKinds,
-            engineDigest: null,
-            conformanceMaxAgeMs: 86_400_000,
-            maxConcurrentOperations: 2,
-            maxWallClockMs: 3_600_000,
-            maxOutputBytes: String(4 * 1024 * 1024 * 1024),
-            gpuMemoryBytes: null,
-          });
-          renderWorkerId = created.id;
-          approved = false;
-          this.logger.log(`Render worker ${created.id} for desktop ${grant.deviceId} is waiting for approval`);
-        }
-      }
-      if (this.systemMetadataRepository?.setEntry) {
-        await this.systemMetadataRepository.setEntry(
-          DESKTOP_RENDER_LINK_METADATA_KEY as SystemMetadataKey,
-          'devices',
-          grant.deviceId,
-          {
-            renderWorkerId,
-            linkedAt: new Date().toISOString(),
-            kinds: renderWorkerKinds,
-          },
-        );
-      }
-      if (!approved) return null;
-      return {
-        renderWorkerId,
-        enrollmentSecret,
-        destination: 'lan',
+      const enrolmentSecret = createHash('sha256').update(enrollmentSecret).digest();
+      const kinds: MediaOperationKind.StudioExport[] = [MediaOperationKind.StudioExport];
+      const name = (await this.sessions.deviceName(grant.deviceId)) ?? `desktop-${grant.deviceId.slice(0, 8)}`;
+      const profile = {
+        name,
         kinds,
+        engineDigest: STUDIO_ENGINE_REVISION,
+        maxConcurrentOperations: 1,
+        gpuWorkingBudgetApproval: pairedDesktopRenderWorkerApproval(grant.deviceId),
       };
+      const unlimited = { maxWallClockMs: null, maxOutputBytes: null, gpuMemoryBytes: null };
+
+      let worker = linkedId ? await this.renderWorkers.getWorker(linkedId) : undefined;
+      const enrolled = !!worker && isPairedDesktopRenderWorker(worker);
+      if (worker) {
+        // One made by an older server takes the same profile in place; one that was revoked stays revoked.
+        const updated = await this.renderWorkers.updateWorker(worker.id, {
+          ...profile,
+          ...(!enrolled && unlimited),
+        });
+        if (!updated || !(await this.renderWorkers.setEnrolmentSecret(worker.id, enrolmentSecret))) {
+          return 'desktop_render_unavailable';
+        }
+        worker = updated;
+      } else {
+        worker = await this.renderWorkers.createWorker({
+          ...profile,
+          ...unlimited,
+          destination: MediaOperationDestination.Lan,
+          enrolmentSecret,
+        });
+      }
+      if (!enrolled) {
+        await this.renderWorkers.recordAudit({
+          workerId: worker.id,
+          event: RenderWorkerAuditEvent.Enrolled,
+          actorId: null,
+          detail: { name, destination: worker.destination, kinds, desktop: true },
+        });
+        this.logger.log(`Render worker ${worker.id} enrolled for desktop ${grant.deviceId}`);
+      }
+      await this.systemMetadataRepository.setEntry(
+        DESKTOP_RENDER_LINK_METADATA_KEY as SystemMetadataKey,
+        'devices',
+        grant.deviceId,
+        { renderWorkerId: worker.id, linkedAt: new Date().toISOString(), kinds },
+      );
+      return { renderWorkerId: worker.id, enrollmentSecret, destination: 'lan', kinds };
     });
   }
 
