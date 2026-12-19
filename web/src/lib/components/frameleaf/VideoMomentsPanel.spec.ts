@@ -11,6 +11,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/sve
 import { addMessages } from 'svelte-i18n';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { videoSeek } from '$lib/frameleaf/video-seek.svelte';
+import { videoUnderstanding } from '$lib/frameleaf/video-understanding.svelte';
 import en from '../../../../../i18n/en.json';
 import VideoMomentsPanel from './VideoMomentsPanel.svelte';
 
@@ -203,6 +204,23 @@ describe('VideoMomentsPanel', () => {
 
     expect(videoSeek.pending).toEqual({ assetId: ASSET_ID, seconds: 95 });
   });
+
+  it('shows moments at the times an edited video plays them, and plays a cut one in the original', async () => {
+    const stop = videoUnderstanding.playEdited(ASSET_ID, [{ startMs: 10_000, endMs: 70_000, rate: 2 }]);
+    try {
+      render(VideoMomentsPanel, { asset, isOwner: false });
+
+      // 1:04 in the original
+      await fireEvent.click(await screen.findByRole('button', { name: 'Play from 0:27' }));
+      expect(videoSeek.pending).toEqual({ assetId: ASSET_ID, seconds: 64 });
+      await fireEvent.click(screen.getByRole('button', { name: 'Play from 1:35' }));
+      expect(videoSeek.pending).toEqual({ assetId: ASSET_ID, seconds: 95, original: true });
+    } finally {
+      stop();
+      videoSeek.pending = null;
+    }
+  });
+
   describe('frame-to-moment search', () => {
     const hit = (assetId: string, timestampMs: number, caption: string | null = null) => ({
       assetId,

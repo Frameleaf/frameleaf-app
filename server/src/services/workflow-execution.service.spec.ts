@@ -1439,6 +1439,20 @@ describe(WorkflowExecutionService.name, () => {
             );
           });
 
+          it('unless the owner lost access to an album "Which photos" names, which run history says', async () => {
+            const { definition } = started();
+            const albumId = newUuid();
+            definition.source = { filter: { albumIds: { any: [albumId] } } };
+            mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set([albumId]));
+            const job = await paused();
+            mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set());
+            await expect(sut.handleAssetTrigger(job)).resolves.toBe(JobStatus.Skipped);
+            expect(ran()).toEqual([webhookId]);
+            expect(mocks.workflow.log).toHaveBeenCalledExactlyOnceWith(
+              expect.objectContaining({ error: expect.stringContaining('no longer runs for this photo') }),
+            );
+          });
+
           it('unless the automation was turned off before its retry, which run history says', async () => {
             const { workflow } = started();
             mocks.workflow.getForWorkflowRun.mockImplementation((_id, options) =>

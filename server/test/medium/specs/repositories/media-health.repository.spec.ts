@@ -10,9 +10,10 @@ import {
   MediaHealthSeverity,
   MediaHealthStatus,
 } from 'src/enum.js';
-import { recordProcessingFailure } from 'src/queue/processing-failure.js';
+import { CONTENT_CREDENTIALS_STEP, recordProcessingFailure } from 'src/queue/processing-failure.js';
 import { SqlQueueStore } from 'src/queue/store.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
+import { ContentCredentialRepository } from 'src/repositories/content-credential.repository.js';
 import { IntegrityRepository } from 'src/repositories/integrity.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { MediaHealthRepository, UpsertMediaHealthFinding } from 'src/repositories/media-health.repository.js';
@@ -1200,6 +1201,7 @@ describe(MediaHealthRepository.name, () => {
       await fail(fixed.id, JobName.AssetGenerateThumbnails, 3);
       await fail(fixed.id, JobName.AssetExtractMetadata, 1);
       await fail(other.id, JobName.AssetGenerateThumbnails, 3);
+      await new ContentCredentialRepository(defaultDatabase).keepForRetry([fixed.id]);
       const store = new SqlQueueStore(defaultDatabase);
       const queue = `library-care-${randomUUID()}`;
       await store.initialize([queue], randomUUID());
@@ -1223,8 +1225,13 @@ describe(MediaHealthRepository.name, () => {
           .selectFrom('asset_processing_failure')
           .select(['assetId', 'step'])
           .where('assetId', 'in', [fixed.id, other.id])
+          .orderBy('step')
           .execute(),
-      ).resolves.toEqual([{ assetId: other.id, step: JobName.AssetGenerateThumbnails }]);
+      ).resolves.toEqual([
+        { assetId: other.id, step: JobName.AssetGenerateThumbnails },
+        // the scan for Content Credentials has still to read the fixed photo (FL-2192)
+        { assetId: fixed.id, step: CONTENT_CREDENTIALS_STEP },
+      ]);
       // the fixed photo's previews are made again; another photo's set-aside stays as it was
       expect(await thumbnails(fixed.id)).toBe(1);
       expect(await thumbnails(other.id)).toBe(0);

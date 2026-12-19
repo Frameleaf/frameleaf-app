@@ -39,10 +39,13 @@ describe(ContentCredentialRepository.name, () => {
     await setOffline([id(2), id(4)], true);
 
     expect(await slice(false, null, 1)).toEqual([id(1)]);
-    await sut.keepPassedOver({ afterId: null, lastId: id(1), readVersion: 1 });
+    await sut.keepPassedOver({ afterId: null, lastId: id(1), sliceIds: [id(1)], readVersion: 1 });
     expect(await sut.hasRetries(1)).toBe(false);
     expect(await slice(false, id(1))).toEqual([id(3)]);
-    await sut.keepPassedOver({ afterId: id(1), lastId: null, readVersion: 1 });
+    // one comes back online between the slice and this: it was passed over all the same
+    await setOffline([id(4)], false);
+    await sut.keepPassedOver({ afterId: id(1), lastId: null, sliceIds: [id(3)], readVersion: 1 });
+    await setOffline([id(4)], true);
     await sut.keepForRetry([id(3)]);
     expect(await slice(false, id(3))).toEqual([]);
 
@@ -61,8 +64,36 @@ describe(ContentCredentialRepository.name, () => {
 
     // a file read before its drive went away is not read again when it returns
     await setOffline([id(1), id(2)], true);
-    await sut.keepPassedOver({ afterId: id(4), lastId: null, readVersion: 1 });
+    await sut.keepPassedOver({ afterId: id(4), lastId: null, sliceIds: [], readVersion: 1 });
     await setOffline([id(1), id(2)], false);
     expect(await slice(true)).toEqual([]);
+  });
+
+  it('says whether the original is still the one that was read', async () => {
+    const { ctx } = newMediumService(BaseService, { database, real: [AssetRepository], mock: [LoggingRepository] });
+    const sut = new ContentCredentialRepository(database);
+    const { user } = await ctx.newUser();
+    const { asset } = await ctx.newAsset({ ownerId: user.id, originalPath: '/data/1.jpg' });
+    const credentials = {
+      activeManifest: {},
+      signer: null,
+      signedAt: null,
+      claimGenerator: null,
+      isAiGenerated: false,
+      isAiEdited: false,
+      validationOk: true,
+      validationErrors: [],
+      readVersion: 1,
+    } as unknown as Parameters<typeof sut.upsert>[1];
+    const source = { checksum: asset.checksum, originalPath: '/data/1.jpg' };
+    const moved = { ...source, originalPath: '/data/2.jpg' };
+
+    expect(await sut.upsert(asset.id, credentials, moved)).toBe(false);
+    expect(await sut.deleteByAssetId(asset.id, source)).toBe(true);
+    expect(await sut.upsert(asset.id, credentials, source)).toBe(true);
+    expect(await sut.deleteByAssetId(asset.id, moved)).toBe(false);
+    expect(await sut.getByAssetId(asset.id)).not.toBeNull();
+    expect(await sut.deleteByAssetId(asset.id, source)).toBe(true);
+    expect(await sut.getByAssetId(asset.id)).toBeNull();
   });
 });

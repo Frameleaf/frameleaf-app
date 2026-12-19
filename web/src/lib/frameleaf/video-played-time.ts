@@ -17,10 +17,10 @@ export type PlayedPart = { startMs: number; endMs: number; rate: number };
 /** How far the file's length may be from what its edits add up to. */
 const TOLERANCE_MS = 1000;
 
-/** The parts an edited file plays. Without a trim the last one has no end. */
-export const playedParts = (edits: AssetEditActionItemDto[]): PlayedPart[] => {
+/** The parts an edited file plays. Without a trim the last one ends with the original, or has no end. */
+export const playedParts = (edits: AssetEditActionItemDto[], originalMs = Infinity): PlayedPart[] => {
   const trim = edits.find(({ action }) => action === AssetEditAction.Trim)?.parameters as TrimParameters | undefined;
-  const { startMs, endMs } = trim ?? { startMs: 0, endMs: Infinity };
+  const { startMs, endMs } = trim ?? { startMs: 0, endMs: originalMs };
   const speeds = edits
     .filter(({ action }) => action === AssetEditAction.Speed)
     .map(({ parameters }) => parameters as SpeedParameters);
@@ -69,12 +69,13 @@ export const playedMs = (parts: PlayedPart[], ms: number): number => {
   return Math.round(elapsed);
 };
 
+/** Where a moment of the original plays; null when it was cut away. */
+export const keptMs = (parts: PlayedPart[], ms: number): number | null =>
+  parts.some(({ startMs, endMs }) => startMs <= ms && ms <= endMs) ? playedMs(parts, ms) : null;
+
 /** Of the ways the file may be laid out, the one its real length fits; null when none does. */
 export const partsForDuration = (layouts: PlayedPart[][], durationMs: number): PlayedPart[] | null => {
-  const off = (parts: PlayedPart[]) => {
-    const length = playedMs(parts, Infinity);
-    return Number.isFinite(length) && Number.isFinite(durationMs) ? Math.abs(length - durationMs) : 0;
-  };
+  const off = (parts: PlayedPart[]) => Math.abs(playedMs(parts, Infinity) - durationMs);
   const best = [...layouts].sort((a, b) => off(a) - off(b))[0];
   return best && off(best) <= TOLERANCE_MS ? best : null;
 };

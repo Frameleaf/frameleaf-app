@@ -65,6 +65,7 @@
     AssetMediaSize,
     AssetVisibility,
     getAssetEditKeyframes,
+    getAssetEdits,
     getAssetFilmstrip,
     getVideoEditVersions,
     MediaKind,
@@ -558,7 +559,11 @@
       if (!current) {
         return [];
       }
-      const parts = playedParts(current.edits);
+      let parts = playedParts(current.edits);
+      if (parts.at(-1)?.endMs === Infinity) {
+        const { originalVideo } = await getAssetEdits({ id });
+        parts = playedParts(current.edits, originalVideo?.durationMs);
+      }
       return mayStartAtKeyframe(current.edits)
         ? [parts, fromKeyframe(parts, (await getAssetEditKeyframes({ id })).keyframesMs)]
         : [parts];
@@ -594,6 +599,11 @@
       return;
     }
     const taken = videoSeek.take(assetId);
+    if (taken !== null && editedParts === null) {
+      // where the edited file plays it cannot be told, so the original plays it
+      videoSeek.request(assetId, taken * 1000, true);
+      return;
+    }
     if (taken !== null) {
       const seconds = editedParts ? playedMs(editedParts, taken * 1000) / 1000 : taken;
       videoPlayer.currentTime = Number.isFinite(videoPlayer.duration)

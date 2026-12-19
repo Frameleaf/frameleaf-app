@@ -1884,8 +1884,8 @@ export interface SystemMetadata extends Record<SystemMetadataKey, Record<string,
     readVersion: number;
     afterId: string | null;
     done: boolean;
-    /** Written before FL-2192; now kept per asset (`CONTENT_CREDENTIALS_STEP`). */
-    retryIds?: string[];
+    /** Set since FL-2192: files passed over or not readable are kept per asset (`CONTENT_CREDENTIALS_STEP`). */
+    keepsPassedOver?: boolean;
   };
   [SystemMetadataKey.OverviewDismissed]: { ids: string[] };
   [SystemMetadataKey.FileFixSourceRoots]: string[];

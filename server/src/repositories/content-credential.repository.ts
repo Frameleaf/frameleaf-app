@@ -130,18 +130,18 @@ export class ContentCredentialRepository {
 
   /**
    * Upserts C2PA credentials only while the asset's stored original checksum and path still match
-   * what was inspected, preventing a stale read from describing a replaced original.
+   * what was inspected, preventing a stale read from describing a replaced original. Returns whether they did.
    */
   async upsert(
     assetId: string,
     credential: ExtractedContentCredentials,
     source?: ContentCredentialSourceIdentity,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const manifestJson = JSON.stringify(credential.activeManifest);
     const errors = credential.validationErrors.length > 0 ? credential.validationErrors : null;
 
     if (source) {
-      await sql`
+      const result = await sql`
         INSERT INTO asset_content_credential (
           "assetId",
           "activeManifest",
@@ -179,8 +179,9 @@ export class ContentCredentialRepository {
           "validationOk" = EXCLUDED."validationOk",
           "validationErrors" = EXCLUDED."validationErrors",
           "readVersion" = EXCLUDED."readVersion"
+        RETURNING "assetId"
       `.execute(this.db);
-      return;
+      return result.rows.length > 0;
     }
 
     await sql`
@@ -219,25 +220,33 @@ export class ContentCredentialRepository {
         "validationErrors" = EXCLUDED."validationErrors",
         "readVersion" = EXCLUDED."readVersion"
     `.execute(this.db);
+    return true;
   }
 
   /**
    * Deletes a stored credential row; when `source` is given, deletes only while the asset's stored
-   * original checksum and path still match what was inspected.
+   * original checksum and path still match what was inspected. Returns whether they did, also without a row.
    */
-  async deleteByAssetId(assetId: string, source?: ContentCredentialSourceIdentity): Promise<void> {
+  async deleteByAssetId(assetId: string, source?: ContentCredentialSourceIdentity): Promise<boolean> {
     if (source) {
-      await sql`
-        DELETE FROM asset_content_credential acc
-        USING asset a
-        WHERE acc."assetId" = ${assetId}::uuid
-          AND a.id = acc."assetId"
-          AND a.checksum = ${source.checksum}
-          AND a."originalPath" = ${source.originalPath}
+      const result = await sql`
+        WITH inspected AS (
+          SELECT a.id
+          FROM asset a
+          WHERE a.id = ${assetId}::uuid
+            AND a.checksum = ${source.checksum}
+            AND a."originalPath" = ${source.originalPath}
+        ), cleared AS (
+          DELETE FROM asset_content_credential acc
+          USING inspected
+          WHERE acc."assetId" = inspected.id
+        )
+        SELECT id FROM inspected
       `.execute(this.db);
-      return;
+      return result.rows.length > 0;
     }
     await sql`DELETE FROM asset_content_credential WHERE "assetId" = ${assetId}::uuid`.execute(this.db);
+    return true;
   }
 
   /**
@@ -289,16 +298,19 @@ export class ContentCredentialRepository {
   }
 
   /**
-   * Keeps the assets a slice passed over for another try: an offline original (a library scan also marks it
-   * deleted) or one in the Trash, with an id after `afterId` up to `lastId`, can be read once it is back.
+   * Keeps the assets a slice passed over for another try: every unread one with an id after `afterId` up to
+   * `lastId` that is not in `sliceIds`. It was offline (a library scan also marks it deleted) or in the Trash
+   * when the slice was taken, and may be back by now.
    */
   async keepPassedOver({
     afterId,
     lastId,
+    sliceIds,
     readVersion,
   }: {
     afterId: string | null;
     lastId: string | null;
+    sliceIds: string[];
     readVersion: number;
   }): Promise<void> {
     await sql`
@@ -306,8 +318,8 @@ export class ContentCredentialRepository {
       SELECT a.id, ${CONTENT_CREDENTIALS_STEP}, 1, 'away', now()
       FROM asset a
       LEFT JOIN asset_content_credential acc ON acc."assetId" = a.id
-      WHERE (a."deletedAt" IS NOT NULL OR a."isOffline" = true)
-        AND ${unreadAt(readVersion)}
+      WHERE ${unreadAt(readVersion)}
+        AND a.id <> ALL(${sliceIds}::uuid[])
         ${afterId ? sql`AND a.id > ${afterId}::uuid` : sql``}
         ${lastId ? sql`AND a.id <= ${lastId}::uuid` : sql``}
       ON CONFLICT DO NOTHING

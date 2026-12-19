@@ -391,7 +391,9 @@ describe('VideoNativeViewer component', () => {
                     { id: 'playing', isCurrent: true, isRequested: false, edits },
                   ])
                 : new Response('{}', { status: 403 })
-              : new Response(),
+              : String(input).endsWith('/edits')
+                ? Response.json({ edits: [], originalVideo: { durationMs: 300_000 } })
+                : new Response(),
           );
         });
         const base = videoProps();
@@ -429,6 +431,7 @@ describe('VideoNativeViewer component', () => {
       it.each<[string, unknown[] | null, number]>([
         ['its edits cannot be read', null, 100],
         ['the file does not have the length its edits give', trimmed, 180],
+        ['the file is as long as the original it plays faster', [trimmed[1]], 300],
       ])('shows no chapters when %s', async (_name, edits, duration) => {
         const { viewer, id } = await open({}, edits, duration);
         await waitFor(() => expect(asked('/edit-versions')).toHaveLength(1));
@@ -436,6 +439,18 @@ describe('VideoNativeViewer component', () => {
         await new Promise((resolve) => setTimeout(resolve, 20));
         expect(viewer.queryByRole('button', nextButtons)).toBeNull();
         expect(videoUnderstanding.entry(id)?.data).toBeUndefined();
+
+        // a moment then plays in the original, where its time is right
+        videoSeek.request(id, 160_000);
+        await waitFor(() => expect(videoSeek.pending).toEqual({ assetId: id, seconds: 160, original: true }));
+        expect(viewer.container.querySelector('video')!.currentTime).toBe(0);
+      });
+
+      it('follows a speed without a trim to the end of the original', async () => {
+        const { viewer, video } = await open({}, [trimmed[1]], 150);
+        const [next] = await viewer.findAllByRole('button', nextButtons);
+        await fireEvent.click(next);
+        expect(video.currentTime).toBe(50);
       });
 
       it.each([

@@ -17,7 +17,7 @@ import {
 import { untrack } from 'svelte';
 import { SvelteMap } from 'svelte/reactivity';
 import { goto } from '$app/navigation';
-import { inPlayedTime, type PlayedPart } from '$lib/frameleaf/video-played-time';
+import { inPlayedTime, keptMs, type PlayedPart } from '$lib/frameleaf/video-played-time';
 import { videoSeek } from '$lib/frameleaf/video-seek.svelte';
 import { currentUrlReplaceAssetId, VIEWER_MOMENT_PARAMS } from '$lib/utils/navigation';
 
@@ -145,6 +145,15 @@ class VideoUnderstandingStore {
     }
     const { parts } = this.#edited;
     return { ...entry, data: parts ? inPlayedTime(entry.data, parts) : undefined };
+  }
+
+  /** Where the open player shows a moment of the original; null when its edited file cut it away or cannot tell. */
+  playedAt(assetId: string, ms: number): number | null {
+    if (this.#edited?.assetId !== assetId) {
+      return ms;
+    }
+    const { parts } = this.#edited;
+    return parts && keptMs(parts, ms);
   }
 
   /** The open player plays an edited file made of these parts of the original. */

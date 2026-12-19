@@ -8,6 +8,7 @@
   import { formatMomentTime } from '$lib/frameleaf/enrichment';
   import { momentImageUrl } from '$lib/frameleaf/video-moment-image';
   import { videoSeek } from '$lib/frameleaf/video-seek.svelte';
+  import { videoUnderstanding } from '$lib/frameleaf/video-understanding.svelte';
   import { navigate } from '$lib/utils/navigation';
   import { VideoMomentMatch, type VideoMomentSearchHitDto } from '@frameleaf/sdk';
   import type { Snippet } from 'svelte';
@@ -32,6 +33,10 @@
         ? 'frameleaf_moments_match_caption'
         : 'frameleaf_moments_match_transcript';
 
+  /** In the open video, the time its player shows. */
+  const shownTime = (hit: VideoMomentSearchHitDto) =>
+    formatMomentTime(videoUnderstanding.playedAt(hit.assetId, hit.timestampMs) ?? hit.timestampMs);
+
   const openVideo = async (hit: VideoMomentSearchHitDto) => {
     videoSeek.request(hit.assetId, hit.timestampMs);
     await navigate({ targetRoute: 'current', assetId: hit.assetId });
@@ -54,10 +59,10 @@
           <button
             type="button"
             onclick={() => open(hit)}
-            aria-label={$t('frameleaf_moments_play_from', { values: { time: formatMomentTime(hit.timestampMs) } })}
+            aria-label={$t('frameleaf_moments_play_from', { values: { time: shownTime(hit) } })}
           >
             <img src={momentImageUrl(hit)} alt="" loading="lazy" />
-            <span class="time">{formatMomentTime(hit.timestampMs)}</span>
+            <span class="time">{shownTime(hit)}</span>
           </button>
           <p class="caption">{hit.caption ?? $t(matchKey(hit))}</p>
         </li>

@@ -11,7 +11,7 @@ import type { SystemConfig } from 'src/dtos/config.dto.js';
 import type { AssetJobRepository } from 'src/repositories/asset-job.repository.js';
 import type { AssetRepository } from 'src/repositories/asset.repository.js';
 import type { ArgOf } from 'src/repositories/event.repository.js';
-import type { JobOf } from 'src/types.js';
+import type { JobOf, SystemMetadata } from 'src/types.js';
 import {
   CONTENT_CREDENTIALS_BACKFILL_PAUSE_MS,
   CONTENT_CREDENTIALS_BACKFILL_SLICE,
@@ -310,13 +310,24 @@ export class MetadataService extends BaseService {
       return;
     }
     const state = await this.systemMetadataRepository.get(SystemMetadataKey.ContentCredentialsBackfill);
-    if (state?.done && state.readVersion >= CONTENT_CREDENTIALS_READ_VERSION) {
+    if (await this.isContentCredentialsBackfillDone(this.contentCredentialRepository, state)) {
       return;
     }
     await this.jobRepository.queue({
       name: JobName.ContentCredentialsBackfill,
       ...(delay && delay > 0 ? { data: { delay } } : {}),
     });
+  }
+
+  /** An older version, put back for a while, can call the scan done without knowing the files kept for another try. */
+  private async isContentCredentialsBackfillDone(
+    repository: ContentCredentialRepository,
+    state: SystemMetadata[SystemMetadataKey.ContentCredentialsBackfill] | null,
+  ): Promise<boolean> {
+    if (!state?.done || state.readVersion < CONTENT_CREDENTIALS_READ_VERSION) {
+      return false;
+    }
+    return !!state.keepsPassedOver || !(await repository.hasRetries(CONTENT_CREDENTIALS_READ_VERSION));
   }
 
   /** FL-804: backfill existing library assets with C2PA Content Credentials during overnight windows. */
@@ -361,18 +372,23 @@ export class MetadataService extends BaseService {
     }
 
     const stored = await this.systemMetadataRepository.get(SystemMetadataKey.ContentCredentialsBackfill);
-    if (stored?.done && stored.readVersion >= CONTENT_CREDENTIALS_READ_VERSION) {
+    const repository = this.contentCredentialRepository;
+    if (await this.isContentCredentialsBackfillDone(repository, stored)) {
       return JobStatus.Skipped;
     }
 
-    const repository = this.contentCredentialRepository;
     const readVersion = CONTENT_CREDENTIALS_READ_VERSION;
-    const sameVersion = stored?.readVersion === readVersion;
-    let afterId: string | null = sameVersion ? stored.afterId : null;
-    await repository.keepForRetry((sameVersion && stored.retryIds) || []);
+    // a scan an older version left unfinished did not keep what it passed over, so it starts again
+    let afterId: string | null =
+      stored?.readVersion === readVersion && (stored.keepsPassedOver || stored.done) ? stored.afterId : null;
 
     const saveProgress = (done: boolean) =>
-      this.systemMetadataRepository.set(SystemMetadataKey.ContentCredentialsBackfill, { readVersion, afterId, done });
+      this.systemMetadataRepository.set(SystemMetadataKey.ContentCredentialsBackfill, {
+        readVersion,
+        afterId,
+        done,
+        keepsPassedOver: true,
+      });
     const pausedForQuietHours = async (): Promise<boolean> => {
       jobSignal()?.throwIfAborted();
       const delay = await this.contentCredentialsQuietHoursDelayMs();
@@ -403,12 +419,10 @@ export class MetadataService extends BaseService {
           readContentCredentialsOutcome(plainOriginal, { mimeType }),
         );
         if (outcome.status === 'found') {
-          await repository.upsert(candidate.id, outcome.credentials, source);
-          return true;
+          return await repository.upsert(candidate.id, outcome.credentials, source);
         }
         if (outcome.status === 'none') {
-          await repository.deleteByAssetId(candidate.id, source);
-          return true;
+          return await repository.deleteByAssetId(candidate.id, source);
         }
         this.logger.warn(`C2PA backfill deferred ${candidate.id}: inspection ${outcome.reason}`);
         return false;
@@ -434,7 +448,12 @@ export class MetadataService extends BaseService {
       });
       const reachedEnd = slice.length < CONTENT_CREDENTIALS_BACKFILL_SLICE;
       if (!retries) {
-        await repository.keepPassedOver({ afterId, lastId: reachedEnd ? null : slice.at(-1)!.id, readVersion });
+        await repository.keepPassedOver({
+          afterId,
+          lastId: reachedEnd ? null : slice.at(-1)!.id,
+          sliceIds: slice.map(({ id }) => id),
+          readVersion,
+        });
       }
 
       let processed = 0;

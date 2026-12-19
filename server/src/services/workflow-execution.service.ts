@@ -1665,6 +1665,21 @@ export class WorkflowExecutionService extends BaseService {
     // tell, and is asked again)
     const sourceSha256 = workflowDefinitionHash(definitionOf(workflow).source ?? null);
     const accepted = started && (!job.resume || job.sourceSha256 === sourceSha256);
+    const unmatched = 'The automation no longer runs for this photo, so this run was not finished.';
+    // the match is kept, but the owner must still have access to the albums and photo the condition names
+    const keepsAccess = async () => {
+      if (!condition || !accepted) return true;
+      try {
+        const source = resolveWorkflowSource(condition, new Date());
+        await BaseService.create(WorkflowService, this).validateSource(source, workflow.ownerId);
+        return true;
+      } catch (error) {
+        if (!(error instanceof BadRequestException)) throw error;
+        await skipStarted(workflow, unmatched);
+        return false;
+      }
+    };
+    if (!(await keepsAccess())) return JobStatus.Skipped;
     if (condition && !accepted) {
       const prepared = job.source
         ? {
@@ -1677,7 +1692,7 @@ export class WorkflowExecutionService extends BaseService {
       if (
         !(await this.workflowRepository.matchesSource(workflow.ownerId, assetId, prepared.source, prepared.embedding))
       ) {
-        await skipStarted(workflow, 'The automation no longer runs for this photo, so this run was not finished.');
+        await skipStarted(workflow, unmatched);
         return JobStatus.Skipped;
       }
     }
@@ -1878,7 +1893,7 @@ export class WorkflowExecutionService extends BaseService {
       }
       if (preparedSource)
         await workflowService.validateSource(preparedSource.source, workflow.ownerId, preparedSource.embeddingKey);
-      return true;
+      return keepsAccess();
     };
     // FL-1977: the values this run knows, filled in wherever a later step's settings say {{name}}
     // an automation without blocks is left alone: text it sends may use {{ }} for its own ends

@@ -8,6 +8,7 @@ import {
 import {
   fromKeyframe,
   inPlayedTime,
+  keptMs,
   mayStartAtKeyframe,
   partsForDuration,
   playedMs,
@@ -49,6 +50,25 @@ describe('played time of an edited video (FL-2192)', () => {
     expect(partsForDuration(layouts, 6500)?.[0].startMs).toBe(5500);
     expect(partsForDuration(layouts, 20_000)).toBeNull();
     expect(partsForDuration([], 8000)).toBeNull();
+  });
+
+  it('checks a file without a trim against the length of the original', () => {
+    expect(partsForDuration([playedParts([speed(2)], 300_000)], 150_000)).toEqual([
+      { startMs: 0, endMs: 300_000, rate: 2 },
+    ]);
+    expect(partsForDuration([playedParts([speed(2)], 300_000)], 300_000)).toBeNull();
+    expect(partsForDuration([playedParts([speed(2)])], 150_000)).toBeNull();
+  });
+
+  it('tells a moment that was cut away from one that plays', () => {
+    const parts = playedParts([trim(60_000, 180_000), speed(2)]);
+    expect([0, 60_000, 160_000, 180_000, 200_000].map((ms) => keptMs(parts, ms))).toEqual([
+      null,
+      0,
+      50_000,
+      60_000,
+      null,
+    ]);
   });
 
   it('keeps the chapters and people that play, at the times they play', () => {
