@@ -2227,19 +2227,24 @@ describe(PersonService.name, () => {
         );
       });
 
-      it('works them out again once a face changed since', async () => {
+      it('works them out again once a face changed since, scoped to changed owners only', async () => {
         mocks.systemMetadata.get.mockResolvedValue({
           uprightPassAt: lastRun,
           mergeCandidatesAt: lastRun,
           mergeCandidatesDistance: 0.5,
         });
         mocks.person.hasFaceChangesSince.mockResolvedValue(true);
-        mocks.person.getPersonOwnerIds.mockResolvedValue(['owner-1']);
+        mocks.person.getPersonOwnerIdsWithFaceChangesSince.mockResolvedValue(['owner-1']);
         mocks.person.refreshMergeCandidates.mockResolvedValue(0);
 
         await sut.handlePersonCleanup();
 
+        expect(mocks.person.getPersonOwnerIdsWithFaceChangesSince).toHaveBeenCalledWith(
+          new Date('2026-11-09T23:55:00.000Z'),
+        );
+        expect(mocks.person.getPersonOwnerIds).not.toHaveBeenCalled();
         expect(mocks.person.refreshMergeCandidates).toHaveBeenCalledTimes(1);
+        expect(mocks.person.refreshMergeCandidates).toHaveBeenCalledWith('owner-1', 0.5);
       });
     });
   });
@@ -2308,7 +2313,7 @@ describe(PersonService.name, () => {
       expect(mocks.person.getPeopleForSplitCheck).not.toHaveBeenCalled();
 
       mocks.person.hasFaceChangesSince.mockResolvedValue(true);
-      mocks.person.getPersonOwnerIds.mockResolvedValue([]);
+      mocks.person.getPersonOwnerIdsWithFaceChangesSince.mockResolvedValue([]);
       mocks.person.getFaceEmbeddings.mockResolvedValue([]);
       await sut.handlePersonCleanup();
       expect(mocks.person.getPeopleForSplitCheck).toHaveBeenCalledWith(6, new Date('2026-11-09T23:55:00.000Z'));

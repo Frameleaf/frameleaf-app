@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto';
 import { open, rm, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import sharp, { type Sharp } from 'sharp';
+import sharp, { type Sharp, type Stats } from 'sharp';
 import { compose, flipX, flipY, identity, rotate } from 'transformation-matrix';
 // Standalone Node child has no application alias loader.
 
@@ -556,7 +556,52 @@ export class SharpOperations {
       await this.generateThumbnail(data, { ...options, ...base }, path);
       this.progress();
     }
-    return { info: this.toRawInfo(info), thumbhash, isTransparent, rung: decoded.rung };
+    // Extract palette swatches and optical quality metrics from the already-decoded buffer in memory,
+    // avoiding separate disk reads and Sharp decodes in AssetPaletteExtract and BestPhotosScore.
+    const canExtractInline =
+      info.width > 0 && info.height > 0 && data.length >= info.width * info.height * info.channels;
+    const [palette, quality] = canExtractInline
+      ? await Promise.all([
+          this.extractPaletteFromDecoded(data, base).catch(() => {}),
+          this.measureQualityFromDecoded(data, base).catch(() => {}),
+        ])
+      : [undefined, undefined];
+    const result: {
+      info: RawImageInfo;
+      thumbhash: Buffer;
+      isTransparent: boolean;
+      rung: StillRung;
+      palette?: { swatches: ReturnType<typeof extractPalette>; hasTransparency: boolean };
+      quality?: ImageQualityStats;
+    } = {
+      info: this.toRawInfo(info),
+      thumbhash,
+      isTransparent,
+      rung: decoded.rung,
+    };
+    if (palette) result.palette = palette;
+    if (quality) result.quality = quality;
+    return result;
+  }
+
+  private async extractPaletteFromDecoded(data: Buffer, options: DecodeToBufferOptions) {
+    const { data: rgba, info } = await this.getImageDecodingPipeline(data, { ...options, size: undefined })
+      .resize(256, 256, { fit: 'inside', withoutEnlargement: true })
+      .ensureAlpha()
+      .toColourspace('srgb')
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    return {
+      swatches: extractPalette(rgba, info.width, info.height),
+      hasTransparency: rgba.some((alpha, index) => index % 4 === 3 && alpha < 255),
+    };
+  }
+
+  private async measureQualityFromDecoded(data: Buffer, options: DecodeToBufferOptions): Promise<ImageQualityStats> {
+    const stats = await this.getImageDecodingPipeline(data, { ...options, size: undefined })
+      .toColourspace('srgb')
+      .stats();
+    return this.statsToImageQuality(stats);
   }
 
   async generatePersonThumbnail(
@@ -1312,6 +1357,10 @@ export class SharpOperations {
    * 1x1 image, and a NaN Best Photos score sorts above every real score in Postgres. */
   async measureImageQuality(input: string): Promise<ImageQualityStats> {
     const stats = await sharp(input, { limitInputPixels: this.maxPixels }).stats();
+    return this.statsToImageQuality(stats);
+  }
+
+  private statsToImageQuality(stats: Stats): ImageQualityStats {
     const channels = stats.channels.slice(0, 3);
     const finite = (value: number) => (Number.isFinite(value) ? value : 0);
     const mean = finite(channels.reduce((sum, channel) => sum + channel.mean, 0) / channels.length);

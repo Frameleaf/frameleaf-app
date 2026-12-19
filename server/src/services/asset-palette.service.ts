@@ -23,6 +23,7 @@ import { JobRepository } from 'src/repositories/job.repository.js';
 import { MediaRepository } from 'src/repositories/media.repository.js';
 import { requireAccess } from 'src/utils/access.js';
 import { executionSignal } from 'src/utils/execution-signal.js';
+import { takeInlinePalette } from 'src/utils/inline-media-cache.js';
 import { isLockedKeyUnavailable, withPlainCopy } from 'src/utils/locked-read.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 
@@ -130,6 +131,15 @@ export class AssetPaletteService {
     const previous = await this.palettes.get(id);
     // An image whose colors are known is never decoded again for them, Retry and the nightly pass included.
     if (previous?.status === 'ready' && previous.sourceRevision === source.sourceRevision) return;
+    if (!source.develop && source.type !== AssetType.Video) {
+      const inline = takeInlinePalette(id, source.isEdited);
+      if (inline) {
+        const ready = { ...this.state(source, 'ready'), ...inline };
+        if (await this.palettes.publish(id, source.sourceRevision, ready)) {
+          return;
+        }
+      }
+    }
     await this.palettes.publish(id, source.sourceRevision, this.state(source, 'pending'));
     await this.jobs.queue({ name: JobName.AssetPaletteExtract, data: { id, sourceRevision: source.sourceRevision } });
   }

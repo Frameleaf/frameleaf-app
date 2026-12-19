@@ -3,6 +3,7 @@ import { AssetFileType, AssetType, JobName, JobStatus } from 'src/enum.js';
 import { queueExecution } from 'src/queue/context.js';
 import { AssetPaletteService } from 'src/services/asset-palette.service.js';
 import { rgbToOklab } from 'src/utils/asset-palette.js';
+import { clearInlineMediaCaches, stashInlinePalette } from 'src/utils/inline-media-cache.js';
 import { LockedKeyUnavailableError } from 'src/utils/locked-read.js';
 import { authStub } from 'test/fixtures/auth.stub.js';
 import { lockedFixture } from 'test/fixtures/locked.stub.js';
@@ -341,4 +342,23 @@ it('leaves the active palette alone when a batch render was retained inactive', 
   expect(palettes.currentDevelopAssetId).toHaveBeenCalledWith('inactive-revision');
   expect(palettes.source).not.toHaveBeenCalled();
   expect(jobs.queue).not.toHaveBeenCalled();
+});
+
+it('publishes an inline palette stashed during thumbnail generation without queuing AssetPaletteExtract', async () => {
+  try {
+    const { service, palettes, jobs } = setup();
+    stashInlinePalette('asset', false, ready);
+    await service.onJobSuccess({
+      job: { name: JobName.AssetGenerateThumbnails, data: { id: 'asset' } },
+      response: JobStatus.Success,
+    } as never);
+    expect(palettes.publish).toHaveBeenCalledWith(
+      'asset',
+      'rev',
+      expect.objectContaining({ status: 'ready', swatches: ready.swatches, hasTransparency: false }),
+    );
+    expect(jobs.queue).not.toHaveBeenCalled();
+  } finally {
+    clearInlineMediaCaches();
+  }
 });
