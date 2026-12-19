@@ -15,7 +15,7 @@ import { AlbumOriginField } from 'src/repositories/partner-origin.repository.js'
 import { AlbumService } from 'src/services/album.service.js';
 import { AssetService } from 'src/services/asset.service.js';
 import { BaseService } from 'src/services/base.service.js';
-import { recordAlbumEdit } from 'src/services/partner-copy.service.js';
+import { propagateAlbumFields } from 'src/services/partner-copy.service.js';
 import { TagService } from 'src/services/tag.service.js';
 import { ConnectWorkspace, requireConnectPolicy, requireConnectScope } from 'src/utils/connect-policy.js';
 import { stableServerId } from 'src/utils/frameleaf-server-identity.js';
@@ -147,30 +147,35 @@ export class ConnectService extends BaseService {
   }
 
   async updateAlbum(auth: AuthDto, id: string, dto: ConnectUpdateAlbumDto) {
-    const result = await this.connectRepository.withGrantWrite(auth, async (current) => {
-      requireConnectScope(current, 'albums:write');
-      await this.connectRepository.requireWritableAlbum(current, id);
-      if (dto.parentAlbumId) {
-        await this.connectRepository.requireWritableAlbum(current, dto.parentAlbumId);
-      }
-      if (dto.albumThumbnailAssetId) {
-        await this.connectRepository.requireReadableAssets(current, [dto.albumThumbnailAssetId]);
-      }
-      if (dto.assetOrder && dto.assetOrder.length > 0) {
-        await this.connectRepository.requireReadableAssets(current, dto.assetOrder);
-      }
-      return this.connectRepository.updateAlbum(current, id, dto);
-    });
-    // FL-2203: on a partner's album copy these are the person's own from now on; copies of this album follow it
-    await recordAlbumEdit(
-      { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
-      [id],
-      [
-        ...(dto.name === undefined ? [] : [AlbumOriginField.Title]),
-        ...(dto.albumThumbnailAssetId === undefined ? [] : [AlbumOriginField.Cover]),
-        ...(dto.parentAlbumId === undefined ? [] : [AlbumOriginField.Parent]),
-      ],
+    const fields = [
+      ...(dto.name === undefined ? [] : [AlbumOriginField.Title]),
+      ...(dto.albumThumbnailAssetId === undefined ? [] : [AlbumOriginField.Cover]),
+      ...(dto.parentAlbumId === undefined ? [] : [AlbumOriginField.Parent]),
+    ];
+    // FL-2203: on a partner's album copy these are the person's own from now on, marked in the same transaction
+    const result = await this.partnerOriginRepository.withOriginEdit('album', [id], fields, () =>
+      this.connectRepository.withGrantWrite(auth, async (current) => {
+        requireConnectScope(current, 'albums:write');
+        await this.connectRepository.requireWritableAlbum(current, id);
+        if (dto.parentAlbumId) {
+          await this.connectRepository.requireWritableAlbum(current, dto.parentAlbumId);
+        }
+        if (dto.albumThumbnailAssetId) {
+          await this.connectRepository.requireReadableAssets(current, [dto.albumThumbnailAssetId]);
+        }
+        if (dto.assetOrder && dto.assetOrder.length > 0) {
+          await this.connectRepository.requireReadableAssets(current, dto.assetOrder);
+        }
+        return this.connectRepository.updateAlbum(current, id, dto);
+      }),
     );
+    if (fields.length > 0) {
+      await propagateAlbumFields(
+        { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
+        [id],
+        fields,
+      );
+    }
     return result;
   }
 

@@ -220,6 +220,9 @@ export type DirectoryItem = {
   kind: string;
   parentId: string | null;
 };
+/** What deleting an album changed: the sub-album access to announce, and the albums that moved up out of it. */
+export type AlbumDeletion = { access: SubAlbumAccessChange[]; childIds: string[] };
+
 @Injectable()
 export class AlbumRepository {
   private readonly smartAlbums: SmartAlbumRepository;
@@ -1167,7 +1170,7 @@ export class AlbumRepository {
     return !!result;
   }
 
-  async delete(id: string): Promise<SubAlbumAccessChange[]> {
+  async delete(id: string): Promise<AlbumDeletion> {
     return this.db.transaction().execute(async (tx) => {
       await lockAlbumHierarchy(tx);
       return this.deleteIn(tx, id);
@@ -1190,24 +1193,26 @@ export class AlbumRepository {
     });
   }
   /** Kept for existing callers; every album deletion now preserves children. */
-  async deleteCollection(id: string): Promise<SubAlbumAccessChange[]> {
+  async deleteCollection(id: string): Promise<AlbumDeletion> {
     return this.delete(id);
   }
 
-  /** Returns the sub-album access the delete changed, for the caller to announce. */
-  async deleteIn(tx: Transaction<DB>, id: string): Promise<SubAlbumAccessChange[]> {
+  async deleteIn(tx: Transaction<DB>, id: string): Promise<AlbumDeletion> {
     const album = await tx.selectFrom('album').select('parentId').where('id', '=', id).forUpdate().executeTakeFirst();
-    if (!album) return [];
+    if (!album) return { access: [], childIds: [] };
     const changes: SubAlbumAccessChange[] = [];
     const children = await tx.selectFrom('album').select('id').where('parentId', '=', id).forUpdate().execute();
-    for (const child of children) changes.push(...(await this.reparentIn(tx, child.id, album.parentId)));
+    for (const child of children) {
+      // nobody moved the child itself: a partner's copy of it goes on following its source (FL-2203)
+      changes.push(...(await this.reparentIn(tx, child.id, album.parentId, undefined, { following: true })));
+    }
     await this.smartAlbums.deleteAlbums([id], tx);
     await this.deletePositions({ albumIds: [id] }, tx);
     await this.deleteCoverFollowsNewest([id], tx);
     const inSpace = await this.getAlbumIdsInSpaces(tx, [id]);
     await tx.deleteFrom('album').where('id', '=', id).execute();
     for (const albumId of inSpace) changes.push(...(await reconcileSubAlbumAccess(tx, albumId)));
-    return changes;
+    return { access: changes, childIds: children.map((child) => child.id) };
   }
   /**
    * FL-52: forget custom-order rows for deleted albums, or for a deleted person. Cleanup never
@@ -1313,7 +1318,8 @@ export class AlbumRepository {
   }
   /**
    * FL-2203: moves a partner's album copy to where `findParentId` says its source's place is, unless its owner
-   * arranged it themselves. Takes the hierarchy lock before the origin row, as every other move does.
+   * arranged it themselves: then the answer is undefined. `parentIds` is empty when it was already there. Takes the
+   * hierarchy lock before the origin row, as every other move does.
    */
   async followParent(
     id: string,
@@ -1333,7 +1339,7 @@ export class AlbumRepository {
       const previous = rows[0].parentId;
       const parentId = await findParentId(tx);
       if (parentId === previous) {
-        return;
+        return { parentIds: [], access: [] };
       }
       const access = await this.reparentIn(tx, id, parentId, undefined, { following: true });
       return { parentIds: [previous, parentId].filter((parent): parent is string => !!parent), access };

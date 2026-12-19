@@ -297,6 +297,7 @@ export class FolderAlbumService extends BaseService {
           // a folder of folders that now holds photos, or one below the top
           await this.albumRepository.update(link.albumId, { id: link.albumId, kind: AlbumKind.Album }, ownerId);
           byPath.set(node.folderPath, { ...link, kind: AlbumKind.Album });
+          changed.add(link.albumId);
         }
         continue;
       }
@@ -414,6 +415,7 @@ export class FolderAlbumService extends BaseService {
         if (!stats?.assetCount) {
           await this.albumRepository.update(link.albumId, { id: link.albumId, kind: AlbumKind.Collection }, ownerId);
           byPath.set(node.folderPath, { ...link, kind: AlbumKind.Collection });
+          changed.add(link.albumId);
         }
       }
     }

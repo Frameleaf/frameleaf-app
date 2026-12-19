@@ -1561,8 +1561,8 @@ export class AlbumService extends BaseService {
   async delete(auth: AuthDto, id: string): Promise<void> {
     await this.requireAccess({ auth, permission: Permission.AlbumDelete, ids: [id] });
     await this.findOrFail(id, auth, { withAssets: false });
-    const childIds = await this.albumRepository.getChildIds(id);
-    await this.announceSubAlbumAccess(auth, await this.albumRepository.deleteCollection(id));
+    const { access, childIds } = await this.albumRepository.deleteCollection(id);
+    await this.announceSubAlbumAccess(auth, access);
     await this.propagatePlaces(childIds);
   }
 

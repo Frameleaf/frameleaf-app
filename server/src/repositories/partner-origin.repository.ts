@@ -343,7 +343,12 @@ export class PartnerOriginRepository {
     return rows.map(({ id }) => id);
   }
   /** Of `ids`, those that have at least one live copy following them. */
-  async getIdsWithFollowers(kind: OriginKind, ids: string[]): Promise<string[]> {
+  async getIdsWithFollowers(
+    kind: OriginKind,
+    ids: string[],
+    /** Albums: the ones inside these too, at any depth. */
+    { withSubAlbums = false }: { withSubAlbums?: boolean } = {},
+  ): Promise<string[]> {
     const list = [...new Set(ids)];
     if (list.length === 0) {
       return [];
@@ -355,7 +360,16 @@ export class PartnerOriginRepository {
       SELECT DISTINCT origin.${sql.id(source)} AS id
       FROM ${sql.raw(table)} origin
       JOIN ${sql.raw(copy)} copy ON copy.id = origin.${sql.id(key)}
-      WHERE origin.${sql.id(source)} = ANY(${list}::uuid[]) AND origin.following
+      WHERE origin.following AND (
+        origin.${sql.id(source)} = ANY(${list}::uuid[])
+        ${
+          withSubAlbums
+            ? sql`OR origin.${sql.id(source)} IN (
+                SELECT id_descendant FROM album_closure WHERE id_ancestor = ANY(${list}::uuid[])
+              )`
+            : sql``
+        }
+      )
     `.execute(this.db);
     return rows.map(({ id }) => id);
   }

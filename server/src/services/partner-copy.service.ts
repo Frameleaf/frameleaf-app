@@ -148,13 +148,18 @@ export const getAlbumEditFields = (dto: {
   ...(dto.color === undefined ? [] : [AlbumOriginField.Color]),
 ];
 
-/** Every album copy that follows one of these albums receives these fields of it. */
+/**
+ * Every album copy that follows one of these albums receives these fields of it. A place goes to the albums inside
+ * them too: an album whose parent was not sent sits in the nearest one above that was.
+ */
 export const propagateAlbumFields = async (
   { partnerOrigin, job }: BackfillRepositories,
   albumIds: string[],
   fields: string[],
 ) => {
-  const sources = await partnerOrigin.getIdsWithFollowers('album', albumIds);
+  const sources = await partnerOrigin.getIdsWithFollowers('album', albumIds, {
+    withSubAlbums: fields.includes(AlbumOriginField.Parent),
+  });
   if (sources.length > 0) {
     await job.queueAll(
       sources.map((sourceId) => ({
@@ -645,14 +650,17 @@ export class PartnerCopyService extends BaseService {
     if (!partner) {
       return JobStatus.Skipped;
     }
-    const copyId = await this.copyAlbum(sourceAlbumId, targetOwnerId, partnerSharedById);
+    // a retried job finds the album already copied, and still has to place it and pass it on
+    const copyId =
+      (await this.copyAlbum(sourceAlbumId, targetOwnerId, partnerSharedById)) ??
+      (await this.partnerOriginRepository.getCopyId('album', sourceAlbumId, targetOwnerId));
     if (!copyId) {
       return JobStatus.Skipped;
     }
     // the copy goes into its parent's copy, and copies made before it of the albums inside it go into it
     await propagateAlbumFields(
       { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
-      [sourceAlbumId, ...(await this.albumRepository.getDescendantIds(sourceAlbumId))],
+      [sourceAlbumId],
       [AlbumOriginField.Parent],
     );
     // A→B→C: B's copy goes on to everyone B shares with
@@ -660,17 +668,22 @@ export class PartnerCopyService extends BaseService {
     return JobStatus.Success;
   }
 
-  /** FL-2203: nest an album copy as its source is, unless the recipient arranged it. Returns whether it moved. */
+  /** FL-2203: nest an album copy as its source is, unless the recipient arranged it. Returns whether it is in place. */
   private async placeAlbumCopy(sourceAlbumId: string, copyId: string, ownerId: string): Promise<boolean> {
     try {
-      const moved = await this.albumRepository.followParent(copyId, (tx) =>
+      const placed = await this.albumRepository.followParent(copyId, (tx) =>
         this.partnerOriginRepository.getParentCopyId(sourceAlbumId, ownerId, tx),
       );
-      if (!moved) {
+      if (!placed) {
         return false;
       }
-      await this.albumRepository.updateThumbnails(moved.parentIds);
-      await this.announceSubAlbumAccess({ user: { id: ownerId } }, moved.access);
+      if (placed.parentIds.length > 0) {
+        await this.albumRepository.updateThumbnails(placed.parentIds);
+        await this.announceSubAlbumAccess({ user: { id: ownerId } }, placed.access);
+        const members = await this.albumChangeRunRepository.getAlbumMembers([copyId]);
+        const userIds = members.map(({ userId }) => userId);
+        await this.eventRepository.emit('AlbumUpdate', { id: copyId, userIds, recipientIds: [] });
+      }
       return true;
     } catch (error) {
       // the recipient put the parent's copy inside this one, or nested it too deep: their arrangement stays
@@ -868,6 +881,12 @@ export class PartnerCopyService extends BaseService {
         if (apply.includes(AlbumOriginField.Membership)) {
           await this.syncAlbumMembership(sourceId, follower.id, follower.ownerId);
         }
+        // FL-2203: a folder's collection becomes an album once it holds photos, and back
+        const kinds = new Set([AlbumKind.Album, AlbumKind.Collection]);
+        const copyKind =
+          apply.includes(AlbumOriginField.Membership) && kinds.has(source.kind)
+            ? (await this.partnerOriginRepository.getAlbumForCopy(follower.id))?.kind
+            : undefined;
         const cover =
           apply.includes(AlbumOriginField.Cover) && source.albumThumbnailAssetId
             ? await this.partnerOriginRepository.getCopyId('asset', source.albumThumbnailAssetId, follower.ownerId)
@@ -878,6 +897,7 @@ export class PartnerCopyService extends BaseService {
           ...(apply.includes(AlbumOriginField.Icon) && { icon: source.icon }),
           ...(apply.includes(AlbumOriginField.Color) && { color: source.color }),
           ...(cover && { albumThumbnailAssetId: cover }),
+          ...(copyKind && kinds.has(copyKind) && copyKind !== source.kind && { kind: source.kind }),
         };
         if (Object.keys(update).length > 0) {
           await this.albumRepository.update(follower.id, { id: follower.id, ...update }, follower.ownerId);
@@ -889,10 +909,12 @@ export class PartnerCopyService extends BaseService {
         fields.includes(AlbumOriginField.Parent) &&
         (await this.placeAlbumCopy(sourceId, selected.id, selected.ownerId))
       ) {
-        onward.push({
-          name: JobName.PartnerPropagate,
-          data: { kind: 'album', sourceId: selected.id, fields: [AlbumOriginField.Parent] },
-        });
+        // also when it was there already: a retry may follow a move whose onward jobs were never queued
+        await propagateAlbumFields(
+          { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
+          [selected.id],
+          [AlbumOriginField.Parent],
+        );
       }
     }
     if (onward.length > 0) {

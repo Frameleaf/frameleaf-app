@@ -531,7 +531,7 @@ export const getMocks = () => {
 
   // no album is filled by smart album rules, and no classification rule exists, unless a test says so (FL-60)
   // deleting an album or an account's albums changes nobody's sub-album access unless a test says so
-  mocks.album.deleteCollection.mockResolvedValue([]);
+  mocks.album.deleteCollection.mockResolvedValue({ access: [], childIds: [] });
   mocks.album.softDeleteAll.mockResolvedValue([]);
   mocks.albumSummary.getByIds.mockResolvedValue([]);
   mocks.albumSummary.getChangedAt.mockResolvedValue([]);
