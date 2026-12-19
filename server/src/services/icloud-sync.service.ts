@@ -498,22 +498,37 @@ export class ICloudSyncService {
       throw new BadRequestException('icloud_auth_rate_limited');
     }
     await this.repository.update(id, auth.user.id, { state: 'authenticating', lastError: null });
+    // where a step that changes nothing leaves the sign-in
+    const standing = before.state === 'authenticating' ? 'reauthentication-required' : before.state;
     try {
-      await this.repository.withSession(id, auth.user.id, async (connection, db) => {
-        const session =
-          dto.action === 'login' ? undefined : await this.transport.decodeSession(id, connection.encryptedSession);
-        const result = await this.transport.authenticate(dto, session);
-        if (dto.action === 'login') {
+      // FL-2211: Apple is asked before the connection is locked; its answer is saved only if it still applies
+      const asked = await this.repository.get(id, auth.user.id);
+      if (!asked) {
+        throw new Error('icloud_connection_not_found');
+      }
+      const isLogin = dto.action === 'login';
+      const session = isLogin ? undefined : await this.transport.decodeSession(id, asked.encryptedSession);
+      const result = await this.transport.authenticate(dto, session);
+      const encryptedSession = await this.transport.encodeSession(id, result.session);
+      const disconnected = await this.repository.withSession(id, auth.user.id, async (current, db) => {
+        if (current.state === 'disconnected') {
+          // the owner disconnected meanwhile, and that stands
+          return { value: true };
+        }
+        if (!isLogin && current.encryptedSession !== asked.encryptedSession) {
+          // a newer session (a download's, or another sign-in's) is kept, and the step stands where it was
+          return { value: false, state: current.state === 'authenticating' ? standing : current.state };
+        }
+        if (isLogin) {
           // FL-1685: a listing left unfinished is resumed by the next run; a new sign-in may be another Apple
           // Account, so its listing starts again rather than carrying on from the last account's pages.
           await this.repository.forgetListing(id, db);
         }
-        return {
-          value: undefined,
-          state: result.state,
-          encryptedSession: await this.transport.encodeSession(id, result.session),
-        };
+        return { value: false, state: result.state, encryptedSession };
       });
+      if (disconnected) {
+        return this.response((await this.repository.get(id, auth.user.id))!);
+      }
       await this.repository.update(id, auth.user.id, {
         lastError: null,
         nextRunAt: null,
@@ -534,7 +549,7 @@ export class ICloudSyncService {
         const current = await this.repository.get(id, auth.user.id);
         if (current?.state === 'authenticating') {
           await this.repository.update(id, auth.user.id, {
-            state: before.state === 'authenticating' ? 'reauthentication-required' : before.state,
+            state: standing,
             lastError: error.code,
           });
         }
@@ -1397,7 +1412,11 @@ export class ICloudSyncService {
    */
   private async enumerate(connection: ICloudConnection, pool?: TransferPool): Promise<boolean> {
     at(pool, 'finding the next listing page');
-    const request = await this.listingPass(connection, undefined);
+    let request = await this.listingPass(connection, undefined);
+    // FL-2211: a step still queues up to five pages of photos, but each commits, so the connection is free between them
+    for (let pass = 1; request === false && pass < 5; pass++) {
+      request = await this.listingPass(connection, undefined);
+    }
     if (typeof request === 'boolean') {
       return request;
     }
@@ -1468,16 +1487,10 @@ export class ICloudSyncService {
           loadedCheckpoints
             ? Promise.resolve(loadedCheckpoints.get(scope))
             : this.repository.checkpoint(current.id, scope, db);
-        const materializeBatch = async (libraryKey: string, library: ICloudLibrary): Promise<boolean> => {
-          if (typeof this.repository.materializePage !== 'function') {
-            return this.repository.materialize(current, libraryKey, library, db);
-          }
-          for (let pass = 0; pass < 5; pass++) {
-            if (await this.repository.materializePage(current, libraryKey, library, db)) {
-              return true;
-            }
-          }
-          return false;
+        const materializeBatch = (libraryKey: string, library: ICloudLibrary): Promise<boolean> => {
+          return typeof this.repository.materializePage === 'function'
+            ? this.repository.materializePage(current, libraryKey, library, db)
+            : this.repository.materialize(current, libraryKey, library, db);
         };
         const page = async (
           kind: ListingRequest['kind'],
