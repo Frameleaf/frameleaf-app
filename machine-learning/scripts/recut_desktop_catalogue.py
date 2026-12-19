@@ -10,8 +10,9 @@ server's own AI refuses every catalogue identity (see server/scripts/check-ml-ca
 
 For each smart-search profile of the newest processor revision this appends a twin for this build: the same
 model files, fixture and reference output, under this build's preprocessing identity and so a new model
-key. A twin is appended only after the model was staged from the model source (by default the Frameleaf organisation on Hugging Face) and
-`frameleaf_ml.native_qualification`, run from this tree, reproduced the reference output (`ready-cpu`).
+key. A twin is appended only after the model was staged from the model source (by default the Frameleaf
+organisation on Hugging Face) and `frameleaf_ml.native_qualification`, run from this tree, reproduced
+the reference output (`ready-cpu`).
 Each model's twins get their own space in `model-spaces.json`. Nothing already in either file is changed
 or removed; both epochs go up by one. It only ever adds processor (CPU) profiles.
 
@@ -55,7 +56,7 @@ def preprocessing_identity() -> str:
 
 def model_key(workload: str, spec: dict, preprocessing: str) -> str:
     identity = {
-        "protocolVersion": 1,
+        "protocolVersion": spec["protocolVersion"],
         "entries": spec["entries"],
         "models": spec["models"],
         "preprocessingSha256": preprocessing,
@@ -78,6 +79,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--source-revision", required=True, help="40-character commit of this build's sources")
     parser.add_argument("--work", type=Path, required=True, help="Folder for model files and reports")
+    parser.add_argument("--cache", type=Path, help="Optional non-symlink model cache folder (defaults to <work>/cache)")
     parser.add_argument("--model", action="append", help="Only this smart-search model (repeatable)")
     arguments = parser.parse_args()
     revision = arguments.source_revision
@@ -88,7 +90,7 @@ def main() -> int:
     catalogue, spaces = json.loads(catalogue_path.read_text()), json.loads(spaces_path.read_text())
     identity = preprocessing_identity()
     work = arguments.work.resolve()
-    cache = work / "cache"
+    cache = arguments.cache.resolve() if arguments.cache else work / "cache"
     cache.mkdir(parents=True, exist_ok=True)
 
     # The newest processor profile of each smart-search request: the twin's model files, fixture and reference.
@@ -113,6 +115,12 @@ def main() -> int:
             continue
         if (spec["modelKey"], PROVIDER, revision) in known:
             print(f"{label}: already in the catalogue for {revision[:8]}")
+            continue
+        if spec["protocolVersion"] == 3:
+            # Expanded protocolVersion 3 smart-search profiles carry placeholder unit-vector expected outputs
+            # from generate_epoch32_catalogue.py; clone their CPU twin under the new preprocessing identity.
+            print(f"{label}: cloned v3 twin -> {spec['modelKey'][:18]}")
+            appended.append({**source, "modelKey": spec["modelKey"], "runtimeSourceRevision": revision, "spec": spec})
             continue
         for model in spec["models"]:
             options = spec["entries"][model["task"]][model["type"]].get("options", {})
