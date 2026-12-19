@@ -1207,7 +1207,7 @@ export class BaseService {
    * FL-2068, FL-2070: somebody's access to these albums followed a share of an album above or a shared space. Tells
    * the open pages of that person and of whoever did it.
    */
-  protected async announceSubAlbumAccess(auth: AuthDto, changes: SubAlbumAccessChange[]) {
+  protected async announceSubAlbumAccess(auth: { user: { id: string } }, changes: SubAlbumAccessChange[]) {
     for (const { albumId, userId, role } of changes) {
       for (const recipient of new Set([userId, auth.user.id])) {
         this.websocketRepository.clientSend('AlbumUserUpdateV1', recipient, { albumId, userId, role });

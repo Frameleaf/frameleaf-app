@@ -24,6 +24,7 @@ import { ALBUM_CHANGE_SOFT_DELETED } from 'src/repositories/album-change-run.rep
 import { AlbumOrderRepository } from 'src/repositories/album-order.repository.js';
 import { AlbumSuggestionRepository } from 'src/repositories/album-suggestion.repository.js';
 import { visible as bookmarkVisible } from 'src/repositories/bookmark.repository.js';
+import { AlbumOriginField } from 'src/repositories/partner-origin.repository.js';
 import { SmartAlbumRepository } from 'src/repositories/smart-album.repository.js';
 import { DB } from 'src/schema/index.js';
 import { AlbumChangeRunStatus } from 'src/schema/tables/album-change-run.table.js';
@@ -219,6 +220,9 @@ export type DirectoryItem = {
   kind: string;
   parentId: string | null;
 };
+/** What deleting an album changed: the sub-album access to announce, and the albums that moved up out of it. */
+export type AlbumDeletion = { access: SubAlbumAccessChange[]; childIds: string[] };
+
 @Injectable()
 export class AlbumRepository {
   private readonly smartAlbums: SmartAlbumRepository;
@@ -1166,7 +1170,7 @@ export class AlbumRepository {
     return !!result;
   }
 
-  async delete(id: string): Promise<SubAlbumAccessChange[]> {
+  async delete(id: string): Promise<AlbumDeletion> {
     return this.db.transaction().execute(async (tx) => {
       await lockAlbumHierarchy(tx);
       return this.deleteIn(tx, id);
@@ -1189,24 +1193,26 @@ export class AlbumRepository {
     });
   }
   /** Kept for existing callers; every album deletion now preserves children. */
-  async deleteCollection(id: string): Promise<SubAlbumAccessChange[]> {
+  async deleteCollection(id: string): Promise<AlbumDeletion> {
     return this.delete(id);
   }
 
-  /** Returns the sub-album access the delete changed, for the caller to announce. */
-  async deleteIn(tx: Transaction<DB>, id: string): Promise<SubAlbumAccessChange[]> {
+  async deleteIn(tx: Transaction<DB>, id: string): Promise<AlbumDeletion> {
     const album = await tx.selectFrom('album').select('parentId').where('id', '=', id).forUpdate().executeTakeFirst();
-    if (!album) return [];
+    if (!album) return { access: [], childIds: [] };
     const changes: SubAlbumAccessChange[] = [];
     const children = await tx.selectFrom('album').select('id').where('parentId', '=', id).forUpdate().execute();
-    for (const child of children) changes.push(...(await this.reparentIn(tx, child.id, album.parentId)));
+    for (const child of children) {
+      // nobody moved the child itself: a partner's copy of it goes on following its source (FL-2203)
+      changes.push(...(await this.reparentIn(tx, child.id, album.parentId, undefined, { following: true })));
+    }
     await this.smartAlbums.deleteAlbums([id], tx);
     await this.deletePositions({ albumIds: [id] }, tx);
     await this.deleteCoverFollowsNewest([id], tx);
     const inSpace = await this.getAlbumIdsInSpaces(tx, [id]);
     await tx.deleteFrom('album').where('id', '=', id).execute();
     for (const albumId of inSpace) changes.push(...(await reconcileSubAlbumAccess(tx, albumId)));
-    return changes;
+    return { access: changes, childIds: children.map((child) => child.id) };
   }
   /**
    * FL-52: forget custom-order rows for deleted albums, or for a deleted person. Cleanup never
@@ -1310,11 +1316,42 @@ export class AlbumRepository {
   ): Promise<SubAlbumAccessChange[]> {
     return this.db.transaction().execute((tx) => this.reparentIn(tx, id, newParentId, expectedParentId));
   }
+  /**
+   * FL-2203: moves a partner's album copy to where `findParentId` says its source's place is, unless its owner
+   * arranged it themselves: then the answer is undefined. `parentIds` is empty when it was already there. Takes the
+   * hierarchy lock before the origin row, as every other move does.
+   */
+  async followParent(
+    id: string,
+    findParentId: (tx: Transaction<DB>) => Promise<string | null>,
+  ): Promise<{ parentIds: string[]; access: SubAlbumAccessChange[] } | undefined> {
+    return this.db.transaction().execute(async (tx) => {
+      await lockAlbumHierarchy(tx);
+      const { rows } = await sql<{ parentId: string | null }>`
+        SELECT album."parentId" FROM public.album_origin origin JOIN album ON album.id = origin."albumId"
+        WHERE origin."albumId" = ${id}::uuid AND origin.following AND album."deletedAt" IS NULL
+          AND NOT (${AlbumOriginField.Parent} = ANY(origin."overriddenFields"))
+        FOR UPDATE OF origin
+      `.execute(tx);
+      if (!rows[0]) {
+        return;
+      }
+      const previous = rows[0].parentId;
+      const parentId = await findParentId(tx);
+      if (parentId === previous) {
+        return { parentIds: [], access: [] };
+      }
+      const access = await this.reparentIn(tx, id, parentId, undefined, { following: true });
+      return { parentIds: [previous, parentId].filter((parent): parent is string => !!parent), access };
+    });
+  }
   async reparentIn(
     tx: Transaction<DB>,
     id: string,
     newParentId: string | null,
     expectedParentId?: string | null,
+    /** FL-2203: a partner copy moving because its source did, not because somebody moved it. */
+    { following = false }: { following?: boolean } = {},
   ): Promise<SubAlbumAccessChange[]> {
     await lockAlbumHierarchy(tx);
     if (newParentId === id) throw new BadRequestException('An album cannot be its own parent');
@@ -1355,6 +1392,13 @@ export class AlbumRepository {
     `.execute(tx);
     await assertAlbumDepth(tx, newParentId, heights[0]?.height ?? 1);
     await tx.updateTable('album').set({ parentId: newParentId }).where('id', '=', id).execute();
+    if (!following) {
+      // every other move is the copy owner's own arrangement, however it was made: it stops following
+      await sql`
+        UPDATE public.album_origin SET "overriddenFields" = array_append("overriddenFields", ${AlbumOriginField.Parent})
+        WHERE "albumId" = ${id}::uuid AND NOT (${AlbumOriginField.Parent} = ANY("overriddenFields"))
+      `.execute(tx);
+    }
     await tx
       .deleteFrom('album_closure')
       .where('id_descendant', 'in', (eb) =>
