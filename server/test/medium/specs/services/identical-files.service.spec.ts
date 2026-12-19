@@ -641,14 +641,15 @@ describe(IdenticalFilesService.name, () => {
     const fay = await user('fay');
     const folder = join(media, 'library', fay.storageLabel!);
     const bytes = Buffer.from('the only copy');
-    await write(join(folder, 'Été.jpg'), bytes);
+    await write(join(folder, 'été.jpg'), bytes);
     await symlink(folder, join(media, 'fay-linked'));
-    const { originalPath } = await photo(fay.id, join(media, 'fay-linked', 'Été.jpg'), bytes, old);
+    const { originalPath } = await photo(fay.id, join(media, 'fay-linked', 'été.jpg'), bytes, old);
 
     // the same name in another letter case and Unicode form
-    await expect(new IdenticalFilesRepository(database).getOriginalsNamed('ÉTÉ.JPG'.normalize('NFD'))).resolves.toEqual(
-      [originalPath],
-    );
+    const name = 'éTé.JPG'.normalize('NFD');
+    await expect(new IdenticalFilesRepository(database).getOriginalsNamed(['other.jpg', name])).resolves.toEqual([
+      { name, originalPath },
+    ]);
 
     await run();
 

@@ -498,9 +498,9 @@ describe(IdenticalFilesService.name, () => {
         StorageCore.setMediaLocation(folder);
         await mkdir(join(folder, 'library', 'owner-1'), { recursive: true });
         // The stored path goes through a linked folder; the walk finds the file where it really is.
-        await symlink(join(folder, 'library', 'owner-1'), join(folder, 'library', 'alias'));
+        await symlink(join(folder, 'library', 'owner-1'), join(folder, 'linked'));
         const found = join(folder, 'library', 'owner-1', 'photo.jpg');
-        const stored = join(folder, 'library', 'alias', 'photo.jpg');
+        const stored = join(folder, 'linked', 'photo.jpg');
         const bytes = Buffer.from('the only copy');
         await writeFile(found, bytes);
         const oldTime = new Date(Date.now() - 2 * ORPHAN_SETTLE_MS);
@@ -513,7 +513,11 @@ describe(IdenticalFilesService.name, () => {
         Object.assign(repository, {
           isUnreferenced: vi.fn().mockResolvedValue(true),
           findOwnerMatches: vi.fn().mockResolvedValue([{ ...match, isOffline: false, hasOpenHealth: false }]),
-          getOriginalsNamed: vi.fn().mockResolvedValue([join(folder, 'library', 'elsewhere', 'photo.jpg'), stored]),
+          getOwners: vi.fn().mockResolvedValue([{ id: 'owner-1', storageLabel: 'owner-1', deletedAt: null }]),
+          getOriginalsNamed: vi.fn().mockResolvedValue([
+            { name: 'photo.jpg', originalPath: join(folder, 'elsewhere', 'photo.jpg') },
+            { name: 'photo.jpg', originalPath: stored },
+          ]),
         });
         Object.assign(sut as object, {
           storageRepository: new StorageRepository({ setContext: vi.fn(), log: vi.fn(), warn: vi.fn() } as never),
@@ -532,9 +536,9 @@ describe(IdenticalFilesService.name, () => {
         };
         const state = { runId: 'run-id', counts, problems: [] };
 
-        await (sut as any).recoverOrphan(state, found, [{ id: 'owner-1', storageLabel: 'owner-1', deletedAt: null }]);
+        await (sut as any).orphanBatch(state);
 
-        expect(repository).toHaveProperty('getOriginalsNamed.mock.calls', [['photo.jpg']]);
+        expect(repository).toHaveProperty('getOriginalsNamed.mock.calls', [[['photo.jpg']]]);
         expect(deleteUnreferencedPath).not.toHaveBeenCalled();
         expect(counts).toMatchObject({ orphansFound: 0, orphanDuplicates: 0, damaged: 0 });
       } finally {

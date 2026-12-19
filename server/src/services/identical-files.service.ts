@@ -855,9 +855,11 @@ export class IdenticalFilesService {
         external.every((root) => !(path === root || path.startsWith(root.endsWith(sep) ? root : root + sep))),
     );
     const known = await this.repository.getKnownPaths(candidates);
+    const unknown = candidates.filter((path) => !known.has(path));
+    const originals = await this.repository.getOriginalsNamed(unknown.map((path) => parse(path).base));
     const owners = await this.repository.getOwners();
-    for (const path of candidates) {
-      if (known.has(path)) {
+    for (const path of unknown) {
+      if (await this.isAnOriginal(path, originals)) {
         continue;
       }
       await this.recoverOrphan(state, path, owners);
@@ -889,9 +891,10 @@ export class IdenticalFilesService {
    * form, or a linked folder). The database compares paths as text, so such a file looks like an orphan, and moving
    * it away would leave that photo without its file.
    */
-  private async isAnOriginal(path: string): Promise<boolean> {
-    for (const original of await this.repository.getOriginalsNamed(parse(path).base)) {
-      if (await isSameDirectoryEntry(path, original)) {
+  private async isAnOriginal(path: string, originals: Array<{ name: string; originalPath: string }>): Promise<boolean> {
+    const { base } = parse(path);
+    for (const { name, originalPath } of originals) {
+      if (name === base && (await isSameDirectoryEntry(path, originalPath))) {
         return true;
       }
     }
@@ -912,7 +915,7 @@ export class IdenticalFilesService {
       return;
     }
     // the authoritative check, under the path's lock: a file any feature still uses is never an orphan
-    if (!(await this.repository.isUnreferenced(path)) || (await this.isAnOriginal(path))) {
+    if (!(await this.repository.isUnreferenced(path))) {
       return;
     }
     const owner = this.ownerOf(state, path, owners);
