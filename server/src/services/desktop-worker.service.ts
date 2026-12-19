@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   HttpException,
   Injectable,
   Optional,
@@ -61,6 +62,7 @@ import { type DesktopV3ModelProfile, loadDesktopV3ModelProfilesByKey } from 'src
 import { logDesktopNotAccepted, logDesktopRefusals } from 'src/utils/desktop-refusal-log.js';
 import { assertDesktopResult } from 'src/utils/desktop-result.js';
 import { DESKTOP_CANCELS_BEFORE_FAILURE, DESKTOP_FAILURES_BEFORE_WITHDRAWAL } from 'src/utils/desktop-worker-timing.js';
+import { hasGpuWorkingBudgetApproval } from 'src/utils/gpu-working-budget-policy.js';
 import { canonicalJson } from 'src/utils/object.js';
 
 const parse = <T>(schema: z.ZodType<T>, payload: string, maxBytes = 4 * 1024 * 1024): T => {
@@ -682,11 +684,23 @@ export class DesktopWorkerService {
     });
   }
 
-  renderAdmission(
+  async renderAdmission(
     authorization: string | undefined,
     proof: string | undefined,
     payload: string,
   ): Promise<DesktopRenderAdmissionResponseDto> {
+    const admission = await this.linkRenderWorker(authorization, proof, payload);
+    // Outside `logged`: Desktop 1.3.12 asks every 15 seconds, and the answer changes only when a person acts.
+    if (!admission) throw new ForbiddenException('desktop_render_approval_required');
+    return admission;
+  }
+
+  /** The desktop's render worker and a new secret for it, or null while no administrator has approved it. */
+  private linkRenderWorker(
+    authorization: string | undefined,
+    proof: string | undefined,
+    payload: string,
+  ): Promise<DesktopRenderAdmissionResponseDto | null> {
     return this.logged('render admission', authorization, proof, 'render-admission', payload, async (grant) => {
       const protocolVersion = await this.getProtocolVersion(grant.deviceId);
       if (protocolVersion < 3 && !this.renderWorkers) {
@@ -730,15 +744,16 @@ export class DesktopWorkerService {
       );
       const enrollmentSecret = randomBytes(32).toString('hex');
       const secretHash = createHash('sha256').update(enrollmentSecret).digest();
-      let renderWorkerId = existingWorkerId;
+      let renderWorkerId = existingWorkerId ?? randomUUID();
+      let approved = true;
       if (this.renderWorkers) {
-        if (existingWorkerId) {
-          const updated = await this.renderWorkers.setEnrolmentSecret(existingWorkerId, secretHash);
-          if (!updated) {
-            renderWorkerId = undefined;
-          }
-        }
-        if (!renderWorkerId) {
+        const existing = existingWorkerId ? await this.renderWorkers.getWorker(existingWorkerId) : undefined;
+        if (existing) {
+          // FL-2196: a new secret for a worker that cannot be admitted only earns another refusal and audit row.
+          // One that was revoked stays revoked.
+          if (!hasGpuWorkingBudgetApproval(existing)) return null;
+          if (!(await this.renderWorkers.setEnrolmentSecret(existing.id, secretHash))) return null;
+        } else {
           const created = await this.renderWorkers.createWorker({
             name: `desktop-${grant.deviceId.slice(0, 8)}`,
             destination: MediaOperationDestination.Lan,
@@ -752,9 +767,9 @@ export class DesktopWorkerService {
             gpuMemoryBytes: null,
           });
           renderWorkerId = created.id;
+          approved = false;
+          this.logger.log(`Render worker ${created.id} for desktop ${grant.deviceId} is waiting for approval`);
         }
-      } else {
-        renderWorkerId ??= randomUUID();
       }
       if (this.systemMetadataRepository?.setEntry) {
         await this.systemMetadataRepository.setEntry(
@@ -768,6 +783,7 @@ export class DesktopWorkerService {
           },
         );
       }
+      if (!approved) return null;
       return {
         renderWorkerId,
         enrollmentSecret,

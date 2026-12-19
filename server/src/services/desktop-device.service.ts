@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { createPublicKey, verify } from 'node:crypto';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import {
@@ -13,6 +13,7 @@ import {
 } from 'src/dtos/desktop.dto.js';
 import { SystemMetadataKey } from 'src/enum.js';
 import { DesktopDeviceRepository, DesktopDeviceRow } from 'src/repositories/desktop-device.repository.js';
+import { RenderWorkerRepository } from 'src/repositories/render-worker.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { DesktopAssistancePolicyService } from 'src/services/desktop-assistance-policy.service.js';
 import {
@@ -27,6 +28,7 @@ import {
   DesktopCategorySwitchesSchema,
 } from 'src/utils/desktop-gpu-policy.js';
 import { stableServerId } from 'src/utils/frameleaf-server-identity.js';
+import { hasGpuWorkingBudgetApproval } from 'src/utils/gpu-working-budget-policy.js';
 
 @Injectable()
 export class DesktopDeviceService {
@@ -34,6 +36,7 @@ export class DesktopDeviceService {
     private repository: DesktopDeviceRepository,
     private systemMetadataRepository: SystemMetadataRepository,
     private policy: DesktopAssistancePolicyService,
+    @Optional() private renderWorkers?: RenderWorkerRepository,
   ) {}
 
   async capabilities(auth: AuthDto): Promise<DesktopCapabilitiesDto> {
@@ -59,11 +62,32 @@ export class DesktopDeviceService {
         sources: false,
         nativeHost: false,
         workerProtocolV3: true,
-        renderAdmission: true,
+        renderAdmission: await this.offersRenderAdmission(auth.user.id),
         hardwareTranscode: true,
         supportedWorkloads: [...DESKTOP_V3_WORKLOAD_KEYS],
       },
     };
+  }
+
+  /**
+   * FL-2196: a desktop asks to render for as long as this says so. It is worth asking once, to have a worker an
+   * administrator can approve, and again once one is approved.
+   */
+  private async offersRenderAdmission(userId: string): Promise<boolean> {
+    if (!this.renderWorkers) return true;
+    const links = (
+      (await this.systemMetadataRepository.get(DESKTOP_RENDER_LINK_METADATA_KEY as SystemMetadataKey)) as {
+        devices?: Record<string, { renderWorkerId?: string }>;
+      } | null
+    )?.devices;
+    const devices = (await this.repository.list(userId)).filter(({ revokedAt }) => !revokedAt);
+    if (devices.length === 0) return true;
+    for (const { id } of devices) {
+      const workerId = links?.[id]?.renderWorkerId;
+      const worker = workerId ? await this.renderWorkers.getWorker(workerId) : undefined;
+      if (!worker || hasGpuWorkingBudgetApproval(worker)) return true;
+    }
+    return false;
   }
 
   async enroll(auth: AuthDto, input: DesktopEnrollmentDto): Promise<DesktopDeviceDto> {
@@ -117,15 +141,12 @@ export class DesktopDeviceService {
       (dto.capabilities?.includes('render') || dto.hardwareProfile?.proGpuPack.installed) &&
       this.systemMetadataRepository?.setEntry
     ) {
-      await this.systemMetadataRepository.setEntry(
-        DESKTOP_RENDER_LINK_METADATA_KEY as SystemMetadataKey,
-        'devices',
-        row.id,
-        {
-          requestedAt: new Date().toISOString(),
-          capabilities: dto.capabilities ?? ['render'],
-        },
-      );
+      const key = DESKTOP_RENDER_LINK_METADATA_KEY as SystemMetadataKey;
+      const request = { requestedAt: new Date().toISOString(), capabilities: dto.capabilities ?? ['render'] };
+      // Pairing again keeps the render worker it already has, instead of adding one every time
+      if (!(await this.systemMetadataRepository.mergeEntry(key, 'devices', row.id, request))) {
+        await this.systemMetadataRepository.setEntry(key, 'devices', row.id, request);
+      }
     }
     return this.map(row);
   }
