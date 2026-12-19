@@ -4,6 +4,7 @@ import { InjectKysely } from 'nestjs-kysely';
 import type { HiddenContentFilter, HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import { ChunkedSet, DummyValue, GenerateSql } from 'src/decorators.js';
 import { AlbumUserRole, AssetVisibility } from 'src/enum.js';
+import { publicationDatabase } from 'src/queue/transaction.js';
 import { DB } from 'src/schema/index.js';
 import { linkIncludesSubAlbums, sharedAlbumIds } from 'src/utils/album-subtree.js';
 import {
@@ -867,8 +868,10 @@ export class AccessRepository {
   workflow: WorkflowAccess;
   constructor(
     @InjectKysely()
-    db: Kysely<DB>,
+    database: Kysely<DB>,
   ) {
+    // a check inside a publication transaction sees what that transaction has written, such as a tag it just made
+    const db = publicationDatabase(database);
     this.activity = new ActivityAccess(db);
     this.album = new AlbumAccess(db);
     this.asset = new AssetAccess(db);

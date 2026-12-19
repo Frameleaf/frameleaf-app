@@ -9,8 +9,10 @@ import {
   ConnectUpdateAlbumDto,
   ConnectUpdateAssetDto,
 } from 'src/dtos/connect.dto.js';
+import { JobName } from 'src/enum.js';
 import { ConnectRepository } from 'src/repositories/connect.repository.js';
 import { AlbumService } from 'src/services/album.service.js';
+import { AssetService } from 'src/services/asset.service.js';
 import { BaseService } from 'src/services/base.service.js';
 import { TagService } from 'src/services/tag.service.js';
 import { ConnectWorkspace, requireConnectPolicy, requireConnectScope } from 'src/utils/connect-policy.js';
@@ -24,6 +26,8 @@ export class ConnectService extends BaseService {
   private albumService!: AlbumService;
   @Inject(TagService)
   private tagService!: TagService;
+  @Inject(AssetService)
+  private assetService!: AssetService;
 
   async capabilities(auth: AuthDto) {
     const accessPolicy = requireConnectPolicy(auth);
@@ -88,52 +92,56 @@ export class ConnectService extends BaseService {
     return this.connectRepository.withGrantWrite(auth, async (current) => {
       requireConnectScope(current, 'tags:write');
       await this.connectRepository.requireReadableAssets(current, [id], true);
-      const tagIds: string[] = [];
-      for (const name of new Set(dto.tags)) {
-        const tag = await this.tagService.create(current, { name });
-        const results = await this.tagService.addAssets(current, tag.id, { ids: [id] });
-        if (results.some((result) => !(result.success || result.error === 'duplicate')))
-          throw new ForbiddenException('Asset could not be tagged');
-        tagIds.push(tag.id);
-      }
-      return { tagIds };
+      return { tagIds: await this.tagAsset(current, id, dto.tags) };
     });
   }
 
+  /** Brings the tags this app gave the photo in line with the list. Tags added in Frameleaf are the person's and stay. */
   async replaceTags(auth: AuthDto, id: string, dto: ConnectReplaceTagsDto) {
     return this.connectRepository.withGrantWrite(auth, async (current) => {
       requireConnectScope(current, 'tags:write');
       await this.connectRepository.requireReadableAssets(current, [id], true);
-      const existingTagIds = new Set(await this.connectRepository.getAssetTagIds(id));
-      const tagIds: string[] = [];
-      for (const name of new Set(dto.tags)) {
-        const tag = await this.tagService.create(current, { name });
-        tagIds.push(tag.id);
-      }
-      const desiredTagIds = new Set(tagIds);
-      for (const tagId of desiredTagIds) {
-        if (existingTagIds.has(tagId)) continue;
-        const results = await this.tagService.addAssets(current, tagId, { ids: [id] });
-        if (results.some((result) => !(result.success || result.error === 'duplicate'))) {
-          throw new ForbiddenException('Asset could not be tagged');
-        }
-      }
-      for (const tagId of existingTagIds) {
-        if (desiredTagIds.has(tagId)) continue;
-        await this.tagService.removeAssets(current, tagId, { ids: [id] });
+      const tagIds = await this.tagAsset(current, id, dto.tags);
+      for (const tagId of await this.connectRepository.getAppTagIds(current, id)) {
+        if (!tagIds.includes(tagId)) await this.tagService.removeAssets(current, tagId, { ids: [id] });
       }
       return { tagIds };
     });
   }
 
+  private async tagAsset(auth: AuthDto, id: string, names: string[]) {
+    const tagIds: string[] = [];
+    for (const name of new Set(names)) {
+      const tag = await this.tagService.create(auth, { name });
+      const [result] = await this.tagService.addAssets(auth, tag.id, { ids: [id] });
+      if (!result.success && result.error !== 'duplicate') throw new ForbiddenException('Asset could not be tagged');
+      if (result.success) await this.connectRepository.markAppTag(auth, id, tag.id);
+      tagIds.push(tag.id);
+    }
+    return tagIds;
+  }
+
   async updateAsset(auth: AuthDto, id: string, dto: ConnectUpdateAssetDto) {
-    return this.connectRepository.withGrantWrite(auth, async (current) => {
+    const result = await this.connectRepository.withGrantWrite(auth, async (current) => {
       if (!current.oauthApp!.scopes.includes('photos:upload') && !current.oauthApp!.scopes.includes('tags:write')) {
         requireConnectScope(current, 'photos:upload');
       }
       await this.connectRepository.requireReadableAssets(current, [id], true);
-      return this.connectRepository.updateAsset(current, id, dto);
+      const { description, dateTimeOriginal, rating, ...rest } = dto;
+      const update = {
+        ...rest,
+        // An app that sends every field each time sends '' for a caption it does not have: only null clears one.
+        ...(description !== undefined && description !== '' && { description: description ?? '' }),
+        ...(rating !== undefined && { rating: rating || null }),
+        ...(dateTimeOriginal !== undefined &&
+          !(await this.connectRepository.hasCaptureDate(id, dateTimeOriginal)) && { dateTimeOriginal }),
+      };
+      if (Object.keys(update).length > 0) await this.assetService.update(current, id, update);
+      return this.connectRepository.asset(current, id);
     });
+    // The edit queued its own sidecar write, which can run before this transaction was committed and read the old values.
+    await this.jobRepository.queue({ name: JobName.SidecarWrite, data: { id } });
+    return result;
   }
 
   async updateAlbum(auth: AuthDto, id: string, dto: ConnectUpdateAlbumDto) {

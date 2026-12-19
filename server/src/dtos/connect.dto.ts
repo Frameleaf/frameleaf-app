@@ -58,6 +58,7 @@ export const ConnectAssetSchema = z
   .object({
     id: z.uuid(),
     type: assetType,
+    originalFileName: z.string().optional().describe('The file name the photo was added with'),
     title: z.string().nullable(),
     description: z.string().nullable(),
     width: z.number().meta({ format: 'double' }).nullable(),
@@ -91,7 +92,14 @@ export class ConnectReplaceTagsDto extends createZodDto(
 export class ConnectUpdateAssetDto extends createZodDto(
   z
     .object({
-      description: z.string().max(5000).nullable().optional(),
+      description: z
+        .string()
+        .max(5000)
+        .nullable()
+        .optional()
+        .describe('The caption. Null clears it; an empty string leaves it as it is'),
+      title: z.string().trim().max(500).nullable().optional().describe('The title; null clears it'),
+      copyright: z.string().trim().max(500).nullable().optional().describe('The copyright notice; null clears it'),
       isFavorite: z.boolean().optional(),
       rating: z.int().min(0).max(5).nullable().optional(),
       dateTimeOriginal: z.iso.datetime({ offset: true }).optional(),
