@@ -130,6 +130,23 @@ describe('iCloud source metadata reconciliation (PostgreSQL)', () => {
     expect((await target(ctx.assetId)).isFavorite).toBe(true);
   });
 
+  it('applies nothing once the account was disconnected while the job waited for its photo (FL-2209)', async () => {
+    const ctx = await setup({ isFavorite: true });
+    let job: Promise<string[]> | undefined;
+    await db.transaction().execute(async (held) => {
+      await sql`SELECT pg_advisory_xact_lock(-1,hashtext(${ctx.assetId})::int)`.execute(held);
+      job = repository.afterExtraction(ctx.assetId, ctx.ownerId);
+      await vi.waitFor(async () => {
+        const { rows } = await sql`SELECT 1 FROM pg_locks WHERE locktype='advisory' AND NOT granted
+          AND objid=(hashtext(${ctx.assetId})::bigint & 4294967295)::oid`.execute(db);
+        expect(rows).toHaveLength(1);
+      });
+      await new ICloudSyncRepository(db, undefined as never).disconnect(ctx.connectionId, ctx.ownerId);
+    });
+    await job;
+    expect((await target(ctx.assetId)).isFavorite).toBe(false);
+  });
+
   it('applies a photo while the account itself is being listed (FL-2209)', async () => {
     const ctx = await setup({ isFavorite: true });
     const sync = new ICloudSyncRepository(db, undefined as never);

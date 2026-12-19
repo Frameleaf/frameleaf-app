@@ -10,26 +10,17 @@ export const upsertTags = async <T extends Pick<Tag, 'id' | 'value'>>(
   repository: { upsertValue: (...args: Parameters<TagRepository['upsertValue']>) => Promise<T> },
   { userId, tags }: UpsertRequest,
 ) => {
-  const results: T[] = [];
-  const paths = new Map<string, T>();
-
-  for (const tag of new Set(tags)) {
-    const parts = tag.split('/').filter(Boolean);
-    let parent: T | undefined;
-
-    for (const part of parts) {
-      const value = parent ? `${parent.value}/${part}` : part;
-      const existing = paths.get(value);
-      parent = existing ?? (await repository.upsertValue({ userId, value, parentId: parent?.id }));
-      if (!existing) {
-        paths.set(value, parent);
-      }
-    }
-
-    if (parent) {
-      results.push(parent);
-    }
+  const leaves = [...new Set(tags)].map((tag) => normalizeTagValue(tag)).filter(Boolean);
+  // Every tag and parent in one order (a parent sorts before its children), whatever order they were asked for in:
+  // two jobs creating the same new tags would otherwise each wait for the other's.
+  const paths = new Set(
+    leaves.flatMap((leaf) => leaf.split('/').map((_, index, parts) => parts.slice(0, index + 1).join('/'))),
+  );
+  const created = new Map<string, T>();
+  for (const value of [...paths].toSorted()) {
+    const parent = created.get(value.slice(0, Math.max(0, value.lastIndexOf('/'))));
+    created.set(value, await repository.upsertValue({ userId, value, parentId: parent?.id }));
   }
 
-  return results;
+  return leaves.map((leaf) => created.get(leaf)!);
 };

@@ -155,7 +155,12 @@ export class ICloudMetadataRepository {
       }
       await sql`SELECT pg_advisory_xact_lock(-1,hashtext(${candidate.assetId})::int)`.execute(db);
       candidate = await this.candidate(db, connectionId, ownerId, candidate.assetId);
-      if (!candidate) {
+      // the wait may have been long, and disconnecting does not wait for this job
+      const connected =
+        await sql`SELECT 1 FROM public.icloud_connection WHERE id=${connectionId}::uuid AND state='connected'`.execute(
+          db,
+        );
+      if (!candidate || connected.rows.length === 0) {
         return true;
       }
       const { rows: resources } = await sql<{
@@ -461,8 +466,7 @@ export class ICloudMetadataRepository {
       : prior.filter((keyword) => !details.keywords.includes(keyword));
     const tags = new TagRepository(db, LoggingRepository.create(ICloudMetadataRepository.name));
     if (added.length > 0) {
-      // sorted: photos with the same new keywords are read at once, and each waits for the other's new tags
-      const results = await upsertTags(tags, { userId: ownerId, tags: added.toSorted() });
+      const results = await upsertTags(tags, { userId: ownerId, tags: added });
       await tags.upsertAssetIds(results.map((tag) => ({ tagId: tag.id, assetId })));
     }
     await tags.removeAssetTagValues(

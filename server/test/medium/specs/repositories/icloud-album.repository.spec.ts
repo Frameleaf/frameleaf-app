@@ -360,6 +360,36 @@ describe('iCloud album owner and provenance reconciliation (PostgreSQL)', () => 
     await expect(service.reconcile(context.connectionId, context.ownerId)).rejects.toThrow('icloud_container_removed');
     expect(await rows(sql`SELECT 1 FROM album_user WHERE "userId"=${context.ownerId}::uuid`)).toHaveLength(1);
   });
+  it('leaves out a cover whose photo is being locked meanwhile (FL-2209)', async () => {
+    const context = await arrange();
+    await source(context.connectionId, 'album');
+    const assetId = await membership(context, 'photo');
+    await sql`INSERT INTO public.icloud_record("connectionId","libraryKey","recordId","recordType",fields)
+      VALUES(${context.connectionId}::uuid,'private','photo-IN-album','CPLContainerRelation','{"isKeyAsset":{"value":1}}'::jsonb)`.execute(
+      db,
+    );
+    const cover = async () =>
+      (
+        await first(
+          sql<{
+            cover: string | null;
+          }>`SELECT "albumThumbnailAssetId" AS cover FROM album WHERE id=${await mapped(context.connectionId, 'album')}::uuid`,
+        )
+      ).cover;
+    await db.transaction().execute(async (tx) => {
+      // as `AssetRepository.lock` does: the photo's row, then its lock record
+      await sql`SELECT id FROM asset WHERE id=${assetId}::uuid FOR NO KEY UPDATE`.execute(tx);
+      await sql`INSERT INTO asset_lock("assetId",reason) VALUES(${assetId}::uuid,'marked')`.execute(tx);
+      await finish(context);
+      expect(await cover()).toBeNull();
+    });
+    await finish(context);
+    expect(await cover()).toBeNull();
+    await sql`DELETE FROM asset_lock WHERE "assetId"=${assetId}::uuid`.execute(db);
+    await finish(context);
+    expect(await cover()).toBe(assetId);
+  });
+
   it('keeps iCloud sibling order, photo order, date sort and cover, and the user wins (FL-1952)', async () => {
     const context = await arrange();
     const album = async (sourceId: string, parent: string | null, fields: Record<string, unknown>, folder = false) => {

@@ -281,7 +281,14 @@ export class ICloudAlbumRepository {
       JOIN album_user u ON u."albumId"=a.id AND u."userId"=${ownerId}::uuid AND u.role='owner'
       WHERE s."connectionId"=${connectionId}::uuid AND s."libraryKey"<>'' AND NOT s.deleted
         AND NOT coalesce((s.source->'_sync'->>'suppressed')::boolean,false) AND ${this.selected(config)}`.execute(db);
+    const covers = await this.holdCovers(
+      db,
+      rows.filter((row) => row.cover !== row.albumThumbnailAssetId).flatMap((row) => row.cover ?? []),
+    );
     for (const row of rows) {
+      if (row.cover !== row.albumThumbnailAssetId && !covers.has(row.cover ?? '')) {
+        row.cover = null; // no change this time; the next sync looks again
+      }
       const fields = row.source.fields;
       const { changes, state } = mergeICloudPresentation(
         row,
@@ -333,6 +340,24 @@ export class ICloudAlbumRepository {
         await this.saveState(db, row, state);
       }
     }
+  }
+  /**
+   * The photos of these that can be set as a cover, held until this commits so none is locked in between: a photo
+   * locked after it was chosen would stay the cover, as its lock found no cover to release. A photo something else is
+   * changing is left out, not waited for: whoever locks it then wants the albums this holds.
+   */
+  private async holdCovers(db: Kysely<DB>, ids: string[]): Promise<Set<string>> {
+    if (ids.length === 0) {
+      return new Set();
+    }
+    const held = await sql<{ id: string }>`SELECT id FROM asset WHERE id=ANY(${ids}::uuid[])
+      ORDER BY id FOR SHARE SKIP LOCKED`.execute(db);
+    // read again once held, to see a lock that committed since the photo was chosen
+    const { rows } = await sql<{
+      id: string;
+    }>`SELECT x.id FROM asset x WHERE x.id=ANY(${held.rows.map(({ id }) => id)}::uuid[])
+      AND x."deletedAt" IS NULL AND ${isNotLocked('x')}`.execute(db);
+    return new Set(rows.map(({ id }) => id));
   }
   // FL-1956: a Shared Album is no library, so a choice of libraries never leaves it out; a choice of albums can
   private selected(config: ICloudConfig) {
