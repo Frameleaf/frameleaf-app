@@ -566,9 +566,9 @@ describe(BestPhotosService.name, () => {
         name: JobName.BestPhotosScoreQueueAll,
         data: { force: false, limit: 1000 },
       });
-      // a photo waits for what its score reads: here search and faces are on
+      // a photo waits for what its score reads: here search, faces and text are on
       expect(assetJobRepository.selectionForBestPhotosScoring).toHaveBeenLastCalledWith({
-        ready: { search: true, faces: true },
+        ready: { search: true, faces: true, text: true },
         limit: 1000,
         after: undefined,
       });
@@ -609,7 +609,7 @@ describe(BestPhotosService.name, () => {
       assetJobRepository.selectionForBestPhotosScoring.mockReturnValue([{ id: 'c' }] as never);
       await expect(sut.handleQueueAll({ force: false, limit: 1000, after: 'b' })).resolves.toBe(JobStatus.Success);
       expect(assetJobRepository.selectionForBestPhotosScoring).toHaveBeenCalledWith({
-        ready: { search: true, faces: true },
+        ready: { search: true, faces: true, text: true },
         limit: 1000,
         after: 'b',
       });

@@ -181,6 +181,7 @@ export class ScanSplitService {
             workloadKey: 'scan-split',
             modelName: 'scan-split',
             ownerId: auth.user.id,
+            sourceAssetId: id,
             priority: 10,
             requireReady: true,
           });

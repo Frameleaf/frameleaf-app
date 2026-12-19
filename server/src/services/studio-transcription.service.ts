@@ -386,7 +386,12 @@ export class StudioTranscriptionService {
       controller.signal.throwIfAborted();
       const snapshot = this.snapshot(operation);
       const auth = await this.owner(operation.ownerId);
-      const selection = await this.admit(snapshot.destinationId, operation.id, operation.ownerId);
+      const selection = await this.admit(
+        snapshot.destinationId,
+        operation.id,
+        operation.ownerId,
+        operation.assetId ?? undefined,
+      );
       const resolved = await this.source(auth, {
         projectId: snapshot.projectId,
         clipId: snapshot.clipId,
@@ -504,7 +509,12 @@ export class StudioTranscriptionService {
     return 'whisper-small';
   }
 
-  private async admit(destinationId: string, jobId: string | null, ownerId?: string): Promise<MlSelection> {
+  private async admit(
+    destinationId: string,
+    jobId: string | null,
+    ownerId?: string,
+    sourceAssetId?: string,
+  ): Promise<MlSelection> {
     const selection = await selectMlDestination(
       { mlDestinationRepository: this.mlDestinations, machineLearningRepository: this.machineLearning },
       {
@@ -521,6 +531,7 @@ export class StudioTranscriptionService {
         modelName: await this.speechModelName(),
         jobId,
         ownerId,
+        sourceAssetId,
         requireReady: true,
       });
     }

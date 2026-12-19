@@ -389,3 +389,70 @@ describe('a helper reading a guest selfie (FL-1058)', () => {
     expect(assertDesktopFaceConfig).toHaveBeenCalledOnce();
   });
 });
+
+describe("which computers a v3 task is offered to: the owner's own, or one that helps everyone (FL-2193)", () => {
+  const device = 'b3c2f1de-5f0a-4b0c-9c0e-1a7e0ff4c001';
+  const source = { ownerId, snapshot: desktopSourceSnapshot(ownerId), assertCurrent: assertSource };
+  const household = { revisionId: 'household', devices: [device] };
+  const repository = { hasReadyWorker: vi.fn(), isLockedAsset: vi.fn(), assetSource: vi.fn() };
+  const pick = (options: { sourceAssetId?: string; jobId?: string; ownerId?: string }) =>
+    new DesktopMlService(repository as never, index as never, policies as never, routes as never).selectBackgroundPool(
+      selection,
+      { ...options, workloadKey: 'face-eye-score', modelName: 'buffalo_l-landmarks', requireReady: true, assertConfig },
+    );
+  beforeEach(() => {
+    policies.snapshot.mockResolvedValue({ accounts: {}, household });
+    repository.hasReadyWorker.mockResolvedValue(true);
+    repository.isLockedAsset.mockResolvedValue(false);
+    repository.assetSource.mockResolvedValue(source);
+  });
+
+  it('offers a known photo to a computer that helps everyone', async () => {
+    expect((await pick({ ownerId, sourceAssetId: 'asset' })).desktopTask).toBeTypeOf('function');
+    expect(repository.hasReadyWorker).toHaveBeenCalledWith(ownerId, expect.any(String), { household: true });
+  });
+
+  it('keeps a Locked photo and work that names no photo off it', async () => {
+    repository.isLockedAsset.mockResolvedValue(true);
+    expect((await pick({ ownerId, sourceAssetId: 'asset' })).desktopTask).toBeUndefined();
+    repository.isLockedAsset.mockResolvedValue(false);
+    expect((await pick({ ownerId })).desktopTask).toBeUndefined();
+    // a running job that recorded no photo, and one that names a photo it did not record
+    context.sourceAuthorities = undefined;
+    await queueExecution.run(context, async () =>
+      expect((await pick({ ownerId, jobId: 'asset' })).desktopTask).toBeUndefined(),
+    );
+    expect(repository.hasReadyWorker).not.toHaveBeenCalled();
+  });
+
+  it("keeps work on someone else's photo off it", async () => {
+    repository.assetSource.mockResolvedValue({ ...source, ownerId: other });
+    expect((await pick({ ownerId, sourceAssetId: 'asset' })).desktopTask).toBeUndefined();
+  });
+
+  it("counts only the owner's own computers for work that names no photo", async () => {
+    policies.snapshot.mockResolvedValue({ accounts: policy.accounts, household });
+    expect((await pick({ ownerId })).desktopTask).toBeTypeOf('function');
+    expect(repository.hasReadyWorker).toHaveBeenCalledWith(ownerId, expect.any(String), { household: false });
+  });
+
+  it("gives typed search words only to the searcher's own computers", async () => {
+    const search = (searcher?: string) =>
+      new DesktopMlService(
+        repository as never,
+        index as never,
+        policies as never,
+        routes as never,
+      ).selectBackgroundPool(selection, {
+        ...(searcher && { ownerId: searcher }),
+        modelName: defaults.machineLearning.clip.modelName,
+        requireReady: true,
+        assertConfig,
+      });
+    policies.snapshot.mockResolvedValue({ accounts: policy.accounts, household });
+    expect((await search(ownerId)).desktopClip).toBeTypeOf('function');
+    expect(repository.hasReadyWorker).toHaveBeenCalledWith(ownerId, expect.any(String), { household: false });
+    expect(await search(other)).toBe(selection);
+    expect(await search()).toBe(selection);
+  });
+});

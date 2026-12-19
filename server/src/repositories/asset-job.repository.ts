@@ -248,7 +248,7 @@ const BEST_PHOTOS_INCOMING = {
 /** FL-1827: which photos Best Photos scores (`selectionForBestPhotosScoring`). */
 export type BestPhotosSelection = {
   force?: boolean;
-  ready?: { search: boolean; faces: boolean };
+  ready?: { search: boolean; faces: boolean; text: boolean };
   limit?: number;
   /** the scan's place in the library: photos after this id */
   after?: string;
@@ -966,15 +966,19 @@ export class AssetJobRepository {
       .executeTakeFirst();
   }
 
-  @GenerateSql({ params: [{ force: false, ready: { search: true, faces: true }, limit: 1000 }], stream: true })
+  @GenerateSql({
+    params: [{ force: false, ready: { search: true, faces: true, text: true }, limit: 1000 }],
+    stream: true,
+  })
   streamForBestPhotosScoring(options: BestPhotosSelection) {
     return this.selectionForBestPhotosScoring(options).stream();
   }
 
   /**
    * FL-1827: the photos Best Photos scores. Without `force`, only those with no score: a scored photo is never scored
-   * again. `ready`: a photo waits until what its score reads is there (its search embedding, its faces), so the one
-   * score it gets is its full one. `limit` and `after`: one share of the paced scan, in id order from its place.
+   * again. `ready`: a photo waits until what its score reads is there (its search embedding, its faces and their eyes,
+   * its text), so the one score it gets is its full one. `limit` and `after`: one share of the paced scan, in id
+   * order from its place.
    */
   selectionForBestPhotosScoring(options: BestPhotosSelection) {
     return (
@@ -1017,8 +1021,8 @@ export class AssetJobRepository {
           ),
         )
         // a video's score reads its frames only
-        // ponytail: a photo whose search or faces never arrive (a failed job, a paused task) is scored without them
-        // after a week, not left out for good; Recalculate gives it the full score later
+        // ponytail: a photo whose search, faces, eyes or text never arrive (a failed job, a paused task) is scored
+        // without them after a week, not left out for good; Recalculate gives it the full score later
         .$if(!!options.ready?.search, (qb) =>
           qb.where((eb) =>
             eb.or([
@@ -1038,6 +1042,37 @@ export class AssetJobRepository {
                   .selectFrom('asset_job_status')
                   .whereRef('asset_job_status.assetId', '=', 'asset.id')
                   .where('asset_job_status.facesRecognizedAt', 'is not', null),
+              ),
+            ]),
+          ),
+        )
+        // The eyes of the faces just found are scored by a job of their own, queued as the faces are stored. Only a
+        // job still to run is waited for: one that failed, was skipped or was never queued (eye scores off) is not.
+        .$if(!!options.ready?.faces, (qb) =>
+          qb.where((eb) =>
+            eb.or([
+              eb('asset.type', '=', sql.lit(AssetType.Video)),
+              eb('asset.createdAt', '<', sql<Date>`now() - interval '7 days'`),
+              sql<boolean>`not exists (
+                select 1 from job
+                where job.queue = ${sql.lit(QueueName.FaceDetection)} and job.name = ${sql.lit(JobName.FaceEyeScore)}
+                  and job.state in ('pending', 'waiting', 'active')
+                  and lower(job.data->>'id') collate "C" = asset.id::text
+                offset 0
+              )`,
+            ]),
+          ),
+        )
+        .$if(!!options.ready?.text, (qb) =>
+          qb.where((eb) =>
+            eb.or([
+              eb('asset.type', '=', sql.lit(AssetType.Video)),
+              eb('asset.createdAt', '<', sql<Date>`now() - interval '7 days'`),
+              eb.exists(
+                eb
+                  .selectFrom('asset_job_status')
+                  .whereRef('asset_job_status.assetId', '=', 'asset.id')
+                  .where('asset_job_status.ocrAt', 'is not', null),
               ),
             ]),
           ),

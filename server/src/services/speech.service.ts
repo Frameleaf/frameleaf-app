@@ -222,7 +222,7 @@ export class SpeechService {
     return 'whisper-small';
   }
 
-  private async admit(destinationId: string, jobId: string | null = null, ownerId?: string) {
+  private async admit(destinationId: string, jobId: string | null = null, ownerId?: string, sourceAssetId?: string) {
     const destination = await this.mlDestinations.getById(destinationId);
     if (!destination || ![MlDestinationKind.Local, MlDestinationKind.Lan].includes(destination.kind)) {
       throw new TranscriptionUnavailableError('Speech requires this server or a home-network worker');
@@ -244,6 +244,7 @@ export class SpeechService {
         modelName,
         jobId,
         ownerId,
+        sourceAssetId,
         requireReady: true,
       });
     }
@@ -434,7 +435,12 @@ export class SpeechService {
       await check();
       const source = (await this.repository.source(operation, claimToken))!;
       const speechModel = await this.speechModelName();
-      const selection = await this.admit(String(operation.snapshot.destinationId), operation.id, operation.ownerId);
+      const selection = await this.admit(
+        String(operation.snapshot.destinationId),
+        operation.id,
+        operation.ownerId,
+        source.id,
+      );
       const identity = await this.machineLearning.transcriptionIdentity(selection, speechModel);
       if (identity.fingerprint !== operation.snapshot.modelFingerprint) throw new Error('Speech model changed');
       const info = await this.media.probe(source.originalPath, { signal: controller.signal, countFrames: false });
@@ -500,7 +506,7 @@ export class SpeechService {
         hash.update(bytes);
       if (!hash.digest().equals(source.checksum)) throw new Error('Speech source checksum changed');
       const finalIdentity = await this.machineLearning.transcriptionIdentity(
-        await this.admit(String(operation.snapshot.destinationId), operation.id, operation.ownerId),
+        await this.admit(String(operation.snapshot.destinationId), operation.id, operation.ownerId, source.id),
         speechModel,
       );
       if (finalIdentity.fingerprint !== identity.fingerprint)

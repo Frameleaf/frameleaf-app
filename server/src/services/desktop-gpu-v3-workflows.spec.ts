@@ -643,9 +643,11 @@ describe('Desktop GPU Expansion v3 server workflows', () => {
         record: vi.fn(),
       };
       // Without queueExecution AND without jobId: routes live CLIP text query to Desktop
-      const wiredLiveSelection = await wireRepo.selectBackgroundPool(rawClipSelection as never, undefined, true);
+      const wiredLiveSelection = await wireRepo.selectBackgroundPool(rawClipSelection as never, undefined, true, {
+        ownerId: clipOwnerId,
+      });
       expect(wiredLiveSelection.desktopClip).toBeTypeOf('function');
-      expect(hasReadyWorker).toHaveBeenCalledWith(clipOwnerId, 'clip:txt', { household: true });
+      expect(hasReadyWorker).toHaveBeenCalledWith(clipOwnerId, 'clip:txt', { household: false });
       // Without queueExecution AND WITH a jobId: excluded from live CLIP text routing
       const wiredJobIdExcluded = await wireRepo.selectBackgroundPool(rawClipSelection as never, 'asset-job-1', true);
       expect(wiredJobIdExcluded).toBe(rawClipSelection);
@@ -1053,7 +1055,7 @@ describe('Desktop GPU Expansion v3 server workflows', () => {
         expect.objectContaining({
           workloadKey: 'video-moment-captions',
           modelName: defaults.machineLearning.imageDescription.modelName,
-          jobId: momentAssetId,
+          sourceAssetId: momentAssetId,
           requireReady: true,
           runtimeOptions: { promptKind: 'video-moment', length: 'short', names: ['Ada'] },
         }),

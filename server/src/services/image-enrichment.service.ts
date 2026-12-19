@@ -9,7 +9,11 @@ import type { Insertable } from 'kysely';
 import type { SystemConfig } from 'src/config.js';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { ArgOf } from 'src/repositories/event.repository.js';
-import type { ImageDescriptionResult, NsfwDetectionResult } from 'src/repositories/machine-learning.repository.js';
+import type {
+  ImageDescriptionResult,
+  MlSelection,
+  NsfwDetectionResult,
+} from 'src/repositories/machine-learning.repository.js';
 import type { JobItem, JobOf } from 'src/types.js';
 import type { ClipEmbedding } from 'src/utils/clip-embedding.js';
 import { JOBS_ASSET_PAGINATION_SIZE } from 'src/constants.js';
@@ -917,6 +921,10 @@ export class ImageEnrichmentService extends BaseService {
       deferJobUntilDependency('workload-disabled');
       return { status: JobStatus.Skipped, reasonKey: 'disabled' };
     }
+    // The photo this job is about, for a desktop that may take it. Not its derived files: the description or
+    // check was made from the preview, and publishing compares that preview again; a thumbnail or a playback copy
+    // made while the model worked changes nothing in it.
+    await this.jobRepository.guardAssetSource(id, { derivatives: false });
     const asset = await this.assetJobRepository.getForImageEnrichment(id);
     if (!asset || !this.isEligibleImage(asset)) {
       return {
@@ -937,21 +945,13 @@ export class ImageEnrichmentService extends BaseService {
     let result: NsfwDetectionResult;
     let destinationId: string;
     try {
-      let selection = await this.selectEnrichmentDestination(MlWorkload.Enrichment, JobName.NsfwDetection, id, options);
-      if (typeof this.machineLearningRepository.selectV3DesktopPool === 'function') {
-        selection = await this.machineLearningRepository.selectV3DesktopPool(selection, {
-          workloadKey: 'nsfw-detection',
-          modelName: machineLearning.nsfwDetection.modelName,
-          jobId: options.jobId ?? id,
-          requireReady: true,
-        });
-      }
-      destinationId = selection.destinationId;
-      result = await this.machineLearningRepository.detectNsfw(
-        selection,
-        asset.previewFile!,
+      ({ result, destinationId } = await this.checkSensitive(
+        id,
+        asset.previewFile,
+        JobName.NsfwDetection,
         machineLearning.nsfwDetection,
-      );
+        options,
+      ));
     } catch (error) {
       await publishJobDiagnostic(() =>
         this.databaseRepository.withAssetMetadataLock(id, async (trx) => {
@@ -1190,6 +1190,8 @@ export class ImageEnrichmentService extends BaseService {
       deferJobUntilDependency('workload-disabled');
       return { status: JobStatus.Skipped, reasonKey: 'disabled' };
     }
+    // As for the Locked-content check above.
+    await this.jobRepository.guardAssetSource(id, { derivatives: false });
     const asset = await this.assetJobRepository.getForImageEnrichment(id);
     if (!asset || !this.isEligibleForDescription(asset)) {
       return { status: JobStatus.Skipped, reasonKey: 'not-eligible' };
@@ -1305,31 +1307,23 @@ export class ImageEnrichmentService extends BaseService {
       const snapshot = await this.getEnrichmentMetadata(id);
       let nsfw = this.getStoredNsfw(snapshot);
       let nsfwIsFresh = false;
+      const reasonBefore = queueExecution.getStore()?.dependencyReason;
       if (!nsfw && isNsfwDetectionEnabled(machineLearning)) {
         try {
           // NSFW always runs against the preview thumbnail, not the composite
           // grid — the classifier is calibrated for single-image input.
-          let selection = await this.selectEnrichmentDestination(
-            MlWorkload.Enrichment,
-            JobName.ImageDescription,
+          ({ result: nsfw } = await this.checkSensitive(
             id,
-            options,
-          );
-          if (typeof this.machineLearningRepository.selectV3DesktopPool === 'function') {
-            selection = await this.machineLearningRepository.selectV3DesktopPool(selection, {
-              workloadKey: 'nsfw-detection',
-              modelName: machineLearning.nsfwDetection.modelName,
-              jobId: options.jobId ?? id,
-              requireReady: true,
-            });
-          }
-          nsfw = await this.machineLearningRepository.detectNsfw(
-            selection,
             asset.previewFile!,
+            JobName.ImageDescription,
             machineLearning.nsfwDetection,
-          );
+            options,
+          ));
           nsfwIsFresh = true;
         } catch (error) {
+          // and its wait is not the description's: the job would be put back, and the description with it
+          const context = queueExecution.getStore();
+          if (context) context.dependencyReason = reasonBefore;
           // NSFW failure is non-fatal for description; persist the failed
           // detection status alongside whatever description result we get.
           await publishJobDiagnostic(() =>
@@ -1372,17 +1366,27 @@ export class ImageEnrichmentService extends BaseService {
             JobName.ImageDescription,
             id,
             options,
-            true,
+            // a desktop runs the model the settings name now, so never for a plan that pinned another one
+            machineLearning.imageDescription.modelName === config.machineLearning.imageDescription.modelName,
           );
           destinationId = selection.destinationId;
-          result = await this.machineLearningRepository.describeImage(
-            selection,
-            descriptionInputPath,
-            machineLearning.imageDescription,
-            nsfw,
-            prompt,
-            desktopPromptParams,
-          );
+          const describe = (admitted: typeof selection) =>
+            this.machineLearningRepository.describeImage(
+              admitted,
+              descriptionInputPath,
+              machineLearning.imageDescription,
+              nsfw,
+              prompt,
+              desktopPromptParams,
+            );
+          // A queued job waits for the computer or goes to the next place in its order; a plan can do neither.
+          result =
+            selection.desktopDescription && options.planRun
+              ? await this.orWithoutDesktop(
+                  () => describe(selection),
+                  async () => describe(await this.withoutDesktop(selection, JobName.ImageDescription, id, options)),
+                )
+              : await describe(selection);
         } catch (primaryError) {
           const asleepMode = !options.planRun ? await this.getDescriptionsAsleepMode() : 'wait';
           const context = queueExecution.getStore();
@@ -1999,10 +2003,73 @@ export class ImageEnrichmentService extends BaseService {
     }
     // FL-1484: the photo's owner may keep their photos at home
     const ownerId = await this.assetJobRepository.getOwnerId(assetId);
-    const request = { workload, jobId, jobName, ownerId, ...(description && { description }) };
+    const request = { workload, jobId, jobName, ownerId, sourceAssetId: assetId, ...(description && { description }) };
     return destinationId
       ? this.selectMlDestination({ ...request, destinationId })
       : this.selectRoutedMlDestination(request);
+  }
+  /** The destination `selection` was admitted to, doing the work itself. */
+  private async withoutDesktop(
+    { workload, destinationId }: MlSelection,
+    jobName: JobName,
+    assetId: string,
+    options: EnrichmentRunOptions,
+  ) {
+    return this.selectMlDestination({
+      workload,
+      destinationId,
+      jobName,
+      jobId: options.jobId ?? assetId,
+      ownerId: await this.assetJobRepository.getOwnerId(assetId),
+      desktopPool: 'skip',
+    });
+  }
+  /**
+   * A step that must not put its whole job back when a desktop goes away, fails or answers nonsense: the
+   * destination itself does it then, and the wait the desktop asked for is dropped.
+   */
+  private async orWithoutDesktop<T>(desktop: () => Promise<T>, itself: () => Promise<T>): Promise<T> {
+    const context = queueExecution.getStore();
+    const before = context?.dependencyReason;
+    try {
+      return await desktop();
+    } catch (error) {
+      context?.signal.throwIfAborted();
+      if (context) context.dependencyReason = before;
+      this.logger.warn(`A desktop did not finish its work, so it is done without one: ${getErrorMessage(error)}`);
+      return itself();
+    }
+  }
+  /** The Locked-content check of one preview, on a ready desktop or on the admitted destination itself. */
+  private async checkSensitive(
+    id: string,
+    previewFile: string,
+    jobName: JobName,
+    config: SystemConfig['machineLearning']['nsfwDetection'],
+    options: EnrichmentRunOptions,
+  ): Promise<{ result: NsfwDetectionResult; destinationId: string }> {
+    const selection = await this.selectEnrichmentDestination(MlWorkload.Enrichment, jobName, id, options);
+    const { destinationId } = selection;
+    const detect = (admitted: MlSelection) => this.machineLearningRepository.detectNsfw(admitted, previewFile, config);
+    const pooled =
+      typeof this.machineLearningRepository.selectV3DesktopPool === 'function'
+        ? await this.machineLearningRepository.selectV3DesktopPool(selection, {
+            workloadKey: 'nsfw-detection',
+            modelName: config.modelName,
+            jobId: options.jobId ?? id,
+            sourceAssetId: id,
+            requireReady: true,
+          })
+        : selection;
+    return {
+      destinationId,
+      result: pooled.desktopTask
+        ? await this.orWithoutDesktop(
+            () => detect(pooled),
+            () => detect(selection),
+          )
+        : await detect(pooled),
+    };
   }
   /** Reusable frames (FL-59), on the injected database. Tests hand one in with `useVideoMomentRepository`. */
   private _videoMoments?: VideoMomentRepository;
@@ -2237,10 +2304,14 @@ export class ImageEnrichmentService extends BaseService {
         assetId,
         options,
       );
-      const embedding = await this.machineLearningRepository.encodeTextWithProvenance(selection, text, {
-        modelName: clipConfig.modelName,
-      });
-      return embedding;
+      const encode = (admitted: typeof selection) =>
+        this.machineLearningRepository.encodeTextWithProvenance(admitted, text, { modelName: clipConfig.modelName });
+      return selection.desktopClip
+        ? await this.orWithoutDesktop(
+            () => encode(selection),
+            async () => encode(await this.withoutDesktop(selection, JobName.ImageDescription, assetId, options)),
+          )
+        : await encode(selection);
     } catch (error) {
       this.logger.warn(`Failed to embed description for asset ${assetId}: ${getErrorMessage(error)}`);
     }

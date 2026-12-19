@@ -1,4 +1,4 @@
-import { type Kysely, sql } from 'kysely';
+import { type Kysely, type Transaction, sql } from 'kysely';
 import z from 'zod';
 import type { DB } from 'src/schema/index.js';
 import { AssetFileType } from 'src/enum.js';
@@ -12,6 +12,12 @@ export const assetSourceSnapshotSchema = z.strictObject({
   revision: z.record(z.string(), z.json()),
 });
 export type AssetSourceSnapshot = z.infer<typeof assetSourceSnapshotSchema>;
+/** Whose photo a piece of work reads, and the check that it is still the same before its result is used. */
+export type AssetSourceAuthority = {
+  ownerId: string;
+  snapshot: AssetSourceSnapshot;
+  assertCurrent: (tx?: Transaction<any>) => Promise<void>;
+};
 
 /**
  * The asset's inputs a job reads, captured when it starts and compared again before it publishes.

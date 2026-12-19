@@ -114,21 +114,16 @@ export class DesktopMlService {
       const selected = await this.index.selectProfile(clipModelName, 'text');
       if (!selected) return selection;
       const textModelKey = selected.binding.space.textModelKeys[0] ?? selected.binding.space.visualModelKey;
-      const candidateOwners = options.ownerId ? [options.ownerId] : Object.keys(policy.accounts);
-      let resolvedOwnerId: string | undefined;
-      for (const candidateOwner of candidateOwners) {
-        if (!desktopAuthorityFor(policy, candidateOwner)) continue;
-        if (
-          !options.requireReady ||
-          (await this.repository.hasReadyWorker(candidateOwner, textModelKey, { household: true }))
-        ) {
-          resolvedOwnerId = candidateOwner;
-          break;
-        }
-      }
-      if (!resolvedOwnerId) return selection;
-      const account = desktopAuthorityFor(policy, resolvedOwnerId);
-      if (!account) return selection;
+      // The words are one person's and come from no photo, so only that person's own computers may read them;
+      // without one, or when the caller did not say whose they are, the destination itself encodes them.
+      const resolvedOwnerId = options.ownerId;
+      const account = resolvedOwnerId ? policy.accounts[resolvedOwnerId] : undefined;
+      if (!resolvedOwnerId || !account) return selection;
+      if (
+        options.requireReady &&
+        !(await this.repository.hasReadyWorker(resolvedOwnerId, textModelKey, { household: false }))
+      )
+        return selection;
       const assertAuthority = async (tx?: Transaction<DB>) => {
         await this.policies!.assertCurrent(resolvedOwnerId, account.revisionId, tx);
         await this.routes!.assertDesktopDestination(selection, tx, selection.workload);
@@ -153,7 +148,8 @@ export class DesktopMlService {
       });
     }
     if (
-      !context ||
+      // an enrichment plan describes photos outside the queue, naming each one
+      (!context && !(options.description && options.sourceAssetId)) ||
       !(
         [MlWorkload.Clip, MlWorkload.Ocr, MlWorkload.Face].includes(selection.workload) ||
         (selection.workload === MlWorkload.Enrichment && options.description)
@@ -163,12 +159,14 @@ export class DesktopMlService {
     if (!this.policies || !this.routes) throw new Error('desktop_pool_authority_unavailable');
     // A desktop stands in for any home destination the work was admitted to, whichever route sent it there.
     const policy = await this.policies.snapshot();
-    const sources = context.sourceAuthorities;
-    const source = options.jobId
-      ? sources?.get(options.jobId)
-      : sources?.size === 1
-        ? sources.values().next().value
-        : undefined;
+    const sources = context?.sourceAuthorities;
+    const source = options.sourceAssetId
+      ? (sources?.get(options.sourceAssetId) ?? (await this.repository.assetSource(options.sourceAssetId)))
+      : options.jobId
+        ? sources?.get(options.jobId)
+        : sources?.size === 1
+          ? sources.values().next().value
+          : undefined;
     // Whose photo this is cannot be told (no source was recorded for the job, or several were and the job did
     // not say which): no desktop may be chosen for it, so the destination itself does the work. It must not
     // wait: nothing that would settle the owner is coming.
@@ -190,7 +188,7 @@ export class DesktopMlService {
       await source.assertCurrent(tx);
     };
     await assertAuthority();
-    if (selection.workload === MlWorkload.Face) {
+    if (selection.workload === MlWorkload.Face && context) {
       if (!options.face) throw new Error('desktop_pool_model_unavailable');
       let profile: DesktopModelProfile;
       try {
@@ -267,10 +265,11 @@ export class DesktopMlService {
           endpointSha256: desktopEndpointDigest(selection.endpoint),
           modelName: options.modelName,
           modelKey: profile.modelKey,
-          job: { id: context.claim.id, token: context.claim.token },
+          ...(context && { job: { id: context.claim.id, token: context.claim.token } }),
         },
       });
     }
+    if (!context) return selection;
     if (selection.workload === MlWorkload.Ocr) {
       if (!options.ocr) throw new Error('desktop_pool_model_unavailable');
       let profile: DesktopModelProfile;
@@ -533,8 +532,9 @@ export class DesktopMlService {
     },
   ): MlSelection {
     const context = queueExecution.getStore();
+    const profile = structuredClone(options.profile);
     if (
-      !context ||
+      (!context && profile.workload !== 'description') ||
       selection.desktopFace ||
       selection.desktopOcr ||
       selection.desktopClip ||
@@ -543,24 +543,25 @@ export class DesktopMlService {
     )
       throw new Error('desktop_pool_selection_invalid');
     const ownerId = z.uuid().parse(options.ownerId);
-    const profile = structuredClone(options.profile);
     const disclosure = structuredClone(options.disclosure);
     const endpoint = Object.freeze({ ...selection.endpoint });
-    const claim = {
+    const claim = context && {
       id: context.claim.id,
       token: context.claim.token,
       deadlineAt: context.claim.startedAt.getTime() + context.claim.deadlineMs,
     };
-    const authorityKey = createHash('sha256')
-      .update(canonicalJson({ ownerId, profile: profile.modelKey, disclosure, claim }))
-      .digest('hex');
+    const authorityKey = claim
+      ? createHash('sha256')
+          .update(canonicalJson({ ownerId, profile: profile.modelKey, disclosure, claim }))
+          .digest('hex')
+      : randomUUID();
     const assertAuthority = async (tx?: Transaction<DB>) => {
-      context.signal.throwIfAborted();
-      if (context.claim.id !== claim.id || context.claim.token !== claim.token)
+      context?.signal.throwIfAborted();
+      if (context && (context.claim.id !== claim!.id || context.claim.token !== claim!.token))
         throw new Error('desktop_pool_queue_changed');
       await options.assertAuthority(tx);
       await endpoint.assertAuthority!();
-      context.signal.throwIfAborted();
+      context?.signal.throwIfAborted();
     };
     const hook =
       profile.workload === 'face'
@@ -600,7 +601,10 @@ export class DesktopMlService {
             input,
             inputKind: 'image',
             deadlineAt: new Date(
-              Math.min(claim.deadlineAt, Date.now() + Math.min(600, profile.spec.deadlineSeconds) * 1000),
+              Math.min(
+                claim?.deadlineAt ?? Number.MAX_SAFE_INTEGER,
+                Date.now() + Math.min(600, profile.spec.deadlineSeconds) * 1000,
+              ),
             ),
           },
           assertAuthority,
@@ -610,7 +614,8 @@ export class DesktopMlService {
               : profile.workload === 'description'
                 ? parseBoundDescriptionResult(value)
                 : parseBoundOcrResult(value),
-          signal: context.signal,
+          signal: context?.signal,
+          forget: !context,
         });
       },
     });
@@ -627,7 +632,11 @@ export class DesktopMlService {
       if (mode === 'server-only' || mode === 'cloud') return selection;
     }
     const requestedProfileModelName =
-      workloadKey === 'assistant-plan' && options.modelName === 'Qwen3-8B' ? 'qwen3-8b-q4' : options.modelName;
+      workloadKey === 'assistant-plan' && options.modelName === 'Qwen3-8B'
+        ? 'qwen3-8b-q4'
+        : workloadKey === 'nsfw-detection'
+          ? options.modelName.split('/').at(-1)
+          : options.modelName;
     const catalogue = loadDesktopV3ModelCatalogue();
     const profile =
       catalogue.profiles.find(
@@ -637,27 +646,31 @@ export class DesktopMlService {
           (!requestedProfileModelName || item.modelName === requestedProfileModelName),
       ) ?? catalogue.profiles.find((item) => item.workload === workloadKey && item.spec.protocolVersion === 3);
     if (!profile) return selection;
+    // The check that Locks photos runs the model the settings name, never another one in its place.
+    if (workloadKey === 'nsfw-detection' && profile.modelName !== requestedProfileModelName) return selection;
 
     const context = queueExecution.getStore();
     const sources = context?.sourceAuthorities;
-    const source =
-      options.jobId && sources
+    const recorded = options.sourceAssetId
+      ? (sources?.get(options.sourceAssetId) ?? (await this.repository.assetSource(options.sourceAssetId)))
+      : options.jobId && sources
         ? sources.get(options.jobId)
         : sources?.size === 1
           ? sources.values().next().value
           : undefined;
-    const ownerId = options.ownerId ?? options.guestOwnerId ?? source?.ownerId;
+    const ownerId = options.ownerId ?? options.guestOwnerId ?? recorded?.ownerId;
     if (!ownerId) return selection;
+    // A photo of someone else's that this person may use says nothing about whose computers may see it.
+    const source = recorded?.ownerId === ownerId ? recorded : undefined;
     const policy = await this.policies.snapshot();
     const account = desktopAuthorityFor(policy, ownerId);
     if (!account) return selection;
-    const locked =
-      source && householdDevices(policy).size > 0 && (await this.repository.isLockedAsset(source.snapshot.assetId));
-    if (locked && !policy.accounts[ownerId]) return selection;
-    if (
-      options.requireReady &&
-      !(await this.repository.hasReadyWorker(ownerId, profile.modelKey, { household: !locked }))
-    ) {
+    // A computer working for other accounts takes only a known photo that is not Locked, as the claim does
+    // (`mayRun`); anything else (text, a photo not named) is for the owner's own computers.
+    const household =
+      !!source && householdDevices(policy).size > 0 && !(await this.repository.isLockedAsset(source.snapshot.assetId));
+    if (!household && !policy.accounts[ownerId]) return selection;
+    if (options.requireReady && !(await this.repository.hasReadyWorker(ownerId, profile.modelKey, { household }))) {
       return selection;
     }
 
@@ -891,6 +904,8 @@ export class DesktopMlService {
       }
     }
     await assertAssetSource(tx, authority.source);
+    // A plan's description has no queued job: the plan waits for it and discards the task.
+    if (!authority.job) return;
     const { rows } = await sql`SELECT id FROM job WHERE id=${authority.job.id}::uuid
       AND token=${authority.job.token}::uuid AND state='active' AND "cancelRequestedAt" IS NULL
       AND "leaseExpiresAt">clock_timestamp()`.execute(tx);
