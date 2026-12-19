@@ -57,8 +57,10 @@ type Review = {
   /** FL-1784: with `same`, thumbnails the current path shows that `root` does not (they are on another drive). */
   missingFiles?: number;
   /**
-   * FL-2152: start fresh. Nothing is copied: Frameleaf starts on a new, empty folder and every thumbnail is made again
-   * from the photos (the caller queues that once Frameleaf is up). Thumbnails only; the old folder is kept as it is.
+   * FL-2152: start fresh. Thumbnails aren't copied: they are made again from the photos (the caller queues that once
+   * Frameleaf is up). FL-2191: the folder also holds files that can't be made again (developed versions brought back,
+   * restorations, creator pictures); those are copied and checked before the switch, as any move's files are, and are
+   * what `files` and `bytes` count. Thumbnails only; the old folder is kept as it is.
    */
   fresh?: boolean;
 };
@@ -123,6 +125,8 @@ export class LibraryMove {
     private execute: typeof command = command,
     private server?: ServerPause,
     private drain: DrainTiming = DRAIN,
+    /** Photos whose thumbnails can't be made again, so a fresh start brings them too. */
+    private unmakeable: () => Promise<string[]> = async () => [],
   ) {}
 
   private current(): Installation {
@@ -376,10 +380,9 @@ export class LibraryMove {
       ...(exact && { exact }),
       ...(fresh && { fresh }),
     };
-    if (fresh) {
-      // Nothing to measure or copy: only room for the folder itself is checked, as the validate above did.
-    } else if (same) {
-      // Nothing to copy. What the current path shows and this one doesn't is on another drive, and is made again.
+    if (fresh) await this.keepUnmakeable(review.id);
+    if (same) {
+      // Nothing to copy. What the current path shows and this one doesn't is on another drive.
       const [here, now] = [await folderSize(root), await folderSize(source)];
       Object.assign(review, { same, files: here?.files ?? 0, missingFiles: Math.max(0, (now?.files ?? 0) - (here?.files ?? 0)) });
     } else {
@@ -389,6 +392,32 @@ export class LibraryMove {
     }
     this.store.set(`media-move:${review.id}`, review);
     return review;
+  }
+  /** The helper leaves thumbnails, but for these photos', out of every step of a fresh start while this file is beside its manifest. */
+  private async keepUnmakeable(id: string): Promise<void> {
+    const ids = await this.unmakeable();
+    await mkdir(this.state(id), { recursive: true, mode: 0o700 });
+    await writeFile(join(this.state(id), 'start-fresh'), ids.join('\n'), { mode: 0o600 });
+  }
+  /**
+   * The photos whose thumbnails can't be made again, read again now that Frameleaf is paused: one may have gone to the
+   * trash, or lost its original, since the review. The copy step checks the space for what is then frozen.
+   */
+  private async refreshUnmakeable(operation: Operation, review: Review): Promise<void> {
+    if (await this.serverRunning(review.current)) {
+      try {
+        await this.keepUnmakeable(review.id);
+        const status = await this.server!.status(operation.id);
+        if (!status.paused || status.operationId !== operation.id) throw new Refusal('media_quiescence_lost');
+      } catch (error) {
+        await this.resumeServer(operation, review.current);
+        throw error;
+      }
+      operation.receipts['move-keep-refreshed'] = true;
+      this.store.save(operation);
+    } else if (!operation.receipts['move-keep-refreshed'])
+      // Stopped by someone since the review, so it can't be asked: every thumbnail is copied too.
+      await rm(join(this.state(review.id), 'start-fresh'), { force: true });
   }
   private requireQuiescence(): void {
     // The server must offer the FL-360 pause; without it nothing is stopped or moved.
@@ -544,14 +573,16 @@ export class LibraryMove {
       ? review.root
       : join(review.root, `frameleaf-${current.id}-${kind === 'thumbs' ? 'thumbnails' : 'media'}-${operation.id}`);
     const same = !!review.same;
-    // Neither the same folder nor a fresh start copies anything: only the mapping changes.
-    const copies = !same && !review.fresh;
+    // The same folder copies nothing, only the mapping changes. Nor does a fresh start an earlier Manager already
+    // switched: it copied nothing, and Frameleaf may be writing to the new folder by now.
+    const copies = !same && !(review.fresh && operation.completed.includes('move-switch') && !operation.completed.includes('move-copy'));
     await step('move-stop-writers', async () => {
       if (digest(this.current()) !== digest(current)) throw new Refusal('installation_changed');
       await this.storage.validate(review.root, review.bytes, undefined, !!review.exact);
       await assertMountSources(current.mounts);
       await this.fencing.warnMediaWriters([...current.mounts, destinationMount(review.root)], current);
       await this.quiesce(operation, current);
+      if (review.fresh && copies) await this.refreshUnmakeable(operation, review);
       const writers = (await this.docker.inventory()).filter(
         (c) => c.Config.Labels?.['app.frameleaf.manager'] === current.id,
       );
@@ -615,19 +646,6 @@ export class LibraryMove {
     await step('move-switch', async () => {
       if (await this.cancelled(operation)) throw new Refusal('media_move_cancelled');
       if (copies) await this.helper('verify', review, destination);
-      if (review.fresh) {
-        // The new, empty folder. A picked folder was empty at review and only this move may have put anything in it;
-        // Manager's own folder is named for this operation, so one already there is this step's, made before a restart.
-        if (review.exact) {
-          if (!operation.receipts['move-destination'] && (await readdir(destination)).length) throw new Refusal('thumbnail_folder_not_empty', 409, destination);
-        } else
-          await mkdir(destination, { mode: 0o755 }).catch((error: NodeJS.ErrnoException) => {
-            if (error.code !== 'EEXIST') throw error;
-          });
-        if ((await realpath(destination)) !== destination) throw new Refusal('media_mount_changed');
-        operation.receipts['move-destination'] = { path: destination, identity: await this.identity(destination) };
-        this.store.save(operation);
-      }
       if (
         (await this.identity(source)) !== review.sourceIdentity ||
         (await this.identity(review.root)) !== review.rootIdentity
@@ -675,7 +693,7 @@ export class LibraryMove {
       this.store.save(operation);
       await this.docker.compose(join(this.directory, 'stack'), current.project, 'up');
       try {
-        return await this.checkStarted(operation, current, review, destination, status);
+        return await this.checkStarted(operation, current, review, destination, copies, status);
       } finally {
         // Succeeded or not, the library now runs from the new folder: uploads and jobs resume.
         await this.resumeServer(operation, current);
@@ -687,6 +705,7 @@ export class LibraryMove {
     current: Installation,
     review: Review,
     destination: string,
+    copied: boolean,
     status: () => Promise<unknown>,
   ) {
     await this.restorePolicies(operation, current);
@@ -711,7 +730,7 @@ export class LibraryMove {
     )
       throw new Refusal('media_mapping_changed');
     if (server.State.Health?.Status !== 'healthy') throw new Refusal('media_move_health_unverified');
-    if (review.same || review.fresh) {
+    if (!copied) {
       // Nothing was copied, so there is no manifest to read back: the mapping and the library's own check stand.
       const library = (await status()) as { verificationPassed?: boolean; phase?: string };
       if (!library.verificationPassed || library.phase === 'needs-attention') throw new Refusal('media_move_library_needs_attention');
