@@ -305,10 +305,13 @@ end
 -- Publish mapping
 ---------------------------------------------------------------------------
 
--- Same rendered bytes -> same request ID, so a retried export reuses the server receipt.
--- An edited photo renders new bytes and becomes a new copy; earlier copies stay.
-function Util.requestId(localIdentifier, sha256)
-  return 'lr-' .. tostring(localIdentifier) .. '-' .. sha256
+-- Same rendered bytes to the same album, over the same earlier photo -> same request ID, so a retried export reuses
+-- the server receipt. An edited photo renders new bytes and becomes a new copy; earlier copies stay.
+function Util.requestId(localIdentifier, sha256, albumId, targetAssetId)
+  local id = 'lr-' .. tostring(localIdentifier) .. '-' .. sha256
+  if albumId and albumId ~= '' then id = id .. '-' .. tostring(albumId) end
+  if targetAssetId and targetAssetId ~= '' then id = id .. '-' .. tostring(targetAssetId) end
+  return id
 end
 
 -- One request ID per collection, or per collection and folder name for folder albums.
@@ -436,6 +439,68 @@ end
 function Util.developHash(developSettings)
   if type(developSettings) ~= 'table' then return nil end
   return Util.sha256Hex(Util.encodeJson(sanitizeForHash(developSettings, 0)))
+end
+
+-- The export settings that change the rendered file.
+local RENDER_SETTINGS = {
+  'LR_format', 'LR_jpeg_quality', 'LR_jpeg_useLimitSize', 'LR_jpeg_limitSize', 'LR_png_bitDepth', 'LR_export_bitDepth',
+  'LR_export_colorSpace', 'LR_export_videoFormat', 'LR_export_videoPreset', 'LR_enableHDRDisplay',
+  'LR_maximumCompatibility', 'LR_size_doConstrain', 'LR_size_doNotEnlarge', 'LR_size_resizeType', 'LR_size_maxWidth',
+  'LR_size_maxHeight', 'LR_size_megapixels', 'LR_size_percentage', 'LR_size_units', 'LR_size_resolution',
+  'LR_size_resolutionUnits', 'LR_outputSharpeningOn', 'LR_outputSharpeningMedia', 'LR_outputSharpeningLevel',
+  'LR_useWatermark', 'LR_watermarking_id', 'includeLocation',
+}
+
+-- Fingerprint of a rendered file: the photo's edits and the settings it is exported with. The same one means the file
+-- already in Frameleaf is still right.
+function Util.renderHash(developHash, settings)
+  if not developHash then return nil end
+  local parts = { developHash = developHash }
+  for _, key in ipairs(RENDER_SETTINGS) do parts[key] = settings[key] end
+  return Util.developHash(parts)
+end
+
+-- What one published collection last sent for a photo, kept on the photo as JSON by collection:
+-- { [collection] = { asset = id, render = renderHash, fields = { caption etc. = fingerprint, '' when blank } } }.
+function Util.publishRecord(text, collectionId, assetId)
+  local ok, all = pcall(Util.decodeJson, text)
+  local record = ok and type(all) == 'table' and all[tostring(collectionId)] or nil
+  if type(record) ~= 'table' or record.asset ~= assetId then return nil end
+  return record
+end
+
+function Util.withPublishRecord(text, collectionId, record)
+  local ok, all = pcall(Util.decodeJson, text)
+  if not ok or type(all) ~= 'table' then all = {} end
+  all[tostring(collectionId)] = record
+  return Util.encodeJson(all)
+end
+
+-- A photo linked to a Frameleaf photo of this Library and not published since, else nil.
+function Util.linkedRecord(text, library)
+  local ok, all = pcall(Util.decodeJson, text)
+  local link = ok and type(all) == 'table' and all.link or nil
+  if type(link) ~= 'table' or link.library ~= library then return nil end
+  return link
+end
+
+-- Only what changed since `sent` (the fields of publishRecord) goes to Frameleaf, so nothing written there is replaced
+-- by what Lightroom has had all along. A blank value is sent, as a clear, only for a field published with a value.
+-- `values` holds { present = boolean, patch = fields to send, clear = fields that empty it, or nil } by name; with
+-- `inFile`, the first value came with the uploaded file and only a later one is sent.
+-- Returns the patch and the fields to remember.
+function Util.metadataPatch(values, sent)
+  local patch, fields = {}, {}
+  for name, mark in pairs(type(sent) == 'table' and sent or {}) do fields[name] = mark end
+  for name, value in pairs(values) do
+    local mark = value.present and Util.sha256Hex(Util.encodeJson(value.patch)):sub(1, 12) or ''
+    local before = fields[name] or (value.inFile and mark) or ''
+    if mark ~= before then
+      for k, v in pairs((value.present and value.patch) or value.clear or {}) do patch[k] = v end
+    end
+    fields[name] = mark
+  end
+  return patch, fields
 end
 
 -- Content type for a rendered Lightroom file path.
@@ -588,9 +653,11 @@ function Util.hasScope(scopes, wanted)
   return false
 end
 
--- Sanitize a filename for saving a downloaded Frameleaf asset to disk.
-function Util.downloadFilename(asset, contentType)
-  local base = type(asset) == 'table' and (asset.title or asset.id) or tostring(asset or 'photo')
+-- File name for saving a downloaded Frameleaf asset to disk: the photo's own name (its ID from a Library that doesn't
+-- say) with the extension of the file that was sent, or the one its content type has. `distinct` adds part of the ID,
+-- for a photo whose name another one already has.
+function Util.downloadFilename(asset, contentType, extension, distinct)
+  local base = type(asset) == 'table' and (asset.originalFileName or asset.title or asset.id) or tostring(asset or 'photo')
   base = tostring(base):gsub('[%c/\\:*?"<>|]', '_'):match('^%s*(.-)%s*$') or ''
   if base == '' then base = 'photo' end
   base = base:gsub('%.[^.]+$', '')
@@ -599,6 +666,10 @@ function Util.downloadFilename(asset, contentType)
   local ct = type(contentType) == 'string' and contentType:lower() or ''
   if ct:find('png', 1, true) then
     ext = '.png'
+  elseif ct:find('quicktime', 1, true) then
+    ext = '.mov'
+  elseif ct:find('tiff', 1, true) then
+    ext = '.tif'
   elseif ct:find('mp4', 1, true) or ct:find('video', 1, true) then
     ext = '.mp4'
   elseif ct:find('webp', 1, true) then
@@ -606,7 +677,8 @@ function Util.downloadFilename(asset, contentType)
   elseif ct:find('heic', 1, true) or ct:find('heif', 1, true) then
     ext = '.heic'
   end
-  return base:sub(1, 180) .. ext
+  if type(extension) == 'string' and extension:match('^%w+$') then ext = '.' .. extension end
+  return base:sub(1, 180) .. (distinct and '-' .. tostring(asset.id):sub(1, 8) or '') .. ext
 end
 
 -- Only metadata Frameleaf receives marks a published photo for republishing. Lightroom's default (every

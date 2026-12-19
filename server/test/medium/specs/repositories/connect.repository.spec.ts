@@ -104,6 +104,7 @@ describe('Connect query privacy', () => {
       'height',
       'id',
       'isFavorite',
+      'originalFileName',
       'rating',
       'stackId',
       'title',

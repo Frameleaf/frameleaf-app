@@ -37,7 +37,11 @@ All routes below are relative to `/api/connect`.
 | `POST albums/:id/assets` | Add `assetIds` (1–100) to a currently writable target. Every source asset must also be readable. Returns per-asset results.                                                                             |
 | `POST assets/:id/tags`   | Add `tags` (1–20). The asset must be readable and belong to a currently writable destination. Returns `tagIds`.                                                                                         |
 
-Asset metadata contains `id`, `type`, `title`, `description`, `width`, `height`, `duration`, `createdAt` and `updatedAt`. Duration is milliseconds. This Connect protocol version returns `title` as null; `description` is the caption. Responses omit EXIF, location, people, owner details, storage paths and original filenames. Asset ordering is capture time descending, then ID descending.
+`PUT assets/:id/tags` sets the tags this app gave a photo: it adds `tags` (0–100) and removes the ones the app gave it earlier that are no longer listed. Tags a person or another app added stay.
+
+`PATCH assets/:id` edits a photo the way its owner does in Frameleaf: the edit is kept when the file is read again, and is written to the sidecar. Send only what changed. `description`, `title`, `copyright` and `rating` are cleared with `null`; an empty `description` changes nothing. A `dateTimeOriginal` with the same clock time as the photo's own changes nothing, whatever its offset.
+
+Asset metadata contains `id`, `type`, `originalFileName`, `title`, `description`, `width`, `height`, `duration`, `createdAt` and `updatedAt`. Duration is milliseconds. This Connect protocol version returns `title` as null; `description` is the caption. Responses omit EXIF, location, people, owner details and storage paths. Asset ordering is capture time descending, then ID descending.
 
 `connection.grantId` and `connection.libraryUserId` identify only the currently authenticated grant and its Library owner. Managed connectors use these IDs to bind downstream consent; they do not expose another account or permit selecting an owner.
 

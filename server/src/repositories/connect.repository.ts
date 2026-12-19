@@ -2,12 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import { Kysely, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
-import type {
-  ConnectCreateCommentDto,
-  ConnectSearchDto,
-  ConnectUpdateAlbumDto,
-  ConnectUpdateAssetDto,
-} from 'src/dtos/connect.dto.js';
+import type { ConnectCreateCommentDto, ConnectSearchDto, ConnectUpdateAlbumDto } from 'src/dtos/connect.dto.js';
 import type { DB } from 'src/schema/index.js';
 import { AssetType, LibraryScope } from 'src/enum.js';
 import { publicationDatabase, publicationTransaction } from 'src/queue/transaction.js';
@@ -23,6 +18,7 @@ import {
   refreshConnectAuth,
   requireConnectPolicy,
 } from 'src/utils/connect-policy.js';
+import { getAssetDateTimeUpdates } from 'src/utils/date.js';
 
 @Injectable()
 export class ConnectRepository {
@@ -110,6 +106,7 @@ export class ConnectRepository {
     const rows = await query
       .select([
         'asset.id',
+        'asset.originalFileName',
         'asset.type',
         'asset.width',
         'asset.height',
@@ -142,6 +139,7 @@ export class ConnectRepository {
     const row = await this.assets(auth)
       .select([
         'asset.id',
+        'asset.originalFileName',
         'asset.type',
         'asset.width',
         'asset.height',
@@ -160,67 +158,22 @@ export class ConnectRepository {
     return this.mapAsset(row);
   }
 
-  async updateAsset(auth: AuthDto, id: string, dto: ConnectUpdateAssetDto) {
-    if (dto.isFavorite !== undefined) {
-      await this.db
-        .updateTable('asset')
-        .set({ isFavorite: dto.isFavorite })
-        .where('id', '=', id)
-        .where('ownerId', '=', auth.user.id)
-        .execute();
-    }
-    const exifUpdate: {
-      description?: string;
-      rating?: number | null;
-      dateTimeOriginal?: Date;
-      latitude?: number | null;
-      longitude?: number | null;
-      gpsAccuracyM?: number | null;
-      city?: string | null;
-      state?: string | null;
-      country?: string | null;
-    } = {};
-    const lockFields: ('latitude' | 'longitude')[] = [];
-    if (dto.description !== undefined) exifUpdate.description = dto.description ?? '';
-    if (dto.rating !== undefined) exifUpdate.rating = dto.rating;
-    if (dto.dateTimeOriginal !== undefined) exifUpdate.dateTimeOriginal = new Date(dto.dateTimeOriginal);
-    if (dto.latitude !== undefined) {
-      exifUpdate.latitude = dto.latitude;
-      lockFields.push('latitude');
-    }
-    if (dto.longitude !== undefined) {
-      exifUpdate.longitude = dto.longitude;
-      lockFields.push('longitude');
-    }
-    if (dto.latitude === null && dto.longitude === null) {
-      exifUpdate.gpsAccuracyM = null;
-      exifUpdate.city = null;
-      exifUpdate.state = null;
-      exifUpdate.country = null;
-    }
-    if (Object.keys(exifUpdate).length > 0) {
-      await this.db
-        .insertInto('asset_exif')
-        .values({
-          assetId: id,
-          ...exifUpdate,
-          ...(lockFields.length > 0 ? { lockedProperties: lockFields } : {}),
-        })
-        .onConflict((oc) =>
-          oc.column('assetId').doUpdateSet({
-            ...exifUpdate,
-            ...(lockFields.length > 0
-              ? {
-                  lockedProperties: sql<
-                    ('latitude' | 'longitude')[]
-                  >`ARRAY(SELECT DISTINCT x FROM unnest(COALESCE(asset_exif."lockedProperties", ARRAY[]::text[]) || ${lockFields}::text[]) AS x)`,
-                }
-              : {}),
-          }),
-        )
-        .execute();
-    }
-    return this.asset(auth, id);
+  /**
+   * Whether the photo already has this capture date. An app may know only the time on the camera's clock and send it
+   * as UTC, so the same clock time is the same date: writing it would lose the photo's time zone.
+   */
+  async hasCaptureDate(id: string, date: string) {
+    const asset = await this.db
+      .selectFrom('asset')
+      .select(['fileCreatedAt', 'localDateTime'])
+      .where('id', '=', id)
+      .executeTakeFirst();
+    const { fileCreatedAt, localDateTime } = getAssetDateTimeUpdates(date);
+    const second = (value?: Date) => value && Math.floor(new Date(value).getTime() / 1000);
+    return (
+      !!asset &&
+      (second(asset.localDateTime) === second(localDateTime) || second(asset.fileCreatedAt) === second(fileCreatedAt))
+    );
   }
 
   async updateAlbum(auth: AuthDto, id: string, dto: ConnectUpdateAlbumDto) {
@@ -302,9 +255,24 @@ export class ConnectRepository {
     return album;
   }
 
-  async getAssetTagIds(id: string): Promise<string[]> {
-    const rows = await this.db.selectFrom('tag_asset').select('tagId').where('assetId', '=', id).execute();
+  /** The tags this app gave the photo. One a person added, or added before this was recorded, is not among them. */
+  async getAppTagIds(auth: AuthDto, id: string): Promise<string[]> {
+    const rows = await this.db
+      .selectFrom('tag_asset')
+      .select('tagId')
+      .where('assetId', '=', id)
+      .where('connectClientId', '=', auth.oauthApp!.clientId)
+      .execute();
     return rows.map((row) => row.tagId);
+  }
+
+  async markAppTag(auth: AuthDto, id: string, tagId: string) {
+    await this.db
+      .updateTable('tag_asset')
+      .set({ connectClientId: auth.oauthApp!.clientId })
+      .where('assetId', '=', id)
+      .where('tagId', '=', tagId)
+      .execute();
   }
 
   async assetComments(auth: AuthDto, id: string) {

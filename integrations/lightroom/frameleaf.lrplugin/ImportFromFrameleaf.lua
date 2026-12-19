@@ -16,20 +16,28 @@ local bind = LrView.bind
 local function importAlbum(library, albumId, albumName, variant, destFolder, onlyNew)
   local progress = LrProgressScope { title = LOC '$$$/Frameleaf/Import/Progress=Importing from Frameleaf' }
   local imported, skipped, failed = 0, 0, 0
-  local sinceIso = onlyNew and Connect.lastImportTime(library, albumId) or nil
+  local importedIds = {}
   local ok, err = LrTasks.pcall(function()
     local conn = Connect.session(library)
+    local catalog = LrApplication.activeCatalog()
+    local known = {}
+    if onlyNew then
+      for _, id in ipairs(Connect.importedAssetIds(library, albumId)) do known[id] = true end
+      for _, photo in ipairs(catalog:findPhotosWithProperty(_PLUGIN.id, 'assetId') or {}) do
+        local id = photo:getPropertyForPlugin(_PLUGIN, 'assetId')
+        if id then known[id] = true end
+      end
+    end
     local allAssets, page = {}, 1
     while true do
       if progress:isCanceled() then break end
       local res = Connect.albumAssets(conn, albumId, page, 100)
       local items = type(res) == 'table' and res.items or {}
       for _, item in ipairs(items) do
-        local ts = item.createdAt or item.updatedAt
-        if not sinceIso or not ts or ts > sinceIso then
-          allAssets[#allAssets + 1] = item
-        else
+        if known[item.id] then
           skipped = skipped + 1
+        else
+          allAssets[#allAssets + 1] = item
         end
       end
       if #items < 100 then break end
@@ -38,27 +46,32 @@ local function importAlbum(library, albumId, albumName, variant, destFolder, onl
 
     local total = #allAssets
     local syncedAt = Util.isoUtc(os.time())
-    if total == 0 then
-      Connect.setLastImportTime(library, albumId, syncedAt)
-      return
-    end
-    local catalog = LrApplication.activeCatalog()
 
     for i, asset in ipairs(allAssets) do
       if progress:isCanceled() then break end
       progress:setPortionComplete((i - 1) / total)
       progress:setCaption(LOC('$$$/Frameleaf/Import/Item=Importing ^1 of ^2…', tostring(i), tostring(total)))
       local tempPath = LrFileUtils.chooseUniqueFileName(LrPathUtils.child(destFolder, 'frameleaf-' .. asset.id .. '.tmp'))
-      local dlOk, contentType = LrTasks.pcall(Connect.downloadRendition, conn, asset.id, variant, tempPath)
+      local dlOk, contentType, extension = LrTasks.pcall(Connect.downloadRendition, conn, asset.id, variant, tempPath)
       if not dlOk then
         LrFileUtils.delete(tempPath)
         local kind = Connect.kindOf(contentType)
         if kind == 'reconnect' or kind == 'forbidden' then error(contentType, 0) end
         failed = failed + 1
       else
-        local filename = Util.downloadFilename(asset, contentType)
-        local finalPath = LrPathUtils.child(destFolder, filename)
+        local function pathFor(item, distinct)
+          return LrPathUtils.child(destFolder, Util.downloadFilename(item, contentType, extension, distinct))
+        end
+        local finalPath = pathFor(asset)
+        local here = false
         if LrFileUtils.exists(finalPath) then
+          local there = catalog:findPhotoByPath(finalPath)
+          here = there ~= nil and there:getPropertyForPlugin(_PLUGIN, 'assetId') == asset.id
+          -- Another photo with the same file name: both are kept.
+          if not here then finalPath = pathFor(asset, true) end
+        end
+        -- Earlier versions of this plug-in saved photos under their IDs.
+        if here or LrFileUtils.exists(finalPath) or LrFileUtils.exists(pathFor({ id = asset.id })) then
           LrFileUtils.delete(tempPath)
           skipped = skipped + 1
         else
@@ -74,14 +87,17 @@ local function importAlbum(library, albumId, albumName, variant, destFolder, onl
               added:setPropertyForPlugin(_PLUGIN, 'syncStatus', 'imported')
             end
           end)
-          if added then imported = imported + 1 else failed = failed + 1 end
+          if added then
+            imported = imported + 1
+            importedIds[#importedIds + 1] = asset.id
+          else
+            failed = failed + 1
+          end
         end
       end
     end
-    if not progress:isCanceled() and failed == 0 then
-      Connect.setLastImportTime(library, albumId, syncedAt)
-    end
   end)
+  Connect.addImportedAssetIds(library, albumId, importedIds)
   progress:done()
   if not ok then
     LrDialogs.message(LOC '$$$/Frameleaf/Title=Frameleaf', Connect.messageOf(err), 'critical')

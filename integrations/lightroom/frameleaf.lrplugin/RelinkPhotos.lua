@@ -27,7 +27,7 @@ local function relinkAlbum(library, albumId, albumName, photos)
       local res = Connect.albumAssets(conn, albumId, page, 100)
       local items = type(res) == 'table' and res.items or {}
       for _, asset in ipairs(items) do
-        local name = asset.title or asset.id
+        local name = asset.originalFileName or asset.title or asset.id
         local key = Util.relinkMatchKey(name, asset.createdAt)
         if key and not byKey[key] then byKey[key] = asset end
         local stem = Util.filenameStem(name)
@@ -78,6 +78,11 @@ local function relinkAlbum(library, albumId, albumName, photos)
           rec.photo:setPropertyForPlugin(_PLUGIN, 'photoUrl', library .. '/photos/' .. rec.assetId)
           rec.photo:setPropertyForPlugin(_PLUGIN, 'publishedAt', syncedAt)
           rec.photo:setPropertyForPlugin(_PLUGIN, 'syncStatus', 'published')
+          rec.photo:setPropertyForPlugin(_PLUGIN, 'publishRecords', Util.withPublishRecord(
+            rec.photo:getPropertyForPlugin(_PLUGIN, 'publishRecords'),
+            'link',
+            { library = library, asset = rec.assetId, develop = rec.developHash }
+          ))
           if rec.developHash then
             rec.photo:setPropertyForPlugin(_PLUGIN, 'developHash', rec.developHash)
           end

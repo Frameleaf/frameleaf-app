@@ -350,6 +350,12 @@ function Connect.session(library)
   return conn
 end
 
+-- A request ID the Library has closed: canceled, expired, its photo gone, or used for something else. Waiting can't help.
+local SPENT_REQUEST = {
+  ['Request ID payload changed'] = true,
+  ['Connect operation unavailable'] = true,
+}
+
 -- Authenticated Connect API call. path is relative to /api/connect.
 function Connect.api(conn, method, path, body, extraHeaders, rawBody)
   if (conn.expiresAt or 0) - 30 < os.time() then refresh(conn) end
@@ -361,6 +367,8 @@ function Connect.api(conn, method, path, body, extraHeaders, rawBody)
     local status, data, resHeaders = exchange(method, conn.library .. '/api/connect/' .. path, payload, headers)
     if status == 401 and attempt == 1 then
       refresh(conn)
+    elseif status == 409 and type(data) == 'table' and SPENT_REQUEST[data.message] then
+      fail(data.message, 'conflict')
     elseif (status == 409 or status == 429 or status == 502 or status == 503 or status == 504) and attempt < 6 then
       -- Album hierarchy/access is changing, rate-limited, or proxy blip; retry the same idempotent request.
       local wait = (status == 429 or status == 503) and Util.retryAfterSeconds(header(resHeaders, 'Retry-After'), 15) or nil
@@ -409,7 +417,7 @@ function Connect.albumAssets(conn, albumId, page, size)
 end
 
 -- Downloads a binary rendition (display, preview, thumbnail, or original) to destPath.
--- Returns the Content-Type header.
+-- Returns the Content-Type header, and the extension of the file the Library sent when it says.
 function Connect.downloadRendition(conn, assetId, variant, destPath)
   if (conn.expiresAt or 0) - 30 < os.time() then refresh(conn) end
   local path = 'assets/' .. assetId .. '/rendition?' .. Util.formEncode({ variant = variant or 'display' })
@@ -436,7 +444,8 @@ function Connect.downloadRendition(conn, assetId, variant, destPath)
       if not f then fail(LOC('$$$/Frameleaf/Error/WriteFile=Lightroom couldn’t save the downloaded file.')) end
       f:write(resBody or '')
       f:close()
-      return header(resHeaders, 'Content-Type') or 'image/jpeg'
+      local name = header(resHeaders, 'Content-Disposition') or ''
+      return header(resHeaders, 'Content-Type') or 'image/jpeg', name:match('%.(%w+)"?%s*$')
     end
   end
   fail(LOC('$$$/Frameleaf/Error/Busy=Frameleaf is busy. Try again in a moment.'), 'busy')
@@ -482,9 +491,15 @@ end
 -- Upload
 ---------------------------------------------------------------------------
 
+-- Adds photos already in the Library to an album.
+function Connect.addAssets(conn, albumId, assetIds)
+  return Connect.api(conn, 'POST', 'albums/' .. albumId .. '/assets', { assetIds = assetIds })
+end
+
 -- SHA-256 of a file using the OS (shasum on macOS, certutil on Windows).
 function Connect.fileSha256(path)
-  local out = LrFileUtils.chooseUniqueFileName(LrPathUtils.child(LrPathUtils.getStandardFilePath('temp'), 'frameleaf-sha.txt'))
+  -- Uploads run side by side: each needs a file of its own.
+  local out = LrPathUtils.child(LrPathUtils.getStandardFilePath('temp'), 'frameleaf-sha-' .. LrUUID.generateUUID() .. '.txt')
   local cmd
   if WIN_ENV then
     cmd = '"certutil -hashfile "' .. path .. '" SHA256 > "' .. out .. '""'
@@ -524,7 +539,9 @@ function Connect.upload(conn, opts)
     fail(LOC('$$$/Frameleaf/Error/TooLarge=This photo is larger than your Library accepts. Export it smaller and try again.'))
   end
   local sha = Connect.fileSha256(path)
-  local requestId = Util.requestId(opts.localIdentifier, sha)
+  local target = (opts.replaceAssetId and opts.replaceAssetId ~= '' and opts.replaceAssetId) or opts.stackOverAssetId
+  local requestId = Util.requestId(opts.localIdentifier, sha, opts.albumId, target)
+  local created = opts.capturedAt or Util.isoUtc(os.time())
   local uploadBody = {
     requestId = requestId,
     albumId = opts.albumId,
@@ -533,15 +550,23 @@ function Connect.upload(conn, opts)
     size = size,
     sha256 = sha,
     contentType = contentType,
-    fileCreatedAt = opts.capturedAt or Util.isoUtc(os.time()),
-    fileModifiedAt = Util.isoUtc(os.time()),
+    fileCreatedAt = created,
+    -- The same for the same photo, not the time of this render: a retry has to be the same request.
+    fileModifiedAt = created,
   }
   if opts.replaceAssetId and opts.replaceAssetId ~= '' then
     uploadBody.replaceAssetId = opts.replaceAssetId
   elseif opts.stackOverAssetId and opts.stackOverAssetId ~= '' then
     uploadBody.stackOverAssetId = opts.stackOverAssetId
   end
-  local state = Connect.api(conn, 'POST', 'uploads', uploadBody)
+  local ok, state = LrTasks.pcall(Connect.api, conn, 'POST', 'uploads', uploadBody)
+  if not ok and Connect.kindOf(state) == 'conflict' then
+    -- The Library knows a file by its bytes, so a new request for one it has doesn't add it twice.
+    requestId = requestId .. '-' .. LrUUID.generateUUID():sub(1, 8)
+    uploadBody.requestId = requestId
+    ok, state = LrTasks.pcall(Connect.api, conn, 'POST', 'uploads', uploadBody)
+  end
+  if not ok then error(state, 0) end
   if state.receipt then return state.receipt end
 
   local chunkSize = math.min(tonumber(limits.maxAppendBytes) or 8388608, 8388608)
@@ -597,15 +622,26 @@ function Connect.replaceTags(conn, assetId, tags)
   if #list > 0 then Connect.addTags(conn, assetId, list) end
 end
 
-function Connect.lastImportTime(library, albumId)
-  local map = decode(prefs.lastImportTimes) or {}
-  return map[tostring(library) .. '|' .. tostring(albumId)]
+-- The photos imported from an album, so "only new" also finds older photos added to it later.
+function Connect.importedAssetIds(library, albumId)
+  local all = decode(prefs.importedAssets) or {}
+  return all[tostring(library) .. '|' .. tostring(albumId)] or {}
 end
 
-function Connect.setLastImportTime(library, albumId, iso)
-  local map = decode(prefs.lastImportTimes) or {}
-  map[tostring(library) .. '|' .. tostring(albumId)] = iso
-  prefs.lastImportTimes = Util.encodeJson(map)
+function Connect.addImportedAssetIds(library, albumId, assetIds)
+  local all = decode(prefs.importedAssets) or {}
+  local key, seen, ids = tostring(library) .. '|' .. tostring(albumId), {}, {}
+  for _, list in ipairs({ all[key] or {}, assetIds }) do
+    for _, id in ipairs(list) do
+      if not seen[id] then
+        seen[id] = true
+        ids[#ids + 1] = id
+      end
+    end
+  end
+  if #ids == 0 then return end
+  all[key] = ids
+  prefs.importedAssets = Util.encodeJson(all)
 end
 
 -- Non-intrusive plugin update check (cached for 7 days). Never raises on network failure.

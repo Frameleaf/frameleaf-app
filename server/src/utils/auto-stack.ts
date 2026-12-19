@@ -165,7 +165,7 @@ export const pickPairPrimary = (
 };
 
 /**
- * Pair unstacked photos into automatic stacks by:
+ * Pair photos into automatic stacks, or into the automatic stack one of them is in, by:
  * 1. RAW + non-RAW files sharing the same filename stem (`rawJpeg`), and/or
  * 2. Filename-suffix variants (e.g. `IMG_1234_edited.jpg` paired with `IMG_1234.jpg` / `IMG_1234.CR3`).
  *
@@ -420,4 +420,22 @@ export const pickBestFrame = (frames: readonly AutoStackScores[]): string => {
     }
   }
   return best.id;
+};
+
+/**
+ * The top photo of an automatic burst: its best frame, as the version of it the owner's pair settings put on top when
+ * the burst also holds that frame's RAW, JPEG or edits (FL-2194).
+ */
+export const pickBurstPrimary = (frames: readonly AutoStackScores[], options: AutoStackPairOptions): string => {
+  const prepared = prepareSuffixes(options.filenameSuffixes);
+  const baseStem = ({ originalFileName }: AutoStackScores) => {
+    const stem = splitStem(originalFileName).replace(APPLE_E_EDIT, '$1_$2');
+    return (matchSuffix(stem, prepared)?.baseStem ?? stem).toLowerCase();
+  };
+  const best = pickBestFrame(frames);
+  const base = baseStem(frames.find(({ id }) => id === best)!);
+  return pickPairPrimary(
+    frames.filter((frame) => baseStem(frame) === base),
+    options,
+  );
 };

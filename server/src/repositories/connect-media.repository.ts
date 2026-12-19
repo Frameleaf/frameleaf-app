@@ -42,6 +42,16 @@ export const connectRequestHash = (value: unknown) => createHash('sha256').updat
 const unavailable = () => new ConflictException('Connect operation unavailable');
 const scope = (workspace: 'photo' | 'design') => (workspace === 'photo' ? LibraryScope.Personal : LibraryScope.Design);
 type Receipt = Selectable<ConnectReceiptTable>;
+/** The original an in-place replacement took out of use; the caller sends it to the file trash with the swap. */
+export type DisplacedOriginal = {
+  path: string;
+  ownerId: string;
+  assetId: string;
+  originalFileName: string;
+  checksum: Buffer;
+  sizeInBytes: number;
+  physicalFileId: string | null;
+};
 
 @Injectable()
 export class ConnectMediaRepository {
@@ -117,6 +127,7 @@ export class ConnectMediaRepository {
     operation: Receipt['operation'],
     requestId: string,
     payload: unknown,
+    ...earlierPayloads: unknown[]
   ) {
     const row = await tx
       .selectFrom('connect_receipt')
@@ -125,7 +136,7 @@ export class ConnectMediaRepository {
       .where('operation', '=', operation)
       .where('requestId', '=', requestId)
       .executeTakeFirst();
-    if (row && !row.requestHash.equals(connectRequestHash(payload)))
+    if (row && [payload, ...earlierPayloads].every((value) => !row.requestHash.equals(connectRequestHash(value))))
       throw new ConflictException('Request ID payload changed');
     return row;
   }
@@ -245,7 +256,10 @@ export class ConnectMediaRepository {
           throw new BadRequestException('In-place replacement is only supported for photos and videos');
         }
       }
-      const existing = await this.findReceipt(tx, current, 'upload-start', dto.requestId, dto);
+      // The checksum says which file it is; its modification time differs each time an app renders the same bytes. A
+      // receipt from before that was left out still knows the request it was given for.
+      const { fileModifiedAt: _fileModifiedAt, ...payload } = dto;
+      const existing = await this.findReceipt(tx, current, 'upload-start', dto.requestId, payload, dto);
       if (existing) {
         const row = await tx
           .selectFrom('asset_upload_resource')
@@ -292,7 +306,7 @@ export class ConnectMediaRepository {
         size: dto.size,
         maxSize,
       });
-      await this.saveReceipt(tx, current, 'upload-start', dto.requestId, dto, id, { uploadId: id }, 'pending');
+      await this.saveReceipt(tx, current, 'upload-start', dto.requestId, payload, id, { uploadId: id }, 'pending');
       return resource;
     });
   }
@@ -342,6 +356,7 @@ export class ConnectMediaRepository {
     row: AssetUploadResource,
     dto: ConnectUploadCommitDto,
     publish: () => Promise<AssetUploadResource>,
+    displace?: (original: DisplacedOriginal) => Promise<void>,
   ): Promise<ConnectMediaReceiptDto> {
     const current = await this.assertUpload(auth, row, tx);
     const binding = row.metadata.connect!;
@@ -380,7 +395,14 @@ export class ConnectMediaRepository {
       if (duplicate || published.resultStatus === 'duplicate') {
         throw new ConflictException('Replacement file matches another existing asset');
       }
-      published = await this.replaceInPlace(tx, current, published, binding.replaceAssetId, binding.workspace);
+      published = await this.replaceInPlace(
+        tx,
+        current,
+        published,
+        binding.replaceAssetId,
+        binding.workspace,
+        displace,
+      );
     }
     await tx
       .insertInto('album_asset')
@@ -421,6 +443,7 @@ export class ConnectMediaRepository {
     published: AssetUploadResource,
     targetAssetId: string,
     workspace: 'photo' | 'design',
+    displace?: (original: DisplacedOriginal) => Promise<void>,
   ): Promise<AssetUploadResource> {
     requireConnectScope(auth, 'photos:replace');
     if (workspace !== 'photo') {
@@ -430,7 +453,18 @@ export class ConnectMediaRepository {
     await lockConnectAssets(tx, auth, [targetAssetId, newAssetId]);
     const target = await tx
       .selectFrom('asset')
-      .select(['id', 'type'])
+      .select([
+        'id',
+        'type',
+        'stackId',
+        'libraryId',
+        'isExternal',
+        'isOffline',
+        'originalPath',
+        'originalFileName',
+        'checksum',
+        'physicalOriginalFileId',
+      ])
       .where('id', '=', targetAssetId)
       .where('libraryScope', 'in', [scope(workspace), LibraryScope.Both])
       .where(connectAssetPredicate(auth, 'asset', true))
@@ -457,6 +491,13 @@ export class ConnectMediaRepository {
     if (target.type !== fresh.type) {
       throw new BadRequestException('Replacement file must match the target media type');
     }
+    // An external library's file is its owner's, and the next scan would find it again as a second photo. The new
+    // version goes over it instead, as a stack, unless the photo is already in one a person may have arranged.
+    if (target.libraryId || target.isExternal) {
+      if (!target.stackId) await this.stackOver(tx, auth, newAssetId, targetAssetId, workspace);
+      return published;
+    }
+    if (!displace) throw unavailable();
     // Reconcile quota for the displaced target bytes (publish() already charged the replacement's bytes).
     const displacedExif = await tx
       .selectFrom('asset_exif')
@@ -471,12 +512,15 @@ export class ConnectMediaRepository {
         .where('id', '=', auth.user.id)
         .execute();
     }
+    const sizeInBytes = Number(published.expectedSize);
+    // The photo's size is the new file's at once, so the next replacement or deletion gives back what was charged.
     // Preserve existing tag associations during post-publication metadata extraction on the replaced target.
     await tx
       .insertInto('asset_exif')
-      .values({ assetId: targetAssetId, lockedProperties: ['tags'] })
+      .values({ assetId: targetAssetId, fileSizeInByte: sizeInBytes, lockedProperties: ['tags'] })
       .onConflict((oc) =>
         oc.column('assetId').doUpdateSet({
+          fileSizeInByte: sizeInBytes,
           lockedProperties: sql<
             'tags'[]
           >`ARRAY(SELECT DISTINCT x FROM unnest(COALESCE(asset_exif."lockedProperties", ARRAY[]::text[]) || ARRAY['tags']::text[]) AS x)`,
@@ -494,6 +538,8 @@ export class ConnectMediaRepository {
       .updateTable('asset')
       .set({
         originalPath: fresh.originalPath,
+        libraryPath: null,
+        isOffline: false,
         physicalOriginalFileId: fresh.physicalOriginalFileId,
         checksum: fresh.checksum,
         checksumAlgorithm: fresh.checksumAlgorithm,
@@ -512,6 +558,26 @@ export class ConnectMediaRepository {
       .set({ resultAssetId: targetAssetId })
       .where('id', '=', published.id)
       .execute();
+    if (target.physicalOriginalFileId) {
+      // Other photos may share the old file: it is no longer this photo's to keep.
+      await tx
+        .updateTable('physical_file')
+        .set({ canonicalAssetId: null })
+        .where('id', '=', target.physicalOriginalFileId)
+        .where('canonicalAssetId', '=', targetAssetId)
+        .execute();
+    }
+    if (!target.isOffline) {
+      await displace({
+        path: target.originalPath,
+        ownerId: auth.user.id,
+        assetId: targetAssetId,
+        originalFileName: target.originalFileName,
+        checksum: target.checksum,
+        sizeInBytes: displacedBytes,
+        physicalFileId: target.physicalOriginalFileId,
+      });
+    }
     return { ...published, resultAssetId: targetAssetId };
   }
 
@@ -535,7 +601,8 @@ export class ConnectMediaRepository {
     if (prior.stackId) {
       await tx
         .updateTable('stack')
-        .set({ primaryAssetId: newAssetId })
+        // the new version stays on top, and the stack stays: automatic stacking neither picks its top nor removes it
+        .set({ primaryAssetId: newAssetId, isAutomatic: false, autoVersion: null })
         .where('id', '=', prior.stackId)
         .where('ownerId', '=', auth.user.id)
         .execute();

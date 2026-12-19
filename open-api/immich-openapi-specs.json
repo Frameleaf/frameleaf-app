@@ -121345,6 +121345,10 @@
           "isFavorite": {
             "type": "boolean"
           },
+          "originalFileName": {
+            "description": "The file name the photo was added with",
+            "type": "string"
+          },
           "rating": {
             "maximum": 5,
             "minimum": 0,
@@ -122017,12 +122021,19 @@
       "ConnectUpdateAssetDto": {
         "additionalProperties": false,
         "properties": {
+          "copyright": {
+            "description": "The copyright notice; null clears it",
+            "maxLength": 500,
+            "nullable": true,
+            "type": "string"
+          },
           "dateTimeOriginal": {
             "format": "date-time",
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
             "type": "string"
           },
           "description": {
+            "description": "The caption. Null clears it; an empty string leaves it as it is",
             "maxLength": 5000,
             "nullable": true,
             "type": "string"
@@ -122049,6 +122060,12 @@
             "minimum": 0,
             "nullable": true,
             "type": "integer"
+          },
+          "title": {
+            "description": "The title; null clears it",
+            "maxLength": 500,
+            "nullable": true,
+            "type": "string"
           }
         },
         "type": "object"

@@ -76,6 +76,8 @@ const deletedMotionParentLock = motionParentLockEvidence(sql.ref('deleted.assetI
  * holds a SHA-1 (an Immich-era photo whose found file was put back, say). Two checksums of different algorithms
  * cannot be compared; the photo's id and account, both written by the server when the file was trashed, identify
  * it then. Without this such an entry's privacy was never proved, so it was hidden and refused (404).
+ * FL-2194: a photo still in the library answers by its id and account alone. A connected app that replaces its
+ * file in place leaves the photo holding the new file's checksum while the original it had is the entry.
  */
 const sameContent = (checksum: Expression<unknown>) =>
   sql<boolean>`(${checksum} = physical_file_trash.checksum OR length(${checksum}) <> length(physical_file_trash.checksum))`;
@@ -85,7 +87,7 @@ const LOCK_EVIDENCE = sql<boolean | null>`coalesce(
       WHEN original.visibility <> 'hidden' THEN false
       ELSE ${liveMotionParentLock} END
     FROM public.asset original WHERE original.id = physical_file_trash."lastAssetId"
-      AND original."ownerId" = physical_file_trash."lastOwnerId" AND ${sameContent(sql.ref('original.checksum'))}),
+      AND original."ownerId" = physical_file_trash."lastOwnerId"),
   (SELECT CASE
       WHEN deleted.visibility <> 'hidden' THEN deleted."wasLocked"
       WHEN ${deletedMotionParentLock} IS FALSE THEN deleted."wasLocked"
