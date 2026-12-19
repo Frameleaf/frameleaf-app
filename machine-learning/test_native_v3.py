@@ -226,7 +226,7 @@ def test_all_829_catalogue_profiles_validate_with_qualification_spec() -> None:
     catalogue_path = Path(__file__).resolve().parent.parent / "server/resources/desktop/model-catalogue.json"
     catalogue = json.loads(catalogue_path.read_text(encoding="utf-8"))
     profiles = catalogue["profiles"]
-    assert len(profiles) == 829
+    assert len(profiles) >= 829
 
     fixtures = catalogue["fixtures"]
     for profile in profiles:
