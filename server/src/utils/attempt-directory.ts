@@ -6,7 +6,12 @@ export class AttemptDirectoryWindows {
   private pages = new Map<string, string[]>();
   private scan?: { path: string; after: string; directory: Dir; names: string[] };
 
-  async read(path: string, after: string, budget: { reads: number; maximum: number; deadline: number }) {
+  async read(
+    path: string,
+    after: string,
+    budget: { reads: number; maximum: number; deadline: number },
+    options: { skipRegularFiles?: boolean } = {},
+  ) {
     const page = this.pages.get(path);
     if (page?.some((name) => name > after)) return page;
     this.pages.delete(path);
@@ -20,6 +25,11 @@ export class AttemptDirectoryWindows {
         await this.closeScan();
         this.pages.set(path, names);
         return names;
+      }
+      // Outside `.attempts`, regular files can never be attempt outputs; skip them directly from Dirent
+      // without sorting or lstatting millions of thumbnails/encoded videos.
+      if (options.skipRegularFiles && entry.isFile() && !entry.isDirectory() && !entry.isSymbolicLink()) {
+        continue;
       }
       if (entry.name > after && (this.scan.names.length < 256 || entry.name < this.scan.names.at(-1)!)) {
         this.scan.names.push(entry.name);

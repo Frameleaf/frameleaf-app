@@ -6,8 +6,17 @@ import { ATTEMPT_EVIDENCE_PREFIX, pruneAttemptEvidence } from 'src/utils/attempt
 import { ATTEMPT_GRACE_MS, AttemptCursor, emptyAttemptCursor, sweepAttemptTree } from 'src/utils/attempt-tree.js';
 
 const STATE_KEY = 'frameleaf-attempt-cleanup-v1';
+/** Wait between finished full passes so the 60s timer does not walk storage trees continuously 24/7. */
+export const ATTEMPT_SWEEP_COOLDOWN_MS = 6 * 60 * 60 * 1000;
 type Pass = { id: string; startedAt: number; clock: 'database'; complete: boolean; incomplete: boolean };
-type SweepState = { roots: string[]; cursor: AttemptCursor; pass: Pass; owner: string | null; expires: number };
+type SweepState = {
+  roots: string[];
+  cursor: AttemptCursor;
+  pass: Pass;
+  owner: string | null;
+  expires: number;
+  nextPassAt?: number;
+};
 type Remove = (tx: Transaction<DB>, path: string, unlink: () => Promise<boolean>) => Promise<boolean>;
 const windows = new AttemptDirectoryWindows();
 let windowsPass: string | undefined;
@@ -47,6 +56,7 @@ export async function sweepAttemptOutputs(db: Kysely<DB>, roots: string[], remov
     );
     if (row.value.expires > Number(row.now)) return;
     const sameRoots = JSON.stringify(row.value.roots) === JSON.stringify(roots);
+    if (sameRoots && row.value.nextPassAt && Number(row.now) < row.value.nextPassAt) return;
     // Legacy boundaries used the application clock. Their unseen-evidence cutoff is
     // unknowable, so restart the traversal instead of pruning with that saved pass.
     const resumable = sameRoots && row.value.pass?.clock === 'database';
@@ -81,7 +91,10 @@ export async function sweepAttemptOutputs(db: Kysely<DB>, roots: string[], remov
   try {
     if (state.pass.complete) {
       const removed = await withLease((tx) => pruneAttemptEvidence(tx, state.pass));
-      if (removed < 250) state.pass = newPass(now);
+      if (removed < 250) {
+        state.pass = newPass(now);
+        state.nextPassAt = now + ATTEMPT_SWEEP_COOLDOWN_MS;
+      }
       await save();
       return { deleted: 0, visited: 0, examined: 0, done: true, incomplete: false };
     }
@@ -131,7 +144,12 @@ export async function sweepAttemptOutputs(db: Kysely<DB>, roots: string[], remov
     state.pass.incomplete ||= result.incomplete;
     if (result.done) {
       // A missing/symlink/depth-limited subtree cannot prove absence. Keep its evidence.
-      state.pass = state.pass.incomplete ? newPass(now) : { ...state.pass, complete: true };
+      if (state.pass.incomplete) {
+        state.pass = newPass(now);
+        state.nextPassAt = now + ATTEMPT_SWEEP_COOLDOWN_MS;
+      } else {
+        state.pass = { ...state.pass, complete: true };
+      }
     }
     await save();
     return result;

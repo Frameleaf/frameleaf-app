@@ -232,8 +232,6 @@ export class MediaIntegrityService {
         return { status: 'timeout', reason: 'validation_timeout' };
       }
       touch();
-      const failure = input.deep ? await this.decode(input, signal, touch) : undefined;
-      const after = await this.storageRepository.stat(input.path);
       const identity = {
         dev: before.dev,
         ino: before.ino,
@@ -241,23 +239,29 @@ export class MediaIntegrityService {
         mtimeMs: before.mtimeMs,
         ctimeMs: before.ctimeMs,
       };
-      if (
-        !after.isFile() ||
+      const fileChanged = (current: Stats) =>
+        !current.isFile() ||
         digests.sizeInBytes !== before.size ||
-        Object.entries(identity).some(([key, value]) => after[key as keyof MediaIntegrityIdentity] !== value)
-      ) {
-        return { status: 'transient', reason: 'file_changed' };
-      }
+        Object.entries(identity).some(([key, value]) => current[key as keyof MediaIntegrityIdentity] !== value);
+      // Fast-fail empty files and expected size/hash mismatches before spawning Sharp/LibRaw/ffprobe.
       const expected = input.expected;
-      if (digests.sizeInBytes === 0) {
-        return { status: 'corrupt', reason: 'empty_file' };
+      const isEmpty = digests.sizeInBytes === 0;
+      const isMismatch =
+        !isEmpty &&
+        ((expected?.sizeInBytes !== undefined && expected.sizeInBytes !== digests.sizeInBytes) ||
+          (expected?.sha1 && !expected.sha1.equals(digests.sha1)) ||
+          (expected?.sha256 && !expected.sha256.equals(digests.sha256)));
+      if (isEmpty || isMismatch) {
+        const after = await this.storageRepository.stat(input.path);
+        if (fileChanged(after)) {
+          return { status: 'transient', reason: 'file_changed' };
+        }
+        return { status: 'corrupt', reason: isEmpty ? 'empty_file' : 'expected_mismatch' };
       }
-      if (
-        (expected?.sizeInBytes !== undefined && expected.sizeInBytes !== digests.sizeInBytes) ||
-        (expected?.sha1 && !expected.sha1.equals(digests.sha1)) ||
-        (expected?.sha256 && !expected.sha256.equals(digests.sha256))
-      ) {
-        return { status: 'corrupt', reason: 'expected_mismatch' };
+      const failure = input.deep ? await this.decode(input, signal, touch) : undefined;
+      const after = await this.storageRepository.stat(input.path);
+      if (fileChanged(after)) {
+        return { status: 'transient', reason: 'file_changed' };
       }
       return failure ?? { status: 'healthy', reason: 'verified', ...digests, identity };
     } catch (error) {

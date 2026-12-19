@@ -238,6 +238,16 @@ describe(MediaHealthOperationService.name, () => {
       expect(operations.complete).toHaveBeenCalled();
     });
 
+    it('skips restoreUntracked on a full scheduled scan when the same night already queued the integrity untracked scan (FL-2205)', async () => {
+      const scheduledWithIntegrity = { ...scanSnapshot, scheduled: true, skipUntrackedRestore: true };
+      mediaHealth.scanPage.mockResolvedValueOnce(page(2, 'asset-2', { missing: 0, corrupt: 0 }));
+
+      await sut.run(operationOf(scheduledWithIntegrity), 'token');
+
+      expect(mediaHealth.restoreUntracked).not.toHaveBeenCalled();
+      expect(operations.complete).toHaveBeenCalled();
+    });
+
     it('works through the owner’s assets a batch at a time, then restores untracked files and completes', async () => {
       mediaHealth.scanPage
         .mockResolvedValueOnce(page(MEDIA_HEALTH_SCAN_BATCH, 'asset-25', { missing: 1, corrupt: 0 }))
