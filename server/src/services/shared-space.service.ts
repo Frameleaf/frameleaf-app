@@ -55,6 +55,7 @@ import { AssetService } from 'src/services/asset.service.js';
 import { BaseService } from 'src/services/base.service.js';
 import { LockedEncryptionService } from 'src/services/locked-encryption.service.js';
 import { requireEntityAccess } from 'src/utils/access.js';
+import { sharedViewerCoverScope } from 'src/utils/cover-references.js';
 import { asDateString, asDateTimeString, withDateTimeOffset } from 'src/utils/date.js';
 import { FileDownloadResponse, getFilenameExtension } from 'src/utils/file.js';
 import { everyOwnersRules, getOthersRulesQueryOptions, isSuppressedWhileLocked } from 'src/utils/hidden-content.js';
@@ -376,7 +377,14 @@ export class SharedSpaceService extends BaseService {
     const userIds = joined.albumUsers.map(({ user }) => user.id);
     await this.eventRepository.emit('AlbumUpdate', { id, userIds, recipientIds: [] });
 
-    return mapAlbum(joined);
+    // the stored cover is the owner's: the new member gets the one they can open, as the album routes answer
+    const coverId = joined.albumThumbnailAssetId;
+    const covers = await this.albumRepository.getSharedViewerCovers(
+      coverId ? [{ albumId: id, coverId }] : [],
+      sharedViewerCoverScope(auth),
+      spaceViewerOptions(auth),
+    );
+    return mapAlbum({ ...joined, albumThumbnailAssetId: covers.get(id) ?? null });
   }
 
   /** Decline the invitation. Nothing else changes and the owner keeps the space. */

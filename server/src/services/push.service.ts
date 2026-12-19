@@ -531,7 +531,7 @@ export class PushService {
         body: `New items were added to ${album.albumName}`,
         systemTemplate: { version: 1, key: 'push-album-update', args: { albumName: album.albumName } },
         data: { albumId: id, action: 'items-added' },
-        assetIds: album.albumThumbnailAssetId ? [album.albumThumbnailAssetId] : [],
+        assetIds: await this.coverFor(id, album.albumThumbnailAssetId, recipientId),
         dedupeKey: `album-update/${id}/${recipientId}`,
         delayMs: PUSH_ALBUM_UPDATE_DELAY_MS,
       });
@@ -554,7 +554,7 @@ export class PushService {
       body: `${senderName} shared ${album.albumName} with you`,
       systemTemplate: { version: 1, key: 'push-album-invite', args: { senderName, albumName: album.albumName } },
       data: { albumId: id, action: 'invited' },
-      assetIds: album.albumThumbnailAssetId ? [album.albumThumbnailAssetId] : [],
+      assetIds: await this.coverFor(id, album.albumThumbnailAssetId, userId),
     });
   }
 
@@ -1126,6 +1126,15 @@ export class PushService {
   private async albumInfo(id: string) {
     const album = await this.albumRepository.getById(id, { withAssets: false });
     return album ? { albumName: album.albumName, albumThumbnailAssetId: album.albumThumbnailAssetId } : null;
+  }
+
+  /** The album's cover as this person sees it, for the picture of a push: never one they cannot open. */
+  private async coverFor(albumId: string, coverId: string | null, userId: string): Promise<string[]> {
+    const covers = await this.albumRepository.getSharedViewerCovers(coverId ? [{ albumId, coverId }] : [], {
+      viewerUserId: userId,
+    });
+    const cover = covers.get(albumId);
+    return cover ? [cover] : [];
   }
 
   private gatewayDeps() {

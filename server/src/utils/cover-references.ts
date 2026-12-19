@@ -1,4 +1,5 @@
 import { type Expression, type ExpressionBuilder, type Kysely, sql } from 'kysely';
+import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { JobRepository } from 'src/repositories/job.repository.js';
 import type { PersonRepository } from 'src/repositories/person.repository.js';
 import { BEST_PHOTOS_MIN_SCORE } from 'src/dtos/best-photos.dto.js';
@@ -12,7 +13,7 @@ import {
   isOwnedByAlbumOwner,
 } from 'src/utils/album-cover.js';
 import { sharedAlbumIds } from 'src/utils/album-subtree.js';
-import { anyUuid, asUuid, hiddenAssetIdExists, nsfwAssetIdExists } from 'src/utils/database.js';
+import { anyUuid, asUuid, hiddenAssetIdExists, isPrintBack, nsfwAssetIdExists } from 'src/utils/database.js';
 import { type HiddenContentQueryOptions, everyOwnersRules } from 'src/utils/hidden-content.js';
 import { isLockedAssetId, isUnlockedAsset } from 'src/utils/locked-state.js';
 import { archivedAllowedInPeople } from 'src/utils/people-visibility.js';
@@ -171,15 +172,22 @@ export const albumCoverReplacement = (eb: ExpressionBuilder<DB, 'album'>, scores
     .orderBy('asset.id', 'desc')
     .limit(sql.lit(1));
 
-/**
- * Viewer-authorized album scope for selecting a substitute cover when the stored cover is withheld.
- * Never admits descendant albums outside the viewer's own read grant.
- */
+/** Who is looking at the cover: a member of the album, or a visitor of a link to it (FL-2195). */
 export type SharedViewerCoverScope =
   | { viewerUserId: string }
   | { viewerUserRef: Expression<unknown> }
   | { sharedLinkOwnerId: string; includeSubAlbums: boolean };
 
+/** The scope of a request: a link's own reach for its visitor (whose `auth.user` is the link's owner), else the user. */
+export const sharedViewerCoverScope = ({ sharedLink, user }: AuthDto): SharedViewerCoverScope =>
+  sharedLink
+    ? { sharedLinkOwnerId: sharedLink.userId, includeSubAlbums: !!sharedLink.includeSubAlbums }
+    : { viewerUserId: user.id };
+
+/**
+ * SQL: `album_asset` belongs to `album` or to an album nested in it that this viewer reads. A member reads the albums
+ * they have an `album_user` row on, which is also how a shared space gives access to the albums in it.
+ */
 const isInSharedViewerAlbumScope = (scope: SharedViewerCoverScope) => {
   if ('sharedLinkOwnerId' in scope) {
     if (!scope.includeSubAlbums) {
@@ -189,61 +197,48 @@ const isInSharedViewerAlbumScope = (scope: SharedViewerCoverScope) => {
   }
   const viewer = 'viewerUserRef' in scope ? scope.viewerUserRef : asUuid(scope.viewerUserId);
   return sql<boolean>`(
-    album_asset."albumId" = album.id
-    or exists (
+    ${isInAlbumOrDescendant(sql.ref('album.id'))}
+    and exists (
       select 1
-      from album_closure as cover_scope_closure
-      inner join album as cover_scope_album on cover_scope_album.id = cover_scope_closure.id_descendant
-      where cover_scope_closure.id_ancestor = album.id
-        and cover_scope_closure.id_descendant = album_asset."albumId"
+      from album as cover_scope_album
+      inner join album_user as cover_scope_member on cover_scope_member."albumId" = cover_scope_album.id
+      where cover_scope_album.id = album_asset."albumId"
         and cover_scope_album."deletedAt" is null
-        and not cover_scope_album."isLocked"
-        and (
-          exists (
-            select 1
-            from album_user as cover_scope_member
-            where cover_scope_member."albumId" = cover_scope_album.id
-              and cover_scope_member."userId" = ${viewer}
-          )
-          or exists (
-            select 1
-            from shared_space_album as cover_scope_space_link
-            inner join album_user as cover_scope_space_member
-              on cover_scope_space_member."albumId" = cover_scope_space_link."albumId"
-            where cover_scope_space_link."linkedAlbumId" = cover_scope_album.id
-              and cover_scope_space_member."userId" = ${viewer}
-          )
-        )
+        and (cover_scope_album.id = album.id or not cover_scope_album."isLocked")
+        and cover_scope_member."userId" = ${viewer}
     )
   )`;
 };
 
 /**
- * Safe substitute cover shown ONLY in a shared viewer's response (another album/space member or
- * shared-link visitor) when the album's stored cover is Locked, sensitive, or hidden by rules:
- * restricted to albums the viewer can read, never Locked, never sensitive, never hidden-rule
- * restricted; uses the same weighted ranking.
+ * The cover of `album` for someone other than its owner (another album/space member or a shared-link visitor), in
+ * their response only: `cover` when they can open it, else the best photo they can open by the same weighted ranking,
+ * else none. They can open a photo in an album they read that is never trashed, Locked, sensitive, hidden by anyone's
+ * rules, or the back of a print. Every cover shown to such a viewer goes through here (FL-2195).
  */
 export const sharedViewerAlbumCover = (
   eb: ExpressionBuilder<DB, 'album'>,
   scores: BestPhotoScoreTable,
   scope: SharedViewerCoverScope,
   options: HiddenContentQueryOptions = {},
+  cover: Expression<unknown> = sql.ref('album.albumThumbnailAssetId'),
 ) => {
   const hidden = hiddenAssetIdExists(sql.ref('asset.id'), {
     ...options,
     excludeNsfw: true,
     ...everyOwnersRules,
   });
-  return eb
+  const readable = eb
     .selectFrom('album_asset')
     .innerJoin('asset', 'asset.id', 'album_asset.assetId')
     .select('album_asset.assetId')
     .where(isInSharedViewerAlbumScope(scope))
     .where('asset.deletedAt', 'is', null)
     .where(isUnlockedAsset())
+    .where(sql<boolean>`not ${isPrintBack('asset')}`)
     .where(isNotSensitive(sql.ref('asset.id')))
-    .$if(!!hidden, (qb) => qb.where(sql<boolean>`not ${hidden!}`))
+    .$if(!!hidden, (qb) => qb.where(sql<boolean>`not ${hidden!}`));
+  const substitute = readable
     .orderBy(sql<boolean>`album_asset."albumId" != album.id`, 'asc')
     .orderBy(coverAttributeTier(scores, 'asset'), 'desc')
     .orderBy(highStarRating(sql.ref('asset.id')), 'desc')
@@ -251,6 +246,11 @@ export const sharedViewerAlbumCover = (
     .orderBy('asset.fileCreatedAt', 'desc')
     .orderBy('asset.id', 'desc')
     .limit(sql.lit(1));
+  return sql<string | null>`case
+    when ${cover} is null then null
+    when ${eb.exists(readable.where(sql<boolean>`album_asset."assetId" = ${cover}`))} then ${cover}
+    else (${substitute})
+  end`;
 };
 
 /**

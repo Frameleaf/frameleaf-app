@@ -5,15 +5,16 @@ import { isLocked, isNotLocked } from 'src/utils/locked.js';
 
 /**
  * SQL: `album_asset` belongs to `albumId` directly or to any album nested under it (`album_closure`).
- * Checking `album_asset."albumId" = albumId` directly as well as `album_closure` also protects albums
- * whose closure self-row was not written (for example older smart albums).
+ * Naming `albumId` itself as well as `album_closure` also protects albums whose closure self-row was not
+ * written (for example older smart albums). One list of ids, never `or exists`: the query then starts from
+ * these albums' items through the `albumId` index instead of reading every album's.
  */
 export const isInAlbumOrDescendant = (albumId: Expression<unknown> = sql.ref('album.id')) =>
-  sql<boolean>`(album_asset."albumId" = ${albumId} or exists (
-    select 1 from album_closure ac
-    where ac.id_ancestor = ${albumId}
-      and ac.id_descendant = album_asset."albumId"
-  ))`;
+  sql<boolean>`album_asset."albumId" in (
+    select ${albumId}
+    union all
+    select ac.id_descendant from album_closure ac where ac.id_ancestor = ${albumId}
+  )`;
 
 /** SQL: `asset` is owned by an owner of `albumId`. */
 export const isOwnedByAlbumOwner = (albumId: Expression<unknown> = sql.ref('album.id'), assetAlias = 'asset') =>

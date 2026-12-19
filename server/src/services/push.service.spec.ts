@@ -131,7 +131,7 @@ const newHarness = (
   };
   const jobs = { queue: vi.fn() };
   const users = { getAdmins: vi.fn().mockResolvedValue([]), getMetadata: vi.fn().mockResolvedValue([]) };
-  const albums = { getById: vi.fn() };
+  const albums = { getById: vi.fn(), getSharedViewerCovers: vi.fn() };
   const cloud = { discovery: vi.fn().mockResolvedValue({ api: `${CLOUD_URL}/api` }) };
   const identity = {
     loadOrCreate: vi.fn().mockResolvedValue({ kid: 'kid', instanceId: 'instance-1' }),
@@ -490,6 +490,10 @@ describe(PushService.name, () => {
     it('turns album additions into one coalesced shared-activity notice per member', async () => {
       const { sut, jobs, albums } = newHarness();
       albums.getById.mockResolvedValue({ albumName: 'Trip', albumThumbnailAssetId: 'asset-1' });
+      // FL-2195: each member gets a cover they can open
+      albums.getSharedViewerCovers.mockImplementation((_covers, { viewerUserId }) =>
+        Promise.resolve(new Map([['album-1', viewerUserId === 'b' ? 'asset-1' : null]])),
+      );
 
       await sut.onAlbumUpdate({ id: 'album-1', userIds: ['a', 'b', 'c'], recipientIds: ['b', 'c'] });
 
@@ -505,6 +509,26 @@ describe(PushService.name, () => {
             data: { albumId: 'album-1', action: 'items-added' },
           }),
         },
+      });
+      expect(jobs.queue).toHaveBeenCalledWith({
+        name: JobName.PushDeliver,
+        data: { notice: expect.objectContaining({ userIds: ['c'], assetIds: [] }) },
+      });
+    });
+
+    it('shows someone new to an album only a cover they can open (FL-2195)', async () => {
+      const { sut, jobs, albums } = newHarness();
+      albums.getById.mockResolvedValue({ albumName: 'Trip', albumThumbnailAssetId: 'asset-1' });
+      albums.getSharedViewerCovers.mockResolvedValue(new Map([['album-1', null]]));
+
+      await sut.onAlbumInvite({ id: 'album-1', userId: 'b', senderName: 'Anna' });
+
+      expect(albums.getSharedViewerCovers).toHaveBeenCalledWith([{ albumId: 'album-1', coverId: 'asset-1' }], {
+        viewerUserId: 'b',
+      });
+      expect(jobs.queue).toHaveBeenCalledWith({
+        name: JobName.PushDeliver,
+        data: { notice: expect.objectContaining({ userIds: ['b'], assetIds: [] }) },
       });
     });
 

@@ -180,6 +180,18 @@ const withoutRemoval = (store: FrameleafLicenseStore, license: FrameleafLicense)
   return remaining.length > 0 ? remaining : undefined;
 };
 
+/**
+ * The pending removals without the personal activation just made, so the retry never ends it. Cloud answers the same
+ * person, server and key with the same activation; the removal of another key is still sent.
+ */
+const withoutPersonalRemoval = (store: FrameleafLicenseStore, activationId: string | undefined, binding: string) => {
+  const remaining = (store.pendingKeyRemovals ?? []).filter((removal) =>
+    // an answer without an activation id cannot tell this person's removals apart: the key in use is kept
+    activationId ? removal.activationId !== activationId : removal.user !== binding,
+  );
+  return remaining.length > 0 ? remaining : undefined;
+};
+
 /** How long a signed activation from an unlinked server may be used (the token assertions' limit). */
 const ACTIVATION_PROOF_TTL_SECONDS = 120;
 
@@ -543,13 +555,10 @@ export class FrameleafLicenseService extends BaseService {
       : null;
     // only a certificate this server holds can be due (FC-62: one held alone no longer refreshes every tick)
     const heldCertificates = [store.key, store.plan].filter((license): license is FrameleafLicense => !!license);
-    if (
-      !force &&
-      heldCertificates.length > 0 &&
-      heldCertificates.every((license) => !isRefreshDue(license, now, interval))
-    ) {
-      return;
-    }
+    const due =
+      force ||
+      heldCertificates.length === 0 ||
+      heldCertificates.some((license) => isRefreshDue(license, now, interval));
     if (!linked || !cloudUrl || !link?.instanceId) {
       return;
     }
@@ -557,8 +566,12 @@ export class FrameleafLicenseService extends BaseService {
     const removedKeys = new Set(
       (store.pendingKeyRemovals ?? []).map((removal) => removal.licenseId).filter((id): id is string => !!id),
     );
-    // FL-1769: tell Cloud about keys removed while it was unreachable before asking what is active
+    // FL-1769: tell Cloud about keys removed while it was unreachable before asking what is active, and every hour
+    // even while no certificate is due
     store = await this.retryKeyRemovals(store);
+    if (!due) {
+      return;
+    }
     const declined = store.planDeclined;
     const planDeclined =
       !options.acceptPlan &&
@@ -728,33 +741,46 @@ export class FrameleafLicenseService extends BaseService {
     }
     const identity = await loadInstanceIdentity(this.gatewayDeps());
     const binding = sha256(`${identity.instanceId}${auth.user.id}`);
-    const { certificate, activationId } = await this.activateWithCloud(check.key, { user: binding });
-    const license = await this.verifyForStore(certificate, 'key', { keyHint: check.last4, activationId });
-    if (license.kind !== 'individual') {
-      throw new BadRequestException('Frameleaf Cloud returned a licence that is not a personal one.');
-    }
-    // the licence id is what a link-code redemption knows too, so one licence has one key in either path
-    const licenceId = license.claims.lic?.id;
-    const licenceSha256 = licenceId ? licenceKeySha256(licenceId) : keySha256;
-    if (licenceSha256 !== keySha256) {
-      const holder = await this.frameleafUserLicenseRepository.getByKeyHash(licenceSha256);
-      if (holder && holder.userId !== auth.user.id) {
-        throw new ConflictException('This key is already active for another account on this server.');
+    // the whole activation is under the lock, so a retried removal of this key cannot land between Cloud's answer and here
+    return this.databaseRepository.withLock(DatabaseLock.FrameleafLicenseRefresh, async () => {
+      const { certificate, activationId } = await this.activateWithCloud(check.key, { user: binding });
+      const license = await this.verifyForStore(certificate, 'key', { keyHint: check.last4, activationId });
+      if (license.kind !== 'individual') {
+        throw new BadRequestException('Frameleaf Cloud returned a licence that is not a personal one.');
       }
+      // the licence id is what a link-code redemption knows too, so one licence has one key in either path
+      const licenceId = license.claims.lic?.id;
+      const licenceSha256 = licenceId ? licenceKeySha256(licenceId) : keySha256;
+      if (licenceSha256 !== keySha256) {
+        const holder = await this.frameleafUserLicenseRepository.getByKeyHash(licenceSha256);
+        if (holder && holder.userId !== auth.user.id) {
+          throw new ConflictException('This key is already active for another account on this server.');
+        }
+      }
+      const row = await this.frameleafUserLicenseRepository.upsert({
+        userId: auth.user.id,
+        keyHint: check.last4,
+        keySha256: licenceSha256,
+        binding,
+        certificate,
+        activationId: activationId ?? null,
+      });
+      await this.keepPersonalActivation(activationId, binding);
+      await this.userRepository.upsertMetadata(auth.user.id, {
+        key: UserMetadataKey.License,
+        value: { kind: 'individual', keyHint: row.keyHint, activatedAt: new Date(row.activatedAt).toISOString() },
+      });
+      return { kind: 'individual', keyHint: row.keyHint, activatedAt: row.activatedAt };
+    });
+  }
+
+  /** Drop the pending removal of a personal key that is active again. Call it under the licence lock. */
+  private async keepPersonalActivation(activationId: string | undefined, binding: string) {
+    const store = await this.readStore();
+    const pendingKeyRemovals = withoutPersonalRemoval(store, activationId, binding);
+    if (pendingKeyRemovals?.length !== store.pendingKeyRemovals?.length) {
+      await this.writeStore({ ...store, pendingKeyRemovals });
     }
-    const row = await this.frameleafUserLicenseRepository.upsert({
-      userId: auth.user.id,
-      keyHint: check.last4,
-      keySha256: licenceSha256,
-      binding,
-      certificate,
-      activationId: activationId ?? null,
-    });
-    await this.userRepository.upsertMetadata(auth.user.id, {
-      key: UserMetadataKey.License,
-      value: { kind: 'individual', keyHint: row.keyHint, activatedAt: new Date(row.activatedAt).toISOString() },
-    });
-    return { kind: 'individual', keyHint: row.keyHint, activatedAt: row.activatedAt };
   }
 
   // ------------------------------------------------------------------ link codes (CLD-004)
@@ -771,6 +797,14 @@ export class FrameleafLicenseService extends BaseService {
     if (!LINK_CODE_PATTERN.test(dto.code)) {
       throw new BadRequestException(LINK_CODE_INVALID_MESSAGE);
     }
+    // the whole activation is under the lock, so a retried removal of this key cannot land between Cloud's answer and here
+    return this.databaseRepository.withLock(DatabaseLock.FrameleafLicenseRefresh, () =>
+      this.redeemWithCloud(auth, dto.code),
+    );
+  }
+
+  /** Redeem a link code and store what it activates. Call it under the licence lock. */
+  private async redeemWithCloud(auth: AuthDto, code: string): Promise<LicenseLinkCodeResponseDto> {
     const { cloudUrl, linked, link } = await readCloudLink(this.gatewayDeps());
     if (!cloudUrl || !linked || !link?.instanceId) {
       throw new BadRequestException(LINK_CODE_UNAVAILABLE_MESSAGE);
@@ -805,7 +839,7 @@ export class FrameleafLicenseService extends BaseService {
           url,
           dpop: token,
           body: {
-            code: dto.code,
+            code,
             fingerprint:
               kind === 'server'
                 ? { instanceId, jkt: token.signer.kid }
@@ -840,10 +874,8 @@ export class FrameleafLicenseService extends BaseService {
       throw new BadRequestException('Frameleaf Cloud returned a licence that does not match what it said it was.');
     }
     if (license.kind === 'server' && isAdmin) {
-      await this.databaseRepository.withLock(DatabaseLock.FrameleafLicenseRefresh, async () => {
-        const store = await this.readStore();
-        await this.writeStore({ ...store, key: license, pendingKeyRemovals: withoutRemoval(store, license) });
-      });
+      const store = await this.readStore();
+      await this.writeStore({ ...store, key: license, pendingKeyRemovals: withoutRemoval(store, license) });
       await this.audit(auth, AdminAuditAction.LicenseActivated, keyHint);
       return { kind: 'server', keyHint };
     }
@@ -862,6 +894,7 @@ export class FrameleafLicenseService extends BaseService {
         certificate: answer.certificate,
         activationId: answer.activationId ?? null,
       });
+      await this.keepPersonalActivation(answer.activationId, binding);
       await this.userRepository.upsertMetadata(auth.user.id, {
         key: UserMetadataKey.License,
         value: { kind: 'individual', keyHint: row.keyHint, activatedAt: new Date(row.activatedAt).toISOString() },

@@ -51,7 +51,9 @@ describe(AlbumService.name, () => {
     mocks.album.getUnlockedItemsInLockedAlbums.mockResolvedValue([]);
     mocks.album.getFirstCoverCandidate.mockImplementation((ids) => Promise.resolve(ids[0]));
     mocks.album.allowsLockedCover.mockResolvedValue(false);
-    mocks.album.getSharedViewerCoverSubstitutes.mockResolvedValue(new Map());
+    mocks.album.getSharedViewerCovers.mockImplementation((covers) =>
+      Promise.resolve(new Map(covers.map(({ albumId, coverId }) => [albumId, coverId]))),
+    );
     mocks.album.withMembershipWrite.mockImplementation(async (_ids, write) =>
       write(undefined!, mocks.album as unknown as AlbumRepository),
     );
@@ -4450,7 +4452,7 @@ describe(AlbumService.name, () => {
         { albumId: album.id, assetCount: 6, startDate: null, endDate: null, lastModifiedAssetTimestamp: null },
       ]);
       mocks.asset.getLockedAssetOwners.mockResolvedValue(new Map([[lockedCoverId, owner.id]]));
-      mocks.album.getSharedViewerCoverSubstitutes.mockResolvedValue(new Map([[album.id, safeCoverId]]));
+      mocks.album.getSharedViewerCovers.mockResolvedValue(new Map([[album.id, safeCoverId]]));
 
       // Unlocked owner sees the locked cover
       const unlockedView = await sut.get(elevated(owner), album.id);
@@ -4463,10 +4465,28 @@ describe(AlbumService.name, () => {
       // Shared member (even with their own PIN unlocked) gets the safe substitute cover in their view only
       const sharedView = await sut.get(elevated(member), album.id);
       expect(sharedView.albumThumbnailAssetId).toBe(safeCoverId);
-      expect(mocks.album.getSharedViewerCoverSubstitutes).toHaveBeenCalledWith(
-        [album.id],
+      expect(mocks.album.getSharedViewerCovers).toHaveBeenCalledWith(
+        [{ albumId: album.id, coverId: lockedCoverId }],
         { viewerUserId: member.id },
         expect.objectContaining({ othersRulesViewerId: member.id }),
+      );
+    });
+
+    it('asks for the covers a shared-link visitor can open by what the link shares, not by who made it (FL-2195)', async () => {
+      const coverId = newUuid();
+      const album = AlbumFactory.from({ albumThumbnailAssetId: coverId }).build();
+      const { user: owner } = album.albumUsers[0];
+      mocks.access.album.checkSharedLinkAccess.mockResolvedValue(new Set([album.id]));
+      mocks.album.getById.mockResolvedValue(getForAlbum(album));
+      mocks.album.getMetadataForIds.mockResolvedValue([]);
+      mocks.album.getSharedViewerCovers.mockResolvedValue(new Map([[album.id, null]]));
+
+      const visitor = AuthFactory.from(owner).sharedLink({ userId: owner.id, albumId: album.id }).build();
+      await expect(sut.get(visitor, album.id)).resolves.toMatchObject({ albumThumbnailAssetId: null });
+      expect(mocks.album.getSharedViewerCovers).toHaveBeenCalledWith(
+        [{ albumId: album.id, coverId }],
+        { sharedLinkOwnerId: owner.id, includeSubAlbums: false },
+        expect.anything(),
       );
     });
   });
@@ -4594,7 +4614,7 @@ describe(AlbumService.name, () => {
         { albumId: childAlbumId, folderPath: `${saved.folderPath}/Private`, coverAssetId: lockedCoverId, count: 6 },
       ]);
       mocks.asset.getLockedAssetOwners.mockResolvedValue(new Map([[lockedCoverId, authStub.admin.user.id]]));
-      mocks.album.getSharedViewerCoverSubstitutes.mockResolvedValue(new Map([[childAlbumId, safeCoverId]]));
+      mocks.album.getSharedViewerCovers.mockResolvedValue(new Map([[childAlbumId, safeCoverId]]));
 
       // Non-elevated owner receives null
       const lockedOwnerResult = await sut.getFolders(authStub.admin, albumId);
@@ -4610,8 +4630,8 @@ describe(AlbumService.name, () => {
       // Shared viewer gets the safe substitute
       const sharedMemberResult = await sut.getFolders(authStub.user1, albumId);
       expect(sharedMemberResult.albums[0].coverAssetId).toBe(safeCoverId);
-      expect(mocks.album.getSharedViewerCoverSubstitutes).toHaveBeenCalledWith(
-        [childAlbumId],
+      expect(mocks.album.getSharedViewerCovers).toHaveBeenCalledWith(
+        [{ albumId: childAlbumId, coverId: lockedCoverId }],
         { viewerUserId: authStub.user1.user.id },
         expect.any(Object),
       );

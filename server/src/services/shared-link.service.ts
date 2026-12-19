@@ -37,6 +37,7 @@ import { BaseService } from 'src/services/base.service.js';
 import { SignInSecurityService } from 'src/services/sign-in-security.service.js';
 import { CHILD_PUBLIC_LINK_MESSAGE, isChildAccount } from 'src/utils/account-kind.js';
 import { withBasePath } from 'src/utils/base-path.js';
+import { sharedViewerCoverScope } from 'src/utils/cover-references.js';
 import { FileDownloadResponse } from 'src/utils/file.js';
 import { identityDirectory } from 'src/utils/frameleaf-cloud-gateway.js';
 import {
@@ -501,12 +502,21 @@ export class SharedLinkService extends BaseService {
       };
     }
 
+    const link = await this.findOrFail(auth.sharedLink.userId, auth.sharedLink.id, this.visitorOptions(auth));
+    // an album without a cover shows its first item, which goes through the same check as a cover
     const sharedLink = await this.applyNsfwPrivacy(
       auth,
-      await this.findOrFail(auth.sharedLink.userId, auth.sharedLink.id, this.visitorOptions(auth)),
+      link.album
+        ? {
+            ...link,
+            album: {
+              ...link.album,
+              albumThumbnailAssetId: link.album.albumThumbnailAssetId ?? link.album.assets?.[0]?.id ?? null,
+            },
+          }
+        : link,
     );
-    const assetId =
-      sharedLink.album?.albumThumbnailAssetId || sharedLink.album?.assets?.[0]?.id || sharedLink.assets[0]?.id;
+    const assetId = sharedLink.album ? sharedLink.album.albumThumbnailAssetId : sharedLink.assets[0]?.id;
     const assetCount = sharedLink.assets.length > 0 ? sharedLink.assets.length : sharedLink.album?.assets?.length || 0;
     const imagePath = assetId
       ? `/api/assets/${assetId}/thumbnail?key=${sharedLink.key.toString('base64url')}`
@@ -672,43 +682,16 @@ export class SharedLinkService extends BaseService {
         enriched.userId,
         this.visitorOptions(auth),
       );
-      const thumbIds = subAlbums
-        .map(({ albumThumbnailAssetId }) => albumThumbnailAssetId)
-        .filter((id): id is string => !!id);
-      const visitorOptions = { ...this.visitorOptions(auth), excludeNsfw: true };
-      const [hiddenThumbs, lockedOwners] =
-        thumbIds.length > 0
-          ? await Promise.all([
-              this.assetRepository
-                ?.getHiddenContentAssetIds(thumbIds, visitorOptions)
-                .then((set) => set ?? new Set<string>()) ?? Promise.resolve(new Set<string>()),
-              this.assetRepository?.getLockedAssetOwners(thumbIds).then((map) => map ?? new Map<string, string>()) ??
-                Promise.resolve(new Map<string, string>()),
-            ])
-          : [new Set<string>(), new Map<string, string>()];
-      const needsSub = subAlbums
-        .filter(
-          (sub) =>
-            !!sub.albumThumbnailAssetId &&
-            (hiddenThumbs.has(sub.albumThumbnailAssetId) || lockedOwners.has(sub.albumThumbnailAssetId)),
-        )
-        .map((sub) => sub.id);
-      const substitutes =
-        needsSub.length > 0
-          ? ((await this.albumRepository.getSharedViewerCoverSubstitutes(
-              needsSub,
-              { sharedLinkOwnerId: enriched.userId, includeSubAlbums: true },
-              visitorOptions,
-            )) ?? new Map())
-          : new Map<string, string | null>();
+      const covers = await this.albumRepository.getSharedViewerCovers(
+        subAlbums.flatMap(({ id, albumThumbnailAssetId }) =>
+          albumThumbnailAssetId ? [{ albumId: id, coverId: albumThumbnailAssetId }] : [],
+        ),
+        sharedViewerCoverScope(auth),
+        this.visitorOptions(auth),
+      );
       enriched = {
         ...enriched,
-        subAlbums: subAlbums.map((sub) =>
-          sub.albumThumbnailAssetId &&
-          (hiddenThumbs.has(sub.albumThumbnailAssetId) || lockedOwners.has(sub.albumThumbnailAssetId))
-            ? { ...sub, albumThumbnailAssetId: substitutes.get(sub.id) ?? null }
-            : sub,
-        ),
+        subAlbums: subAlbums.map((sub) => ({ ...sub, albumThumbnailAssetId: covers.get(sub.id) ?? null })),
       };
     }
     const response = mapSharedLink(enriched, {
@@ -732,29 +715,19 @@ export class SharedLinkService extends BaseService {
       return sharedLink;
     }
 
+    // a visitor, or a member who made a link to somebody else's album, gets a cover they can open
+    if (auth.sharedLink || (album.owner && album.owner.id !== auth.user.id)) {
+      const covers = await this.albumRepository.getSharedViewerCovers(
+        [{ albumId: album.id, coverId: albumThumbnailAssetId }],
+        sharedViewerCoverScope(auth),
+        this.visitorOptions(auth),
+      );
+      return { ...sharedLink, album: { ...album, albumThumbnailAssetId: covers.get(album.id) ?? null } };
+    }
+
     const lockedOwners =
       (await this.assetRepository?.getLockedAssetOwners([albumThumbnailAssetId])) ?? new Map<string, string>();
     const isLockedCover = lockedOwners.has(albumThumbnailAssetId);
-
-    if (auth.sharedLink) {
-      const visitorOptions = { ...this.visitorOptions(auth), excludeNsfw: true };
-      const nsfwThumbnailIds =
-        (await this.assetRepository.getHiddenContentAssetIds([albumThumbnailAssetId], visitorOptions)) ??
-        new Set<string>();
-      if (isLockedCover || nsfwThumbnailIds.has(albumThumbnailAssetId)) {
-        const substitutes =
-          (await this.albumRepository.getSharedViewerCoverSubstitutes(
-            [album.id],
-            { sharedLinkOwnerId: sharedLink.userId, includeSubAlbums: Boolean(sharedLink.includeSubAlbums) },
-            visitorOptions,
-          )) ?? new Map();
-        return {
-          ...sharedLink,
-          album: { ...album, albumThumbnailAssetId: substitutes.get(album.id) ?? null },
-        };
-      }
-      return sharedLink;
-    }
 
     if (isLockedCover) {
       const elevatedOwnerId = getLockedOwnerId(auth);

@@ -19,7 +19,6 @@ import {
 } from 'src/utils/database.js';
 import {
   type HiddenContentQueryOptions,
-  everyOwnersRules,
   getHiddenContentQueryOptions,
   getOthersRulesQueryOptions,
 } from 'src/utils/hidden-content.js';
@@ -69,17 +68,16 @@ const dummyQueryOptions = {
   },
   excludeNsfw: true,
 };
-// Locked covers show only to an unlocked owner; shared members receive a safe substitute cover on read.
+// Locked covers show only to an unlocked owner; a member gets a cover they can open (`sharedViewerAlbumCover`).
 const albumThumbnailAssetId = (eb: ExpressionBuilder<DB, 'album'>, options: SyncQueryOptions) => {
   const coverRef = sql.ref('album.albumThumbnailAssetId');
   const locked = lockedAssetIdExists(coverRef);
   const ownerHidden = hiddenAssetIdExists(coverRef, options);
-  const sharedHidden = hiddenAssetIdExists(coverRef, { ...options, excludeNsfw: true, ...everyOwnersRules });
   const isOwner = sql<boolean>`album_users.role = ${sql.lit(AlbumUserRole.Owner)}`;
   const ownerCanSeeLocked = options.revealLockedOwnerId
     ? sql<boolean>`exists (select 1 from asset as cover_owner where cover_owner.id = ${coverRef} and cover_owner."ownerId" = ${options.revealLockedOwnerId}::uuid)`
     : sql<boolean>`false`;
-  const substitute = sharedViewerAlbumCover(
+  const memberCover = sharedViewerAlbumCover(
     eb,
     'public.asset_best_photo_score',
     { viewerUserRef: sql.ref('album_users.userId') },
@@ -93,8 +91,7 @@ const albumThumbnailAssetId = (eb: ExpressionBuilder<DB, 'album'>, options: Sync
         ${ownerHidden ? sql`when ${ownerHidden} then null` : sql``}
         else ${coverRef}
       end
-    when ${locked} ${sharedHidden ? sql`or ${sharedHidden}` : sql``} then (${substitute})
-    else ${coverRef}
+    else ${memberCover}
   end`.as('thumbnailAssetId');
 };
 const personFaceAssetId = (options: HiddenContentQueryOptions) => {
