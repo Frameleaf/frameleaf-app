@@ -1524,10 +1524,10 @@ export class FrameleafCloudService extends BaseService {
       const cloudUrl = this.configRepository.getEnv().frameleafCloud.url;
       const link = cloudUrl ? await this.readLink(cloudUrl) : null;
       if (link?.status === 'linked' || link?.status === 'pending') {
-        await this.handleHeartbeat();
-      } else {
-        await this.jobRepository.clearRepeatedFailures(JobName.FrameleafHeartbeat);
+        // it answered: what earlier check-ins failed at needs nobody's attention, as after any repeated job
+        if ((await this.handleHeartbeat()) !== JobStatus.Success) return;
       }
+      await this.jobRepository.clearRepeatedFailures(JobName.FrameleafHeartbeat);
     } finally {
       this.heartbeatTicking = false;
     }

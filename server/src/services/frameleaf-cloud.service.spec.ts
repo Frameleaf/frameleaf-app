@@ -1131,6 +1131,18 @@ describe(FrameleafCloudService.name, () => {
       expect(mocks.job.queue).not.toHaveBeenCalledWith(expect.objectContaining({ name: JobName.FrameleafHeartbeat }));
     });
 
+    it('stops listing earlier failed check-ins once one works again, and only then', async () => {
+      metadata.set(SystemMetadataKey.FrameleafCloudLink, { status: 'linked', cloudUrl: cloud.url, instanceId: 'x' });
+      const handle = vi.spyOn(sut, 'handleHeartbeat').mockResolvedValue(JobStatus.Failed);
+      await tick();
+      handle.mockResolvedValue(JobStatus.Skipped);
+      await tick();
+      expect(mocks.job.clearRepeatedFailures).not.toHaveBeenCalled();
+      handle.mockResolvedValue(JobStatus.Success);
+      await tick();
+      expect(mocks.job.clearRepeatedFailures).toHaveBeenCalledWith(JobName.FrameleafHeartbeat);
+    });
+
     it('skips a tick while the last check-in is still running (FL-2187)', async () => {
       metadata.set(SystemMetadataKey.FrameleafCloudLink, { status: 'linked', cloudUrl: cloud.url, instanceId: 'x' });
       let finish!: () => void;
