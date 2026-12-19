@@ -123,16 +123,33 @@ back to the original folder. The original thumbnails are kept, and
 **Starting fresh** (FL-2152) is the other way to move thumbnails, offered
 beside the copy in the review and again when a copy fails or is cancelled
 (**Start fresh instead…** cancels safely, then reviews the same folder). The
-review takes `{ root, exact, fresh: true }`: nothing is measured, frozen,
-copied or verified. The move pauses the server, switches only the thumbnail
-mount to the new, empty folder, seeds the marker, starts Frameleaf, and then
-asks the server to make every thumbnail again, person thumbnails included
-(`thumbs-queue`, the same `POST /api/server/library-move/manager/thumbnails`
+review takes `{ root, exact, fresh: true }`. Thumbnails aren't copied, but the
+thumbnails folder also holds files with no other copy: developed versions
+brought back from another app, generative edits, restorations, creator pictures
+and captions, and versions put back by Buddy Backup. `media-copy.cjs`
+(`madeAgain`) names only what Frameleaf certainly makes again, which is the
+photos' own thumbnails, previews and full-size copies, Studio's timeline caches
+and the landmark icons; every other file is measured, frozen, copied and
+verified before the switch, as in any move (FL-2191). Thumbnails of photos whose
+original is missing, damaged, offline or encrypted, or that are in the trash or
+hidden, are copied too, since the rebuild can't or doesn't make them (the list
+is read from the database at review into `media-moves/<review>/start-fresh`).
+Only the bytes have to match: owners, modes and times are kept where the drive
+can keep them. The move then switches only the thumbnail mount, starts
+Frameleaf, and asks the server to make every thumbnail again, person thumbnails
+included (`thumbs-queue`, the same
+`POST /api/server/library-move/manager/thumbnails`
 that `thumbnails-home` uses). The server downloads the landmark icons
 (`.landmark-icons`) into the new folder on its next start. A picked folder that
 isn't empty (often the copy a failed move kept) is left as it is: Manager makes
 a folder of its own inside it. The old folder is kept as it was and recorded in
 `retained-thumbnails:<op>`. The photos folder is never started fresh.
+
+Managers before FL-2191 copied nothing on a fresh start, so those files are only
+in the old folder. Don't delete it. To bring them back, copy what is missing
+from the old folder into the current one, keeping what is already there, for
+example `rsync -a --ignore-existing <old folder>/ <current folder>/`. Frameleaf
+finds them again by the same paths, and it can stay running.
 
 **A missing thumbnail drive** is reported by `GET /manager-api/storage-usage`
 (`thumbnails.missing`). Plug the drive back in and check again, or put the
@@ -142,6 +159,8 @@ then `POST /manager-api/thumbnails-home` with `{ id, key }`. The
 folder's own `thumbs` folder with the server's marker (nothing else in the
 photos folder is touched), starts Frameleaf, and asks the server to queue every
 thumbnail to be made again (`POST /api/server/library-move/manager/thumbnails`).
+The files above that can't be made again stay on the missing drive; once it can
+be read, copy them into the new folder with the same command.
 It only goes forward: Resume finishes it, and cancelling is refused. A thumbnail
 folder Manager can't see (one only Docker reaches) is never treated as missing
 (`thumbnail_folder_not_visible`), and a drive that comes back before the switch

@@ -341,7 +341,7 @@ async function movingFixture(
       const action = args.at(-1);
       const receipt =
         action === 'measure'
-          ? await worker.measure(from)
+          ? await worker.measure(from, state)
           : action === 'freeze'
             ? await worker.freeze(from, manifest)
             : await worker[action](from, to, manifest, join(state, 'cancel'));

@@ -374,7 +374,32 @@ export class Operations {
           this.libraryMovePause('GET', operationId ? `?operationId=${encodeURIComponent(operationId)}` : ''),
         resume: (operationId) => this.libraryMovePause('POST', '/resume', { operationId }),
       },
+      undefined,
+      () => this.unmakeableThumbnails(),
     );
+  }
+  /**
+   * FL-2191: the photos whose thumbnails Frameleaf would not make again: the original is missing, damaged, offline or
+   * encrypted, or the photo is one the server's rebuild leaves out (in the trash, or hidden).
+   */
+  private async unmakeableThumbnails(): Promise<string[]> {
+    const database = await this.targetDatabase();
+    // Tables an earlier release may not have yet.
+    const has = async (table: string) => (await this.docker.sql(database, `SELECT to_regclass('public.${table}') IS NOT NULL;`)).trim() === 't';
+    const where = [
+      `a."deletedAt" IS NOT NULL OR a.visibility = 'hidden' OR a."isOffline"`,
+      ...((await has('asset_health')) ? [`EXISTS (SELECT 1 FROM public.asset_health h WHERE h."assetId" = a.id AND h."resolvedAt" IS NULL)`] : []),
+      ...((await has('asset_lock')) ? [`EXISTS (SELECT 1 FROM public.asset_lock l WHERE l."assetId" = a.id)`] : []),
+    ].join(' OR ');
+    const ids: string[] = [];
+    // In pages: one answer from the database holds at most 8 MB.
+    for (let after = '00000000-0000-0000-0000-000000000000'; ; after = ids.at(-1)!) {
+      const page = (await this.docker.sql(database, `SELECT a.id FROM public.asset a WHERE a.id > '${after}' AND (${where}) ORDER BY a.id LIMIT 100000;`))
+        .split('\n')
+        .filter(Boolean);
+      ids.push(...page);
+      if (page.length < 100_000) return ids;
+    }
   }
   /** FL-360: the server's machine-authenticated library move pause, called from inside its container. */
   private async libraryMovePause(method: 'GET' | 'POST', path: string, body?: unknown): Promise<ServerPauseStatus> {
@@ -445,7 +470,7 @@ export class Operations {
     if (this.store.locked()) throw new Refusal('operation_in_progress');
     this.checkMoveDestination(root);
     const review = await this.mediaMove.review(root, 'thumbs', exact, fresh);
-    // FL-2152: starting fresh copies nothing; the review says how many photos and videos get new thumbnails.
+    // FL-2152: a fresh start copies only what can't be made again; the review also says how many photos and videos get new thumbnails.
     if (review.fresh) {
       const summary = (await this.librarySummary().catch(() => null)) as { assets?: number } | null;
       return { ...review, assets: summary?.assets ?? null, networkShare: onNetworkShare(root, await readFile('/proc/self/mountinfo', 'utf8').catch(() => '')) };
@@ -471,15 +496,15 @@ export class Operations {
       operation,
       (name, action) => this.step(operation, name, action),
       async () => {
-        // Thumbnails can be made again from the photos, and the database is not touched: only the stack's
-        // settings are kept, to return to. A library move saves a verified database recovery point first.
+        // The old thumbnails folder is kept, and the database is not touched: only the stack's settings are kept,
+        // to return to. A library move saves a verified database recovery point first.
         if (operation.kind === 'move-thumbnails') return this.checkpointSettings(operation);
         await this.backups.initialize();
         return this.backups.snapshot(await this.checkpoint(operation), operation.id);
       },
       () => this.libraryStatus(),
     );
-    // FL-2152: a fresh start ends on an empty folder: every thumbnail, person thumbnails included, is made again
+    // FL-2152: a fresh start ends on a folder without thumbnails: every one, person thumbnails included, is made again
     // through the same server job that putting thumbnails back with the photos uses.
     // A move that went back to the old folder instead (recovery) never started on the new one, and queues nothing.
     if (

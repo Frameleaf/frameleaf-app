@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 const require = createRequire(import.meta.url);
-const { freeze, copy, verify, compare, manifestLines } = require('../media-copy.cjs');
+const { freeze, copy, verify, compare, manifestLines, withoutMode } = require('../media-copy.cjs');
 
 async function fixture(run: (source: string, destination: string, manifest: string, cancel: string) => Promise<void>) {
   const root = await mkdtemp(join(tmpdir(), 'manager-media-move-'));
@@ -144,15 +144,52 @@ test('without the mode, every other field is still compared exactly (FL-2151)', 
           .join('\n'),
       );
     await rewrite((entry) => (entry.mode = entry.directory ? 0o70 : 0));
-    await compare(source, manifest, 'media_copy_mismatch', true);
+    await compare(source, manifest, 'media_copy_mismatch', withoutMode);
     await assert.rejects(compare(source, manifest, 'media_copy_mismatch'), /media_copy_mismatch/);
     for (const field of ['sha256', 'uid', 'mtime']) {
       await rewrite((entry) => {
         entry.mode = 0;
         if (entry[field] !== undefined) entry[field] = field === 'uid' ? entry.uid + 1 : '0';
       });
-      await assert.rejects(compare(source, manifest, 'media_copy_mismatch', true), /media_copy_mismatch/, field);
+      await assert.rejects(compare(source, manifest, 'media_copy_mismatch', withoutMode), /media_copy_mismatch/, field);
     }
+  });
+});
+test('without the mode, what Linux derives from it is left out too, and named ACL entries are not', () => {
+  // getfacl and getfattr as the Linux helper records them.
+  const line = (mode: number, acl: string[], attributes: string[]) =>
+    JSON.stringify({ path: 'photo.jpg', mode, uid: 1000, metadata: { acl: acl.join('\n'), attributes: attributes.join('\n') }, sha256: 'a' });
+  const kept = line(0o640, ['user::rw-', 'user:1001:rw-\t#effective:r--', 'group::r--', 'mask::r--', 'other::---'], ['system.posix_acl_access=0x01', 'user.note=0x61']);
+  const forced = line(0o777, ['user::rwx', 'user:1001:rw-', 'group::rwx', 'mask::rwx', 'other::rwx'], ['system.posix_acl_access=0x02', 'user.note=0x61']);
+  assert.equal(withoutMode(kept), withoutMode(forced));
+  const other = line(0o777, ['user::rwx', 'user:1001:r--', 'group::rwx', 'mask::rwx', 'other::rwx'], ['user.note=0x61']);
+  assert.notEqual(withoutMode(kept), withoutMode(other), 'a named entry that changed is still a difference');
+  assert.notEqual(withoutMode(kept), withoutMode(forced.replace('0x61', '0x62')), 'so is any other attribute');
+});
+test('FL-2191: a fresh start needs only the bytes to arrive, can be cancelled, and refuses links it would lose', async () => {
+  await fixture(async (source, destination, manifest, cancel) => {
+    await writeFile(join(manifest, '..', 'start-fresh'), '');
+    await mkdir(join(source, 'versions'));
+    await writeFile(join(source, 'versions', 'master.tif'), 'the only copy');
+    await chmod(join(source, 'versions', 'master.tif'), 0o640);
+    await freeze(source, manifest);
+    await writeFile(cancel, 'stop');
+    await assert.rejects(copy(source, destination, manifest, cancel), /media_move_cancelled/);
+    await rm(cancel);
+    // A drive that keeps no owner, mode or time still gets the file.
+    const fs = require('node:fs/promises');
+    const refused = ['chmod', 'chown', 'utimes'].map((name) => mock.method(fs, name as 'chmod', async () => Promise.reject(new Error('EPERM'))));
+    try {
+      assert.deepEqual(await copy(source, destination, manifest, cancel), { files: 1, bytes: 13 });
+    } finally {
+      for (const method of refused) method.mock.restore();
+    }
+    assert.equal(await readFile(join(destination, 'versions', 'master.tif'), 'utf8'), 'the only copy');
+    await writeFile(join(destination, 'versions', 'master.tif'), 'the only c0py');
+    await assert.rejects(verify(source, destination, manifest), /media_copy_mismatch/);
+    await rm(manifest);
+    await symlink('/elsewhere', join(source, 'link'));
+    await assert.rejects(freeze(source, manifest), /unsupported_media_entry/);
   });
 });
 test('changed source or destination bytes and unexpected files refuse verification', async () => {
