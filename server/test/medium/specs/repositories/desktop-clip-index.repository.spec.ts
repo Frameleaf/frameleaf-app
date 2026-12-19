@@ -90,6 +90,23 @@ it('admits an empty space once and fences writes of any other model, or the wron
     'desktop_clip_index_changed',
   );
 });
+it('grants an admitted space again without waiting for search data being saved (FL-2202)', async () => {
+  const active = await repository.admit(space.spaceKey);
+  const guard = await repository.captureRead();
+  const writing = Promise.withResolvers<void>();
+  const commit = Promise.withResolvers<void>();
+  const publishing = guard.publish(async () => {
+    writing.resolve();
+    await commit.promise;
+  });
+  await writing.promise;
+  const timer = setTimeout(() => commit.reject(new Error('waited for the publication')), 3000);
+  const granted = await repository.admit(sibling.spaceKey);
+  clearTimeout(timer);
+  commit.resolve();
+  await publishing;
+  expect(granted).toEqual(active);
+});
 it('keeps the vectors this server already made when a desktop is first granted smart search', async () => {
   await write('smart_search', null);
   const before = await db.selectFrom('smart_search').select(['embedding', 'producerModelKey']).execute();

@@ -63,7 +63,7 @@ export class ConnectMediaRepository {
       .selectAll()
       .where('id', '=', auth.user.id)
       .where('deletedAt', 'is', null)
-      .$if(lock, (qb) => qb.forUpdate())
+      .$if(lock, (qb) => qb.forNoKeyUpdate())
       .executeTakeFirst();
     if (!user) throw new NotFoundException('Connect operation unavailable');
     if (uploading && user.uploadsPaused) throw new ForbiddenException('New uploads are paused for this account');
@@ -311,16 +311,16 @@ export class ConnectMediaRepository {
     });
   }
 
-  async requireResult(tx: Kysely<DB>, auth: AuthDto, row: AssetUploadResource) {
+  async requireResult(tx: Kysely<DB>, auth: AuthDto, row: AssetUploadResource, lock = true) {
     if (!row.resultAssetId || !row.metadata.connect) throw unavailable();
-    await lockConnectAssets(tx, auth, [row.resultAssetId]);
+    if (lock) await lockConnectAssets(tx, auth, [row.resultAssetId]);
     const asset = await tx
       .selectFrom('asset')
       .select('id')
       .where('id', '=', row.resultAssetId)
       .where('libraryScope', 'in', [scope(row.metadata.connect.workspace), LibraryScope.Both])
       .where(connectAssetPredicate(auth, 'asset', true))
-      .forUpdate()
+      .$if(lock, (qb) => qb.forUpdate())
       .executeTakeFirst();
     if (!asset) throw unavailable();
     const membership = await tx
@@ -328,26 +328,25 @@ export class ConnectMediaRepository {
       .select('assetId')
       .where('assetId', '=', asset.id)
       .where('albumId', '=', row.metadata.connect.albumId)
-      .forShare()
+      .$if(lock, (qb) => qb.forShare())
       .executeTakeFirst();
     if (!membership) throw unavailable();
     return { assetId: asset.id, status: row.resultStatus!, sha256: row.expectedChecksum.toString('hex') };
   }
 
   async state(auth: AuthDto, id: string) {
-    return this.db.transaction().execute(async (tx) => {
-      const row = await tx
-        .selectFrom('asset_upload_resource')
-        .selectAll()
-        .where('id', '=', id)
-        .where('ownerId', '=', auth.user.id)
-        .executeTakeFirst();
-      if (!row || (row.state !== 'published' && row.expiresAt <= new Date() && row.state !== 'cancelled'))
-        throw new NotFoundException('Upload unavailable');
-      const current = await this.assertUpload(auth, row, tx);
-      const receipt = row.state === 'published' ? await this.requireResult(tx, current, row) : undefined;
-      return { resource: row, receipt };
-    });
+    // Only read, so nothing is locked (FL-2202): an app asking how its upload is going waits for, and holds up, nobody.
+    const row = await this.db
+      .selectFrom('asset_upload_resource')
+      .selectAll()
+      .where('id', '=', id)
+      .where('ownerId', '=', auth.user.id)
+      .executeTakeFirst();
+    if (!row || (row.state !== 'published' && row.expiresAt <= new Date() && row.state !== 'cancelled'))
+      throw new NotFoundException('Upload unavailable');
+    const current = await this.assertUpload(auth, row);
+    const receipt = row.state === 'published' ? await this.requireResult(this.db, current, row, false) : undefined;
+    return { resource: row, receipt };
   }
 
   async commit(

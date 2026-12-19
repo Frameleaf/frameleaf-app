@@ -49,7 +49,7 @@ export class DesktopTranscodeRepository {
   /** One conversion per desktop in v1: a repeated claim gets the lease it already holds. */
   claim(grant: DesktopWorkerGrant, leaseMs: number) {
     return this.db.transaction().execute(async (tx) => {
-      const worker = await lockDesktopWorker(tx, grant);
+      const worker = await lockDesktopWorker(tx, grant, { serialize: true });
       if (!worker) return;
       const policy = await readDesktopAssistancePolicy(tx);
       // FL-1761: a computer that is off gets nothing, not even the lease it already holds

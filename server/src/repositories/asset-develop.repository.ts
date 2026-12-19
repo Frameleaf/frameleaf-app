@@ -193,8 +193,8 @@ export class AssetDevelopRepository {
     masks: string[],
   ): Promise<AssetGenerativeEdit | undefined> {
     return this.db.transaction().execute(async (trx) => {
-      await sql`SELECT pg_advisory_xact_lock_shared(hashtextextended(${GENERATIVE_MASK_LOCK}, 0))`.execute(trx);
       if (masks.length > 0) {
+        await sql`SELECT pg_advisory_xact_lock_shared(hashtextextended(${GENERATIVE_MASK_LOCK}, 0))`.execute(trx);
         const { rows: found } = await sql<{ id: string }>`
           SELECT id FROM ${ARTIFACTS} WHERE "assetId" = ${input.assetId}::uuid AND kind = 'mask'
             AND id IN (${sql.join(masks)})
@@ -978,7 +978,7 @@ export class AssetDevelopRepository {
           ),
         )
         .where('id', '=', ownerId)
-        .forUpdate()
+        .forNoKeyUpdate()
         .executeTakeFirst();
       if (!user?.allowed) {
         if (returned.token === token)
@@ -1388,14 +1388,26 @@ export class AssetDevelopRepository {
    * be used (not installed, or a handoff holds it): the caller then recounts the photos alone.
    */
   async syncUsage(id?: string): Promise<boolean> {
+    if (id === undefined) {
+      // FL-2202: one account at a time; together, every upload on the server waited for the whole recount
+      const users = await this.db
+        .selectFrom('user')
+        .select('id')
+        .where('deletedAt', 'is', null)
+        .orderBy('id')
+        .execute();
+      for (const user of users) {
+        if (!(await this.syncUsage(user.id))) return false;
+      }
+      return true;
+    }
     return this.db.transaction().execute(async (tx) => {
       await tx
         .selectFrom('user')
         .select('id')
         .where('deletedAt', 'is', null)
-        .$if(id !== undefined, (q) => q.where('id', '=', id!))
-        .orderBy('id')
-        .forUpdate()
+        .where('id', '=', id)
+        .forNoKeyUpdate()
         .execute();
       await sql`
         UPDATE public."user" AS "user"
@@ -1424,7 +1436,7 @@ export class AssetDevelopRepository {
           ),
           "updatedAt" = now()
         WHERE "user"."deletedAt" IS NULL
-        ${id ? sql`AND "user".id = ${id}::uuid` : sql``}
+          AND "user".id = ${id}::uuid
       `.execute(tx);
       return true;
     });

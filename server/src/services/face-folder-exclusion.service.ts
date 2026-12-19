@@ -46,11 +46,12 @@ export class FaceFolderExclusionService extends BaseService {
   async create(auth: AuthDto, dto: FaceFolderExclusionCreateDto): Promise<FaceFolderExclusionCreateResponseDto> {
     const ownerId = auth.user.id;
     const pathPrefix = this.requirePrefix(dto.pathPrefix);
-    // The exclusion, the removal and its follow-up work commit together under the owner's face-write lock, which
+    // The exclusion, the removal and its follow-up work commit together under the owner's face-folder lock, which
     // a face publication also takes (`publishDetectedFaces`): faces published before it are removed here, and a
     // publication after it sees the folder left out. FL-1945: the follow-up is part of the same transaction, so
     // faces are never gone with a person's main photo unrepaired or the jobs unqueued; a failure undoes it all.
     const { exclusion, removed } = await this.personRepository.withMergeWrite(async () => {
+      await this.personRepository.lockFaceFolders(ownerId);
       const exclusion = await this.personRepository.createFaceFolderExclusion(ownerId, pathPrefix);
       const removed = await this.personRepository.removeUnconfirmedFolderFaces(ownerId, pathPrefix);
       // the photos' faces are settled, so the overnight check does not queue them
@@ -86,6 +87,7 @@ export class FaceFolderExclusionService extends BaseService {
     // The removal and the reset commit together, so the photos are never left marked done with their folder back
     // in; once they are unfinished, the overnight check queues any the selection below does not reach.
     const exclusion = await this.personRepository.withMergeWrite(async () => {
+      await this.personRepository.lockFaceFolders(ownerId);
       const deleted = await this.personRepository.deleteFaceFolderExclusion(ownerId, id);
       if (deleted) {
         // photos still in another excluded folder of the owner's stay out

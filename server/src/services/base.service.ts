@@ -922,21 +922,27 @@ export class BaseService {
     const destination = await this.mlDestinationRepository.getById(error.destinationId);
     const name = destination?.name ?? 'A computer at home';
     const destinationId = error.destinationId;
+    const alreadyTold = (state: typeof stored) => {
+      const told = state?.notified?.[destinationId];
+      return !!told && Date.now() - Date.parse(told) <= COMPUTER_AWAY_NOTICE_MS;
+    };
     try {
-      // Read, check and record under the settings lock, so jobs failing together tell administrators once and
-      // a "when a computer is away" change saved meanwhile (setProcessingOrder) is kept.
-      const tell = await this.databaseRepository.withLock(DatabaseLock.SystemConfigUpdate, async () => {
-        const current = await this.systemMetadataRepository.get(SystemMetadataKey.MlUnavailableBehaviour);
-        const told = current?.notified?.[destinationId];
-        if (told && Date.now() - Date.parse(told) <= COMPUTER_AWAY_NOTICE_MS) {
-          return false;
-        }
-        await this.systemMetadataRepository.set(SystemMetadataKey.MlUnavailableBehaviour, {
-          whenUnavailable: current?.whenUnavailable ?? 'wait',
-          notified: { ...current?.notified, [destinationId]: new Date().toISOString() },
-        });
-        return true;
-      });
+      // Once told, the rest of its jobs need no lock (FL-2202). Read, check and record under the settings lock, so jobs
+      // failing together tell administrators once and a "when a computer is away" change saved meanwhile
+      // (setProcessingOrder) is kept.
+      const tell =
+        !alreadyTold(stored) &&
+        (await this.databaseRepository.withLock(DatabaseLock.SystemConfigUpdate, async () => {
+          const current = await this.systemMetadataRepository.get(SystemMetadataKey.MlUnavailableBehaviour);
+          if (alreadyTold(current)) {
+            return false;
+          }
+          await this.systemMetadataRepository.set(SystemMetadataKey.MlUnavailableBehaviour, {
+            whenUnavailable: current?.whenUnavailable ?? 'wait',
+            notified: { ...current?.notified, [destinationId]: new Date().toISOString() },
+          });
+          return true;
+        }));
       if (tell) {
         const admins = (await this.userRepository.getList()).filter((user) => user.isAdmin && !user.deletedAt);
         for (const admin of admins) {

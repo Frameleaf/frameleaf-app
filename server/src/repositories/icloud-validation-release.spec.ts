@@ -188,7 +188,13 @@ describe('validation input release boundaries', () => {
   });
 
   it('ordinary repair and finalization exclude envelope evidence even without an audit ID', async () => {
-    const f = fixture(() => []);
+    const f = fixture((query) =>
+      query.includes('FROM public.icloud_connection')
+        ? [{ id: resource.connectionId, state: 'connected', config: { concurrency: 1 } }]
+        : query.includes('AS "globalBytes"')
+          ? [{ bytes: 0, active: 1, retained: 0, globalBytes: 0, globalActive: 1, globalRetained: 0 }]
+          : [],
+    );
     const sut = new ICloudSyncRepository(f.db, {} as never);
     try {
       await sut.claim(resource.connectionId, 100);

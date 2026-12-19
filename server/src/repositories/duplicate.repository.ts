@@ -7,7 +7,7 @@ import type { HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import { columns } from 'src/database.js';
 import { Chunked, DummyValue, GenerateSql } from 'src/decorators.js';
 import { MapAsset } from 'src/dtos/asset-response.dto.js';
-import { AssetStatus, AssetType, QueueName } from 'src/enum.js';
+import { AssetStatus, AssetType } from 'src/enum.js';
 import { queueExecution } from 'src/queue/context.js';
 import { publicationDatabase, publicationTransaction } from 'src/queue/transaction.js';
 import { DB } from 'src/schema/index.js';
@@ -62,11 +62,6 @@ export class DuplicateRepository {
         await sql`SET LOCAL lock_timeout = '5s'`.execute(tx);
         const context = queueExecution.getStore();
         context?.signal.throwIfAborted();
-        const queues = [...new Set([QueueName.BackgroundTask, ...(context ? [context.claim.queue] : [])])].toSorted();
-        // Queue fences precede domain locks, as they do during normal worker publication.
-        await sql`select name from job_queue where name = any(${queues}::text[]) order by name for no key update`.execute(
-          tx,
-        );
         if (context) {
           const { rows } =
             await sql`select id from job where id = ${context.claim.id}::uuid and token = ${context.claim.token}::uuid and state = 'active' and "leaseExpiresAt" > clock_timestamp() and "cancelRequestedAt" is null for update`.execute(

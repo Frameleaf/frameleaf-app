@@ -243,7 +243,7 @@ describe('Connect media transactional authorization and receipts', () => {
         queries.filter((q) => q.sql.startsWith('update "asset"') || q.sql.startsWith('delete from "asset"')),
       ).toHaveLength(0);
       expect(queries.find((q) => q.sql.includes('from "oauth_grant"'))?.sql).toContain('for update');
-      expect(queries.find((q) => q.sql.includes('from "user"'))?.sql).toContain('for update');
+      expect(queries.find((q) => q.sql.includes('from "user"'))?.sql).toContain('for no key update');
       expect(queries.at(-1)?.sql).toBe('commit');
     } finally {
       await db.destroy();

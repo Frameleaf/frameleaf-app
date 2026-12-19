@@ -65,6 +65,18 @@ describe('C2 local effect authority on the canonical migration chain', () => {
       callback,
     );
 
+  it('queues follow-up work without waiting for, or locking, the queue (FL-2202)', async () => {
+    const f = await fixture();
+    await change(f, AssetStatus.Trashed);
+    await sql`INSERT INTO job_queue(name) VALUES(${QueueName.BackgroundTask}) ON CONFLICT DO NOTHING`.execute(db);
+    await db.transaction().execute(async (tx) => {
+      await sql`SET LOCAL lock_timeout='1s'`.execute(tx);
+      // a worker taking a job holds this row
+      await sql`SELECT name FROM job_queue WHERE name=${QueueName.BackgroundTask} FOR NO KEY UPDATE`.execute(tx);
+      expect(await f.repo.enqueuePending()).toBe(1);
+    });
+  });
+
   it('rolls back source mutation, epoch, immutable effect and counter together', async () => {
     const f = await fixture();
     await expect(
