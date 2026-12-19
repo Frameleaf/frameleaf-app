@@ -75,7 +75,7 @@ export const partsForDuration = (layouts: PlayedPart[][], durationMs: number): P
     const length = playedMs(parts, Infinity);
     return Number.isFinite(length) && Number.isFinite(durationMs) ? Math.abs(length - durationMs) : 0;
   };
-  const best = layouts.toSorted((a, b) => off(a) - off(b))[0];
+  const best = [...layouts].sort((a, b) => off(a) - off(b))[0];
   return best && off(best) <= TOLERANCE_MS ? best : null;
 };
 
