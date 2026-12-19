@@ -1884,6 +1884,7 @@ export interface SystemMetadata extends Record<SystemMetadataKey, Record<string,
     readVersion: number;
     afterId: string | null;
     done: boolean;
+    /** Written before FL-2192; now kept per asset (`CONTENT_CREDENTIALS_STEP`). */
     retryIds?: string[];
   };
   [SystemMetadataKey.OverviewDismissed]: { ids: string[] };

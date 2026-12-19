@@ -32,6 +32,8 @@ export const HDR_RENDITION_STEP = 'HdrRendition';
 export const APPLE_GAIN_MAP_UNREAD = 'apple-gain-map-interpretation-unqualified';
 /** Not a job either: this original (its checksum is `lastError`) was inspected by this decoder and is still unread. */
 export const HDR_INSPECTION_STEP = 'HdrInspection';
+/** Not a job either: the Content Credentials backfill could not read this original yet (unreadable, offline, in Trash). */
+export const CONTENT_CREDENTIALS_STEP = 'ContentCredentials';
 
 export const isProcessingFailureStep = (name: string): name is (typeof processingFailureSteps)[number] =>
   (processingFailureSteps as readonly string[]).includes(name);

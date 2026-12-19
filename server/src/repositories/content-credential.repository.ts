@@ -6,6 +6,7 @@ import type {
   AssetContentCredentialsSummaryDto,
 } from 'src/dtos/content-credentials.dto.js';
 import type { ExtractedContentCredentials, TrimmedContentCredentialManifest } from 'src/utils/content-credentials.js';
+import { CONTENT_CREDENTIALS_STEP } from 'src/queue/processing-failure.js';
 import { publicationDatabase } from 'src/queue/transaction.js';
 import { DB } from 'src/schema/index.js';
 import { CONTENT_CREDENTIALS_SUPPORTED_EXTENSIONS, deriveValidationState } from 'src/utils/content-credentials.js';
@@ -87,6 +88,19 @@ export const mapContentCredentialsDetail = (row: AssetContentCredentialRow): Ass
 
 const SUPPORTED_EXT_REGEX =
   String.raw`\.(` + CONTENT_CREDENTIALS_SUPPORTED_EXTENSIONS.map((ext) => ext.slice(1)).join('|') + ')$';
+
+/** An asset (`a`, with its credentials `acc`) in a supported C2PA container without a row at `readVersion`. */
+const unreadAt = (readVersion: number) => sql<boolean>`(
+  a."originalPath" IS NOT NULL
+  AND a."originalPath" <> ''
+  AND a."originalPath" ~* ${SUPPORTED_EXT_REGEX}
+  AND (acc."assetId" IS NULL OR acc."readVersion" < ${readVersion})
+)`;
+
+const keptForRetry = sql<boolean>`EXISTS (
+  SELECT 1 FROM asset_processing_failure kept
+  WHERE kept."assetId" = a.id AND kept.step = ${CONTENT_CREDENTIALS_STEP}
+)`;
 
 @Injectable()
 export class ContentCredentialRepository {
@@ -228,16 +242,19 @@ export class ContentCredentialRepository {
 
   /**
    * Returns one id-ordered slice of active, online assets in supported C2PA containers that have not
-   * yet been read at `readVersion`.
+   * yet been read at `readVersion`: those after the cursor that nothing keeps for another try or, with
+   * `retries`, those kept for another try.
    */
   async getBackfillSlice({
     afterId,
     limit,
     readVersion,
+    retries,
   }: {
     afterId: string | null;
     limit: number;
     readVersion: number;
+    retries: boolean;
   }): Promise<ContentCredentialBackfillCandidate[]> {
     const result = await sql<ContentCredentialBackfillCandidate>`
       SELECT
@@ -249,10 +266,8 @@ export class ContentCredentialRepository {
       LEFT JOIN asset_content_credential acc ON acc."assetId" = a.id
       WHERE a."deletedAt" IS NULL
         AND a."isOffline" = false
-        AND a."originalPath" IS NOT NULL
-        AND a."originalPath" <> ''
-        AND a."originalPath" ~* ${SUPPORTED_EXT_REGEX}
-        AND (acc."assetId" IS NULL OR acc."readVersion" < ${readVersion})
+        AND ${unreadAt(readVersion)}
+        AND ${retries ? sql`` : sql`NOT`} ${keptForRetry}
         ${afterId ? sql`AND a.id > ${afterId}::uuid` : sql``}
       ORDER BY a.id ASC
       LIMIT ${limit}
@@ -261,45 +276,60 @@ export class ContentCredentialRepository {
     return result.rows;
   }
 
-  /** Fetches specific previously-failed asset IDs that are still active and online for retry. */
-  async getBackfillByIds(ids: string[], readVersion: number): Promise<ContentCredentialBackfillCandidate[]> {
-    if (ids.length === 0) {
-      return [];
+  /** Keeps an asset whose original could not be read for another try. */
+  async keepForRetry(assetIds: string[]): Promise<void> {
+    if (assetIds.length === 0) {
+      return;
     }
-    const result = await sql<ContentCredentialBackfillCandidate>`
-      SELECT
-        a.id,
-        a."originalPath",
-        a."originalFileName",
-        a.checksum
-      FROM asset a
-      LEFT JOIN asset_content_credential acc ON acc."assetId" = a.id
-      WHERE a.id = ANY(${ids}::uuid[])
-        AND a."deletedAt" IS NULL
-        AND a."isOffline" = false
-        AND a."originalPath" IS NOT NULL
-        AND a."originalPath" <> ''
-        AND a."originalPath" ~* ${SUPPORTED_EXT_REGEX}
-        AND (acc."assetId" IS NULL OR acc."readVersion" < ${readVersion})
-      ORDER BY a.id ASC
+    await sql`
+      INSERT INTO asset_processing_failure ("assetId", step, attempts, "lastError", "lastFailedAt")
+      SELECT a.id, ${CONTENT_CREDENTIALS_STEP}, 1, 'unreadable', now() FROM asset a WHERE a.id = ANY(${assetIds}::uuid[])
+      ON CONFLICT DO NOTHING
     `.execute(this.db);
-
-    return result.rows;
   }
 
-  /** True when at least one offline asset in a supported C2PA container still lacks a row at `readVersion`. */
-  async hasOfflineBackfillCandidates(readVersion: number): Promise<boolean> {
+  /**
+   * Keeps the assets a slice passed over for another try: an offline original (a library scan also marks it
+   * deleted) or one in the Trash, with an id after `afterId` up to `lastId`, can be read once it is back.
+   */
+  async keepPassedOver({
+    afterId,
+    lastId,
+    readVersion,
+  }: {
+    afterId: string | null;
+    lastId: string | null;
+    readVersion: number;
+  }): Promise<void> {
+    await sql`
+      INSERT INTO asset_processing_failure ("assetId", step, attempts, "lastError", "lastFailedAt")
+      SELECT a.id, ${CONTENT_CREDENTIALS_STEP}, 1, 'away', now()
+      FROM asset a
+      LEFT JOIN asset_content_credential acc ON acc."assetId" = a.id
+      WHERE (a."deletedAt" IS NOT NULL OR a."isOffline" = true)
+        AND ${unreadAt(readVersion)}
+        ${afterId ? sql`AND a.id > ${afterId}::uuid` : sql``}
+        ${lastId ? sql`AND a.id <= ${lastId}::uuid` : sql``}
+      ON CONFLICT DO NOTHING
+    `.execute(this.db);
+  }
+
+  async stopRetry(assetId: string): Promise<void> {
+    await this.db
+      .deleteFrom('asset_processing_failure')
+      .where('assetId', '=', assetId)
+      .where('step', '=', CONTENT_CREDENTIALS_STEP)
+      .execute();
+  }
+
+  /** True while any asset kept for another try still has not been read at `readVersion`. */
+  async hasRetries(readVersion: number): Promise<boolean> {
     const result = await sql<{ exists: boolean }>`
       SELECT EXISTS (
         SELECT 1
         FROM asset a
         LEFT JOIN asset_content_credential acc ON acc."assetId" = a.id
-        WHERE a."deletedAt" IS NULL
-          AND a."isOffline" = true
-          AND a."originalPath" IS NOT NULL
-          AND a."originalPath" <> ''
-          AND a."originalPath" ~* ${SUPPORTED_EXT_REGEX}
-          AND (acc."assetId" IS NULL OR acc."readVersion" < ${readVersion})
+        WHERE ${unreadAt(readVersion)} AND ${keptForRetry}
       ) AS exists
     `.execute(this.db);
 

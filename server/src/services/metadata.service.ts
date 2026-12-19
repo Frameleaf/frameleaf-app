@@ -350,8 +350,9 @@ export class MetadataService extends BaseService {
 
   /**
    * FL-804: walks existing online assets in supported C2PA containers in id order, a low-priority
-   * slice at a time, respecting quiet hours before each candidate, retaining failed/offline items
-   * for retry, and binding writes to each asset's original checksum and path.
+   * slice at a time, respecting quiet hours before each candidate, and binding writes to each asset's
+   * original checksum and path. A file it cannot read, or that is offline, is kept for another try each
+   * night; the cursor never goes back (FL-2192).
    */
   @OnJob({ name: JobName.ContentCredentialsBackfill, queue: QueueName.BackgroundTask })
   async handleContentCredentialsBackfill(): Promise<JobStatus> {
@@ -364,20 +365,25 @@ export class MetadataService extends BaseService {
       return JobStatus.Skipped;
     }
 
-    const MAX_TRACKED_RETRY_IDS = 500;
-    const sameVersion = stored && stored.readVersion === CONTENT_CREDENTIALS_READ_VERSION;
+    const repository = this.contentCredentialRepository;
+    const readVersion = CONTENT_CREDENTIALS_READ_VERSION;
+    const sameVersion = stored?.readVersion === readVersion;
     let afterId: string | null = sameVersion ? stored.afterId : null;
-    const retryQueue = sameVersion && Array.isArray(stored.retryIds) ? [...stored.retryIds] : [];
-    const nextRetryIds = new Set<string>();
+    await repository.keepForRetry((sameVersion && stored.retryIds) || []);
 
-    const saveProgress = async (done: boolean, remainingRetryIds: string[]) => {
-      const mergedRetries = [...new Set([...remainingRetryIds, ...nextRetryIds])].slice(0, MAX_TRACKED_RETRY_IDS);
-      await this.systemMetadataRepository.set(SystemMetadataKey.ContentCredentialsBackfill, {
-        readVersion: CONTENT_CREDENTIALS_READ_VERSION,
-        afterId,
-        done,
-        ...(mergedRetries.length > 0 ? { retryIds: mergedRetries } : {}),
-      });
+    const saveProgress = (done: boolean) =>
+      this.systemMetadataRepository.set(SystemMetadataKey.ContentCredentialsBackfill, { readVersion, afterId, done });
+    const pausedForQuietHours = async (): Promise<boolean> => {
+      jobSignal()?.throwIfAborted();
+      const delay = await this.contentCredentialsQuietHoursDelayMs();
+      if (delay === null) {
+        return false;
+      }
+      await saveProgress(false);
+      if (delay > 0) {
+        await this.queueContentCredentialsBackfill(delay);
+      }
+      return true;
     };
 
     const inspectCandidate = async (candidate: {
@@ -397,11 +403,11 @@ export class MetadataService extends BaseService {
           readContentCredentialsOutcome(plainOriginal, { mimeType }),
         );
         if (outcome.status === 'found') {
-          await this.contentCredentialRepository!.upsert(candidate.id, outcome.credentials, source);
+          await repository.upsert(candidate.id, outcome.credentials, source);
           return true;
         }
         if (outcome.status === 'none') {
-          await this.contentCredentialRepository!.deleteByAssetId(candidate.id, source);
+          await repository.deleteByAssetId(candidate.id, source);
           return true;
         }
         this.logger.warn(`C2PA backfill deferred ${candidate.id}: inspection ${outcome.reason}`);
@@ -412,101 +418,56 @@ export class MetadataService extends BaseService {
       }
     };
 
-    // First retry any specific IDs that failed in an earlier run.
-    if (retryQueue.length > 0) {
-      const retryCandidates = await this.contentCredentialRepository.getBackfillByIds(
-        retryQueue,
-        CONTENT_CREDENTIALS_READ_VERSION,
-      );
-      for (let i = 0; i < retryCandidates.length; i++) {
-        jobSignal()?.throwIfAborted();
-        const quietDelay = await this.contentCredentialsQuietHoursDelayMs();
-        if (quietDelay !== null) {
-          await saveProgress(
-            false,
-            retryCandidates.slice(i).map((item) => item.id),
-          );
-          if (quietDelay > 0) {
-            await this.queueContentCredentialsBackfill(quietDelay);
-          }
-          return JobStatus.Skipped;
-        }
-        const candidate = retryCandidates[i];
-        const ok = await inspectCandidate(candidate);
-        if (!ok) {
-          nextRetryIds.add(candidate.id);
-        }
-      }
-      await saveProgress(false, []);
-    }
-
+    // First what an earlier run could not read, then whatever comes after the cursor.
+    let retries = true;
+    let retryAfterId: string | null = null;
     for (;;) {
-      jobSignal()?.throwIfAborted();
-      const quietDelay = await this.contentCredentialsQuietHoursDelayMs();
-      if (quietDelay !== null) {
-        await saveProgress(false, []);
-        if (quietDelay > 0) {
-          await this.queueContentCredentialsBackfill(quietDelay);
-        }
+      if (await pausedForQuietHours()) {
         return JobStatus.Skipped;
       }
 
-      const slice = await this.contentCredentialRepository.getBackfillSlice({
-        afterId,
+      const slice = await repository.getBackfillSlice({
+        afterId: retries ? retryAfterId : afterId,
         limit: CONTENT_CREDENTIALS_BACKFILL_SLICE,
-        readVersion: CONTENT_CREDENTIALS_READ_VERSION,
+        readVersion,
+        retries,
       });
-
-      if (slice.length === 0) {
-        const hasOffline = await this.contentCredentialRepository.hasOfflineBackfillCandidates(
-          CONTENT_CREDENTIALS_READ_VERSION,
-        );
-        const done = nextRetryIds.size === 0 && !hasOffline;
-        if (!done) {
-          // Reset cursor so the next nightly run picks up returning-online or previously failed items.
-          afterId = null;
-        }
-        await saveProgress(done, []);
-        return JobStatus.Success;
+      const reachedEnd = slice.length < CONTENT_CREDENTIALS_BACKFILL_SLICE;
+      if (!retries) {
+        await repository.keepPassedOver({ afterId, lastId: reachedEnd ? null : slice.at(-1)!.id, readVersion });
       }
 
       let processed = 0;
       for (const candidate of slice) {
-        jobSignal()?.throwIfAborted();
-        const perItemDelay = await this.contentCredentialsQuietHoursDelayMs();
-        if (perItemDelay !== null) {
-          await saveProgress(false, []);
+        if (await pausedForQuietHours()) {
           advanceJobProgress(processed);
-          if (perItemDelay > 0) {
-            await this.queueContentCredentialsBackfill(perItemDelay);
-          }
           return JobStatus.Skipped;
         }
 
         const ok = await inspectCandidate(candidate);
-        if (!ok) {
-          nextRetryIds.add(candidate.id);
+        if (retries) {
+          retryAfterId = candidate.id;
+          if (ok) {
+            await repository.stopRetry(candidate.id);
+          }
+        } else {
+          if (!ok) {
+            await repository.keepForRetry([candidate.id]);
+          }
+          afterId = candidate.id;
         }
-        afterId = candidate.id;
         processed += 1;
       }
 
-      const reachedEnd = slice.length < CONTENT_CREDENTIALS_BACKFILL_SLICE;
-      let done = false;
-      if (reachedEnd) {
-        const hasOffline = await this.contentCredentialRepository.hasOfflineBackfillCandidates(
-          CONTENT_CREDENTIALS_READ_VERSION,
-        );
-        done = nextRetryIds.size === 0 && !hasOffline;
-        if (!done) {
-          afterId = null;
-        }
-      }
-      await saveProgress(done, []);
+      const finished = reachedEnd && !retries;
+      await saveProgress(finished && !(await repository.hasRetries(readVersion)));
       advanceJobProgress(processed);
-
-      if (reachedEnd) {
+      if (finished) {
         return JobStatus.Success;
+      }
+      if (reachedEnd) {
+        retries = false;
+        continue;
       }
 
       await new Promise((resolve) => setTimeout(resolve, CONTENT_CREDENTIALS_BACKFILL_PAUSE_MS));
