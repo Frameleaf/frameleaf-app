@@ -31,18 +31,18 @@ describe('MediaOperationRepository idle coalescing and notifications', () => {
       expect(queries[0].sql).toContain('select "kind"');
       expect(queries.some(({ sql }) => sql.includes('update "media_operation"'))).toBe(false);
 
-      // Still cached before the 2s base TTL expires.
-      await vi.advanceTimersByTimeAsync(1500);
+      // Still cached before the 1s base TTL expires.
+      await vi.advanceTimersByTimeAsync(750);
       await sut.claimNext({ kinds: [MediaOperationKind.Bulk], workerId: 'worker-1', leaseMs: 30_000 });
       expect(queries).toHaveLength(1);
 
-      // After 2s, second idle probe runs and backs off to 4s.
-      await vi.advanceTimersByTimeAsync(600);
+      // After 1s, second idle probe runs and backs off to the 2s cap.
+      await vi.advanceTimersByTimeAsync(300);
       await sut.claimNext({ kinds: [MediaOperationKind.Bulk], workerId: 'worker-1', leaseMs: 30_000 });
       expect(queries).toHaveLength(2);
 
-      // Still cached 3s later because backoff doubled to 4s.
-      await vi.advanceTimersByTimeAsync(3000);
+      // Still cached 1.5s later because backoff doubled to 2s.
+      await vi.advanceTimersByTimeAsync(1500);
       await sut.claimNext({ kinds: [MediaOperationKind.Bulk], workerId: 'worker-1', leaseMs: 30_000 });
       expect(queries).toHaveLength(2);
 

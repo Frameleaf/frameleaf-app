@@ -236,8 +236,8 @@ export type CloudMlJobSpendRow = {
   settledUsd: number | null;
 };
 export const MEDIA_OPERATION_CHANNEL = 'frameleaf_media_operation';
-const MEDIA_OPERATION_IDLE_BASE_MS = 2000;
-const MEDIA_OPERATION_IDLE_MAX_MS = 15_000;
+const MEDIA_OPERATION_IDLE_BASE_MS = 1000;
+const MEDIA_OPERATION_IDLE_MAX_MS = 2000;
 const MEDIA_OPERATION_NOTIFY_DEBOUNCE_MS = 100;
 
 type IdleSnapshot = {
@@ -299,6 +299,12 @@ export class MediaOperationRepository {
     this.idleSnapshot = undefined;
     this.consecutiveIdleSnapshots = 0;
     this.emptyFilterUntil.clear();
+  }
+
+  /** Signal pollers across workers when another repository inserts a queued media_operation directly. */
+  notifyWorkQueued(): void {
+    this.invalidateIdleCache();
+    this.scheduleNotify();
   }
 
   private emitNotify(): void {

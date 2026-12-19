@@ -315,6 +315,7 @@ export class TakeoutService {
         await this.startOperation(tx, auth, row, 'scan', retrying ? operation : undefined);
       }),
     );
+    this.mediaOperations.notifyWorkQueued?.();
     return this.get(auth, id);
   }
 
@@ -356,6 +357,7 @@ export class TakeoutService {
         await this.startOperation(tx, auth, row, 'import', previous);
       }),
     );
+    this.mediaOperations.notifyWorkQueued?.();
     return this.get(auth, id);
   }
 
