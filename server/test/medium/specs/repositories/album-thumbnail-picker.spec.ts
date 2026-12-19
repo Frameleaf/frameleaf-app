@@ -1,11 +1,13 @@
-import { Kysely } from 'kysely';
+import { Kysely, sql } from 'kysely';
 import { AlbumKind, AssetVisibility } from 'src/enum.js';
 import { AlbumRepository } from 'src/repositories/album.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { SmartAlbumRepository } from 'src/repositories/smart-album.repository.js';
 import { DB } from 'src/schema/index.js';
 import { BaseService } from 'src/services/base.service.js';
+import { albumNewestCover } from 'src/utils/cover-references.js';
 import { newMediumService } from 'test/medium.factory.js';
+import { newUuid } from 'test/small.factory.js';
 import { getKyselyDB } from 'test/utils.js';
 
 /**
@@ -305,6 +307,32 @@ describe(AlbumRepository.prototype.updateThumbnails.name, () => {
 
     const substitutes = await sut.getSharedViewerCoverSubstitutes([over80.id], { viewerUserId: member.user.id });
     expect(substitutes.get(over80.id)).toBe(plain.id);
+  });
+
+  it('covers an album whose closure self-row is missing', async () => {
+    const { ctx, sut } = setup();
+    const owner = await ctx.newUser();
+    const { asset } = await ctx.newAsset({ ownerId: owner.user.id });
+    const { album } = await ctx.newAlbum({ ownerId: owner.user.id, albumThumbnailAssetId: null }, [asset.id]);
+    await ctx.database.updateTable('album').set({ albumThumbnailAssetId: null }).where('id', '=', album.id).execute();
+    await ctx.database.deleteFrom('album_closure').where('id_descendant', '=', album.id).execute();
+
+    await sut.updateThumbnails([album.id]);
+
+    await expect(coverOf(ctx.database, album.id)).resolves.toBe(asset.id);
+  });
+
+  it("looks for a cover from the album's own items, never by testing every item there is (FL-2195)", async () => {
+    const { ctx } = setup();
+    const query = ctx.database
+      .selectFrom('album')
+      .select((eb) => albumNewestCover(eb).as('cover'))
+      .where('album.id', '=', newUuid());
+    const { rows } = await sql<{ 'QUERY PLAN': string }>`explain ${query}`.execute(ctx.database);
+    const plan = rows.map((row) => row['QUERY PLAN']).join('\n');
+    expect(plan).toContain('album_asset');
+    // "in this album OR nested below it" as a condition on each row: no index can answer it
+    expect(plan).not.toMatch(/"albumId" = album\.id\) OR /);
   });
 
   it('assigns a cover immediately when a smart album adds its first photo', async () => {
