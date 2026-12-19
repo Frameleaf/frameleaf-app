@@ -3,7 +3,9 @@ import { randomUUID } from 'node:crypto';
 import { AlbumKind, JobName } from 'src/enum.js';
 import { AssetLocalEffectRepository } from 'src/repositories/asset-local-effect.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
+import { ICloudAlbumRepository } from 'src/repositories/icloud-album.repository.js';
 import { ICloudMetadataRepository } from 'src/repositories/icloud-metadata.repository.js';
+import { ICloudSyncRepository } from 'src/repositories/icloud-sync.repository.js';
 import { TrashRepository } from 'src/repositories/trash.repository.js';
 import { DB } from 'src/schema/index.js';
 import { AssetService } from 'src/services/asset.service.js';
@@ -34,6 +36,9 @@ describe('iCloud source metadata reconciliation (PostgreSQL)', () => {
   afterAll(async () => {
     await db?.destroy();
   });
+  /** Whether the work ends while a lock is held around it, rather than waiting for that lock. */
+  const endsMeanwhile = (work: Promise<unknown>) =>
+    Promise.race([work.then(() => true), new Promise((resolve) => setTimeout(() => resolve(false), 2000))]);
   const first = <T>(query: RawBuilder<T>) => query.execute(db).then(({ rows }) => rows[0]);
   async function setup(source?: Record<string, unknown>) {
     source ??= { isFavorite: true, isHidden: true, fileCreatedAt: '2020-03-04T12:34:56.000Z' };
@@ -80,6 +85,88 @@ describe('iCloud source metadata reconciliation (PostgreSQL)', () => {
   async function sourceUpdate(id: string, source: object) {
     await sql`UPDATE public.icloud_resource SET source=source || ${source}::jsonb WHERE id=${id}::uuid`.execute(db);
   }
+
+  /** A second photo of the same iCloud account, imported and read like the first. */
+  async function another(ctx: { connectionId: string; ownerId: string }, source: Record<string, unknown>) {
+    const [assetId, resourceId] = [randomUUID(), randomUUID()];
+    await seedCanonicalAsset(db, {
+      id: assetId,
+      ownerId: ctx.ownerId,
+      originalPath: `/original/${assetId}`,
+      fileCreatedAt: new Date('2000-01-01T00:00:00Z'),
+    });
+    await sql`INSERT INTO asset_exif("assetId") VALUES(${assetId}::uuid)`.execute(db);
+    await sql`INSERT INTO asset_job_status("assetId","metadataExtractedAt") VALUES(${assetId}::uuid,now())`.execute(db);
+    await sql`INSERT INTO public.icloud_resource(id,"connectionId","ownerId","libraryKey",library,"sourceAssetId","recordId","resourceKey",role,fingerprint,source,"expectedSize",status,"assetId")
+      VALUES(${resourceId}::uuid,${ctx.connectionId}::uuid,${ctx.ownerId}::uuid,'private','{}',${resourceId},'master','resOriginalRes','original',${resourceId},${source}::jsonb,3,'finalized',${assetId}::uuid)`.execute(
+      db,
+    );
+    return { assetId, resourceId };
+  }
+
+  it('applies one photo, and syncs albums, while another photo of the account is still being applied (FL-2209)', async () => {
+    const ctx = await setup({ isFavorite: true });
+    const other = await another(ctx, { isFavorite: true });
+    await sql`UPDATE public.icloud_connection SET config='{"libraries":[],"albums":[]}'::jsonb WHERE id=${ctx.connectionId}::uuid`.execute(
+      db,
+    );
+    let first: Promise<string[]> | undefined;
+    await db.transaction().execute(async (held) => {
+      // the first photo's job stops on its own photo's lock, with everything it took before that still held
+      await sql`SELECT pg_advisory_xact_lock(-1,hashtext(${ctx.assetId})::int)`.execute(held);
+      first = repository.afterExtraction(ctx.assetId, ctx.ownerId);
+      await vi.waitFor(async () => {
+        const { rows } = await sql`SELECT 1 FROM pg_locks WHERE locktype='advisory' AND NOT granted
+          AND objid=(hashtext(${ctx.assetId})::bigint & 4294967295)::oid`.execute(db);
+        expect(rows).toHaveLength(1);
+      });
+      expect(await endsMeanwhile(new ICloudMetadataRepository(db).afterExtraction(other.assetId, ctx.ownerId))).toBe(
+        true,
+      );
+      expect(await endsMeanwhile(new ICloudAlbumRepository(db).reconcile(ctx.connectionId, ctx.ownerId))).toBe(true);
+      expect((await target(other.assetId)).isFavorite).toBe(true);
+    });
+    await first;
+    expect((await target(ctx.assetId)).isFavorite).toBe(true);
+  });
+
+  it('applies a photo while the account itself is being listed (FL-2209)', async () => {
+    const ctx = await setup({ isFavorite: true });
+    const sync = new ICloudSyncRepository(db, undefined as never);
+    await sync.withSession(ctx.connectionId, ctx.ownerId, async () => {
+      expect(await endsMeanwhile(new ICloudMetadataRepository(db).afterExtraction(ctx.assetId, ctx.ownerId))).toBe(
+        true,
+      );
+      return { value: undefined };
+    });
+    expect((await target(ctx.assetId)).isFavorite).toBe(true);
+  });
+
+  it('waits for a whole stack in id order before locking a hidden photo of it (FL-2209)', async () => {
+    const ctx = await setup({ isHidden: true });
+    const other = await another(ctx, { isHidden: true });
+    const [low, high] = [ctx.assetId, other.assetId].toSorted();
+    const stackId = randomUUID();
+    await sql`INSERT INTO stack(id,"ownerId","primaryAssetId") VALUES(${stackId}::uuid,${ctx.ownerId}::uuid,${low}::uuid)`.execute(
+      db,
+    );
+    await sql`UPDATE asset SET "stackId"=${stackId}::uuid WHERE id IN (${low}::uuid,${high}::uuid)`.execute(db);
+    let job: Promise<string[]> | undefined;
+    await db.transaction().execute(async (held) => {
+      await sql`SELECT id FROM asset WHERE id=${low}::uuid FOR UPDATE`.execute(held);
+      job = repository.afterExtraction(high, ctx.ownerId);
+      await vi.waitFor(async () => {
+        const { rows } = await sql`SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
+          AND wait_event_type='Lock' AND query ILIKE '%from asset%'`.execute(db);
+        expect(rows.length).toBeGreaterThan(0);
+      });
+      // the other photo's job would take this row next: holding it while waiting above is a deadlock
+      await sql`SELECT id FROM asset WHERE id=${high}::uuid FOR UPDATE NOWAIT`.execute(held);
+    });
+    await job;
+    expect((await target(low)).visibility).toBe('locked');
+    expect((await target(high)).visibility).toBe('locked');
+  });
 
   it.each([{ lockedProperties: null }, { lockedProperties: [] }])(
     'uses native unlocked EXIF updates without inventing caption/location/timezone (locks=$lockedProperties)',

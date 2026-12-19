@@ -382,7 +382,9 @@ export class ICloudSyncRepository {
   ): Promise<T> {
     return this.active(async (db) => {
       const rows = await sql<ICloudConnection>`SELECT * FROM public.icloud_connection WHERE id = ${id}::uuid
-        AND "ownerId" = ${ownerId}::uuid AND "lastError" IS DISTINCT FROM 'owner_removed' FOR UPDATE`.execute(db);
+        AND "ownerId" = ${ownerId}::uuid AND "lastError" IS DISTINCT FROM 'owner_removed' FOR NO KEY UPDATE`.execute(
+        db,
+      );
       const connection = rows.rows[0];
       if (!connection) {
         throw new Error('icloud_connection_not_found');
@@ -491,7 +493,9 @@ export class ICloudSyncRepository {
   }
   async startRun(connection: ICloudConnection): Promise<void> {
     await this.active(async (db) => {
-      await sql`SELECT id FROM public.icloud_connection WHERE id = ${connection.id}::uuid FOR UPDATE`.execute(db);
+      await sql`SELECT id FROM public.icloud_connection WHERE id = ${connection.id}::uuid FOR NO KEY UPDATE`.execute(
+        db,
+      );
       const created = await sql`INSERT INTO public.icloud_run ("connectionId", "ownerId", status)
         SELECT ${connection.id}::uuid, ${connection.ownerId}::uuid, 'running'
         WHERE NOT EXISTS (SELECT 1 FROM public.icloud_run WHERE "connectionId" = ${connection.id}::uuid AND status IN ('running','queued')) RETURNING id`.execute(
@@ -1234,7 +1238,7 @@ export class ICloudSyncRepository {
     const committedFailure = status === 'committed' && error !== null;
     await this.active(async (db) => {
       if (committedFailure) {
-        await sql`SELECT id FROM public.icloud_connection WHERE id=${resource.connectionId}::uuid FOR UPDATE`.execute(
+        await sql`SELECT id FROM public.icloud_connection WHERE id=${resource.connectionId}::uuid FOR NO KEY UPDATE`.execute(
           db,
         );
       }
@@ -1367,7 +1371,7 @@ export class ICloudSyncRepository {
       await db.selectFrom('user').select('id').where('id', '=', ownerId).forKeyShare().execute();
       const connection =
         await sql<ICloudConnection>`SELECT * FROM public.icloud_connection WHERE id = ${connectionId}::uuid
-        AND "ownerId" = ${ownerId}::uuid AND "lastError" IS DISTINCT FROM 'owner_removed' FOR UPDATE`
+        AND "ownerId" = ${ownerId}::uuid AND "lastError" IS DISTINCT FROM 'owner_removed' FOR NO KEY UPDATE`
           .execute(db)
           .then(({ rows }) => rows[0]);
       if (!connection || connection.state === 'disconnected') {

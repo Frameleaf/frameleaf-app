@@ -173,7 +173,7 @@ export class ICloudAlbumRepository {
         label: string;
         config: ICloudConfig;
       }>`SELECT label,config FROM public.icloud_connection
-        WHERE id=${connectionId}::uuid AND "ownerId"=${ownerId}::uuid AND state='connected' FOR UPDATE`
+        WHERE id=${connectionId}::uuid AND "ownerId"=${ownerId}::uuid AND state='connected' FOR NO KEY UPDATE`
         .execute(db)
         .then(({ rows }) => rows[0]);
       if (!connection) {
