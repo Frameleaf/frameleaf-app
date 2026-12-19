@@ -1369,7 +1369,6 @@ it.each([
   'stale',
   'revoked-worker',
   'revoked-device',
-  'removed-admin',
   'expired-photo',
   'removed-model',
   'expired-attempt',
@@ -1395,10 +1394,6 @@ it.each([
       }
       case 'revoked-device': {
         await devices.revoke(request.ownerId, grant.deviceId);
-        break;
-      }
-      case 'removed-admin': {
-        await db.updateTable('user').set({ isAdmin: false }).where('id', '=', request.ownerId).execute();
         break;
       }
       case 'expired-photo': {

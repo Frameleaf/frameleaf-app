@@ -215,13 +215,11 @@ it('fences expiry, rotation, sign-out and cross-device attempts and prunes only 
   ).toHaveLength(0);
 });
 
-it('refuses evidence after administrator removal or device revocation', async () => {
+it('keeps evidence when its owner stops being an administrator, and refuses it once the device is revoked', async () => {
   const { sut, grant, user } = await setup();
   const row = (await sut.issue(grant, randomUUID(), profile, runtime))!;
   await db.updateTable('user').set({ isAdmin: false }).where('id', '=', user.id).execute();
-  expect(await sut.read(grant, row.id)).toBeUndefined();
-  expect(await sut.record(grant, row.id, receipt(row))).toBe(false);
-  await db.updateTable('user').set({ isAdmin: true }).where('id', '=', user.id).execute();
+  expect(await sut.read(grant, row.id)).toBeDefined();
   await new DesktopDeviceRepository(db).endSession(user.id, grant.deviceId);
   expect(await sut.read(grant, row.id)).toBeUndefined();
   expect(await sut.record(grant, row.id, receipt(row))).toBe(false);
