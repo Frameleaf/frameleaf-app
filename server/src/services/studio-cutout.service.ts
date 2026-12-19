@@ -177,7 +177,7 @@ export class StudioCutoutService {
       subject = person.subject;
       seed = { faceId: person.faceId, box: person.box };
     }
-    const selection = await this.destination(auth.user.id);
+    const selection = await this.destination(auth.user.id, resolved.assetId ?? undefined);
     const info = await this.media.probe(resolved.path, { countFrames: false });
     const stream = info.videoStreams[0];
     if (!stream) {
@@ -393,7 +393,7 @@ export class StudioCutoutService {
   }
 
   /** This server's machine learning or a computer on the home network, in the person's priority order. */
-  private async destination(ownerId?: string) {
+  private async destination(ownerId: string, sourceAssetId?: string) {
     try {
       const destinationId = await homeMlDestinationId(this.mlDestinations, MlWorkload.StudioAi);
       const destination = await this.mlDestinations.getById(destinationId);
@@ -409,6 +409,7 @@ export class StudioCutoutService {
           workloadKey: 'subject-matte',
           modelName: 'frameleaf-florence2-sam2.1',
           ownerId,
+          sourceAssetId,
           priority: 10,
           requireReady: true,
         });

@@ -345,6 +345,11 @@ export type DesktopPoolOptions = {
   guestOwnerId?: string;
   /** Interactive/background owner ID when no source authority is bound on AsyncLocalStorage. */
   ownerId?: string;
+  /**
+   * The photo or video this work is from. Without it (and with none recorded by the running job) the work is
+   * only for the owner's own computers, never one that works on everyone's photos.
+   */
+  sourceAssetId?: string;
 };
 export type DesktopPoolSelector = (selection: MlSelection, options: DesktopPoolOptions) => Promise<MlSelection>;
 
@@ -3537,6 +3542,7 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       jobId?: string | null;
       ownerId?: string;
       guestOwnerId?: string;
+      sourceAssetId?: string;
       requireReady?: boolean;
       priority?: number;
       runtimeOptions?: Record<string, unknown>;
@@ -3548,6 +3554,7 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       jobId: options.jobId,
       ownerId: options.ownerId,
       guestOwnerId: options.guestOwnerId,
+      ...(options.sourceAssetId && { sourceAssetId: options.sourceAssetId }),
       requireReady: options.requireReady,
       modelName: options.modelName,
       workloadKey: options.workloadKey,
@@ -3575,6 +3582,8 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     selection: MlSelection,
     jobId?: string | null,
     requireReady = false,
+    /** Whose work this is, for work outside a queued job that recorded its photo. */
+    origin: Pick<DesktopPoolOptions, 'ownerId' | 'sourceAssetId'> = {},
   ): Promise<MlSelection> {
     const allowLiveClipText = !jobId && selection.workload === MlWorkload.Clip;
     if (
@@ -3599,6 +3608,7 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     const modelName = face?.modelName ?? ocr?.modelName ?? this.config.clip.modelName;
     return this.desktopPoolSelector(selection, {
       jobId,
+      ...(allowLiveClipText && origin.ownerId && { ownerId: origin.ownerId }),
       ...(requireReady && { requireReady }),
       modelName,
       ...(ocr && { ocr }),

@@ -413,7 +413,7 @@ export class VideoMomentIndexService {
         selection = await this.machineLearning.selectV3DesktopPool(selection, {
           workloadKey: 'video-moment-captions',
           modelName: captionConfig.modelName,
-          jobId: options.jobId ?? assetId,
+          sourceAssetId: assetId,
           requireReady: true,
           runtimeOptions: {
             promptKind: 'video-moment',

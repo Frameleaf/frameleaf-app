@@ -823,7 +823,7 @@ export class SearchService extends BaseService {
     const measure = async () => {
       const measured = await Promise.all(
         NONSENSE_SEARCH_TEXTS.map(async (text) => {
-          const embedding = await this.encodeQuery(text, machineLearning);
+          const embedding = await this.encodeQuery(auth.user.id, text, machineLearning);
           const [nearest, unrelated] = await Promise.all([
             this.searchRepository.getNearestSearchDistance(embedding, userIds, libraryScope, hidden),
             this.searchRepository.getUnrelatedSearchDistance(embedding, userIds, libraryScope, hidden),
@@ -891,7 +891,7 @@ export class SearchService extends BaseService {
     machineLearning: SystemConfig['machineLearning'],
   ): Promise<string> {
     if (dto.query) {
-      return this.encodeQuery(dto.query, machineLearning, dto.language);
+      return this.encodeQuery(auth.user.id, dto.query, machineLearning, dto.language);
     }
 
     if (dto.queryAssetId) {
@@ -907,12 +907,17 @@ export class SearchService extends BaseService {
     throw new BadRequestException('Either `query` or `queryAssetId` must be set');
   }
 
-  private async encodeQuery(text: string, machineLearning: SystemConfig['machineLearning'], language?: string) {
+  private async encodeQuery(
+    ownerId: string,
+    text: string,
+    machineLearning: SystemConfig['machineLearning'],
+    language?: string,
+  ) {
     const producer = await this.machineLearningRepository.clipCacheKey(machineLearning.clip.modelName, language);
     const key = JSON.stringify([machineLearning.clip.modelName, producer, text, language]);
     let embedding = this.embeddingCache.get(key);
     if (!embedding) {
-      const selection = await this.selectClipTextDestination();
+      const selection = await this.selectClipTextDestination({ ownerId });
       embedding = await this.machineLearningRepository.encodeText(selection, text, {
         modelName: machineLearning.clip.modelName,
         language,

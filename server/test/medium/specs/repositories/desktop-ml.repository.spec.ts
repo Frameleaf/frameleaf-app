@@ -147,6 +147,18 @@ const setup = async (withQualification = true, profile?: DesktopModelProfile, me
   return { sut: new DesktopMlRepository(db), second: new DesktopMlRepository(db), devices, grants, request, regrant };
 };
 
+/** Says which photo a task is from, as every task made from one does: what a computer helping everyone needs. */
+const fromPhoto = async (taskId: string, ownerId: string) => {
+  const { ctx } = newMediumService(BaseService, { database: db, real: [], mock: [LoggingRepository] });
+  const { asset } = await ctx.newAsset({ ownerId });
+  await brokerDb
+    .updateTable('desktop_ml_task')
+    .set({ disclosure: sql`jsonb_build_object('source', jsonb_build_object('assetId', ${asset.id}::text))` })
+    .where('id', '=', taskId)
+    .execute();
+  return asset;
+};
+
 /** Jobs make tasks and wait for results in one process; desktops claim and answer through another (the API). */
 it('wakes a waiter in another process when work is made and when its result arrives', async () => {
   const { grants, request } = await setup();
@@ -1873,6 +1885,7 @@ describe("a computer that works on everyone's photos (FL-1484)", () => {
     const modelKey = own.request.modelKey;
     const deviceId = own.grants[0].deviceId;
     const task = await own.sut.create({ ...other.request, modelKey });
+    await fromPhoto(task.id, other.request.ownerId);
     try {
       expect(await own.sut.claim(own.grants[0], [modelKey])).toBeUndefined();
       expect(await own.sut.hasReadyWorker(other.request.ownerId, modelKey)).toBe(false);
@@ -1906,27 +1919,62 @@ describe("a computer that works on everyone's photos (FL-1484)", () => {
     const other = await setup();
     const modelKey = own.request.modelKey;
     const deviceId = own.grants[0].deviceId;
-    const { ctx } = newMediumService(BaseService, { database: db, real: [], mock: [LoggingRepository] });
-    const { asset } = await ctx.newAsset({ ownerId: other.request.ownerId });
+    const task = await own.sut.create({ ...other.request, modelKey });
+    const asset = await fromPhoto(task.id, other.request.ownerId);
     await db.insertInto('asset_lock').values({ assetId: asset.id, reason: AssetLockReason.Marked }).execute();
     expect(await own.sut.isLockedAsset(asset.id)).toBe(true);
-    const task = await own.sut.create({ ...other.request, modelKey });
-    await brokerDb
-      .updateTable('desktop_ml_task')
-      .set({ disclosure: sql`jsonb_build_object('source', jsonb_build_object('assetId', ${asset.id}::text))` })
-      .where('id', '=', task.id)
-      .execute();
     try {
       await household(deviceId, true);
       const helping = await own.regrant(deviceId);
       expect(await own.sut.claim(helping, [modelKey])).toBeUndefined();
 
       await db.deleteFrom('asset_lock').where('assetId', '=', asset.id).execute();
-      expect((await own.sut.claim(helping, [modelKey]))?.task.id).toBe(task.id);
+      const claimed = await own.sut.claim(helping, [modelKey]);
+      expect(claimed?.task.id).toBe(task.id);
+
+      // Locked while the computer holds it: it can no longer read the photo, resume the work or answer
+      await db.insertInto('asset_lock').values({ assetId: asset.id, reason: AssetLockReason.Marked }).execute();
+      expect(await own.sut.input(helping, claimed!.attempt.id, () => Promise.resolve())).toBeUndefined();
+      expect(await own.sut.claim(helping, [modelKey])).toBeUndefined();
+      expect(await own.sut.complete(helping, claimed!.attempt.id, { vector: [1] })).toBe(false);
     } finally {
       await household(deviceId, false);
     }
   });
+
+  it.each(['without a disclosure', 'whose disclosure names no photo'])(
+    'never takes another account’s work %s, queued or already held',
+    async (kind) => {
+      const own = await setup();
+      const other = await setup();
+      const modelKey = own.request.modelKey;
+      const deviceId = own.grants[0].deviceId;
+      const forget = (id: string) =>
+        brokerDb
+          .updateTable('desktop_ml_task')
+          .set({ disclosure: kind === 'without a disclosure' ? null : sql`'{"workload":"face-eye-score"}'::jsonb` })
+          .where('id', '=', id)
+          .execute();
+      const task = await own.sut.create({ ...other.request, modelKey });
+      await forget(task.id);
+      try {
+        await household(deviceId, true);
+        const helping = await own.regrant(deviceId);
+        expect(await own.sut.claim(helping, [modelKey])).toBeUndefined();
+        expect(await own.sut.pendingCounts(helping, [modelKey])).toEqual({ [modelKey]: 0 });
+
+        // a lease an earlier version of the server gave it ends here as well
+        await fromPhoto(task.id, other.request.ownerId);
+        const claimed = (await own.sut.claim(helping, [modelKey]))!;
+        await forget(task.id);
+        expect(await own.sut.input(helping, claimed.attempt.id, () => Promise.resolve())).toBeUndefined();
+        expect(await own.sut.readAttemptInput(helping, claimed.attempt.id, () => Promise.resolve())).toBeUndefined();
+        expect(await own.sut.claim(helping, [modelKey])).toBeUndefined();
+      } finally {
+        await household(deviceId, false);
+      }
+    },
+  );
 
   it('never takes another account’s gallery guest selfie (FL-1058)', async () => {
     const own = await setup();
@@ -2001,7 +2049,8 @@ describe('pendingCounts (FL-2189)', () => {
     const modelKey = own.request.modelKey;
     const deviceId = own.grants[0].deviceId;
     await own.sut.create(own.request);
-    await own.sut.create({ ...other.request, modelKey });
+    const theirs = await own.sut.create({ ...other.request, modelKey });
+    await fromPhoto(theirs.id, other.request.ownerId);
     expect(await own.sut.pendingCounts(own.grants[0], [modelKey])).toEqual({ [modelKey]: 1 });
     try {
       await household(deviceId, true);

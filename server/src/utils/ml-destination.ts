@@ -198,6 +198,8 @@ export type MlSelectionRequest = {
    * naming Frameleaf Cloud is refused.
    */
   ownerId?: string;
+  /** The photo or video this work is from: what a computer working on everyone's photos needs to take it. */
+  sourceAssetId?: string;
   /** Bind an explicitly named request to the destination kind before probing or accounting. */
   requiredKind?: MlDestinationKind;
   /**

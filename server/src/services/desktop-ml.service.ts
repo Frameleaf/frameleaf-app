@@ -114,21 +114,16 @@ export class DesktopMlService {
       const selected = await this.index.selectProfile(clipModelName, 'text');
       if (!selected) return selection;
       const textModelKey = selected.binding.space.textModelKeys[0] ?? selected.binding.space.visualModelKey;
-      const candidateOwners = options.ownerId ? [options.ownerId] : Object.keys(policy.accounts);
-      let resolvedOwnerId: string | undefined;
-      for (const candidateOwner of candidateOwners) {
-        if (!desktopAuthorityFor(policy, candidateOwner)) continue;
-        if (
-          !options.requireReady ||
-          (await this.repository.hasReadyWorker(candidateOwner, textModelKey, { household: true }))
-        ) {
-          resolvedOwnerId = candidateOwner;
-          break;
-        }
-      }
-      if (!resolvedOwnerId) return selection;
-      const account = desktopAuthorityFor(policy, resolvedOwnerId);
-      if (!account) return selection;
+      // The words are one person's and come from no photo, so only that person's own computers may read them;
+      // without one, or when the caller did not say whose they are, the destination itself encodes them.
+      const resolvedOwnerId = options.ownerId;
+      const account = resolvedOwnerId ? policy.accounts[resolvedOwnerId] : undefined;
+      if (!resolvedOwnerId || !account) return selection;
+      if (
+        options.requireReady &&
+        !(await this.repository.hasReadyWorker(resolvedOwnerId, textModelKey, { household: false }))
+      )
+        return selection;
       const assertAuthority = async (tx?: Transaction<DB>) => {
         await this.policies!.assertCurrent(resolvedOwnerId, account.revisionId, tx);
         await this.routes!.assertDesktopDestination(selection, tx, selection.workload);
@@ -640,24 +635,26 @@ export class DesktopMlService {
 
     const context = queueExecution.getStore();
     const sources = context?.sourceAuthorities;
-    const source =
-      options.jobId && sources
+    const recorded = options.sourceAssetId
+      ? (sources?.get(options.sourceAssetId) ?? (await this.repository.assetSource(options.sourceAssetId)))
+      : options.jobId && sources
         ? sources.get(options.jobId)
         : sources?.size === 1
           ? sources.values().next().value
           : undefined;
-    const ownerId = options.ownerId ?? options.guestOwnerId ?? source?.ownerId;
+    const ownerId = options.ownerId ?? options.guestOwnerId ?? recorded?.ownerId;
     if (!ownerId) return selection;
+    // A photo of someone else's that this person may use says nothing about whose computers may see it.
+    const source = recorded?.ownerId === ownerId ? recorded : undefined;
     const policy = await this.policies.snapshot();
     const account = desktopAuthorityFor(policy, ownerId);
     if (!account) return selection;
-    const locked =
-      source && householdDevices(policy).size > 0 && (await this.repository.isLockedAsset(source.snapshot.assetId));
-    if (locked && !policy.accounts[ownerId]) return selection;
-    if (
-      options.requireReady &&
-      !(await this.repository.hasReadyWorker(ownerId, profile.modelKey, { household: !locked }))
-    ) {
+    // A computer working for other accounts takes only a known photo that is not Locked, as the claim does
+    // (`mayRun`); anything else (text, a photo not named) is for the owner's own computers.
+    const household =
+      !!source && householdDevices(policy).size > 0 && !(await this.repository.isLockedAsset(source.snapshot.assetId));
+    if (!household && !policy.accounts[ownerId]) return selection;
+    if (options.requireReady && !(await this.repository.hasReadyWorker(ownerId, profile.modelKey, { household }))) {
       return selection;
     }
 

@@ -1802,6 +1802,8 @@ export class PersonService extends BaseService {
     if (!isFacialRecognitionEnabled(machineLearning) || !machineLearning.eyeScores.enabled) {
       return JobStatus.Skipped;
     }
+    // Only the original, owner, visibility and lock are fenced: a regenerated preview changes no eyes.
+    await this.jobRepository.guardAssetSource(id, { derivatives: false });
     const asset = await this.assetJobRepository.getForDetectFacesJob(id);
     const preview = asset?.files[0];
     const faces = asset?.faces.filter((face) => !face.deletedAt && face.eyeScoreVersion !== EYE_SCORE_VERSION) ?? [];
@@ -1837,12 +1839,10 @@ export class PersonService extends BaseService {
             jobId: id,
             jobName: JobName.FaceEyeScore,
           });
-          const assetOwner = await this.assetRepository.getById(id).catch(() => null);
           const pooled = await this.machineLearningRepository.selectV3DesktopPool(routed, {
             workloadKey: 'face-eye-score',
             modelName: 'buffalo_l-landmarks',
-            jobId: id,
-            ownerId: assetOwner?.ownerId,
+            sourceAssetId: id,
             requireReady: true,
           });
           if (pooled.desktopTask) {
