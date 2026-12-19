@@ -4,8 +4,8 @@ import { readFileSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { DesktopWorkerGrant } from 'src/repositories/desktop-worker.repository.js';
 import type { QueueExecution } from 'src/queue/types.js';
+import type { DesktopWorkerGrant } from 'src/repositories/desktop-worker.repository.js';
 import type { MlSelection } from 'src/repositories/machine-learning.repository.js';
 import type { DB } from 'src/schema/index.js';
 import { defaults } from 'src/config.js';
@@ -396,10 +396,8 @@ describe('descriptions and Locked-content checks on a computer', () => {
     });
     const outcome = await run(JobName.ImageDescription, asset.id)
       .then((job) => job.commit())
-      .then(
-        () => 'committed',
-        () => 'refused',
-      );
+      .then(() => 'committed')
+      .catch(() => 'refused');
     expect(outcome).toBe('refused');
     expect((await enrichment(asset.id))?.description?.status).not.toBe('success');
   });
