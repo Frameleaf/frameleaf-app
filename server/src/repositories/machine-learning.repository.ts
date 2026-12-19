@@ -771,6 +771,8 @@ export class MachineLearningTransportError extends Error {}
 export const MODEL_RUNTIME_UNAVAILABLE_TTL_MS = 10 * 60 * 1000;
 /** Maximum images sent in a single `/predict-batch` request (matches `MAX_PREDICT_BATCH_IMAGES` in ML). */
 const MAX_PREDICT_BATCH_IMAGES = 16;
+/** Maximum text prompts sent in a single `/predict-text-batch` request. */
+const MAX_PREDICT_BATCH_TEXTS = 64;
 
 /** Internal sentinel thrown when a worker answers 503 `ml_worker_busy` so callers defer in their own queue context. */
 class MlWorkerBusyError extends Error {
@@ -905,6 +907,8 @@ export class MachineLearningRepository implements RestorationInference, OnModule
   private modelsWithoutRuntime = new Map<string, number>();
   /** Endpoint URL -> when a worker's 404/405 for `/predict-batch` expires before probing again. */
   private batchUnsupported = new Map<string, number>();
+  /** Endpoint URL -> when a worker's 404/405 for `/predict-text-batch` expires before probing again. */
+  private textBatchUnsupported = new Map<string, number>();
   private modelDownloadKey: string | null = null;
   private readonly coalescer = new MlRequestCoalescer<CoalesceMeta>(
     {
@@ -4092,6 +4096,148 @@ export class MachineLearningRepository implements RestorationInference, OnModule
   async encodeText(selection: MlSelection, text: string, options: TextEncodingOptions) {
     const result = await this.encodeTextWithProvenance(selection, text, options);
     return typeof result === 'string' ? result : result.embedding;
+  }
+
+  /**
+   * Encode multiple text prompts with CLIP in batched `/predict-text-batch` requests (up to 64 prompts per HTTP call),
+   * falling back cleanly to per-prompt `encodeText` for desktop/cloud destinations, admitted desktop CLIP
+   * indices, or older workers that answer 404/405 to `/predict-text-batch`.
+   */
+  async encodeTextBatch(
+    selection: MlSelection,
+    texts: readonly string[],
+    options: TextEncodingOptions,
+    signal?: AbortSignal,
+  ): Promise<string[]> {
+    if (texts.length === 0) return [];
+    if (texts.length === 1) return [await this.encodeText(selection, texts[0], options)];
+
+    const fallbackSequential = async (items: readonly string[]) => {
+      const results: string[] = [];
+      for (const text of items) {
+        signal?.throwIfAborted();
+        results.push(await this.encodeText(selection, text, options));
+      }
+      return results;
+    };
+
+    if (selection.endpoint.cloud) {
+      throw new CloudJobsUnavailableError('search text');
+    }
+    if (selection.desktopClip) {
+      return fallbackSequential(texts);
+    }
+    const selected = await this.clipIndex?.selectProfile(options.modelName, 'text', options.language);
+    if (selected) {
+      return fallbackSequential(texts);
+    }
+    if ((this.textBatchUnsupported.get(selection.endpoint.url) ?? 0) > Date.now()) {
+      return fallbackSequential(texts);
+    }
+
+    const embeddings: string[] = [];
+    for (let offset = 0; offset < texts.length; offset += MAX_PREDICT_BATCH_TEXTS) {
+      signal?.throwIfAborted();
+      const chunk = texts.slice(offset, offset + MAX_PREDICT_BATCH_TEXTS);
+      if (chunk.length === 1) {
+        embeddings.push(await this.encodeText(selection, chunk[0], options));
+        continue;
+      }
+      const batchResult = await this.predictClipTextBatch(selection, chunk, options, signal);
+      if (batchResult === 'unsupported') {
+        embeddings.push(...(await fallbackSequential(texts.slice(offset))));
+        return embeddings;
+      }
+      if (await this.clipIndex?.getActive()) throw new Error('desktop_clip_index_changed');
+      embeddings.push(...batchResult);
+    }
+    return embeddings;
+  }
+
+  private async predictClipTextBatch(
+    selection: MlSelection,
+    texts: readonly string[],
+    { language, modelName }: TextEncodingOptions,
+    signal?: AbortSignal,
+  ): Promise<string[] | 'unsupported'> {
+    const config = { [ModelTask.SEARCH]: { [ModelType.TEXTUAL]: { modelName, options: { language } } } };
+    const serializedTexts = JSON.stringify(texts);
+    const formData = new FormData();
+    formData.append('entries', JSON.stringify(config));
+    formData.append('texts', serializedTexts);
+    const bytesSent = Buffer.byteLength(serializedTexts);
+
+    const started = Date.now();
+    const usage = (outcome: MlUsage['outcome'], bytesReceived: number): MlUsage => ({
+      bytesSent,
+      bytesReceived,
+      durationMs: Date.now() - started,
+      outcome,
+    });
+    const target = `${selection.kind} destination ${selection.destinationId}`;
+
+    let response: Response;
+    let body: string;
+    try {
+      await this.authorize(selection.endpoint);
+      ({ response, body } = await fetchJobText(new URL('predict-text-batch', selection.endpoint.url), {
+        method: 'POST',
+        headers: this.authHeaders(selection.endpoint),
+        body: formData,
+        redirect: 'error',
+        ...(signal && { signal }),
+      }));
+      await this.authorize(selection.endpoint);
+    } catch (error: Error | unknown) {
+      this.probeCache.delete(selection.endpoint.url);
+      selection.record(usage('failure', 0));
+      const message = `Machine learning text batch request '${this.redact(config)}' to ${target} failed: ${error instanceof Error ? error.message : String(error)}`;
+      if (isConnectionFailure(error)) {
+        deferJobOnTransientFailure('destination-unavailable', TRANSPORT_DEFERRAL_ATTEMPTS);
+        throw new MachineLearningTransportError(message, { cause: error });
+      }
+      throw new Error(message, { cause: error });
+    }
+
+    if (!response.ok) {
+      if (response.status === 404 || response.status === 405) {
+        this.textBatchUnsupported.set(selection.endpoint.url, Date.now() + MODEL_RUNTIME_UNAVAILABLE_TTL_MS);
+        return 'unsupported';
+      }
+      selection.record(usage('failure', body.length));
+      if (response.status === 422 && readDetail(body) === 'model_runtime_unavailable') {
+        throw new MachineLearningModelRuntimeUnavailableError(
+          `Machine learning request '${this.redact(config)}' to ${target} names a model this worker can't run`,
+        );
+      }
+      if (response.status === 503) {
+        let detail: unknown;
+        try {
+          detail = JSON.parse(body)?.detail;
+        } catch {
+          // Unknown errors retain the ordinary failure path.
+        }
+        if (detail === 'ml_worker_busy') this.refuseBusyWorker();
+      }
+      throw new Error(
+        `Machine learning text batch request '${this.redact(config)}' to ${target} failed with status ${response.status}: ${response.statusText}`,
+      );
+    }
+
+    let parsed: Record<string, unknown>;
+    try {
+      parsed = JSON.parse(body) as Record<string, unknown>;
+    } catch (error) {
+      selection.record(usage('failure', body.length));
+      throw new Error(`Invalid JSON from machine learning text batch request to ${target}`, { cause: error });
+    }
+    const items = parsed[ModelTask.SEARCH];
+    if (!Array.isArray(items) || items.length !== texts.length || items.some((item) => typeof item !== 'string')) {
+      selection.record(usage('failure', body.length));
+      throw new Error(`Invalid text batch response from ${target}`);
+    }
+    selection.record(usage('success', body.length));
+    return items;
   }
 
   async encodeTextWithProvenance(selection: MlSelection, text: string, { language, modelName }: TextEncodingOptions) {

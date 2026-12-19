@@ -34,10 +34,34 @@ class BaseCLIPTextualEncoder(HubClipModel):
             self.configure(**model_kwargs)
         return self._predict(*inputs, language=model_kwargs.get("language"))
 
+    def predict_batch(self, texts: list[str], **model_kwargs: Any) -> list[str]:
+        if not texts:
+            return []
+        self.load()
+        if model_kwargs:
+            self.configure(**model_kwargs)
+        return self._predict_batch(texts, language=model_kwargs.get("language"))
+
     def _predict(self, inputs: str, *, language: str | None = None) -> str:
         tokens = self.tokenize(inputs, language=language)
         res: NDArray[np.float32] = self.session.run(None, tokens)[0][0]
         return serialize_np_array(res)
+
+    def _predict_batch(self, inputs: list[str], *, language: str | None = None) -> list[str]:
+        if len(inputs) == 1:
+            return [self._predict(inputs[0], language=language)]
+        session_inputs = self.session.get_inputs()
+        batch_dim = session_inputs[0].shape[0] if session_inputs and session_inputs[0].shape else 1
+        raw_providers = getattr(self.session, "providers", ())
+        providers = raw_providers if isinstance(raw_providers, (list, tuple, set)) else ()
+        provider_supports_batch = (
+            "MIGraphXExecutionProvider" not in providers and "OpenVINOExecutionProvider" not in providers
+        )
+        if provider_supports_batch and (batch_dim is None or isinstance(batch_dim, str) or batch_dim == len(inputs)):
+            tokens = self.tokenize_batch(inputs, language=language)
+            res: NDArray[np.float32] = self.session.run(None, tokens)[0]
+            return [serialize_np_array(row) for row in res]
+        return [self._predict(text, language=language) for text in inputs]
 
     def _load(self) -> ModelSession:
         session = super()._load()
@@ -57,6 +81,10 @@ class BaseCLIPTextualEncoder(HubClipModel):
     @abstractmethod
     def tokenize(self, text: str, language: str | None = None) -> dict[str, NDArray[np.int32]]:
         pass
+
+    def tokenize_batch(self, texts: list[str], language: str | None = None) -> dict[str, NDArray[np.int32]]:
+        per_item = [self.tokenize(text, language=language) for text in texts]
+        return {key: np.concatenate([item[key] for item in per_item], axis=0) for key in per_item[0]}
 
     @property
     def model_cfg_path(self) -> Path:
@@ -115,7 +143,7 @@ class OpenClipTextualEncoder(BaseCLIPTextualEncoder):
 
         return tokenizer
 
-    def tokenize(self, text: str, language: str | None = None) -> dict[str, NDArray[np.int32]]:
+    def _prepare_text(self, text: str, language: str | None = None) -> str:
         text = clean_text(text, canonicalize=self.canonicalize)
         if self.is_nllb and language is not None:
             flores_code = WEBLATE_TO_FLORES200.get(language)
@@ -126,8 +154,16 @@ class OpenClipTextualEncoder(BaseCLIPTextualEncoder):
                     log.warning(f"Language '{language}' not found, defaulting to 'en'")
                     flores_code = "eng_Latn"
             text = f"{flores_code}{text}"
-        tokens: Encoding = self.tokenizer.encode(text)
+        return text
+
+    def tokenize(self, text: str, language: str | None = None) -> dict[str, NDArray[np.int32]]:
+        tokens: Encoding = self.tokenizer.encode(self._prepare_text(text, language))
         return {"text": np.array([tokens.ids], dtype=np.int32)}
+
+    def tokenize_batch(self, texts: list[str], language: str | None = None) -> dict[str, NDArray[np.int32]]:
+        prepared = [self._prepare_text(text, language) for text in texts]
+        encodings: list[Encoding] = self.tokenizer.encode_batch(prepared)
+        return {"text": np.array([encoding.ids for encoding in encodings], dtype=np.int32)}
 
 
 class MClipTextualEncoder(OpenClipTextualEncoder):
@@ -137,4 +173,12 @@ class MClipTextualEncoder(OpenClipTextualEncoder):
         return {
             "input_ids": np.array([tokens.ids], dtype=np.int32),
             "attention_mask": np.array([tokens.attention_mask], dtype=np.int32),
+        }
+
+    def tokenize_batch(self, texts: list[str], language: str | None = None) -> dict[str, NDArray[np.int32]]:
+        prepared = [clean_text(text, canonicalize=self.canonicalize) for text in texts]
+        encodings: list[Encoding] = self.tokenizer.encode_batch(prepared)
+        return {
+            "input_ids": np.array([encoding.ids for encoding in encodings], dtype=np.int32),
+            "attention_mask": np.array([encoding.attention_mask for encoding in encodings], dtype=np.int32),
         }

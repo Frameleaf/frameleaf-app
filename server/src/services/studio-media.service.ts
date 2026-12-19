@@ -417,6 +417,12 @@ export class StudioMediaService extends BaseService {
   ): Promise<AssetFilmstripResponseDto> {
     return this.limited(async () => {
       const { count, height, format, spritePath, indexPath } = options;
+      // Re-check disk cache once admitted to the concurrency slot so racing AssetWarmFilmstrip /
+      // AssetVideoFingerprint / hover requests never run FFmpeg twice for the same filmstrip.
+      const existing = await this.readFilmstripIndex(indexPath, spritePath, source.viewerId);
+      if (existing) {
+        return existing;
+      }
       await this.prepareFolder(source);
       const info = await this.mediaRepository.probe(source.path);
       const video = info.videoStreams[0];

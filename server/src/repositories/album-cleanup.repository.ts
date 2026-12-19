@@ -152,6 +152,47 @@ export class AlbumCleanupRepository {
   }
 
   /**
+   * Users with albums who either have no Ordinary cleanup snapshot yet or have album/audit updates
+   * newer than their last Ordinary snapshot, avoiding nightly full rescans for unchanged libraries.
+   */
+  async getUserIdsNeedingNightlyScan(): Promise<string[]> {
+    const rows = await this.db
+      .selectFrom('album_user')
+      .leftJoin('album_cleanup_snapshot as snapshot', (join) =>
+        join
+          .onRef('snapshot.userId', '=', 'album_user.userId')
+          .on('snapshot.variant', '=', AlbumCleanupVariant.Ordinary),
+      )
+      .select('album_user.userId')
+      .distinct()
+      .where((eb) =>
+        eb.or([
+          eb('snapshot.computedAt', 'is', null),
+          sql<boolean>`coalesce(
+            greatest(
+              (
+                select max(album."updatedAt")
+                from album
+                inner join album_user viewer on viewer."albumId" = album.id
+                where viewer."userId" = album_user."userId"
+              ),
+              (select max(album_audit."deletedAt") from album_audit where album_audit."userId" = album_user."userId"),
+              (
+                select max(removed."deletedAt")
+                from album_asset_audit removed
+                inner join album_user viewer on viewer."albumId" = removed."albumId"
+                where viewer."userId" = album_user."userId"
+              )
+            ) > snapshot."computedAt",
+            false
+          )`,
+        ]),
+      )
+      .execute();
+    return rows.map(({ userId }) => userId);
+  }
+
+  /**
    * The database's clock, which stamps every album change. A scan is dated by it, as text so that no microseconds
    * are lost on the way back, and the two compare exactly.
    */

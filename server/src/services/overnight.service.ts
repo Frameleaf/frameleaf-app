@@ -614,10 +614,6 @@ export class OvernightService {
           }
         }
       }
-
-      if (step === 'cleanup' && (result === 'done' || result === 'unfinished')) {
-        this.optimizeDatabase();
-      }
       // The counts that run every night go with the first step, whether or not it runs.
       if (step === 'cleanup' && result !== 'done' && result !== 'unfinished') {
         const night = { startedAt: run.startedAt, manual: run.manual };
@@ -631,6 +627,7 @@ export class OvernightService {
       const next = nextOvernightStep(step);
       const results: OvernightRun['results'] = { ...run.results, [step]: result };
       const finishedNight = next ? null : await this.night(run, results);
+      let shouldOptimizeDatabase = false;
       const committed = await this.databaseRepository.withLock(DatabaseLock.OvernightSequenceRun, async () => {
         const current = await this.state();
         if (
@@ -656,6 +653,9 @@ export class OvernightService {
           });
           return true;
         }
+        // Defer whole-database VACUUM ANALYZE until after all overnight steps finish so it does not
+        // compete with folder scans, iCloud sync, or file checks for disk and Postgres I/O.
+        shouldOptimizeDatabase = mergedResults.cleanup === 'done' || mergedResults.cleanup === 'unfinished';
         await this.save({
           ...current,
           run: null,
@@ -663,6 +663,9 @@ export class OvernightService {
         });
         return false;
       });
+      if (shouldOptimizeDatabase) {
+        this.optimizeDatabase();
+      }
       if (!committed) {
         return;
       }

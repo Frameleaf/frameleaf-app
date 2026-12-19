@@ -263,10 +263,10 @@ export class AlbumCleanupService extends BaseService {
     await this.jobRepository.queue({ name: JobName.AlbumCleanupScan, data: { userId: auth.user.id } });
   }
 
-  /** FL-1404: the overnight run looks again for everyone with albums, whether or not they open Albums. */
+  /** FL-1404: the overnight run scans users who have albums without a current snapshot or with changes since it. */
   @OnEvent({ name: 'NightlyDatabaseCleanup', workers: [FrameleafWorker.Microservices] })
   async onNightlyDatabaseCleanup(): Promise<void> {
-    const userIds = await this.albumCleanupRepository.getUserIdsWithAlbums();
+    const userIds = await this.albumCleanupRepository.getUserIdsNeedingNightlyScan();
     await this.jobRepository.queueAll(
       userIds.map((userId) => ({ name: JobName.AlbumCleanupScan as const, data: { userId } })),
     );
@@ -363,16 +363,23 @@ export class AlbumCleanupService extends BaseService {
       options: ordinary,
     });
     await this.save(userId, AlbumCleanupVariant.Ordinary, ordinaryFacts, computedAt);
-    const { facts: elevatedFacts } = await this.scanVariant({
-      userId,
-      albums,
-      readOnly,
-      collections,
-      trueCounts,
-      options: elevated,
-      // Hidden people and tags also differ between the two variants, so only a person without any can reuse the read.
-      reuse: ordinary.hiddenContent ? undefined : { facts: ordinaryFacts, healSkippedIds, withLocked },
-    });
+    // When no hidden-content filter is active and no album holds Locked items, Elevated sees the exact
+    // same library as Ordinary, so skip the duplicate variant scan and reuse ordinaryFacts directly.
+    const elevatedFacts =
+      !ordinary.hiddenContent && withLocked.size === 0
+        ? ordinaryFacts
+        : (
+            await this.scanVariant({
+              userId,
+              albums,
+              readOnly,
+              collections,
+              trueCounts,
+              options: elevated,
+              // Hidden people and tags also differ between the two variants, so only a person without any can reuse the read.
+              reuse: ordinary.hiddenContent ? undefined : { facts: ordinaryFacts, healSkippedIds, withLocked },
+            })
+          ).facts;
     await this.save(userId, AlbumCleanupVariant.Elevated, elevatedFacts, computedAt);
     return JobStatus.Success;
   }

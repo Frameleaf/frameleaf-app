@@ -523,6 +523,13 @@ export const getMocks = () => {
   mocks.machineLearning.selectBackgroundPool.mockImplementation((selection) => Promise.resolve(selection));
   mocks.machineLearning.selectV3DesktopPool.mockImplementation((selection) => Promise.resolve(selection));
   mocks.machineLearning.cloudClipStorageKey.mockImplementation((modelKey) => Promise.resolve(modelKey));
+  mocks.machineLearning.encodeTextBatch.mockImplementation(async (selection, texts, options) => {
+    const results: string[] = [];
+    for (const text of texts) {
+      results.push(await mocks.machineLearning.encodeText(selection, text, options));
+    }
+    return results;
+  });
   mocks.machineLearning.captureClipRead.mockResolvedValue({
     assertCurrent: () => Promise.resolve(),
     publish: (write) => write(),
