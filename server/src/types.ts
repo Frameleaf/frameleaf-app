@@ -778,7 +778,8 @@ export type JobItem =
   | { name: JobName.SmartSearchQueueAll; data: IBaseJob }
   | { name: JobName.SmartSearch; data: IEntityJob & { onThisServer?: boolean } }
   | { name: JobName.SmartSearchPostprocess; data: IEntityJob }
-  | { name: JobName.AssetMetadataPostprocess; data: IEntityJob }
+  /** `firstExtraction`: the photo's details were read for the first time; a job queued before FL-2192 does not say */
+  | { name: JobName.AssetMetadataPostprocess; data: IEntityJob & { firstExtraction?: boolean } }
   | {
       name: JobName.ImageEnrichmentPostprocess;
       data: IEntityJob & {
@@ -964,6 +965,8 @@ export type JobItem =
          * `waitId` is its `workflow_run_wait` row.
          */
         resume?: { waitId: string; blockId: string };
+        /** FL-2192: the "Which photos" condition the photo met before it stopped there (its hash). */
+        sourceSha256?: string;
         /** The complete definition at failure; continuation is refused if it has changed. */
         definitionSha256?: string;
         /** A manual retry is never retried automatically. */
@@ -1881,7 +1884,8 @@ export interface SystemMetadata extends Record<SystemMetadataKey, Record<string,
     readVersion: number;
     afterId: string | null;
     done: boolean;
-    retryIds?: string[];
+    /** Set since FL-2192: files passed over or not readable are kept per asset (`CONTENT_CREDENTIALS_STEP`). */
+    keepsPassedOver?: boolean;
   };
   [SystemMetadataKey.OverviewDismissed]: { ids: string[] };
   [SystemMetadataKey.FileFixSourceRoots]: string[];

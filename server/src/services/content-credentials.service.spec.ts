@@ -79,13 +79,13 @@ describe('Content credentials service integration (FL-804)', () => {
       const { sut, mocks } = newTestService(AssetService);
       const contentCredentialRepo = {
         getByAssetId: vi.fn<ContentCredentialRepository['getByAssetId']>(),
-        upsert: vi.fn<ContentCredentialRepository['upsert']>(),
-        deleteByAssetId: vi.fn<ContentCredentialRepository['deleteByAssetId']>(),
+        upsert: vi.fn<ContentCredentialRepository['upsert']>().mockResolvedValue(true),
+        deleteByAssetId: vi.fn<ContentCredentialRepository['deleteByAssetId']>().mockResolvedValue(true),
         getBackfillSlice: vi.fn<ContentCredentialRepository['getBackfillSlice']>(),
-        getBackfillByIds: vi.fn<ContentCredentialRepository['getBackfillByIds']>().mockResolvedValue([]),
-        hasOfflineBackfillCandidates: vi
-          .fn<ContentCredentialRepository['hasOfflineBackfillCandidates']>()
-          .mockResolvedValue(false),
+        keepForRetry: vi.fn<ContentCredentialRepository['keepForRetry']>(),
+        keepPassedOver: vi.fn<ContentCredentialRepository['keepPassedOver']>(),
+        stopRetry: vi.fn<ContentCredentialRepository['stopRetry']>(),
+        hasRetries: vi.fn<ContentCredentialRepository['hasRetries']>().mockResolvedValue(false),
       };
       Object.assign(sut, { contentCredentialRepository: contentCredentialRepo });
       mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
@@ -212,13 +212,13 @@ describe('Content credentials service integration (FL-804)', () => {
       const { sut, mocks } = newTestService(MetadataService);
       const contentCredentialRepo = {
         getByAssetId: vi.fn<ContentCredentialRepository['getByAssetId']>(),
-        upsert: vi.fn<ContentCredentialRepository['upsert']>(),
-        deleteByAssetId: vi.fn<ContentCredentialRepository['deleteByAssetId']>(),
+        upsert: vi.fn<ContentCredentialRepository['upsert']>().mockResolvedValue(true),
+        deleteByAssetId: vi.fn<ContentCredentialRepository['deleteByAssetId']>().mockResolvedValue(true),
         getBackfillSlice: vi.fn<ContentCredentialRepository['getBackfillSlice']>(),
-        getBackfillByIds: vi.fn<ContentCredentialRepository['getBackfillByIds']>().mockResolvedValue([]),
-        hasOfflineBackfillCandidates: vi
-          .fn<ContentCredentialRepository['hasOfflineBackfillCandidates']>()
-          .mockResolvedValue(false),
+        keepForRetry: vi.fn<ContentCredentialRepository['keepForRetry']>(),
+        keepPassedOver: vi.fn<ContentCredentialRepository['keepPassedOver']>(),
+        stopRetry: vi.fn<ContentCredentialRepository['stopRetry']>(),
+        hasRetries: vi.fn<ContentCredentialRepository['hasRetries']>().mockResolvedValue(false),
       };
       Object.assign(sut, { contentCredentialRepository: contentCredentialRepo });
       mocks.config.getEnv.mockReturnValue(mockEnvData({ environment: FrameleafEnvironment.Testing }));
@@ -230,7 +230,7 @@ describe('Content credentials service integration (FL-804)', () => {
       mocks.systemMetadata.get.mockResolvedValue(null);
       const checksum1 = Buffer.from('checksum-1');
       const checksum2 = Buffer.from('checksum-2');
-      contentCredentialRepo.getBackfillSlice.mockResolvedValueOnce([
+      contentCredentialRepo.getBackfillSlice.mockResolvedValueOnce([]).mockResolvedValueOnce([
         {
           id: '00000000-0000-0000-0000-000000000001',
           originalPath: fixture('ai-generated.jpg'),
@@ -266,13 +266,40 @@ describe('Content credentials service integration (FL-804)', () => {
         readVersion: CONTENT_CREDENTIALS_READ_VERSION,
         afterId: '00000000-0000-0000-0000-000000000002',
         done: true,
+        keepsPassedOver: true,
       });
+      expect(contentCredentialRepo.keepForRetry).not.toHaveBeenCalled();
+    });
+
+    it('keeps a file for another try when its original moved while it was read (FL-2192)', async () => {
+      const { sut, mocks, contentCredentialRepo } = setup();
+      mocks.systemMetadata.get.mockResolvedValue(null);
+      const file = (id: string, name: string) => ({
+        id,
+        originalPath: fixture(name),
+        originalFileName: name,
+        checksum: Buffer.from(id),
+      });
+      const retried = file('00000000-0000-0000-0000-000000000001', 'no-credentials.jpg');
+      const found = file('00000000-0000-0000-0000-000000000002', 'ai-generated.jpg');
+      const none = file('00000000-0000-0000-0000-000000000003', 'no-credentials.jpg');
+      contentCredentialRepo.getBackfillSlice.mockResolvedValueOnce([retried]).mockResolvedValueOnce([found, none]);
+      contentCredentialRepo.upsert.mockResolvedValue(false);
+      contentCredentialRepo.deleteByAssetId.mockResolvedValue(false);
+
+      await sut.handleContentCredentialsBackfill();
+
+      expect(contentCredentialRepo.stopRetry).not.toHaveBeenCalled();
+      expect(contentCredentialRepo.keepForRetry.mock.calls).toEqual([[[found.id]], [[none.id]]]);
+      expect(contentCredentialRepo.keepPassedOver).toHaveBeenCalledWith(
+        expect.objectContaining({ sliceIds: [found.id, none.id] }),
+      );
     });
 
     it('preserves rows on read failure and retains failed IDs for retry without marking done', async () => {
       const { sut, mocks, contentCredentialRepo } = setup();
       mocks.systemMetadata.get.mockResolvedValue(null);
-      contentCredentialRepo.getBackfillSlice.mockResolvedValueOnce([
+      contentCredentialRepo.getBackfillSlice.mockResolvedValueOnce([]).mockResolvedValueOnce([
         {
           id: '00000000-0000-0000-0000-000000000003',
           originalPath: fixture('does-not-exist.jpg'),
@@ -281,32 +308,66 @@ describe('Content credentials service integration (FL-804)', () => {
         },
       ]);
 
+      contentCredentialRepo.hasRetries.mockResolvedValue(true);
+
       const status = await sut.handleContentCredentialsBackfill();
 
       expect(status).toBe(JobStatus.Success);
       expect(contentCredentialRepo.deleteByAssetId).not.toHaveBeenCalled();
-      expect(mocks.systemMetadata.set).toHaveBeenCalledWith(SystemMetadataKey.ContentCredentialsBackfill, {
+      expect(contentCredentialRepo.keepForRetry).toHaveBeenCalledWith(['00000000-0000-0000-0000-000000000003']);
+      // the cursor stays, so the next night does not read the library again (FL-2192)
+      expect(mocks.systemMetadata.set).toHaveBeenLastCalledWith(SystemMetadataKey.ContentCredentialsBackfill, {
         readVersion: CONTENT_CREDENTIALS_READ_VERSION,
-        afterId: null,
+        afterId: '00000000-0000-0000-0000-000000000003',
         done: false,
-        retryIds: ['00000000-0000-0000-0000-000000000003'],
+        keepsPassedOver: true,
       });
     });
 
     it('does not mark backfill done when offline candidates remain', async () => {
       const { sut, mocks, contentCredentialRepo } = setup();
-      mocks.systemMetadata.get.mockResolvedValue(null);
-      contentCredentialRepo.getBackfillSlice.mockResolvedValueOnce([]);
-      contentCredentialRepo.hasOfflineBackfillCandidates.mockResolvedValueOnce(true);
+      const afterId = '00000000-0000-0000-0000-000000000009';
+      mocks.systemMetadata.get.mockResolvedValue({
+        readVersion: CONTENT_CREDENTIALS_READ_VERSION,
+        afterId,
+        done: false,
+        keepsPassedOver: true,
+      });
+      contentCredentialRepo.getBackfillSlice.mockResolvedValue([]);
+      contentCredentialRepo.hasRetries.mockResolvedValueOnce(true);
 
       const status = await sut.handleContentCredentialsBackfill();
 
       expect(status).toBe(JobStatus.Success);
-      expect(mocks.systemMetadata.set).toHaveBeenCalledWith(SystemMetadataKey.ContentCredentialsBackfill, {
+      expect(contentCredentialRepo.keepPassedOver).toHaveBeenCalledWith(
+        expect.objectContaining({ afterId, lastId: null }),
+      );
+      expect(mocks.systemMetadata.set).toHaveBeenLastCalledWith(SystemMetadataKey.ContentCredentialsBackfill, {
         readVersion: CONTENT_CREDENTIALS_READ_VERSION,
-        afterId: null,
+        afterId,
         done: false,
+        keepsPassedOver: true,
       });
+    });
+
+    it.each([
+      ['starts again a scan an older version left unfinished', false, null],
+      ['reads what is still kept after an older version called the scan done', true, 'last'],
+    ])('%s (FL-2192)', async (_name, done, afterId) => {
+      const { sut, mocks, contentCredentialRepo } = setup();
+      mocks.systemMetadata.get.mockResolvedValue({
+        readVersion: CONTENT_CREDENTIALS_READ_VERSION,
+        afterId: 'last',
+        done,
+      });
+      contentCredentialRepo.getBackfillSlice.mockResolvedValue([]);
+      contentCredentialRepo.hasRetries.mockResolvedValue(true);
+
+      expect(await sut.handleContentCredentialsBackfill()).toBe(JobStatus.Success);
+
+      expect(contentCredentialRepo.getBackfillSlice).toHaveBeenLastCalledWith(
+        expect.objectContaining({ afterId, retries: false }),
+      );
     });
 
     it('skips immediately when backfill already completed for current readVersion', async () => {

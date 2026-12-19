@@ -443,6 +443,16 @@ describe(AssetJobRepository.name, () => {
         .where('asset.id', 'in', ids)
         .execute();
     expect(await backfill()).toEqual([]);
+    // ... or the renderer does: version 4 gave up on photos within the limits by counting surfaces twice (FL-2192). The copies
+    // version 4 did make (assets[1]) are left alone.
+    await ctx.database
+      .updateTable('asset_processing_failure')
+      .set({ lastError: `${assets[0].checksum.toString('hex')}:frameleaf-hdr-rendition/4` })
+      .where('assetId', '=', assets[0].id)
+      .execute();
+    expect(await backfill()).toEqual([{ id: assets[0].id, isEdited: false }]);
+    await sut.setHdrRenditionGivenUp(assets[0].id, assets[0].checksum);
+    expect(await backfill()).toEqual([]);
     await ctx.database
       .updateTable('asset')
       .set({ checksum: Buffer.alloc(20, 7) })

@@ -1,6 +1,7 @@
 import { CurrentPlugin } from '@extism/extism';
 import { WorkflowTrigger } from '@frameleaf/plugin-sdk';
 import { createHash, createHmac } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { Mocked, vitest } from 'vitest';
 import type { FrameleafEventOccurrence } from 'src/utils/workflow-event.js';
 import { JobName, JobStatus, WorkflowResult, WorkflowRunErrorCode, WorkflowType } from 'src/enum.js';
@@ -1141,6 +1142,335 @@ describe(WorkflowExecutionService.name, () => {
 
           expect(ran()).toEqual([]);
           expect(mocks.workflow.log).toHaveBeenCalledWith(expect.objectContaining({ result: WorkflowResult.Halted }));
+        });
+
+        describe('FL-2192: nothing a question guards runs without a yes', () => {
+          const [trashId, shareId, tagId] = [newUuid(), newUuid(), newUuid()];
+          const screenshots = { filter: { isFavorite: { eq: true } } };
+          const path = (source: unknown, ...steps: unknown[]) => ({
+            id: newUuid(),
+            name: null,
+            source,
+            extra: {},
+            steps,
+          });
+          const splitOn = (source: unknown, yes: unknown[], no: unknown[]) => ({
+            ...block('split', {}),
+            paths: [path(source, ...yes), path(null, ...no)],
+          });
+          const onAnswer = (yes: unknown[], no: unknown[] = []) => ({
+            ...splitOn({ filter: {} }, yes, no),
+            config: { on: 'answer' },
+          });
+          const [trash, share, tag] = [trashId, shareId, tagId].map((id) => action(id, 'webhook'));
+
+          beforeEach(() => {
+            vi.spyOn(WorkflowService.prototype, 'prepareSource').mockImplementation((source) =>
+              Promise.resolve({ source } as never),
+            );
+            mocks.workflow.finishWait.mockResolvedValue();
+            mocks.plugin.callMethod.mockResolvedValue({});
+          });
+
+          /** What ran for a photo that stopped at `ask`, once for each answer. */
+          const answered = async (
+            definitionSteps: unknown[],
+            ask: { id: string },
+            { matches = true, path }: { matches?: boolean; path?: Array<{ blockId: string; pathId: string }> } = {},
+          ) => {
+            const text = JSON.stringify(definitionSteps);
+            setup({
+              definitionSteps: definitionSteps as never,
+              steps: [trashId, shareId, tagId]
+                .filter((id) => text.includes(id))
+                .sort((a, b) => text.indexOf(a) - text.indexOf(b))
+                .map((id, index) => runnableStep(id, 'webhook', index, hook)),
+            });
+            mocks.workflow.matchesSource.mockResolvedValue(matches);
+            const result: Record<string, string[]> = {};
+            for (const answer of ['no', 'yes']) {
+              mocks.plugin.callMethod.mockClear();
+              await sut.handleAssetTrigger({
+                workflowId,
+                assetId,
+                resume: { waitId: newUuid(), blockId: ask.id },
+                path,
+                values: { answer, 'ask:answer': answer },
+              });
+              result[answer] = ran();
+            }
+            return result;
+          };
+
+          it('when the If on the answer is on a path the photo does not take', async () => {
+            const [ask, other] = [block('ask', {}), block('ask', {})];
+            const split = splitOn(screenshots, [ask, trash], [other, onAnswer([share])]);
+            const taken = (index: number) => ({ path: [{ blockId: split.id, pathId: split.paths[index]!.id }] });
+
+            expect(await answered([split], ask, taken(0))).toEqual({ no: [], yes: [trashId] });
+            expect(mocks.workflow.log).toHaveBeenCalledWith(
+              expect.objectContaining({ result: WorkflowResult.Halted, path: taken(0).path }),
+            );
+            expect(await answered([split], other, taken(1))).toEqual({ no: [], yes: [shareId] });
+          });
+
+          it('when the If on the answer comes after other actions', async () => {
+            const ask = block('ask', {});
+            expect(await answered([ask, trash, onAnswer([share], [tag])], ask)).toEqual({
+              no: [],
+              yes: [trashId, shareId],
+            });
+          });
+
+          it.each([
+            ['reaches the If on the answer inside another If', true, { no: [tagId], yes: [shareId] }],
+            ['is on the path without one', false, { no: [], yes: [trashId] }],
+          ])('when the photo %s', async (_name, matches, expected) => {
+            const ask = block('ask', {});
+            const remember = block('setVar', { name: 'trip', value: 'Lisbon' });
+            const split = splitOn(screenshots, [onAnswer([share], [tag])], [trash]);
+            expect(await answered([ask, remember, split], ask, { matches })).toEqual(expected);
+          });
+
+          it('when the question is the last step of a path and the next step follows the block', async () => {
+            const ask = block('ask', {});
+            const split = splitOn(screenshots, [ask], []);
+            const path = [{ blockId: split.id, pathId: split.paths[0]!.id }];
+            expect(await answered([split, trash], ask, { path })).toEqual({ no: [], yes: [trashId] });
+            expect(await answered([split, onAnswer([trash])], ask, { path })).toEqual({ no: [], yes: [trashId] });
+          });
+
+          it('when the If on the answer has no condition on its yes path', async () => {
+            const ask = block('ask', {});
+            const split = onAnswer([trash], [tag]);
+            split.paths[0]!.source = null;
+            expect(await answered([ask, split], ask)).toEqual({ no: [tagId], yes: [trashId] });
+          });
+
+          it('when a condition after the question could not be checked and is tried again', async () => {
+            const ask = block('ask', {});
+            setup({
+              definitionSteps: [ask, splitOn(screenshots, [trash], [])] as never,
+              steps: [runnableStep(trashId, 'webhook', 0, hook)],
+            });
+            mocks.workflow.matchesSource.mockRejectedValueOnce(new Error('model away')).mockResolvedValue(true);
+
+            await sut.handleAssetTrigger({
+              workflowId,
+              assetId,
+              resume: { waitId: newUuid(), blockId: ask.id },
+              values: { answer: 'no', 'ask:answer': 'no' },
+            });
+            await sut.handleAssetTrigger((mocks.job.queue.mock.calls[0]![0] as any).data);
+
+            expect(ran()).toEqual([]);
+            expect(mocks.workflow.log).toHaveBeenLastCalledWith(
+              expect.objectContaining({ result: WorkflowResult.Halted }),
+            );
+          });
+
+          it.each([
+            ['skip', []],
+            ['continue', [trashId]],
+          ])('when nobody answers in time (%s)', async (onTimeout, expected) => {
+            const [ask, other] = [block('ask', { onTimeout }), block('ask', {})];
+            const split = splitOn(screenshots, [ask, trash], [other, onAnswer([share])]);
+            setup({
+              definitionSteps: [split] as never,
+              steps: [runnableStep(trashId, 'webhook', 0, hook), runnableStep(shareId, 'webhook', 1, hook)],
+            });
+            withTimezone();
+            mocks.workflow.matchesSource.mockResolvedValue(true);
+            mocks.workflow.pauseRun.mockResolvedValue(true);
+            vi.spyOn(NotificationService.prototype, 'sendAutomationMessage').mockResolvedValue({ sent: true });
+            await sut.handleAssetTrigger({ workflowId, assetId });
+            const row = mocks.workflow.pauseRun.mock.calls[0]![0];
+
+            mocks.workflow.getWaitingLimits.mockResolvedValue([]);
+            mocks.workflow.claimDueWaits.mockResolvedValue([{ ...row, answer: null }] as never);
+            await (sut as any).resumeWaitingRuns();
+            const [{ data }] = mocks.job.queueAll.mock.lastCall![0] as any;
+            await sut.handleAssetTrigger(data);
+
+            expect(ran()).toEqual(expected);
+          });
+
+          const manifest = JSON.parse(
+            readFileSync(new URL('../../../packages/plugin-core/manifest.json', import.meta.url), 'utf8'),
+          );
+          const templates = manifest.templates.filter((template: unknown) =>
+            JSON.stringify(template).includes('"kind":"ask"'),
+          );
+          it.each<{ name: string; tree: any[] }>(templates)(
+            'in the shipped template $name, which acts on a yes only',
+            async (template) => {
+              let rows: ReturnType<typeof runnableStep>[] = [];
+              const build = (nodes: any[]): any[] =>
+                nodes.map((node) => {
+                  if (node.kind)
+                    return {
+                      id: newUuid(),
+                      name: null,
+                      extra: {},
+                      ...node,
+                      paths: (node.paths ?? []).map((each: any) =>
+                        path(each.source ?? null, ...build(each.steps ?? [])),
+                      ),
+                    };
+                  const row = runnableStep(newUuid(), 'webhook', rows.length, hook);
+                  rows = [...rows, row];
+                  return action(row.id, 'webhook');
+                });
+              const definitionSteps = build(template.tree);
+              const ask = definitionSteps.find((node) => node.kind === 'ask');
+              setup({ definitionSteps: definitionSteps as never, steps: rows });
+              withTimezone();
+              mocks.workflow.pauseRun.mockResolvedValue(true);
+              const resume = { waitId: newUuid(), blockId: ask.id };
+              const job = { workflowId, assetId, resume };
+
+              await sut.handleAssetTrigger({ ...job, values: { answer: 'no', 'ask:answer': 'no' } });
+              expect(ran()).toEqual([]);
+              expect(mocks.workflow.log).toHaveBeenCalledWith(
+                expect.objectContaining({ result: WorkflowResult.Completed }),
+              );
+
+              await sut.handleAssetTrigger({ ...job, values: { answer: 'yes', 'ask:answer': 'yes' } });
+              // the yes path acts, or first waits and then acts
+              const [wait] = mocks.workflow.pauseRun.mock.calls;
+              if (wait) {
+                await sut.handleAssetTrigger({
+                  ...(wait[0].state.job as any),
+                  resume: { waitId: wait[0].id, blockId: wait[0].stepId },
+                });
+              }
+              expect(ran()).toEqual(rows.map(({ id }) => id));
+            },
+          );
+        });
+
+        describe('FL-2192: a run that started is finished', () => {
+          const source = { filter: { isFavorite: { eq: true } } };
+          const started = () => {
+            const wait = block('wait', { minutes: 5 });
+            around(wait);
+            const workflow = setup({
+              definitionSteps: [action(webhookId, 'webhook'), wait, action(afterId, 'webhook')] as never,
+              steps: [runnableStep(webhookId, 'webhook', 0, hook), runnableStep(afterId, 'webhook', 1, hook)],
+            });
+            withTimezone();
+            const definition = workflow.definition as { source?: unknown };
+            definition.source = source;
+            vi.spyOn(WorkflowService.prototype, 'prepareSource').mockImplementation((source) =>
+              Promise.resolve({ source } as never),
+            );
+            mocks.workflow.pauseRun.mockResolvedValue(true);
+            // the first step (or the passing of time) takes the photo out of "Which photos"
+            mocks.workflow.matchesSource.mockImplementation(() => Promise.resolve(ran().length === 0));
+            return { workflow, definition };
+          };
+          const paused = async () => {
+            await sut.handleAssetTrigger({ workflowId, assetId, executionId: newUuid() });
+            const [row] = mocks.workflow.pauseRun.mock.calls[0]!;
+            return { ...(row.state.job as any), resume: { waitId: row.id, blockId: row.stepId } };
+          };
+
+          it('although its own steps changed what "Which photos" sees', async () => {
+            started();
+            await sut.handleAssetTrigger(await paused());
+            expect(ran()).toEqual([webhookId, afterId]);
+          });
+
+          it('also when a step failed and is tried again, by itself or by the owner', async () => {
+            started();
+            const job = await paused();
+            mocks.plugin.callMethod.mockRejectedValueOnce(new Error('down'));
+            await sut.handleAssetTrigger(job);
+            const retry = (mocks.job.queue.mock.calls[0]![0] as any).data;
+            await sut.handleAssetTrigger(retry);
+            expect(ran()).toEqual([webhookId, afterId, afterId]);
+
+            await sut.handleAssetTrigger({ workflowId, assetId, manual: true, attempt: 2 });
+            expect(ran()).toHaveLength(4);
+          });
+
+          it('also when its worker stopped after a step', async () => {
+            started();
+            mocks.workflow.matchesSource.mockResolvedValue(false);
+            mocks.workflow.getCompletedSteps.mockResolvedValue(new Map([[webhookId, { halted: false }]]));
+            await sut.handleAssetTrigger({ workflowId, assetId, executionId: newUuid() });
+            expect(mocks.workflow.pauseRun).toHaveBeenCalledOnce();
+          });
+
+          it('unless the owner changed "Which photos" meanwhile, which run history says', async () => {
+            const { definition } = started();
+            const job = await paused();
+            definition.source = { filter: { isFavorite: { eq: false } } };
+            await expect(sut.handleAssetTrigger(job)).resolves.toBe(JobStatus.Skipped);
+            expect(ran()).toEqual([webhookId]);
+            expect(mocks.workflow.log).toHaveBeenCalledExactlyOnceWith(
+              expect.objectContaining({
+                runId: job.runId,
+                result: WorkflowResult.Error,
+                errorCode: WorkflowRunErrorCode.Unsupported,
+                error: expect.stringContaining('no longer runs for this photo'),
+              }),
+            );
+          });
+
+          it.each([
+            [
+              'the photo is in the Trash, deleted, Locked or hidden',
+              () => mocks.workflow.isWorkflowEligible.mockResolvedValue(false),
+            ],
+            [
+              'the photo has another owner',
+              () => mocks.workflow.getForAssetV1.mockResolvedValue({ id: assetId, ownerId: newUuid() } as never),
+            ],
+          ])('unless %s, which run history says', async (_name, change) => {
+            const { workflow } = started();
+            (workflow as { ownerId?: string }).ownerId = ownerId;
+            const job = await paused();
+            change();
+            await expect(sut.handleAssetTrigger(job)).resolves.toBe(JobStatus.Skipped);
+            expect(ran()).toEqual([webhookId]);
+            expect(mocks.workflow.log).toHaveBeenCalledExactlyOnceWith(
+              expect.objectContaining({ error: expect.stringContaining('can no longer use this photo') }),
+            );
+          });
+
+          it('unless the owner lost access to an album "Which photos" names, which run history says', async () => {
+            const { definition } = started();
+            const albumId = newUuid();
+            definition.source = { filter: { albumIds: { any: [albumId] } } };
+            mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set([albumId]));
+            const job = await paused();
+            mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set());
+            await expect(sut.handleAssetTrigger(job)).resolves.toBe(JobStatus.Skipped);
+            expect(ran()).toEqual([webhookId]);
+            expect(mocks.workflow.log).toHaveBeenCalledExactlyOnceWith(
+              expect.objectContaining({ error: expect.stringContaining('no longer runs for this photo') }),
+            );
+          });
+
+          it('unless the automation was turned off before its retry, which run history says', async () => {
+            const { workflow } = started();
+            mocks.workflow.getForWorkflowRun.mockImplementation((_id, options) =>
+              Promise.resolve((options?.includeOff ? workflow : undefined) as never),
+            );
+            await sut.handleAssetTrigger({ workflowId, assetId, fromStepId: afterId, attempt: 1 });
+            expect(ran()).toEqual([]);
+            expect(mocks.workflow.log).toHaveBeenCalledExactlyOnceWith(
+              expect.objectContaining({ error: expect.stringContaining('turned off or changed') }),
+            );
+          });
+
+          it('and a photo that never matched is not logged', async () => {
+            started();
+            mocks.workflow.matchesSource.mockResolvedValue(false);
+            await expect(sut.handleAssetTrigger({ workflowId, assetId })).resolves.toBe(JobStatus.Skipped);
+            expect(mocks.workflow.log).not.toHaveBeenCalled();
+          });
         });
 
         it.each([
@@ -2759,6 +3089,37 @@ describe('photo-contents conditions on photos that were just added (FL-1970)', (
       await end(JobName.ImageDescription);
       expect(runsOf(plain.id)).toHaveLength(1);
     });
+  });
+
+  // FL-2192
+  it('does not add a photo again when its details are read again, which still counts as a change', async () => {
+    const { sut, mocks, assetId, plain, looksLike, changed, runsOf } = setup({ embedding: true });
+    const read = (firstExtraction: boolean, source?: string) =>
+      sut.onAssetMetadataExtracted({ userId: plain.ownerId, assetId, source, firstExtraction } as never);
+
+    await read(false);
+    expect([plain, looksLike].flatMap(({ id }) => runsOf(id))).toEqual([]);
+    expect(mocks.workflow.holdForContents).not.toHaveBeenCalled();
+    expect(runsOf(changed.id)).toHaveLength(1);
+
+    await read(true, 'upload');
+    expect(runsOf(plain.id)).toHaveLength(1);
+    expect(runsOf(looksLike.id)).toHaveLength(1);
+  });
+
+  it('adds a photo whose sidecar was written before its own details were first read', async () => {
+    const { sut, assetId, plain, changed, runsOf } = setup();
+    const read = (firstExtraction: boolean) =>
+      sut.onAssetMetadataExtracted({
+        userId: plain.ownerId,
+        assetId,
+        source: 'sidecar-write',
+        firstExtraction,
+      });
+    await read(true);
+    await read(false);
+    expect(runsOf(plain.id)).toHaveLength(1);
+    expect(runsOf(changed.id)).toEqual([]);
   });
 
   it('looks at the held photos again when an analysis is switched off, not on any other change', async () => {

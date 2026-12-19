@@ -32,6 +32,7 @@
     staleReasonKey,
   } from '$lib/frameleaf/enrichment';
   import { videoSeek } from '$lib/frameleaf/video-seek.svelte';
+  import { videoUnderstanding } from '$lib/frameleaf/video-understanding.svelte';
   import { handleError } from '$lib/utils/handle-error';
   import { navigate } from '$lib/utils/navigation';
   import {
@@ -186,7 +187,12 @@
     }
   };
 
-  const seek = (timestampMs: number) => videoSeek.request(asset.id, timestampMs);
+  /** The time shown for a moment: where the open player plays it, or its time in the original when it does not. */
+  const shownTime = (timestampMs: number) =>
+    formatMomentTime(videoUnderstanding.playedAt(asset.id, timestampMs) ?? timestampMs);
+  /** A moment the edited video cut away plays in the original. */
+  const seek = (timestampMs: number) =>
+    videoSeek.request(asset.id, timestampMs, videoUnderstanding.playedAt(asset.id, timestampMs) === null);
 
   const findSimilar = async (frame: Pick<VideoMomentFrameDto, 'id' | 'timestampMs'>) => {
     const assetId = asset.id;
@@ -326,11 +332,11 @@
                   class:cover={frame.isCover}
                   onclick={() => seek(frame.timestampMs)}
                   aria-label={$t('frameleaf_moments_play_from', {
-                    values: { time: formatMomentTime(frame.timestampMs) },
+                    values: { time: shownTime(frame.timestampMs) },
                   })}
                 >
                   <img src={frameUrl(frame.id)} alt="" loading="lazy" />
-                  <span class="time">{formatMomentTime(frame.timestampMs)}</span>
+                  <span class="time">{shownTime(frame.timestampMs)}</span>
                   {#if frame.rank === 1}
                     <span class="best">{$t('frameleaf_moments_best')}</span>
                   {/if}
@@ -352,7 +358,7 @@
                     class="similar-toggle"
                     aria-pressed={similar?.frameId === frame.id}
                     aria-label={$t('frameleaf_moments_find_similar_at', {
-                      values: { time: formatMomentTime(frame.timestampMs) },
+                      values: { time: shownTime(frame.timestampMs) },
                     })}
                     onclick={() => findSimilar(frame)}
                   >
@@ -368,7 +374,7 @@
               <VideoMomentHits
                 hits={search.hits ?? []}
                 title={$t('frameleaf_moments_similar_title', {
-                  values: { time: formatMomentTime(search.timestampMs) },
+                  values: { time: shownTime(search.timestampMs) },
                 })}
                 onopen={openSimilar}
               >
@@ -409,7 +415,7 @@
           {/if}
           {#if cover}
             <p class="sr-only">
-              {$t('frameleaf_moments_cover_at', { values: { time: formatMomentTime(cover.timestampMs) } })}
+              {$t('frameleaf_moments_cover_at', { values: { time: shownTime(cover.timestampMs) } })}
             </p>
           {/if}
         {/if}
@@ -424,10 +430,10 @@
                     class="shrink-0 text-xs text-(--fl-accent) tabular-nums underline"
                     onclick={() => seek(moment.timestampMs)}
                     aria-label={$t('frameleaf_moments_play_from', {
-                      values: { time: formatMomentTime(moment.timestampMs) },
+                      values: { time: shownTime(moment.timestampMs) },
                     })}
                   >
-                    {formatMomentTime(moment.timestampMs)}
+                    {shownTime(moment.timestampMs)}
                   </button>
                   <div class="min-w-0 flex-1">
                     <p class="wrap-break-word">

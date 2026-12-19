@@ -190,8 +190,10 @@ export const choosePath = async (
   matches: (source: WorkflowSource) => Promise<boolean>,
   answer?: string,
 ): Promise<WorkflowDefinitionPath | null> => {
+  // only a yes takes the first path, whatever condition a file gave it
+  if (isAnswerSplit(block)) return block.paths[answer === 'yes' ? 0 : 1] ?? null;
   for (const path of block.paths) {
-    if (!path.source || (isAnswerSplit(block) ? answer === 'yes' : await matches(path.source))) return path;
+    if (!path.source || (await matches(path.source))) return path;
   }
   return null;
 };

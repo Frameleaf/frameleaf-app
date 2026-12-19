@@ -32,6 +32,14 @@
   import { assetViewerFadeDuration } from '$lib/constants';
   import { librarySession } from '$lib/frameleaf/library-session.svelte';
   import { bindMediaSession, MEDIA_SESSION_ARTIST } from '$lib/frameleaf/media-session';
+  import {
+    fromKeyframe,
+    mayStartAtKeyframe,
+    partsForDuration,
+    playedMs,
+    playedParts,
+    type PlayedPart,
+  } from '$lib/frameleaf/video-played-time';
   import { describeVideoFailure, type VideoFailure } from '$lib/frameleaf/video-failure';
   import { videoSeek } from '$lib/frameleaf/video-seek.svelte';
   import { VIDEO_MAX_ZOOM, VIDEO_POINT_ZOOM, videoZoomAction } from '$lib/frameleaf/video-zoom';
@@ -56,7 +64,10 @@
   import {
     AssetMediaSize,
     AssetVisibility,
+    getAssetEditKeyframes,
+    getAssetEdits,
     getAssetFilmstrip,
+    getVideoEditVersions,
     MediaKind,
     VideoUnderstandingState,
     type AssetResponseDto,
@@ -522,18 +533,79 @@
     });
   });
 
+  // FL-2192: chapters, people and moments are timed on the original, so an edited file needs the trim and speeds it
+  // was made with. Live streaming (HLS) plays the original.
+  const playsEditedFile = $derived(
+    extendedControls &&
+      assetId === asset.id &&
+      asset.isEdited &&
+      !playOriginalVideo &&
+      !useHls &&
+      authManager.authenticated &&
+      !authManager.isSharedLink,
+  );
+  const editedKey = $derived(`${assetId}:${cacheKey ?? ''}`);
+  /** How the edited file may be laid out; none when its edits could not be read. */
+  let editedLayouts = $state.raw<{ key: string; layouts: PlayedPart[][] }>();
+  $effect(() => {
+    if (!playsEditedFile) {
+      return;
+    }
+    const id = assetId;
+    const key = editedKey;
+    let stale = false;
+    const read = async () => {
+      const current = (await getVideoEditVersions({ id })).find(({ isCurrent }) => isCurrent);
+      if (!current) {
+        return [];
+      }
+      let parts = playedParts(current.edits);
+      if (parts.at(-1)?.endMs === Infinity) {
+        const { originalVideo } = await getAssetEdits({ id });
+        parts = playedParts(current.edits, originalVideo?.durationMs);
+      }
+      return mayStartAtKeyframe(current.edits)
+        ? [parts, fromKeyframe(parts, (await getAssetEditKeyframes({ id })).keyframesMs)]
+        : [parts];
+    };
+    void read()
+      .catch(() => [])
+      .then((layouts) => {
+        if (!stale) {
+          editedLayouts = { key, layouts };
+        }
+      });
+    return () => {
+      stale = true;
+    };
+  });
+  /** The parts of the original the edited file plays; null when they cannot be told, undefined until known. */
+  const editedParts = $derived(
+    playsEditedFile && editedLayouts?.key === editedKey && hasLoadedMetadata && videoPlayer
+      ? partsForDuration(editedLayouts.layouts, videoPlayer.duration * 1000)
+      : undefined,
+  );
+  $effect.pre(() => (playsEditedFile ? videoUnderstanding.playEdited(assetId, editedParts ?? null) : undefined));
+
   // FL-59: a moment chosen in the moments panel or in moment search starts the video there.
   $effect(() => {
     if (
       !hasLoadedMetadata ||
       !videoPlayer ||
       videoSeek.pending?.assetId !== assetId ||
+      (playsEditedFile && editedParts === undefined) ||
       (videoSeek.pending.original && (!playOriginalVideo || metadataSource !== assetFileUrl))
     ) {
       return;
     }
-    const seconds = videoSeek.take(assetId);
-    if (seconds !== null) {
+    const taken = videoSeek.take(assetId);
+    if (taken !== null && editedParts === null) {
+      // where the edited file plays it cannot be told, so the original plays it
+      videoSeek.request(assetId, taken * 1000, true);
+      return;
+    }
+    if (taken !== null) {
+      const seconds = editedParts ? playedMs(editedParts, taken * 1000) / 1000 : taken;
       videoPlayer.currentTime = Number.isFinite(videoPlayer.duration)
         ? Math.min(seconds, videoPlayer.duration)
         : seconds;

@@ -112,7 +112,8 @@ type EventMap = {
   AssetTrash: [{ assetId: string; userId: string }];
   AssetDelete: [{ assetId: string; userId: string }];
   AssetDevelopCurrentChanged: [{ assetId: string }];
-  AssetMetadataExtracted: [{ assetId: string; userId: string; source?: JobSource }];
+  /** `firstExtraction` is false when the details of a photo already in the library were read again. */
+  AssetMetadataExtracted: [{ assetId: string; userId: string; source?: JobSource; firstExtraction?: boolean }];
 
   /**
    * FL-1532: the stray-file check found these files on the drive that nothing in the database lists.
