@@ -264,6 +264,7 @@ export class MediaOperationRepository {
   private consecutiveIdleSnapshots = 0;
   private emptyFilterUntil = new Map<string, number>();
   private notifyTimer?: ReturnType<typeof setTimeout>;
+  private notifyPending = false;
   constructor(
     @InjectKysely()
     private db: Kysely<DB>,
@@ -285,6 +286,7 @@ export class MediaOperationRepository {
 
   disableChangeNotifications(): void {
     this.notifyEnabled = false;
+    this.notifyPending = false;
     if (this.notifyTimer) {
       clearTimeout(this.notifyTimer);
       this.notifyTimer = undefined;
@@ -299,12 +301,33 @@ export class MediaOperationRepository {
     this.emptyFilterUntil.clear();
   }
 
+  private emitNotify(): void {
+    void sql`select pg_notify(${MEDIA_OPERATION_CHANNEL}, '')`.execute(this.db).catch(() => {});
+  }
+
+  /**
+   * Emit pg_notify inside an external transaction so PostgreSQL delivers it atomically on commit
+   * (and discards it on rollback), even when `changed()` stays silent for external transactions.
+   */
+  private async notifyInTransaction(trx: Kysely<DB>): Promise<void> {
+    if (!this.notifyEnabled) return;
+    await sql`select pg_notify(${MEDIA_OPERATION_CHANNEL}, '')`.execute(trx);
+  }
+
+  /** Leading-edge notify with trailing coalescing so the first mutation wakes pollers immediately. */
   private scheduleNotify(): void {
-    if (!this.notifyEnabled || this.notifyTimer) return;
+    if (!this.notifyEnabled) return;
+    if (this.notifyTimer) {
+      this.notifyPending = true;
+      return;
+    }
+    this.emitNotify();
     this.notifyTimer = setTimeout(() => {
       this.notifyTimer = undefined;
-      if (!this.notifyEnabled) return;
-      void sql`select pg_notify(${MEDIA_OPERATION_CHANNEL}, '')`.execute(this.db).catch(() => {});
+      if (this.notifyPending && this.notifyEnabled) {
+        this.notifyPending = false;
+        this.scheduleNotify();
+      }
     }, MEDIA_OPERATION_NOTIFY_DEBOUNCE_MS);
     this.notifyTimer.unref();
   }
@@ -771,6 +794,7 @@ export class MediaOperationRepository {
         .values(operation)
         .returningAll()
         .executeTakeFirstOrThrow();
+      if (executor) await this.notifyInTransaction(trx);
       return { created: created as unknown as MediaOperation };
     };
     const result = await (executor ? create(executor) : this.db.transaction().execute(create));
@@ -1122,8 +1146,11 @@ export class MediaOperationRepository {
         ? options.holdBack
         : undefined;
     const hasFilter = Boolean(holdBack || options.snapshotKinds?.length || options.snapshotWorkloads?.length);
+    // Queue-driven handlers (e.g. LibraryScanRun) were explicitly woken for pending work and must not
+    // be short-circuited by the periodic-poller idle snapshot while a cross-process NOTIFY is in flight.
+    const useIdleCoalescing = this.idleCoalescingEnabled && !queueExecution.getStore();
     let filterKey: string | undefined;
-    if (this.idleCoalescingEnabled) {
+    if (useIdleCoalescing) {
       const now = Date.now();
       const snapshot = await this.getIdleSnapshot(now);
       if (options.kinds.every((kind) => !snapshot.readyKinds.has(kind))) {
@@ -1188,7 +1215,7 @@ export class MediaOperationRepository {
         .returningAll()
         .executeTakeFirst(),
     );
-    if (!row && this.idleCoalescingEnabled) {
+    if (!row && useIdleCoalescing) {
       if (filterKey) {
         this.emptyFilterUntil.set(filterKey, Date.now() + MEDIA_OPERATION_IDLE_BASE_MS);
       } else if (this.idleSnapshot) {
@@ -1656,6 +1683,7 @@ export class MediaOperationRepository {
               .executeTakeFirst(),
           );
     if (requeued) {
+      if (options.executor) await this.notifyInTransaction(options.executor);
       this.changed(requeued, options.executor);
       return 'retrying';
     }
@@ -1765,7 +1793,10 @@ export class MediaOperationRepository {
         .where('cancelRequestedAt', 'is', null)
         .returning(['id', 'ownerId'])
         .executeTakeFirst();
-      if (row) await settled?.(trx);
+      if (row) {
+        await settled?.(trx);
+        if (executor) await this.notifyInTransaction(trx);
+      }
       return row;
     };
     const result = await (executor ? requeue(executor) : this.db.transaction().execute(requeue));
@@ -2439,7 +2470,13 @@ export class MediaOperationRepository {
         )
         .returningAll()
         .executeTakeFirst();
-    const row = (await (executor ? write(executor) : this.write(write))) as unknown as MediaOperation | undefined;
+    const row = (await (executor
+      ? (async () => {
+          const resumed = await write(executor);
+          if (resumed) await this.notifyInTransaction(executor);
+          return resumed;
+        })()
+      : this.write(write))) as unknown as MediaOperation | undefined;
     this.changed(row, executor);
     return row;
   }

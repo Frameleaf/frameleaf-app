@@ -1,4 +1,6 @@
-import { MediaOperationKind } from 'src/enum.js';
+import type { QueueExecution } from 'src/queue/types.js';
+import { DatabaseLock, MediaOperationDestination, MediaOperationKind } from 'src/enum.js';
+import { queueExecution } from 'src/queue/context.js';
 import { MEDIA_OPERATION_CHANNEL, MediaOperationRepository } from 'src/repositories/media-operation.repository.js';
 import { scriptedKysely } from 'test/scripted-kysely.js';
 
@@ -84,23 +86,118 @@ describe('MediaOperationRepository idle coalescing and notifications', () => {
     }
   });
 
-  it('publishes coalesced pg_notify signals when change notifications are enabled', async () => {
+  it('publishes an immediate leading-edge pg_notify and coalesces rapid bursts', async () => {
     vi.useFakeTimers();
     const { db, queries } = scriptedKysely(() => ({ rows: [] }));
     const sut = new MediaOperationRepository(db);
     sut.enableChangeNotifications();
 
     try {
-      // Simulate rapid local mutations triggering changed().
+      // First mutation notifies immediately (leading edge) so cross-process workers wake without delay.
       (sut as unknown as { changed: (row: { id: string; ownerId: string }) => void }).changed({
         id: 'op-1',
         ownerId: 'owner-1',
       });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(queries.filter(({ sql }) => sql.includes('pg_notify'))).toHaveLength(1);
+
+      // Burst of mutations inside the cooldown window coalesces into a single trailing notify.
       (sut as unknown as { changed: (row: { id: string; ownerId: string }) => void }).changed({
         id: 'op-2',
         ownerId: 'owner-1',
       });
+      (sut as unknown as { changed: (row: { id: string; ownerId: string }) => void }).changed({
+        id: 'op-3',
+        ownerId: 'owner-1',
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(queries.filter(({ sql }) => sql.includes('pg_notify'))).toHaveLength(1);
+
       await vi.advanceTimersByTimeAsync(150);
+      const notifies = queries.filter(({ sql }) => sql.includes('pg_notify'));
+      expect(notifies).toHaveLength(2);
+      expect(notifies[0].parameters).toContain(MEDIA_OPERATION_CHANNEL);
+      expect(notifies[1].parameters).toContain(MEDIA_OPERATION_CHANNEL);
+    } finally {
+      sut.disableChangeNotifications();
+      await db.destroy();
+    }
+  });
+
+  it('bypasses the periodic-poller idle snapshot when claimNext runs inside a queue execution context', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-19T00:00:00Z'));
+    const claimedRow = {
+      id: 'op-scan-1',
+      ownerId: 'owner-1',
+      kind: MediaOperationKind.LibraryScan,
+      status: 'preparing',
+    };
+    const { db, queries } = scriptedKysely(({ sql }) => {
+      if (sql.includes('update "media_operation"')) {
+        return { rows: [claimedRow] };
+      }
+      return { rows: [] };
+    });
+    const sut = new MediaOperationRepository(db);
+    sut.enableIdleCoalescing();
+
+    try {
+      // Populate empty idle cache via a periodic poller.
+      await expect(
+        sut.claimNext({ kinds: [MediaOperationKind.LibraryScan], workerId: 'poller', leaseMs: 30_000 }),
+      ).resolves.toBeUndefined();
+      expect(queries).toHaveLength(1);
+
+      // An explicit queue-job wake (e.g. LibraryScanRun) must bypass the cached empty snapshot.
+      const context = {
+        signal: new AbortController().signal,
+        progress: () => {},
+        followups: [],
+        adoptions: [],
+        buffering: false,
+        progressUnits: 0,
+      } as unknown as QueueExecution;
+      const claim = await queueExecution.run(context, () =>
+        sut.claimNext({ kinds: [MediaOperationKind.LibraryScan], workerId: 'scan-worker', leaseMs: 30_000 }),
+      );
+      expect(claim?.operation.id).toBe('op-scan-1');
+      expect(queries.some(({ sql }) => sql.includes('update "media_operation"'))).toBe(true);
+    } finally {
+      sut.disableIdleCoalescing();
+      await db.destroy();
+    }
+  });
+
+  it('emits pg_notify inside an external transaction for createUnlessActive so commit wakes listeners', async () => {
+    const createdRow = { id: 'op-scan-2', ownerId: 'owner-1', kind: MediaOperationKind.LibraryScan };
+    const { db, queries } = scriptedKysely(({ sql }) => {
+      if (sql.includes('insert into "media_operation"')) {
+        return { rows: [createdRow] };
+      }
+      return { rows: [] };
+    });
+    const sut = new MediaOperationRepository(db);
+    sut.enableChangeNotifications();
+
+    try {
+      await db.transaction().execute((trx) =>
+        sut.createUnlessActive(
+          {
+            ownerId: 'owner-1',
+            kind: MediaOperationKind.LibraryScan,
+            destination: MediaOperationDestination.Local,
+            destinationDetail: null,
+            label: 'Test',
+            snapshot: { libraryId: 'lib-1' },
+            settings: {},
+            estimate: null,
+            result: {},
+          },
+          { key: 'libraryId', value: 'lib-1', lock: DatabaseLock.Library },
+          trx,
+        ),
+      );
       const notifies = queries.filter(({ sql }) => sql.includes('pg_notify'));
       expect(notifies).toHaveLength(1);
       expect(notifies[0].parameters).toContain(MEDIA_OPERATION_CHANNEL);
