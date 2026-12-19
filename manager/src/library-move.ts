@@ -380,11 +380,7 @@ export class LibraryMove {
       ...(exact && { exact }),
       ...(fresh && { fresh }),
     };
-    if (fresh) {
-      // The helper leaves thumbnails out of every step of this move while this file is beside its manifest.
-      await mkdir(this.state(review.id), { recursive: true, mode: 0o700 });
-      await writeFile(join(this.state(review.id), 'start-fresh'), (await this.unmakeable()).join('\n'), { mode: 0o600 });
-    }
+    if (fresh) await this.keepUnmakeable(review.id);
     if (same) {
       // Nothing to copy. What the current path shows and this one doesn't is on another drive.
       const [here, now] = [await folderSize(root), await folderSize(source)];
@@ -396,6 +392,32 @@ export class LibraryMove {
     }
     this.store.set(`media-move:${review.id}`, review);
     return review;
+  }
+  /** The helper leaves thumbnails, but for these photos', out of every step of a fresh start while this file is beside its manifest. */
+  private async keepUnmakeable(id: string): Promise<void> {
+    const ids = await this.unmakeable();
+    await mkdir(this.state(id), { recursive: true, mode: 0o700 });
+    await writeFile(join(this.state(id), 'start-fresh'), ids.join('\n'), { mode: 0o600 });
+  }
+  /**
+   * The photos whose thumbnails can't be made again, read again now that Frameleaf is paused: one may have gone to the
+   * trash, or lost its original, since the review. The copy step checks the space for what is then frozen.
+   */
+  private async refreshUnmakeable(operation: Operation, review: Review): Promise<void> {
+    if (await this.serverRunning(review.current)) {
+      try {
+        await this.keepUnmakeable(review.id);
+        const status = await this.server!.status(operation.id);
+        if (!status.paused || status.operationId !== operation.id) throw new Refusal('media_quiescence_lost');
+      } catch (error) {
+        await this.resumeServer(operation, review.current);
+        throw error;
+      }
+      operation.receipts['move-keep-refreshed'] = true;
+      this.store.save(operation);
+    } else if (!operation.receipts['move-keep-refreshed'])
+      // Stopped by someone since the review, so it can't be asked: every thumbnail is copied too.
+      await rm(join(this.state(review.id), 'start-fresh'), { force: true });
   }
   private requireQuiescence(): void {
     // The server must offer the FL-360 pause; without it nothing is stopped or moved.
@@ -560,6 +582,7 @@ export class LibraryMove {
       await assertMountSources(current.mounts);
       await this.fencing.warnMediaWriters([...current.mounts, destinationMount(review.root)], current);
       await this.quiesce(operation, current);
+      if (review.fresh && copies) await this.refreshUnmakeable(operation, review);
       const writers = (await this.docker.inventory()).filter(
         (c) => c.Config.Labels?.['app.frameleaf.manager'] === current.id,
       );

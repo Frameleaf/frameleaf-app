@@ -131,11 +131,14 @@ and captions, and versions put back by Buddy Backup. `media-copy.cjs`
 photos' own thumbnails, previews and full-size copies, Studio's timeline caches
 and the landmark icons; every other file is measured, frozen, copied and
 verified before the switch, as in any move (FL-2191). Thumbnails of photos whose
-original is missing, damaged, offline or encrypted, or that are in the trash or
-hidden, are copied too, since the rebuild can't or doesn't make them (the list
-is read from the database at review into `media-moves/<review>/start-fresh`).
-Only the bytes have to match: owners, modes and times are kept where the drive
-can keep them. The move then switches only the thumbnail mount, starts
+original is known to be missing, damaged, offline or encrypted, or that are in
+the trash or hidden, are copied too, since the rebuild can't or doesn't make
+them. So are those whose original the server can't open now: it looks for every
+original, but reads none, so damage nobody has found yet isn't noticed. The list
+(`media-moves/<review>/start-fresh`) is made at review and again once Frameleaf
+is paused, and the copy step checks the space for what is then kept. Only the
+bytes have to match: owners, modes, access lists and times are kept where the
+drive can keep them. The move then switches only the thumbnail mount, starts
 Frameleaf, and asks the server to make every thumbnail again, person thumbnails
 included (`thumbs-queue`, the same
 `POST /api/server/library-move/manager/thumbnails`
@@ -143,7 +146,8 @@ that `thumbnails-home` uses). The server downloads the landmark icons
 (`.landmark-icons`) into the new folder on its next start. A picked folder that
 isn't empty (often the copy a failed move kept) is left as it is: Manager makes
 a folder of its own inside it. The old folder is kept as it was and recorded in
-`retained-thumbnails:<op>`. The photos folder is never started fresh.
+`retained-thumbnails:<op>`. Keep it until the new thumbnails are made and the
+photos look right. The photos folder is never started fresh.
 
 Managers before FL-2191 copied nothing on a fresh start, so those files are only
 in the old folder. Don't delete it. To bring them back, copy what is missing

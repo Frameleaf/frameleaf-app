@@ -159,10 +159,14 @@ test('without the mode, what Linux derives from it is left out too, and named AC
   // getfacl and getfattr as the Linux helper records them.
   const line = (mode: number, acl: string[], attributes: string[]) =>
     JSON.stringify({ path: 'photo.jpg', mode, uid: 1000, metadata: { acl: acl.join('\n'), attributes: attributes.join('\n') }, sha256: 'a' });
-  const kept = line(0o640, ['user::rw-', 'user:1001:rw-\t#effective:r--', 'group::r--', 'mask::r--', 'other::---'], ['system.posix_acl_access=0x01', 'user.note=0x61']);
-  const forced = line(0o777, ['user::rwx', 'user:1001:rw-', 'group::rwx', 'mask::rwx', 'other::rwx'], ['system.posix_acl_access=0x02', 'user.note=0x61']);
+  const kept = line(0o640, ['user::rw-', 'user:1001:r--', 'group::r--', 'mask::r--', 'other::---'], ['system.posix_acl_access=0x01', 'user.note=0x61']);
+  const forced = line(0o777, ['user::rwx', 'user:1001:r--', 'group::rwx', 'mask::rwx', 'other::rwx'], ['system.posix_acl_access=0x02', 'user.note=0x61']);
   assert.equal(withoutMode(kept), withoutMode(forced));
-  const other = line(0o777, ['user::rwx', 'user:1001:r--', 'group::rwx', 'mask::rwx', 'other::rwx'], ['user.note=0x61']);
+  const masked = line(0o640, ['user::rw-', 'user:1001:rw-\t#effective:r--', 'group::r--', 'mask::r--', 'other::---'], ['user.note=0x61']);
+  assert.equal(withoutMode(masked), withoutMode(kept), 'the same real access');
+  const widened = line(0o777, ['user::rwx', 'user:1001:rw-', 'group::rwx', 'mask::rwx', 'other::rwx'], ['user.note=0x61']);
+  assert.notEqual(withoutMode(masked), withoutMode(widened), 'a wider mask must not let a named user write');
+  const other = line(0o777, ['user::rwx', 'user:1001:-w-', 'group::rwx', 'mask::rwx', 'other::rwx'], ['user.note=0x61']);
   assert.notEqual(withoutMode(kept), withoutMode(other), 'a named entry that changed is still a difference');
   assert.notEqual(withoutMode(kept), withoutMode(forced.replace('0x61', '0x62')), 'so is any other attribute');
 });
@@ -190,6 +194,19 @@ test('FL-2191: a fresh start needs only the bytes to arrive, can be cancelled, a
     await rm(manifest);
     await symlink('/elsewhere', join(source, 'link'));
     await assert.rejects(freeze(source, manifest), /unsupported_media_entry/);
+  });
+});
+test('FL-2191: a fresh start keeps the access lists of the old folder, not those of the new one', { skip: process.platform !== 'linux' }, async () => {
+  await fixture(async (source, destination, manifest, cancel) => {
+    const list = (path: string) => execFileSync('getfacl', ['-c', '-p', '-n', '--', path], { encoding: 'utf8' });
+    await writeFile(join(manifest, '..', 'start-fresh'), '');
+    await mkdir(join(source, 'versions'));
+    await writeFile(join(source, 'versions', 'master.tif'), 'the only copy');
+    execFileSync('setfacl', ['-m', 'u:12346:r--', '--', join(source, 'versions', 'master.tif')]);
+    execFileSync('setfacl', ['-d', '-m', 'u:12345:rwx', '--', destination]);
+    await freeze(source, manifest);
+    await copy(source, destination, manifest, cancel);
+    for (const path of ['', 'versions', 'versions/master.tif']) assert.equal(list(join(destination, path)), list(join(source, path)), path);
   });
 });
 test('changed source or destination bytes and unexpected files refuse verification', async () => {

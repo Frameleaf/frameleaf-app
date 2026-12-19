@@ -176,25 +176,31 @@ async function* manifestLines(manifest) {
 }
 /**
  * An entry without its mode, nor what Linux derives from the mode: getfacl's base entries and mask, and the stored
- * form of the same ACL. Entries for a named user or group are still compared.
+ * form of the same ACL. What a named user or group may really do (its entry within the mask) is still compared.
  */
 const withoutMode = (line) => {
   const { mode, ...rest } = JSON.parse(line);
-  if (typeof rest.metadata?.attributes === 'string')
+  if (typeof rest.metadata?.attributes === 'string') {
+    const mask = /^mask::(\S+)/m.exec(rest.metadata.acl)?.[1] ?? 'rwx';
     rest.metadata = {
       acl: rest.metadata.acl
         .split('\n')
         .filter((entry) => !/^(user::|group::|other::|mask::)/.test(entry))
-        .map((entry) => entry.replace(/\s*#effective:.*$/, ''))
+        .map((entry) =>
+          entry
+            .replace(/\s*#effective:.*$/, '')
+            .replace(/^((?:user|group):[^:]+:)(\S+)$/, (_, who, rights) => who + [...rights].map((right) => (mask.includes(right) ? right : '-')).join('')),
+        )
         .join('\n'),
       attributes: rest.metadata.attributes
         .split('\n')
         .filter((attribute) => !attribute.startsWith('system.posix_acl_access='))
         .join('\n'),
     };
+  }
   return JSON.stringify(rest);
 };
-/** What a fresh start's copy must match: every file's bytes. Owners, modes and times are kept where the drive can. */
+/** What a fresh start's copy must match: every file's bytes. Owners, access and times are kept where the drive can. */
 const contentOnly = (line) => {
   const { path, link, directory, size, sha256 } = JSON.parse(line);
   return JSON.stringify({ path, link, directory, size, sha256 });
@@ -280,6 +286,17 @@ async function exists(path) {
     return false;
   }
 }
+/**
+ * Gives a copy the original's access list, in place of any the new folder hands down, so nobody the old folder kept
+ * out can read it. Best effort: a drive with another kind of access list (NFSv4, say) keeps its own rules.
+ */
+function copyAccess(from, to, directory) {
+  if (process.platform !== 'linux') return;
+  try {
+    const acl = execFileSync('getfacl', ['-c', '-p', '-n', '--', from], { stdio: ['ignore', 'pipe', 'ignore'] });
+    execFileSync('setfacl', [...(directory ? ['-k'] : []), '--set-file=-', '--', to], { input: acl, stdio: ['pipe', 'ignore', 'ignore'] });
+  } catch {}
+}
 /** Copies a fresh start's files one by one, so a drive that can't keep an owner, a mode or a time still gets every file. */
 async function copyListed(source, destination, manifest, signal) {
   for await (const line of manifestLines(manifest)) {
@@ -295,6 +312,7 @@ async function copyListed(source, destination, manifest, signal) {
     else await pipeline(createReadStream(join(source, entry.path)), createWriteStream(to), { signal });
     await fs.chown(to, entry.uid, entry.gid).catch(() => {});
     await fs.chmod(to, entry.mode).catch(() => {});
+    copyAccess(join(source, entry.path), to, entry.directory);
     if (!entry.directory) {
       const time = Number(BigInt(entry.mtime) / 1_000_000n) / 1000;
       await fs.utimes(to, time, time).catch(() => {});

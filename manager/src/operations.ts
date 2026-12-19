@@ -330,6 +330,12 @@ type PreviousInstallation = {
   onboardingFinished: unknown;
   archive: string;
 };
+const ORIGINALS_PAGE = 20_000;
+/**
+ * Reads `[id, path]` lines and answers the ids without a usable original: no path, or not a file the server can open
+ * with something in it. Files are looked up, never read.
+ */
+const UNREADABLE_ORIGINALS = `const fs=require('node:fs/promises');(async()=>{let s='';for await(const c of process.stdin.setEncoding('utf8'))s+=c;const q=s.split('\\n').filter(Boolean).map(l=>JSON.parse(l)),out=[];await Promise.all(Array.from({length:16},async()=>{for(let e;(e=q.pop());){const ok=e[1]!==null&&await fs.stat(e[1]).then(async t=>t.isFile()&&t.size>0&&(await fs.access(e[1],fs.constants.R_OK),true)).catch(()=>false);if(!ok)out.push(e[0]);}}));process.stdout.write(out.join('\\n'));})().catch(()=>process.exit(1));`;
 export class Operations {
   private mediaMove: LibraryMove;
   /** FL-1322: host paths resolved as the host sees them, before a retained database folder is removed. */
@@ -379,10 +385,13 @@ export class Operations {
     );
   }
   /**
-   * FL-2191: the photos whose thumbnails Frameleaf would not make again: the original is missing, damaged, offline or
-   * encrypted, or the photo is one the server's rebuild leaves out (in the trash, or hidden).
+   * FL-2191: the photos whose thumbnails Frameleaf would not make again: the original is known to be missing, damaged,
+   * offline or encrypted, the photo is one the server's rebuild leaves out (in the trash, or hidden), or the server
+   * can't open its original now, whatever the database says. Originals are looked at, not read, so damage nobody has
+   * found yet is not noticed.
    */
   private async unmakeableThumbnails(): Promise<string[]> {
+    const server = await this.runningServer();
     const database = await this.targetDatabase();
     // Tables an earlier release may not have yet.
     const has = async (table: string) => (await this.docker.sql(database, `SELECT to_regclass('public.${table}') IS NOT NULL;`)).trim() === 't';
@@ -392,13 +401,23 @@ export class Operations {
       ...((await has('asset_lock')) ? [`EXISTS (SELECT 1 FROM public.asset_lock l WHERE l."assetId" = a.id)`] : []),
     ].join(' OR ');
     const ids: string[] = [];
-    // In pages: one answer from the database holds at most 8 MB.
-    for (let after = '00000000-0000-0000-0000-000000000000'; ; after = ids.at(-1)!) {
-      const page = (await this.docker.sql(database, `SELECT a.id FROM public.asset a WHERE a.id > '${after}' AND (${where}) ORDER BY a.id LIMIT 100000;`))
+    // In pages: one answer from the database holds at most 8 MB. A photo already known by the database has no path.
+    for (let after = '00000000-0000-0000-0000-000000000000'; ; ) {
+      const page = (
+        await this.docker.sql(
+          database,
+          `SELECT json_build_array(a.id, CASE WHEN ${where} THEN NULL ELSE a."originalPath" END) FROM public.asset a WHERE a.id > '${after}' ORDER BY a.id LIMIT ${ORIGINALS_PAGE};`,
+        )
+      )
         .split('\n')
         .filter(Boolean);
-      ids.push(...page);
-      if (page.length < 100_000) return ids;
+      if (page.length) {
+        // Inside the server's container, where these paths are the ones it makes thumbnails from.
+        const missing = await this.docker.node(server.Id, UNREADABLE_ORIGINALS, [], { input: page.join('\n'), timeout: 1_800_000 });
+        for (const id of missing.split('\n')) if (id) ids.push(id);
+      }
+      if (page.length < ORIGINALS_PAGE) return ids;
+      after = JSON.parse(page.at(-1)!)[0];
     }
   }
   /** FL-360: the server's machine-authenticated library move pause, called from inside its container. */
@@ -433,6 +452,15 @@ export class Operations {
    * mounted Manager token. A refusal surfaces as `server_refused_<status>`; the token is never echoed.
    */
   private async serverRequest(method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown): Promise<unknown> {
+    const server = await this.runningServer();
+    const script = `const fs=require('node:fs'),b=process.argv[3];fetch('http://127.0.0.1:2283/api/server/'+process.argv[2],{method:process.argv[1],headers:{'x-frameleaf-manager':fs.readFileSync('/run/frameleaf/manager-token','utf8').trim(),...(b?{'content-type':'application/json'}:{})},body:b||undefined}).then(async r=>process.stdout.write(JSON.stringify(r.ok?{value:await r.json()}:{status:r.status}))).catch(()=>process.exit(1));`;
+    const result = JSON.parse(
+      await this.docker.node(server.Id, script, [method, path, body ? JSON.stringify(body) : '']),
+    ) as { value?: unknown; status?: number };
+    if (result.status !== undefined) throw new Refusal(`server_refused_${Number(result.status)}`, 502);
+    return result.value;
+  }
+  private async runningServer() {
     const installation = this.installation();
     if (!installation) throw new Refusal('no_installation');
     const server = (await this.docker.inventory()).find(
@@ -442,12 +470,7 @@ export class Operations {
         c.Config.Labels?.['com.docker.compose.service'] === 'frameleaf-server',
     );
     if (!server?.State.Running) throw new Refusal('application_unavailable');
-    const script = `const fs=require('node:fs'),b=process.argv[3];fetch('http://127.0.0.1:2283/api/server/'+process.argv[2],{method:process.argv[1],headers:{'x-frameleaf-manager':fs.readFileSync('/run/frameleaf/manager-token','utf8').trim(),...(b?{'content-type':'application/json'}:{})},body:b||undefined}).then(async r=>process.stdout.write(JSON.stringify(r.ok?{value:await r.json()}:{status:r.status}))).catch(()=>process.exit(1));`;
-    const result = JSON.parse(
-      await this.docker.node(server.Id, script, [method, path, body ? JSON.stringify(body) : '']),
-    ) as { value?: unknown; status?: number };
-    if (result.status !== undefined) throw new Refusal(`server_refused_${Number(result.status)}`, 502);
-    return result.value;
+    return server;
   }
   /** A move never lands in a folder given to a container as an external folder: a later Containers save would refuse it. */
   private checkMoveDestination(root: string): void {

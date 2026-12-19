@@ -829,19 +829,77 @@ test('FL-2191: a fresh start an earlier Manager switched without copying only fi
   });
 });
 
-test('FL-2191: the photos that cannot get new thumbnails are read from the database in pages', async () => {
-  await homeFixture(async ({ operations }) => {
-    const queries: string[] = [];
-    const page = Array.from({ length: 100_000 }, (_, n) => `${String(n).padStart(8, '0')}-0000-4000-8000-000000000000`);
-    (operations as any).targetDatabase = async () => ({});
-    (operations as any).docker.sql = async (_database: unknown, query: string) => {
-      queries.push(query);
-      if (query.includes('to_regclass')) return query.includes('asset_health') ? 't\n' : 'f\n';
-      return (queries.filter((q) => q.includes('FROM public.asset a')).length === 1 ? page : [PHOTO]).join('\n') + '\n';
+test('FL-2191: a photo put in the trash after the review keeps its thumbnails', async () => {
+  const unmakeable: string[] = [];
+  await fixture(
+    async ({ move, root, server, step, checkpoint }) => {
+      const review = await move.review(root, 'thumbs', true, true);
+      assert.equal(review.files, 0);
+      unmakeable.push(PHOTO);
+      const checked: number[] = [];
+      (move as any).storage.validate = async (_root: string, bytes: number) => void checked.push(bytes);
+      const { operation } = move.start(review.id, 'request', 'thumbs');
+      await move.run(operation, step(operation), checkpoint(operation.id), status);
+      assert.equal(await readFile(join(root, ...THUMBNAIL), 'utf8'), 'thumbnail one');
+      assert.equal(await readFile(join(root, ...PREVIEW), 'utf8'), 'preview one, a little larger');
+      assert.ok(checked.includes('thumbnail one'.length + 'preview one, a little larger'.length), 'the space is checked for what is kept now');
+      assert.deepEqual(server.calls, ['pause', 'resume']);
+    },
+    false,
+    unmakeable,
+  );
+});
+
+test('FL-2191: a fresh start that cannot learn what to keep stops nothing and resumes Frameleaf', async () => {
+  await fixture(async ({ move, store, root, server, containers, step, checkpoint }) => {
+    const review = await move.review(root, 'thumbs', true, true);
+    (move as any).unmakeable = async () => {
+      assert.ok(server.state, 'asked while Frameleaf is paused');
+      throw new Refusal('docker_operation_failed', 503);
     };
-    assert.deepEqual((await (operations as any).unmakeableThumbnails()).slice(-2), [page.at(-1), PHOTO]);
+    const { operation } = move.start(review.id, 'request', 'thumbs');
+    await assert.rejects(move.run(operation, step(operation), checkpoint(operation.id), status), /docker_operation_failed/);
+    assert.deepEqual(server.calls, ['pause', 'resume']);
+    assert.ok(containers.filter((c) => c.Config.Labels['app.frameleaf.manager']).every((c) => c.State.Running));
+    assert.deepEqual(store.get<Installation>('installation'), review.current);
+  });
+});
+
+test('FL-2191: a fresh start of a server stopped since the review copies every thumbnail', async () => {
+  await fixture(async ({ move, root, containers, step, checkpoint }) => {
+    const review = await move.review(root, 'thumbs', true, true);
+    const { operation } = move.start(review.id, 'request', 'thumbs');
+    for (const c of containers.filter((c) => c.Config.Labels['app.frameleaf.manager'])) c.State.Running = false;
+    await move.run(operation, step(operation), checkpoint(operation.id), status);
+    assert.equal(await readFile(join(root, ...THUMBNAIL), 'utf8'), 'thumbnail one');
+  });
+});
+
+test('FL-2191: photos that cannot get new thumbnails come from the database and from looking for each original', async () => {
+  await homeFixture(async ({ operations, photos }) => {
+    const queries: string[] = [];
+    const id = (n: number) => `${String(n).padStart(8, '0')}-0000-4000-8000-000000000000`;
+    await writeFile(join(photos, 'empty.jpg'), '');
+    await writeFile(join(photos, 'two\nlines.jpg'), 'original photo');
+    // A full first page: the database knows about the first photo, and the second one's original is gone.
+    const first = Array.from({ length: 20_000 }, (_, n) => [id(n), n === 0 ? null : join(photos, n === 1 ? 'gone.jpg' : 'photo.jpg')]);
+    const second = [[id(20_000), join(photos, 'empty.jpg')], [id(20_001), join(photos, 'two\nlines.jpg')], [id(20_002), photos]];
+    (operations as any).targetDatabase = async () => ({});
+    Object.assign((operations as any).docker, {
+      inventory: async () => [
+        { Id: '1'.repeat(64), State: { Running: true }, Config: { Labels: { 'app.frameleaf.manager': ID, 'com.docker.compose.service': 'frameleaf-server' } } },
+      ],
+      node: async (_id: string, script: string, args: string[], options: { input: string }) =>
+        execFileSync(process.execPath, ['-e', script, '--', ...args], { encoding: 'utf8', input: options.input, maxBuffer: 8 * 1024 * 1024 }),
+      sql: async (_database: unknown, query: string) => {
+        queries.push(query);
+        if (query.includes('to_regclass')) return query.includes('asset_health') ? 't\n' : 'f\n';
+        return (query.includes(`'${id(19_999)}'`) ? second : first).map((row) => JSON.stringify(row)).join('\n') + '\n';
+      },
+    });
+    assert.deepEqual((await (operations as any).unmakeableThumbnails()).sort(), [id(0), id(1), id(20_000), id(20_002)]);
     const last = queries.at(-1)!;
-    assert.ok(last.includes(page.at(-1)!) && last.includes('"isOffline"') && last.includes('asset_health'));
+    assert.ok(last.includes('"isOffline"') && last.includes('asset_health'));
     assert.ok(!last.includes('asset_lock'), 'a table this release does not have is left out');
   });
 });

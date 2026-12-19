@@ -53,7 +53,7 @@
   const FRESH_NOTES = [
     'Frameleaf is unavailable while Manager copies and checks the files it can’t make again, such as versions developed in another app, restorations and creator pictures. Nothing is switched until every one is checked.',
     'Frameleaf then makes new thumbnails from your photos in the background. Until each one is made, its photo shows a placeholder. On a large library this can take many hours.',
-    'Your current thumbnails folder is kept as it is. You can delete it once the new thumbnails are made.',
+    'Your current thumbnails folder is kept as it is. Keep it until the new thumbnails are made and you have checked that your photos look right. If an original turns out to be damaged, its only picture may be in there.',
   ];
   const NETWORK_SHARE_NOTE = 'This is a network share. Thumbnails load more slowly from one, and Frameleaf can’t start while it is offline.';
   /** Which review and start each move uses on the Manager API. */
