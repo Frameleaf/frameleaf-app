@@ -6,8 +6,10 @@ import {
   AssetType,
   AssetVisibility,
   ClassificationMediaType,
+  JobName,
   LibraryScope,
   PetObservationState,
+  QueueName,
   UserMetadataKey,
 } from 'src/enum.js';
 import { AlbumRepository } from 'src/repositories/album.repository.js';
@@ -266,12 +268,14 @@ describe('library scope persistence and personal defaults', () => {
       (await jobs.selectionForBestPhotosScoring(options).execute()).map(({ id }) => id).filter((id) => mine.has(id));
     const sorted = (ids: string[]) => ids.toSorted((a, b) => a.localeCompare(b));
 
-    expect(sorted(await pick({ ready: { search: true, faces: true } }))).toEqual(sorted([ready, outdated, video]));
+    expect(sorted(await pick({ ready: { search: true, faces: true, text: false } }))).toEqual(
+      sorted([ready, outdated, video]),
+    );
     // with a feature off, nothing is waited for
-    expect(sorted(await pick({ ready: { search: false, faces: true } }))).toEqual(
+    expect(sorted(await pick({ ready: { search: false, faces: true, text: false } }))).toEqual(
       sorted([ready, outdated, noSearch, video]),
     );
-    expect(sorted(await pick({ ready: { search: false, faces: false } }))).toEqual(
+    expect(sorted(await pick({ ready: { search: false, faces: false, text: false } }))).toEqual(
       sorted([ready, outdated, noSearch, noFaces, video]),
     );
     // Recalculate: every photo, the current-version scored one too
@@ -301,27 +305,61 @@ describe('library scope persistence and personal defaults', () => {
     } = await sql<{ id: string }>`insert into job(id, queue, name, data, "safeToRetry", "deadlineMs", state)
       values (gen_random_uuid(), 'thumbnailGeneration', 'AssetGenerateThumbnails',
         ${JSON.stringify({ id: ready })}::text::jsonb, true, 1000, 'pending') returning id`.execute(db);
-    expect(sorted(await pick({ ready: { search: true, faces: true } }))).toEqual(sorted([outdated, video]));
+    expect(sorted(await pick({ ready: { search: true, faces: true, text: false } }))).toEqual(
+      sorted([outdated, video]),
+    );
     expect(sorted(await pick({ force: true }))).toEqual(sorted([...mine]));
     await sql`update job set "dependencyReason" = 'source-unavailable' where id = ${thumbnailJob}::uuid`.execute(db);
-    expect(sorted(await pick({ ready: { search: true, faces: true } }))).toEqual(sorted([ready, outdated, video]));
+    expect(sorted(await pick({ ready: { search: true, faces: true, text: false } }))).toEqual(
+      sorted([ready, outdated, video]),
+    );
     await sql`delete from job where id = ${thumbnailJob}::uuid`.execute(db);
+    // the eyes of the faces just found are scored by a job of their own: the photo waits for that job while it can
+    // still run, and not for one that failed, nor where none was queued (eye scores switched off)
+    const full = { search: true, faces: true, text: false };
+    await sql`insert into job_queue(name) values (${QueueName.FaceDetection}) on conflict do nothing`.execute(db);
+    const {
+      rows: [{ id: eyeJob }],
+    } = await sql<{ id: string }>`insert into job(id, queue, name, data, "safeToRetry", "deadlineMs", state)
+      values (gen_random_uuid(), ${QueueName.FaceDetection}, ${JobName.FaceEyeScore},
+        ${JSON.stringify({ id: ready })}::text::jsonb, true, 1000, 'pending') returning id`.execute(db);
+    expect(sorted(await pick({ ready: full }))).toEqual(sorted([outdated, video]));
+    expect(sorted(await pick({ ready: { ...full, faces: false } }))).toContain(ready);
+    await sql`update job set state = 'failed' where id = ${eyeJob}::uuid`.execute(db);
+    expect(sorted(await pick({ ready: full }))).toEqual(sorted([ready, outdated, video]));
+    await sql`delete from job where id = ${eyeJob}::uuid`.execute(db);
+    // with text recognition on, a photo waits until its text was read (a photo with no text is marked read too)
+    expect(await pick({ ready: { ...full, text: true } })).toEqual([video]);
+    await ctx.newJobStatus({ assetId: ready, ocrAt: new Date() });
+    expect(sorted(await pick({ ready: { ...full, text: true } }))).toEqual(sorted([ready, video]));
+    await db
+      .updateTable('asset')
+      .set({ createdAt: new Date(Date.now() - 8 * 86_400_000) })
+      .where('id', '=', outdated)
+      .execute();
+    expect(sorted(await pick({ ready: { ...full, text: true } }))).toEqual(sorted([ready, outdated, video]));
     // a photo whose search never arrives is scored without it after a week
     await db
       .updateTable('asset')
       .set({ createdAt: new Date(Date.now() - 8 * 86_400_000) })
       .where('id', '=', noSearch)
       .execute();
-    expect(await pick({ ready: { search: true, faces: true } })).toContain(noSearch);
+    expect(await pick({ ready: { search: true, faces: true, text: false } })).toContain(noSearch);
     // one share, in id order
-    const all = await jobs.selectionForBestPhotosScoring({ ready: { search: false, faces: false } }).execute();
+    const all = await jobs
+      .selectionForBestPhotosScoring({ ready: { search: false, faces: false, text: false } })
+      .execute();
     const share = await jobs
-      .selectionForBestPhotosScoring({ ready: { search: false, faces: false }, limit: 2 })
+      .selectionForBestPhotosScoring({ ready: { search: false, faces: false, text: false }, limit: 2 })
       .execute();
     expect(share.map(({ id }) => id)).toEqual(sorted(all.map(({ id }) => id)).slice(0, 2));
     // the next share starts after the last photo of this one
     const next = await jobs
-      .selectionForBestPhotosScoring({ ready: { search: false, faces: false }, limit: 2, after: share.at(-1)!.id })
+      .selectionForBestPhotosScoring({
+        ready: { search: false, faces: false, text: false },
+        limit: 2,
+        after: share.at(-1)!.id,
+      })
       .execute();
     expect(next.map(({ id }) => id)).toEqual(sorted(all.map(({ id }) => id)).slice(2, 4));
   });

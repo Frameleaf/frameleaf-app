@@ -988,6 +988,35 @@ where
         and "asset_job_status"."facesRecognizedAt" is not null
     )
   )
+  and (
+    "asset"."type" = 'VIDEO'
+    or "asset"."createdAt" < now() - interval '7 days'
+    or not exists (
+      select
+        1
+      from
+        job
+      where
+        job.queue = 'faceDetection'
+        and job.name = 'FaceEyeScore'
+        and job.state in ('pending', 'waiting', 'active')
+        and lower(job.data ->> 'id') collate "C" = asset.id::text
+      offset
+        0
+    )
+  )
+  and (
+    "asset"."type" = 'VIDEO'
+    or "asset"."createdAt" < now() - interval '7 days'
+    or exists (
+      select
+      from
+        "asset_job_status"
+      where
+        "asset_job_status"."assetId" = "asset"."id"
+        and "asset_job_status"."ocrAt" is not null
+    )
+  )
   and not exists (
     select
       1
