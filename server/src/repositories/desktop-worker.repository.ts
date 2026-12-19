@@ -29,7 +29,7 @@ export type DesktopWorkerSession = Selectable<DesktopWorkerSessionTable>;
 const expires = sql<Date>`clock_timestamp() + interval '1 hour'`;
 const models = z.array(z.string().min(1).max(256)).max(128);
 
-/** The saved Desktop AI processing approvals, read in the caller's transaction; undefined when unreadable. */
+/** The saved Desktop AI processing settings, read in the caller's transaction; undefined when unreadable. */
 export async function readDesktopAssistancePolicy(db: QueryExecutorProvider) {
   const { rows } = await sql<{ value: unknown }>`SELECT value FROM system_metadata
     WHERE key=${SystemMetadataKey.FrameleafDesktopAssistance}`.execute(db);
@@ -37,9 +37,9 @@ export async function readDesktopAssistancePolicy(db: QueryExecutorProvider) {
   return parsed.success ? parsed.data : undefined;
 }
 
-export async function desktopWorkerAccountAllowed(db: QueryExecutorProvider, ownerId: string, isAdmin: boolean) {
+export async function desktopWorkerAccountAllowed(db: QueryExecutorProvider, ownerId: string) {
   const policy = await readDesktopAssistancePolicy(db);
-  return !!policy && desktopAccountPermitted(policy, ownerId, isAdmin);
+  return !!policy && desktopAccountPermitted(policy, ownerId);
 }
 
 /** FL-1484: the computers that work on everyone's photos at home, read in the caller's transaction. */
@@ -59,14 +59,11 @@ async function lockWorkerAuthority(
   const credential = credentialHash === null ? sql`true` : sql`w."tokenHash"=${credentialHash}`;
   // FOR KEY SHARE fences account deletion and authority updates (which take FOR UPDATE) without colliding
   // with concurrent quota charges (FOR NO KEY UPDATE) during imports and uploads.
-  const { rows: owners } = await sql<{
-    id: string;
-    isAdmin: boolean;
-  }>`SELECT u.id, u."isAdmin" FROM "user" u JOIN desktop_device d ON d."userId"=u.id
+  const { rows: owners } = await sql<{ id: string }>`SELECT u.id FROM "user" u JOIN desktop_device d ON d."userId"=u.id
     WHERE d.id=${grant.deviceId} AND u."deletedAt" IS NULL FOR KEY SHARE OF u`.execute(db);
   if (owners.length !== 1) return;
   const policy = await readDesktopAssistancePolicy(db);
-  if (!policy || !desktopAccountPermitted(policy, owners[0].id, owners[0].isAdmin)) return;
+  if (!policy || !desktopAccountPermitted(policy, owners[0].id)) return;
   const deviceLock = exclusiveDevice ? sql`FOR UPDATE` : sql`FOR SHARE`;
   const { rows: devices } = await sql`SELECT id FROM desktop_device WHERE id=${grant.deviceId}
     AND "userId"=${owners[0].id} AND "authorizationEpoch"=${grant.authorizationEpoch}
@@ -191,8 +188,8 @@ export class DesktopWorkerRepository {
   }
 
   /** Whether Desktop AI processing is on for this account. */
-  allowed(userId: string, isAdmin: boolean): Promise<boolean> {
-    return desktopWorkerAccountAllowed(this.db, userId, isAdmin);
+  allowed(userId: string): Promise<boolean> {
+    return desktopWorkerAccountAllowed(this.db, userId);
   }
 
   /**
@@ -208,7 +205,7 @@ export class DesktopWorkerRepository {
       .selectFrom('desktop_worker_session as worker')
       .innerJoin('desktop_device as device', 'device.id', 'worker.deviceId')
       .innerJoin('user as owner', 'owner.id', 'device.userId')
-      .select(['owner.id as ownerId', 'owner.isAdmin', 'device.id as deviceId', 'device.publicKey'])
+      .select(['owner.id as ownerId', 'device.id as deviceId', 'device.publicKey'])
       .select('worker.authorizationEpoch')
       .where('worker.id', '=', id)
       .where('worker.tokenHash', '=', tokenHash)
@@ -217,11 +214,11 @@ export class DesktopWorkerRepository {
       .where('device.revokedAt', 'is', null)
       .where('owner.deletedAt', 'is', null)
       .executeTakeFirst();
-    if (!row || (await desktopWorkerAccountAllowed(this.db, row.ownerId, row.isAdmin))) return;
+    if (!row || (await desktopWorkerAccountAllowed(this.db, row.ownerId))) return;
     return { deviceId: row.deviceId, publicKey: row.publicKey, authorizationEpoch: row.authorizationEpoch };
   }
 
-  /** This account's computer, whatever its approval: enough to check a request it signed. */
+  /** This account's computer, whether or not it may work: enough to check a request it signed. */
   identity(userId: string, id: string): Promise<{ publicKey: string } | undefined> {
     return this.db
       .selectFrom('desktop_device')
@@ -243,7 +240,6 @@ export class DesktopWorkerRepository {
       .selectFrom('desktop_device as device')
       .innerJoin('user as owner', 'owner.id', 'device.userId')
       .selectAll('device')
-      .select('owner.isAdmin')
       .where('device.id', '=', id)
       .where('device.userId', '=', userId)
       .where('device.state', '=', 'preparing')
@@ -251,9 +247,8 @@ export class DesktopWorkerRepository {
       .where('device.revokedAt', 'is', null)
       .where('owner.deletedAt', 'is', null)
       .executeTakeFirst();
-    if (!row || !(await desktopWorkerAccountAllowed(this.db, userId, row.isAdmin))) return;
-    const { isAdmin: _isAdmin, ...device } = row;
-    return device;
+    if (!row || !(await desktopWorkerAccountAllowed(this.db, userId))) return;
+    return row;
   }
 
   issue(input: {
@@ -269,10 +264,9 @@ export class DesktopWorkerRepository {
       await sql`SELECT pg_advisory_xact_lock_shared(hashtextextended(${EFFECTIVE_CONFIG_LOCK},0))`.execute(db);
       const { rows: owners } = await sql<{
         id: string;
-        isAdmin: boolean;
-      }>`SELECT u.id, u."isAdmin" FROM "user" u JOIN desktop_device d ON d."userId"=u.id
+      }>`SELECT u.id FROM "user" u JOIN desktop_device d ON d."userId"=u.id
         WHERE d.id=${input.deviceId} AND u."deletedAt" IS NULL FOR KEY SHARE OF u`.execute(db);
-      if (owners.length !== 1 || !(await desktopWorkerAccountAllowed(db, owners[0].id, owners[0].isAdmin))) return;
+      if (owners.length !== 1 || !(await desktopWorkerAccountAllowed(db, owners[0].id))) return;
       const photo = await db
         .selectFrom('session')
         .select('id')
@@ -335,7 +329,7 @@ export class DesktopWorkerRepository {
       .innerJoin('session as photo', 'photo.id', 'worker.photoSessionId')
       .selectAll('worker')
       .select('device.publicKey')
-      .select(['owner.id as ownerId', 'owner.isAdmin'])
+      .select('owner.id as ownerId')
       .where('worker.id', '=', id)
       .where('worker.tokenHash', '=', tokenHash)
       .where('worker.revokedAt', 'is', null)
@@ -350,8 +344,8 @@ export class DesktopWorkerRepository {
         eb.or([eb('photo.expiresAt', 'is', null), eb('photo.expiresAt', '>', sql<Date>`clock_timestamp()`)]),
       )
       .executeTakeFirst();
-    if (!row || !(await desktopWorkerAccountAllowed(this.db, row.ownerId, row.isAdmin))) return;
-    const { ownerId: _ownerId, isAdmin: _isAdmin, ...session } = row;
+    if (!row || !(await desktopWorkerAccountAllowed(this.db, row.ownerId))) return;
+    const { ownerId: _ownerId, ...session } = row;
     return session;
   }
 

@@ -2,6 +2,7 @@ import z from 'zod';
 
 export const desktopAssistancePolicySchema = z.strictObject({
   version: z.literal(1),
+  /** `memberApproved` is no longer used (FL-2198). It stays readable because servers have saved it. */
   accounts: z
     .record(z.uuid(), z.strictObject({ revisionId: z.uuid(), memberApproved: z.boolean().optional() }))
     .refine((accounts) => Object.keys(accounts).length <= 256),
@@ -53,7 +54,9 @@ export const desktopRevisionCurrent = (
   policy.accounts[ownerId]?.revisionId === revisionId ||
   (!!policy.household && policy.household.devices.length > 0 && policy.household.revisionId === revisionId);
 
-export const desktopAccountPermitted = (policy: DesktopAssistancePolicyRegistry, ownerId: string, isAdmin: boolean) => {
-  const account = policy.accounts[ownerId];
-  return !!account && (isAdmin || account.memberApproved === true);
-};
+/**
+ * FL-2198: any account that has linked a computer may use it for work; its entry is made when the computer links.
+ * Nobody approves it.
+ */
+export const desktopAccountPermitted = (policy: DesktopAssistancePolicyRegistry, ownerId: string): boolean =>
+  !!policy.accounts[ownerId];

@@ -13,7 +13,7 @@ type AssertProfile = (tx: Transaction<DB>) => Promise<void>;
 
 /**
  * Grants a qualified model to a desktop worker. What a grant needs: the account's current Desktop AI
- * processing approval and a profile the server's machine-learning settings still ask for. The server's own AI,
+ * processing entry and a profile the server's machine-learning settings still ask for. The server's own AI,
  * its destinations and its routes have no part in it.
  */
 @Injectable()

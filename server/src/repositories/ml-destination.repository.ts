@@ -565,10 +565,9 @@ export class MlDestinationRepository {
       lastSeenAt: Date | null;
       ownerName: string;
       userId: string;
-      isAdmin: boolean;
       qualifiedWorkloads: string[];
     }>`
-      SELECT d.id, d.name, d.platform, d.architecture, d."userId", u."isAdmin", u.name AS "ownerName", EXISTS (
+      SELECT d.id, d.name, d.platform, d.architecture, d."userId", u.name AS "ownerName", EXISTS (
         SELECT 1 FROM desktop_worker_session w
         JOIN session p ON p.id = w."photoSessionId" AND p."userId" = d."userId"
         WHERE w."deviceId" = d.id AND w."authorizationEpoch" = d."authorizationEpoch"
@@ -637,7 +636,7 @@ export class MlDestinationRepository {
       hiddenContent,
     );
     return rows
-      .filter((row) => desktopAccountPermitted(policy.data, row.userId, row.isAdmin))
+      .filter((row) => desktopAccountPermitted(policy.data, row.userId))
       .map(({ id, name, platform, architecture, ready, lastSeenAt, ownerName, qualifiedWorkloads }) => {
         const telemetry = telemetryByDevice[id];
         const parsedProfile = telemetry?.hardwareProfile

@@ -67,7 +67,7 @@ it('lets the owner link a computer an administrator removed, without what it had
   const { session: adminSession } = await ctx.newSession({ userId: administrator.id });
   const auth = { user: administrator, session: adminSession } as never;
   const { user: member } = await ctx.newUser();
-  await service.setMemberApproval(auth, member.id, true);
+  await service.enable(member.id);
   const devices = new DesktopDeviceRepository(db);
   const workers = new DesktopWorkerRepository(db);
   const computer = {
@@ -104,12 +104,4 @@ it('lets the owner link a computer an administrator removed, without what it had
   expect(await work(first.authorizationEpoch, after)).toBeUndefined();
   expect((await service.snapshot()).household?.devices ?? []).not.toContain(first.id);
   expect(await work(again.authorizationEpoch, after)).toBeDefined();
-
-  // an account that lost its access may sign in, but its computer gets no work
-  await service.setMemberApproval(auth, member.id, false);
-  await service.removeHelper(auth, first.id);
-  const later = await signIn();
-  const waiting = (await devices.enroll({ ...computer, state: 'awaiting-approval' }, later))!;
-  expect(waiting.state).toBe('awaiting-approval');
-  expect(await work(waiting.authorizationEpoch, later)).toBeUndefined();
 });

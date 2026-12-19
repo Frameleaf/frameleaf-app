@@ -98,7 +98,7 @@ export class DesktopWorkerAuthService {
           !validSignature(identity.publicKey, desktopSessionMessage(serverId, auth.user.id, request), request.signature)
         )
           throw invalid();
-        if (!(await this.repository.allowed(auth.user.id, auth.user.isAdmin))) throw policyRequired();
+        if (!(await this.repository.allowed(auth.user.id))) throw policyRequired();
         const device = await this.repository.device(auth.user.id, request.deviceId);
         if (!device) throw invalid();
         const token = randomBytes(32).toString('hex');

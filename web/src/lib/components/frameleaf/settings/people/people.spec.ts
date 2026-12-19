@@ -12,7 +12,6 @@ const flags = vi.hoisted(() => ({ oauth: false, configFile: false, email: false 
 vi.mock('$lib/managers/feature-flags-manager.svelte', () => ({ featureFlagsManager: { value: flags } }));
 vi.mock('$lib/components/frameleaf/AccountSecurityPanel.svelte', () => ({ default: () => {} }));
 vi.mock('$lib/components/frameleaf/AccountLifecyclePanel.svelte', () => ({ default: () => {} }));
-vi.mock('$lib/components/frameleaf/DesktopMemberApproval.svelte', () => ({ default: () => {} }));
 
 const user = (overrides: Partial<UserAdminResponseDto> = {}) =>
   ({

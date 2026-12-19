@@ -11187,9 +11187,6 @@ export type DateDoctorPreviewResponseDto = {
     /** Each photo that would change, before and after */
     items: DateDoctorPreviewItemDto[];
 };
-export type DesktopMemberApprovalDto = {
-    enabled: boolean;
-};
 export type DesktopAffinityConfigDto = {
     descriptionsAsleepMode?: DesktopDescriptionsAsleepMode;
     liveClipTextFallbackMs?: number;
@@ -37454,35 +37451,6 @@ export function scanDateDoctor(opts?: Oazapfts.RequestOpts) {
         ...opts,
         method: "POST"
     }));
-}
-/**
- * Read desktop processing approval for a member account
- */
-export function readDesktopMemberApproval({ id }: {
-    id: string;
-}, opts?: Oazapfts.RequestOpts) {
-    return oazapfts.ok(oazapfts.fetchJson<{
-        status: 200;
-        data: DesktopMemberApprovalDto;
-    }>(`/desktop/accounts/${encodeURIComponent(id)}/approval`, {
-        ...opts
-    }));
-}
-/**
- * Approve or remove desktop processing for a member account
- */
-export function setDesktopMemberApproval({ id, desktopMemberApprovalDto }: {
-    id: string;
-    desktopMemberApprovalDto: DesktopMemberApprovalDto;
-}, opts?: Oazapfts.RequestOpts) {
-    return oazapfts.ok(oazapfts.fetchJson<{
-        status: 200;
-        data: DesktopMemberApprovalDto;
-    }>(`/desktop/accounts/${encodeURIComponent(id)}/approval`, oazapfts.json({
-        ...opts,
-        method: "PUT",
-        body: desktopMemberApprovalDto
-    })));
 }
 /**
  * Read desktop workload affinity and asleep caption policies

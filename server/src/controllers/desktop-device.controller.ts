@@ -12,7 +12,6 @@ import {
   DesktopDeviceDto,
   DesktopEnrollmentDto,
   DesktopHouseholdDto,
-  DesktopMemberApprovalDto,
   DesktopTranscodeSettingsDto,
 } from 'src/dtos/desktop.dto.js';
 import { ApiTag, Permission } from 'src/enum.js';
@@ -31,24 +30,6 @@ export class DesktopDeviceController {
     private workerAuth: DesktopWorkerAuthService,
     private policy: DesktopAssistancePolicyService,
   ) {}
-
-  @Get('accounts/:id/approval')
-  @Authenticated({ permission: Permission.AdminUserRead, admin: true })
-  @Endpoint({ summary: 'Read desktop processing approval for a member account', history: history() })
-  readDesktopMemberApproval(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<DesktopMemberApprovalDto> {
-    return this.policy.readMemberApproval(auth, id);
-  }
-
-  @Put('accounts/:id/approval')
-  @Authenticated({ permission: Permission.AdminUserUpdate, admin: true })
-  @Endpoint({ summary: 'Approve or remove desktop processing for a member account', history: history() })
-  setDesktopMemberApproval(
-    @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Body() dto: DesktopMemberApprovalDto,
-  ): Promise<DesktopMemberApprovalDto> {
-    return this.policy.setMemberApproval(auth, id, dto.enabled);
-  }
 
   @Put('devices/:id/household')
   @Authenticated({ permission: Permission.AdminUserUpdate, admin: true })

@@ -1356,8 +1356,8 @@ export class DesktopMlRepository implements OnModuleDestroy {
     if (!task) return false;
     const keys = [...equivalentDesktopModelKeys(task.modelKey)];
     const household = householdMatch(await desktopHouseholdDevices(this.db));
-    const { rows } = await sql<{ ownerId: string; isAdmin: boolean }>`
-      SELECT u.id AS "ownerId", u."isAdmin" FROM desktop_ml_task t
+    const { rows } = await sql<{ ownerId: string }>`
+      SELECT u.id AS "ownerId" FROM desktop_ml_task t
       JOIN desktop_ml_attempt a ON a.id=t."attemptId" AND a."taskId"=t.id AND a.generation=t.generation
       JOIN desktop_worker_session w ON w.id=a."workerSessionId" AND w."deviceId"=a."deviceId"
       JOIN desktop_device d ON d.id=a."deviceId"
@@ -1372,7 +1372,7 @@ export class DesktopMlRepository implements OnModuleDestroy {
         AND d.state='preparing' AND d.mode='client-worker' AND d."revokedAt" IS NULL
         AND u."deletedAt" IS NULL AND (p."expiresAt" IS NULL OR p."expiresAt">clock_timestamp())
       LIMIT 1`.execute(this.db);
-    return !!rows[0] && desktopWorkerAccountAllowed(this.db, rows[0].ownerId, rows[0].isAdmin);
+    return !!rows[0] && desktopWorkerAccountAllowed(this.db, rows[0].ownerId);
   }
 
   /**
@@ -1383,8 +1383,8 @@ export class DesktopMlRepository implements OnModuleDestroy {
   async hasReadyWorker(ownerId: string, modelKey: string, options: { household?: boolean } = {}): Promise<boolean> {
     const household = householdMatch(options.household === false ? [] : await desktopHouseholdDevices(this.db));
     const keys = [...equivalentDesktopModelKeys(modelKey)];
-    const { rows } = await sql<{ userId: string; isAdmin: boolean }>`
-      SELECT u.id AS "userId", u."isAdmin" FROM desktop_device d
+    const { rows } = await sql<{ userId: string }>`
+      SELECT u.id AS "userId" FROM desktop_device d
       JOIN "user" u ON u.id=d."userId" AND u."deletedAt" IS NULL
       JOIN desktop_worker_session w ON w."deviceId"=d.id AND w."authorizationEpoch"=d."authorizationEpoch"
       JOIN session p ON p.id=w."photoSessionId" AND p."userId"=u.id
@@ -1396,7 +1396,7 @@ export class DesktopMlRepository implements OnModuleDestroy {
       LIMIT 16`.execute(this.db);
     for (const row of rows) {
       // the computer's own account must still be allowed to help
-      if (await desktopWorkerAccountAllowed(this.db, row.userId, row.isAdmin)) return true;
+      if (await desktopWorkerAccountAllowed(this.db, row.userId)) return true;
     }
     return false;
   }

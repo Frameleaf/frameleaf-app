@@ -32,7 +32,6 @@ const ADMIN_ROUTES = new Set([
   'GET libraries/managed-uploads',
   'GET import-connections/statistics',
   'POST libraries/:id/removal',
-  'GET desktop/accounts/:id/approval',
   'DELETE desktop/helpers/:id',
   'GET enrichment/options',
   // FL-1294: how many syncs are unfinished across every account, for the warning before turning iCloud Photos off.
@@ -121,7 +120,6 @@ const ADMIN_ROUTES = new Set([
   'POST server/library-setup/begin',
   'POST system-metadata/admin-onboarding',
   'POST system-metadata/frameleaf-setup/finish',
-  'PUT desktop/accounts/:id/approval',
   'PUT desktop/affinity',
   // FL-1484: an administrator lets a computer work on everyone's photos at home
   'PUT desktop/devices/:id/household',
