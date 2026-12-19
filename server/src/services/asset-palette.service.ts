@@ -84,6 +84,14 @@ export class AssetPaletteService {
     if (source?.files.some((file) => file.type === AssetFileType.Preview)) await this.enqueue(assetId, source);
   }
 
+  @OnEvent({ name: 'PartnerCopyPreviewsLinked', workers: [FrameleafWorker.Microservices] })
+  async onPartnerCopyPreviewsLinked({ sourceAssetId }: ArgOf<'PartnerCopyPreviewsLinked'>) {
+    const copyIds = await this.palettes.partnerCopyIdsNeedingPalette(sourceAssetId);
+    for (const copyId of copyIds) {
+      await this.enqueue(copyId);
+    }
+  }
+
   @OnEvent({ name: 'AssetRestoreAll', workers: [FrameleafWorker.Microservices] })
   async onRestore({ assetIds }: ArgOf<'AssetRestoreAll'>) {
     if (assetIds.length === 0) return;
@@ -150,6 +158,7 @@ export class AssetPaletteService {
             ownerOnly: item.hasDevelop,
             state: this.state(item, 'pending'),
           })),
+          { skipTerminal: true },
         );
         if (published.length > 0) {
           await this.jobs.queueAll(

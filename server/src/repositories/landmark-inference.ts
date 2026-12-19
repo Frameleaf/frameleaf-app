@@ -65,9 +65,8 @@ export const inferLandmarks = async (db: Kysely<DB>, assetId?: string): Promise<
       .execute();
     for (const { id, ownerId } of targets) {
       jobSignal()?.throwIfAborted();
-      const hasDonors = donorOwners.has(ownerId);
-      if (hasDonors || staleOwners.has(ownerId)) {
-        await inferOne(db, id, hasDonors);
+      if (donorOwners.has(ownerId) || staleOwners.has(ownerId)) {
+        await inferOne(db, id);
       }
       advanceJobProgress(1);
     }
@@ -94,7 +93,7 @@ const sameInferredLandmarks = (
   );
 };
 
-const inferOne = async (db: Kysely<DB>, id: string, hasAnyDonors: boolean): Promise<void> => {
+const inferOne = async (db: Kysely<DB>, id: string): Promise<void> => {
   await db.transaction().execute(async (tx) => {
     // Serialise repeated startup, metadata and embedding followups for this item.
     const target = await tx
@@ -128,12 +127,6 @@ const inferOne = async (db: Kysely<DB>, id: string, hasAnyDonors: boolean): Prom
       .execute();
 
     let prediction: { landmarkIds: string[]; sourceAssetIds: string[]; inference: 'temporal' | 'visual' } | undefined;
-    if (!hasAnyDonors) {
-      if (existing.length > 0) {
-        await tx.deleteFrom('asset_landmark').where('assetId', '=', id).where('inference', 'is not', null).execute();
-      }
-      return;
-    }
     const donors = tx
       .selectFrom('asset as donor')
       .innerJoin('asset_exif as donor_exif', 'donor_exif.assetId', 'donor.id')

@@ -417,5 +417,25 @@ describe(ClassificationService.name, () => {
 
       expect(mocks.machineLearning.encodeText).toHaveBeenCalledTimes(1);
     });
+
+    it('does not retain malformed embeddings in the queued phrase cache', async () => {
+      const rule = ruleOf({ visualQueries: ['unparseable phrase'], tagIds: [] });
+      mocks.classification.getEnabledRules.mockResolvedValue([rule]);
+      mocks.machineLearning.encodeText.mockResolvedValueOnce('not-a-vector').mockResolvedValueOnce('[0.3,0.4]');
+      const makeContext = (): QueueExecution => ({
+        claim: {} as never,
+        signal: new AbortController().signal,
+        progress: vi.fn(),
+        progressUnits: 0,
+        adoptions: [],
+        followups: [],
+        buffering: false,
+      });
+
+      await queueExecution.run(makeContext(), () => sut.evaluateAsset('asset-1', rule.ownerId));
+      await queueExecution.run(makeContext(), () => sut.evaluateAsset('asset-2', rule.ownerId));
+
+      expect(mocks.machineLearning.encodeText).toHaveBeenCalledTimes(2);
+    });
   });
 });

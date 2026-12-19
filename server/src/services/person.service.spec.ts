@@ -3997,6 +3997,8 @@ describe(PersonService.name, () => {
     it('requests and persists inline eye scores for both new and matched faces', async () => {
       const existingFace = AssetFaceFactory.create({
         sourceType: SourceType.Exif,
+        imageWidth: 400,
+        imageHeight: 400,
         boundingBoxX1: 10,
         boundingBoxY1: 10,
         boundingBoxX2: 90,
@@ -4055,6 +4057,70 @@ describe(PersonService.name, () => {
       expect(mocks.person.updateEyeScores).toHaveBeenCalledWith(
         [{ id: existingFace.id, eyesOpen: 0.92, eyeSharpness: 0.81 }],
         expect.any(Number),
+      );
+    });
+
+    it('keeps retained face scores untouched when the stored box differs from the detector box', async () => {
+      const retainedFace = AssetFaceFactory.create({
+        sourceType: SourceType.Exif,
+        imageWidth: 400,
+        imageHeight: 400,
+        boundingBoxX1: 10,
+        boundingBoxY1: 10,
+        boundingBoxX2: 95,
+        boundingBoxY2: 95,
+      });
+      const asset = AssetFactory.from().face(retainedFace).file({ type: AssetFileType.Preview }).exif().build();
+      mocks.assetJob.getForDetectFacesJob.mockResolvedValue(getForDetectedFaces(asset));
+      mocks.assetJob.getOwnerId.mockResolvedValue(asset.ownerId);
+      mocks.person.refreshFaces.mockResolvedValue();
+      mocks.person.updateEyeScores.mockResolvedValue();
+      mocks.machineLearning.detectFaces.mockResolvedValue({
+        imageHeight: 400,
+        imageWidth: 400,
+        faces: [
+          {
+            boundingBox: { x1: 10, y1: 10, x2: 90, y2: 90 },
+            embedding: '[1, 2, 3, 4]',
+            score: 0.99,
+            eyesOpen: null,
+            eyeSharpness: null,
+          },
+        ],
+      });
+
+      await sut.handleDetectFaces({ id: asset.id });
+
+      expect(mocks.person.updateEyeScores).not.toHaveBeenCalled();
+    });
+
+    it('rejects out-of-contract inline eye scores at publication', async () => {
+      const newFaceId = newUuid();
+      const asset = AssetFactory.from().file({ type: AssetFileType.Preview }).exif().build();
+      mocks.assetJob.getForDetectFacesJob.mockResolvedValue(getForDetectedFaces(asset));
+      mocks.assetJob.getOwnerId.mockResolvedValue(asset.ownerId);
+      mocks.crypto.randomUUID.mockReturnValue(newFaceId);
+      mocks.person.refreshFaces.mockResolvedValue();
+      mocks.machineLearning.detectFaces.mockResolvedValue({
+        imageHeight: 400,
+        imageWidth: 400,
+        faces: [
+          {
+            boundingBox: { x1: 10, y1: 10, x2: 90, y2: 90 },
+            embedding: '[1, 2, 3, 4]',
+            score: 0.99,
+            eyesOpen: 2.5,
+            eyeSharpness: 0.5,
+          },
+        ],
+      });
+
+      await sut.handleDetectFaces({ id: asset.id });
+
+      expect(mocks.person.refreshFaces).toHaveBeenCalledWith(
+        [expect.not.objectContaining({ eyeScoreVersion: expect.anything() })],
+        [],
+        [{ faceId: newFaceId, embedding: '[1, 2, 3, 4]' }],
       );
     });
   });

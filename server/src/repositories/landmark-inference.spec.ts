@@ -77,4 +77,63 @@ describe('inferLandmarks efficiency guards', () => {
       await db.destroy();
     }
   });
+
+  it('re-evaluates live donors inside the transaction for stale-owner targets instead of blindly deleting', async () => {
+    const takenAt = new Date('2026-01-01T12:00:00Z');
+    const { db, queries } = scriptedKysely(({ sql }) => {
+      // Initial donor lookup finds no donors, while stale-inferred lookup includes this owner.
+      if (sql.includes('inner join "asset_landmark" as "recorded"')) {
+        return { rows: [] };
+      }
+      if (sql.includes('from "asset_landmark" as "inferred"')) {
+        return { rows: [{ ownerId }] };
+      }
+      if (sql.includes('select "asset"."id", "asset"."ownerId" from "asset"')) {
+        return { rows: [{ id: targetId, ownerId }] };
+      }
+      if (sql.includes('for update of "asset"')) {
+        return {
+          rows: [
+            {
+              id: targetId,
+              ownerId,
+              libraryId: null,
+              fileCreatedAt: new Date('2026-01-01T12:02:00Z'),
+              dateAccuracy: null,
+              checksum: Buffer.from('target'),
+              make: 'Canon',
+              model: 'EOS R5',
+              latitude: null,
+              longitude: null,
+            },
+          ],
+        };
+      }
+      if (sql.includes('select "landmarkId", "sourceAssetIds", "inference" from "asset_landmark"')) {
+        return { rows: [{ landmarkId: 'Q243', sourceAssetIds: [donorId], inference: 'temporal' }] };
+      }
+      // Donor was concurrently restored before this transaction ran.
+      if (sql.includes('order by "donor"."fileCreatedAt" desc')) {
+        return { rows: [{ id: donorId, takenAt, latitude: 48.8584, longitude: 2.2945 }] };
+      }
+      if (sql.includes('order by "donor"."fileCreatedAt" asc')) {
+        return { rows: [] };
+      }
+      if (sql.includes('earth_distance')) {
+        return { rows: [] };
+      }
+      if (sql.includes('select "landmarkId" from "asset_landmark"')) {
+        return { rows: [{ landmarkId: 'Q243' }] };
+      }
+      return { rows: [] };
+    });
+
+    try {
+      await inferLandmarks(db);
+      expect(queries.some(({ sql }) => sql.includes('order by "donor"."fileCreatedAt" desc'))).toBe(true);
+      expect(queries.some(({ sql }) => sql.includes('delete from "asset_landmark"'))).toBe(false);
+    } finally {
+      await db.destroy();
+    }
+  });
 });

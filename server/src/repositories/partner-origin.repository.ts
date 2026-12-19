@@ -472,6 +472,12 @@ export class PartnerOriginRepository {
               asset_file."renditionIdentity")
             IS DISTINCT FROM (excluded.path, excluded."physicalFileId", excluded."isProgressive",
               excluded."isTransparent", excluded."renditionIdentity")
+          RETURNING "assetId", type
+        ),
+        palette_reset AS (
+          DELETE FROM asset_palette
+          WHERE "assetId" IN (SELECT DISTINCT "assetId" FROM linked WHERE type = ${AssetFileType.Preview})
+            AND status = 'unavailable'
         ),
         thumbhash AS (
           -- a copy its owner edited keeps the thumbhash of its own edited render

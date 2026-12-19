@@ -1983,6 +1983,7 @@ export class PersonService extends BaseService {
       asset.id,
       { previewPath: previewFile.path, checksum: asset.checksum.toString('hex'), imageWidth, imageHeight, faces },
       preserveImportedFaces,
+      { adoptInlineEyeScores: machineLearning.eyeScores.enabled },
     );
     return JobStatus.Success;
   }
@@ -2009,6 +2010,7 @@ export class PersonService extends BaseService {
       }>;
     },
     preserveImportedFaces?: boolean,
+    { adoptInlineEyeScores = false }: { adoptInlineEyeScores?: boolean } = {},
   ): Promise<void> {
     const { imageHeight, imageWidth, faces } = detection;
     const checksum = Buffer.from(detection.checksum, 'hex');
@@ -2089,8 +2091,15 @@ export class PersonService extends BaseService {
             .filter(({ overlap }) => overlap > 0.5),
         ),
       );
+      const isValidEyeScore = (value: unknown): value is number | null =>
+        value === null || (typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1);
       for (const [index, { boundingBox, embedding, eyesOpen, eyeSharpness }] of faces.entries()) {
-        const hasInlineEyeScores = eyesOpen !== undefined || eyeSharpness !== undefined;
+        const hasInlineEyeScores =
+          adoptInlineEyeScores &&
+          eyesOpen !== undefined &&
+          eyeSharpness !== undefined &&
+          isValidEyeScore(eyesOpen) &&
+          isValidEyeScore(eyeSharpness);
         const matchId = assignments.get(index);
         const match = matchId === undefined ? undefined : retainedFaces.get(matchId);
         if (match) {
@@ -2098,25 +2107,29 @@ export class PersonService extends BaseService {
           // Imported ML faces can have no face_search row even though detection still matches them.
           mlFaceIds.delete(match.id);
           embeddings.push({ faceId: match.id, embedding });
-          if (hasInlineEyeScores) {
-            eyeScoresToUpdate.push({
-              id: match.id,
-              eyesOpen: eyesOpen ?? null,
-              eyeSharpness: eyeSharpness ?? null,
-            });
-          }
           // FL-1387: a face found again is where the detector finds it now, so its box and its embedding
           // come from one detection. A box a person placed or decided about stays, as does an imported
           // one while its import is being completed. This is also what repairs a box that an earlier
           // detection stored on the edited picture.
           const box = detected(boundingBox);
-          if (
+          const boxDiffers = DETECTED_FACE_BOX_KEYS.some((key) => match[key] !== box[key]);
+          const willMoveBox =
             !preserveImportedFaces &&
             match.sourceType === SourceType.MachineLearning &&
             !decided.has(match.id) &&
-            DETECTED_FACE_BOX_KEYS.some((key) => match[key] !== box[key])
-          ) {
+            boxDiffers;
+          if (willMoveBox) {
             facesToMove.push({ id: match.id, ...box });
+          }
+          // Only adopt inline eye scores when the stored box matches the detected box (either unchanged
+          // or moving to it). Retained user/decided/imported boxes stay on their own geometry for the
+          // dedicated scorer so a detector's shifted box never overwrites or nulls out their scores.
+          if (hasInlineEyeScores && (!boxDiffers || willMoveBox)) {
+            eyeScoresToUpdate.push({
+              id: match.id,
+              eyesOpen,
+              eyeSharpness,
+            });
           }
         } else {
           const faceId = this.cryptoRepository.randomUUID();
@@ -2125,8 +2138,8 @@ export class PersonService extends BaseService {
             assetId: currentAsset.id,
             ...detected(boundingBox),
             ...(hasInlineEyeScores && {
-              eyesOpen: eyesOpen ?? null,
-              eyeSharpness: eyeSharpness ?? null,
+              eyesOpen,
+              eyeSharpness,
               eyeScoreVersion: EYE_SCORE_VERSION,
             }),
           });

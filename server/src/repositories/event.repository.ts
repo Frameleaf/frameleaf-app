@@ -125,6 +125,8 @@ type EventMap = {
   AssetTrashAll: [{ assetIds: string[]; userId: string }];
   AssetDeleteAll: [{ assetIds: string[]; userId: string }];
   AssetRestoreAll: [{ assetIds: string[]; userId: string }];
+  /** Partner copies received linked preview files from a live source; enqueue palette work waiting on previews. */
+  PartnerCopyPreviewsLinked: [{ sourceAssetId: string }];
   /** FL-34: assets were locked outside a service's own lock path (the iCloud reconciler); run the follow-up */
   AssetLockAll: [{ assetIds: string[]; userId: string }];
   /** FL-90: a move into the Locked space committed (every lock path); interactive reads must stop. */

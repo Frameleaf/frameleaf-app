@@ -493,6 +493,7 @@ export class PartnerCopyService extends BaseService {
       if (files.length > 0) {
         await this.jobRepository.queue({ name: JobName.FileDelete, data: { files } });
       }
+      await this.eventRepository.emit('PartnerCopyPreviewsLinked', { sourceAssetId });
     }
   }
 

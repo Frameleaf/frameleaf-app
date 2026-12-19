@@ -3542,13 +3542,46 @@ export class MachineLearningRepository implements RestorationInference, OnModule
             },
           }
         : baseRequest;
-      response = await this.predictOrWait<FacialRecognitionResponse>(selection, { imagePath }, request, signal);
+      try {
+        response = await this.predictOrWait<FacialRecognitionResponse>(selection, { imagePath }, request, signal);
+      } catch (error) {
+        // Older or offline HTTP workers can fail with 400/422/500/503 when the optional landmark model
+        // for inline eye scores cannot be loaded. Retry once without eyeScores so face detection continues.
+        const canRetryWithoutEyeScores =
+          eyeScores === true &&
+          !signal?.aborted &&
+          error instanceof Error &&
+          !(error instanceof MachineLearningTransportError) &&
+          !(error instanceof MlWorkerBusyError) &&
+          !(error instanceof MachineLearningModelRuntimeUnavailableError) &&
+          !(error instanceof MachineLearningBindingRefusedError) &&
+          /failed with status (?:400|422|500|503):/.test(error.message);
+        if (!canRetryWithoutEyeScores) {
+          throw error;
+        }
+        response = await this.predictOrWait<FacialRecognitionResponse>(selection, { imagePath }, baseRequest, signal);
+      }
     }
     signal?.throwIfAborted();
+    const isValidEyeScore = (value: unknown): value is number | null =>
+      value === null || (typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1);
+    const faces = response[ModelTask.FACIAL_RECOGNITION].map((face) => {
+      const { eyesOpen, eyeSharpness, ...rest } = face;
+      if (
+        eyeScores === true &&
+        eyesOpen !== undefined &&
+        eyeSharpness !== undefined &&
+        isValidEyeScore(eyesOpen) &&
+        isValidEyeScore(eyeSharpness)
+      ) {
+        return { ...rest, eyesOpen, eyeSharpness };
+      }
+      return rest;
+    });
     return {
       imageHeight: response.imageHeight,
       imageWidth: response.imageWidth,
-      faces: response[ModelTask.FACIAL_RECOGNITION],
+      faces,
     };
   }
 
