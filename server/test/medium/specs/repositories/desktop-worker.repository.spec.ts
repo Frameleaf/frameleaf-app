@@ -1,6 +1,7 @@
 import { Kysely, sql } from 'kysely';
 import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import { desktopSessionMessage, desktopWorkerMessage } from 'src/dtos/desktop-worker.dto.js';
+import { SystemMetadataKey } from 'src/enum.js';
 import { DesktopDeviceRepository } from 'src/repositories/desktop-device.repository.js';
 import { DesktopWorkerRepository, type DesktopWorkerTables } from 'src/repositories/desktop-worker.repository.js';
 import { lockDesktopWorker, lockDesktopWorkerForAdoption } from 'src/repositories/desktop-worker.repository.js';
@@ -63,31 +64,13 @@ const setup = async () => {
   };
   return { sut: new DesktopWorkerRepository(db), second: new DesktopWorkerRepository(db), devices, user, input, keys };
 };
-it('requires explicit member approval and fences old credentials across removal and reapproval', async () => {
-  const { sut, devices, user, input } = await setup();
+it('works for an ordinary account with no approval, and fences its credentials when the computer is removed', async () => {
+  const { sut, user, input } = await setup();
   const administrator = await setup();
   const policies = new DesktopAssistancePolicyService(new SystemMetadataRepository(db));
   const auth = { user: administrator.user, session: { id: administrator.input.photoSessionId } } as never;
   await db.updateTable('user').set({ isAdmin: false }).where('id', '=', user.id).execute();
-  expect(await sut.issue(input)).toBeUndefined();
-  await policies.setMemberApproval(auth, user.id, true);
-  expect(await sut.issue(input)).toBeUndefined();
-  const resume = async () => {
-    const row = (await devices.list(user.id))[0];
-    return (await devices.enroll({
-      userId: row.userId,
-      installationId: row.installationId,
-      publicKey: row.publicKey,
-      name: row.name,
-      platform: row.platform,
-      architecture: row.architecture,
-      mode: row.mode,
-      state: 'preparing',
-    }))!;
-  };
-  const device = await resume();
-  const admitted = { ...input, authorizationEpoch: device.authorizationEpoch };
-  const session = (await sut.issue(admitted))!;
+  const session = (await sut.issue(input))!;
   const grant = (await sut.consume(session.id, input.tokenHash, 1))!;
   expect(grant).toBeDefined();
   const ready = Promise.withResolvers<void>();
@@ -99,7 +82,7 @@ it('requires explicit member approval and fences old credentials across removal 
   });
   await ready.promise;
   let removed = false;
-  const removal = policies.setMemberApproval(auth, user.id, false).then(() => {
+  const removal = policies.removeHelper(auth, input.deviceId).then(() => {
     removed = true;
   });
   try {
@@ -117,12 +100,7 @@ it('requires explicit member approval and fences old credentials across removal 
     expect(await lockDesktopWorker(tx, grant)).toBeUndefined();
     expect(await lockDesktopWorkerForAdoption(tx, grant)).toBeUndefined();
   });
-  await policies.setMemberApproval(auth, user.id, true);
-  const fresh = await resume();
-  expect(fresh.authorizationEpoch).toBeGreaterThan(device.authorizationEpoch);
-  expect(await sut.session(session.id, input.tokenHash)).toBeUndefined();
-  expect(await sut.issue(admitted)).toBeUndefined();
-  expect(await sut.issue({ ...input, authorizationEpoch: fresh.authorizationEpoch })).toBeDefined();
+  expect(await sut.issue(input)).toBeUndefined();
 });
 it('replaces the sign-in association but keeps it through token renewal', async () => {
   const { sut, input } = await setup();
@@ -147,18 +125,17 @@ it('two API instances accept a signed request counter only once', async () => {
   expect(await sut.consume(session.id, input.tokenHash, 1)).toBeUndefined();
   expect(await sut.consume(session.id, input.tokenHash, 2)).toBeDefined();
 });
-it('rechecks administrator status, parent session, device epoch and grant expiry', async () => {
+it('ignores administrator status but rechecks the parent session, device epoch and grant expiry', async () => {
   const { sut, devices, user, input } = await setup();
   const session = (await sut.issue(input))!;
   await db.updateTable('user').set({ isAdmin: false }).where('id', '=', user.id).execute();
-  expect(await sut.consume(session.id, input.tokenHash, 1)).toBeUndefined();
-  await db.updateTable('user').set({ isAdmin: true }).where('id', '=', user.id).execute();
+  expect(await sut.consume(session.id, input.tokenHash, 1)).toBeDefined();
   await workerDb
     .updateTable('desktop_worker_session')
     .set({ expiresAt: sql`now() - interval '1 second'` })
     .where('id', '=', session.id)
     .execute();
-  expect(await sut.consume(session.id, input.tokenHash, 1)).toBeUndefined();
+  expect(await sut.consume(session.id, input.tokenHash, 2)).toBeUndefined();
   const replacement = (await sut.issue(input))!;
   expect(await sut.session(replacement.id, input.tokenHash)).toBeDefined();
   await devices.endSession(user.id, input.deviceId);
@@ -168,15 +145,19 @@ it('rechecks administrator status, parent session, device epoch and grant expiry
 it('tells a credential refused because Desktop AI processing is off from any other refused credential', async () => {
   const { sut, user, input } = await setup();
   const session = (await sut.issue(input))!;
-  expect(await sut.allowed(user.id, true)).toBe(true);
-  // the computer's key is readable whatever the account's approval, to check a request it signed
+  expect(await sut.allowed(user.id)).toBe(true);
+  // the computer's key is readable whether or not the account may work, to check a request it signed
   expect(await sut.identity(user.id, input.deviceId)).toEqual({ publicKey: expect.any(String) });
   expect(await sut.identity(randomUUID(), input.deviceId)).toBeUndefined();
   expect(await sut.policyOff(session.id, input.tokenHash)).toBeUndefined();
-  // the account stops being an administrator and was never approved as a member: processing is off for it
-  await db.updateTable('user').set({ isAdmin: false }).where('id', '=', user.id).execute();
+  // the account has no Desktop AI processing entry: processing is off for it
+  await new SystemMetadataRepository(db).withConfigTransaction(async (metadata) => {
+    const policy = (await metadata.get(SystemMetadataKey.FrameleafDesktopAssistance))!;
+    delete policy.accounts[user.id];
+    await metadata.set(SystemMetadataKey.FrameleafDesktopAssistance, policy);
+  });
   expect(await sut.session(session.id, input.tokenHash)).toBeUndefined();
-  expect(await sut.allowed(user.id, false)).toBe(false);
+  expect(await sut.allowed(user.id)).toBe(false);
   // with what is needed to check the request proof before saying so
   expect(await sut.policyOff(session.id, input.tokenHash)).toEqual({
     deviceId: input.deviceId,

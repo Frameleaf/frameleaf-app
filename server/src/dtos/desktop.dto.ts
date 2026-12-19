@@ -94,8 +94,6 @@ export class DesktopAffinityUpdateDto extends createZodDto(
   DesktopAffinityConfigSchema.partial().meta({ id: 'DesktopAffinityUpdateDto' }),
 ) {}
 
-export class DesktopMemberApprovalDto extends createZodDto(z.strictObject({ enabled: z.boolean() })) {}
-
 /** FL-1484: whether a computer works on everyone's photos at home, not only those of the account signed in on it. */
 export class DesktopHouseholdDto extends createZodDto(
   z

@@ -41,10 +41,8 @@ export class DesktopDeviceService {
     return {
       protocolVersion: 1,
       serverId: await stableServerId({ systemMetadataRepository: this.systemMetadataRepository }),
-      enrollmentPolicy:
-        !auth.user.isAdmin && (await this.policy.read(auth.user.id))?.memberApproved === true
-          ? 'account-approved'
-          : 'administrators',
+      // FL-2198: every account may link a computer. Both names stay for apps that read them.
+      enrollmentPolicy: auth.user.isAdmin ? 'administrators' : 'account-approved',
       // workerAutoSetup: desktops set themselves up from the machine-learning settings alone
       // (docs/desktop-worker-setup-protocol.md in frameleaf-desktop).
       features: {
@@ -86,7 +84,6 @@ export class DesktopDeviceService {
     ) {
       throw new ForbiddenException('device_proof_invalid');
     }
-    const permitted = auth.user.isAdmin || (await this.policy.read(auth.user.id))?.memberApproved === true;
     const row = await this.repository.enroll({
       userId: auth.user.id,
       installationId: dto.installationId,
@@ -95,10 +92,10 @@ export class DesktopDeviceService {
       platform: dto.platform,
       architecture: dto.architecture,
       mode: dto.mode,
-      state: permitted ? 'preparing' : 'awaiting-approval',
+      state: 'preparing',
     });
     if (!row) throw new ConflictException('desktop_identity_revoked_or_changed');
-    if (auth.user.isAdmin && dto.mode === 'client-worker') await this.policy.enable(auth.user.id);
+    if (dto.mode === 'client-worker') await this.policy.enable(auth.user.id);
     if ((dto.hardwareProfile || dto.protocolVersion > 1) && this.systemMetadataRepository?.setEntry) {
       await this.systemMetadataRepository.setEntry(
         DESKTOP_TELEMETRY_METADATA_KEY as SystemMetadataKey,

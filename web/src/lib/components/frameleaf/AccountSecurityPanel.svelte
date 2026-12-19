@@ -42,18 +42,14 @@
   import { modalManager, toastManager } from '@frameleaf/ui';
   import { confirmFrameleaf } from '$lib/frameleaf/confirm';
   import { DateTime } from 'luxon';
-  import type { Snippet } from 'svelte';
   import { t } from 'svelte-i18n';
 
   let {
     user,
     sessions,
-    children,
   }: {
     user: UserAdminResponseDto;
     sessions: SessionResponseDto[];
-    /** More rows of the same section (the person page's desktop AI approval), before Advanced. */
-    children?: Snippet;
   } = $props();
 
   const live = $derived(canChangeSecrets(user));
@@ -327,8 +323,6 @@
       >
     {/if}
   </Row>
-
-  {@render children?.()}
 
   <Advanced>
     <Row

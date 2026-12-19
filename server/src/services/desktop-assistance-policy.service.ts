@@ -27,41 +27,6 @@ export type { DesktopAssistancePolicyRegistry } from 'src/utils/desktop-assistan
 export class DesktopAssistancePolicyService {
   constructor(private metadata: SystemMetadataRepository) {}
 
-  readMemberApproval(auth: AuthDto, ownerId: string) {
-    return this.withAdministrator(auth, ownerId, async (metadata) => ({
-      enabled: (await this.registry(metadata)).accounts[ownerId]?.memberApproved === true,
-    }));
-  }
-
-  setMemberApproval(auth: AuthDto, ownerId: string, enabled: boolean) {
-    return this.withAdministrator(auth, ownerId, async (metadata, tx) => {
-      const policy = await this.registry(metadata);
-      const existing = policy.accounts[ownerId];
-      if (enabled ? existing?.memberApproved === true : !existing) return { enabled };
-      if (enabled) {
-        if (!existing && Object.keys(policy.accounts).length >= 256)
-          throw new ConflictException('desktop_pool_policy_capacity');
-        policy.accounts[ownerId] = { revisionId: randomUUID(), memberApproved: true };
-      } else {
-        delete policy.accounts[ownerId];
-      }
-      await metadata.set(SystemMetadataKey.FrameleafDesktopAssistance, policy);
-      await tx
-        .updateTable('desktop_device')
-        .set({ state: 'awaiting-approval', authorizationEpoch: sql`"authorizationEpoch" + 1` })
-        .where('userId', '=', ownerId)
-        .where('mode', '=', 'client-worker')
-        .where('revokedAt', 'is', null)
-        .execute();
-      await tx
-        .withTables<DesktopWorkerTables>()
-        .deleteFrom('desktop_worker_session')
-        .where('deviceId', 'in', tx.selectFrom('desktop_device').select('id').where('userId', '=', ownerId))
-        .execute();
-      return { enabled };
-    });
-  }
-
   /**
    * FL-1484: whether a computer works on everyone's photos at home, not only those of the account signed in on
    * it. Any change gives the list a new revision and gives the computer a new authorization epoch, ending its
@@ -272,26 +237,6 @@ export class DesktopAssistancePolicyService {
     });
   }
 
-  private withAdministrator<T>(
-    auth: AuthDto,
-    ownerId: string,
-    run: (metadata: SystemMetadataRepository, tx: Transaction<DB>) => Promise<T>,
-  ) {
-    z.uuid().parse(ownerId);
-    return this.asAdministrator(auth, async (metadata, tx) => {
-      const target = await tx
-        .selectFrom('user')
-        .select('isAdmin')
-        .where('id', '=', ownerId)
-        .where('deletedAt', 'is', null)
-        .forShare()
-        .executeTakeFirst();
-      if (!target) throw new NotFoundException('User not found');
-      if (target.isAdmin) throw new ConflictException('desktop_member_account_required');
-      return run(metadata, tx);
-    });
-  }
-
   /** An administrator signed in on a photo session, checked again inside the settings transaction. */
   private async asAdministrator<T>(
     auth: AuthDto,
@@ -318,7 +263,7 @@ export class DesktopAssistancePolicyService {
     });
   }
 
-  /** Consent outlives an individual helper's pause, logout or revocation. */
+  /** Made when any account links a computer (FL-2198); outlives that computer's pause, logout or revocation. */
   async enable(ownerId: string) {
     z.uuid().parse(ownerId);
     return this.metadata.withConfigTransaction(async (metadata) => {

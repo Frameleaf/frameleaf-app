@@ -18,7 +18,6 @@
   import AccountLifecyclePanel from '$lib/components/frameleaf/AccountLifecyclePanel.svelte';
   import AccountPreferencesEditor from '$lib/components/frameleaf/AccountPreferencesEditor.svelte';
   import AccountSecurityPanel from '$lib/components/frameleaf/AccountSecurityPanel.svelte';
-  import DesktopMemberApproval from '$lib/components/frameleaf/DesktopMemberApproval.svelte';
   import SegmentedControl from '$lib/components/frameleaf/SegmentedControl.svelte';
   import Advanced from '$lib/components/frameleaf/settings/kit/Advanced.svelte';
   import Facts from '$lib/components/frameleaf/settings/kit/Facts.svelte';
@@ -467,11 +466,7 @@
         {$t('frameleaf_account_activity_log_all_of', { values: { name: user.name } })}
       </Button>
     {/snippet}
-    <AccountSecurityPanel {user} {sessions}>
-      {#if !user.isAdmin && !user.deletedAt}
-        <DesktopMemberApproval userId={user.id} />
-      {/if}
-    </AccountSecurityPanel>
+    <AccountSecurityPanel {user} {sessions} />
     {#if isGuardianOfChild && live}
       <Row label={$t('frameleaf_userpage_child_password_title')} help={$t('frameleaf_userpage_child_password_help')}>
         {#if childPasswordOpen}

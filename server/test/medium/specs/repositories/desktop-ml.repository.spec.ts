@@ -73,11 +73,7 @@ const setup = async (withQualification = true, profile?: DesktopModelProfile, me
   const { ctx } = newMediumService(BaseService, { database: db, real: [], mock: [LoggingRepository] });
   const { user } = await ctx.newUser({ isAdmin: !member });
   const policies = new DesktopAssistancePolicyService(new SystemMetadataRepository(db));
-  if (member) {
-    const { user: administrator } = await ctx.newUser({ isAdmin: true });
-    const { session } = await ctx.newSession({ userId: administrator.id });
-    await policies.setMemberApproval({ user: administrator, session } as never, user.id, true);
-  } else await policies.enable(user.id);
+  await policies.enable(user.id);
   const { session: photoSession } = await ctx.newSession({ userId: user.id });
   const modelKey = profile?.modelKey ?? randomUUID();
   const devices = new DesktopDeviceRepository(db);
@@ -177,7 +173,7 @@ it('wakes a waiter in another process when work is made and when its result arri
   }
 });
 
-it('lets an approved member claim its own work and never another account with the same model', async () => {
+it('lets a member claim its own work and never another account with the same model', async () => {
   const own = await setup(true, undefined, true);
   const other = await setup();
   await own.sut.create({ ...other.request, modelKey: own.request.modelKey });

@@ -7,25 +7,18 @@ import {
   householdDevices,
 } from 'src/utils/desktop-assistance-policy.js';
 
-it('never turns automatic administrator consent into permission for a demoted member', () => {
-  const id = randomUUID();
-  const policy = desktopAssistancePolicySchema.parse({ version: 1, accounts: { [id]: { revisionId: randomUUID() } } });
-  expect(desktopAccountPermitted(policy, id, true)).toBe(true);
-  expect(desktopAccountPermitted(policy, id, false)).toBe(false);
-  expect(desktopAccountPermitted(policy, randomUUID(), true)).toBe(false);
-  policy.accounts[id].memberApproved = true;
-  expect(desktopAccountPermitted(policy, id, false)).toBe(true);
-});
-
-it('refuses malformed member approval and unrelated or missing account policy', () => {
-  const id = randomUUID();
-  expect(
-    desktopAssistancePolicySchema.safeParse({
-      version: 1,
-      accounts: { [id]: { revisionId: randomUUID(), memberApproved: 'true' } },
-    }).success,
-  ).toBe(false);
-  expect(desktopAccountPermitted({ version: 1, accounts: {} }, id, false)).toBe(false);
+it('permits any account that linked a computer, whatever an earlier version saved about its approval (FL-2198)', () => {
+  const [linked, approved] = [randomUUID(), randomUUID()];
+  const policy = desktopAssistancePolicySchema.parse({
+    version: 1,
+    accounts: {
+      [linked]: { revisionId: randomUUID() },
+      [approved]: { revisionId: randomUUID(), memberApproved: true },
+    },
+  });
+  expect(desktopAccountPermitted(policy, linked)).toBe(true);
+  expect(desktopAccountPermitted(policy, approved)).toBe(true);
+  expect(desktopAccountPermitted(policy, randomUUID())).toBe(false);
 });
 
 describe('a computer that works on everyone’s photos (FL-1484)', () => {
@@ -40,7 +33,7 @@ describe('a computer that works on everyone’s photos (FL-1484)', () => {
     household: { revisionId: home, devices },
   });
 
-  it("runs a photo's work under its owner's own approval first, then the household's", () => {
+  it("runs a photo's work under its owner's own account first, then the household's", () => {
     expect(desktopAuthorityFor(policy([office]), taylor)).toEqual({ revisionId: own });
     expect(desktopAuthorityFor(policy([office]), emma)).toEqual({ revisionId: home });
     // no computer helps everyone: Emma's photos stay off the computers
