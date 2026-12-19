@@ -38,7 +38,7 @@ export class SessionRepository {
         .select('id')
         .where('id', '=', userId)
         .where('deletedAt', 'is', null)
-        .forUpdate()
+        .forNoKeyUpdate()
         .executeTakeFirst();
       if (!user) return false;
       const known = await db

@@ -166,7 +166,9 @@ describe(AlbumChangeRunService.name, () => {
 
       await sut.undoLatest(auth);
 
-      expect(mocks.partnerOrigin.getIdsWithFollowers).toHaveBeenCalledWith('album', ['album-1']);
+      expect(mocks.partnerOrigin.getIdsWithFollowers).toHaveBeenCalledWith('album', ['album-1'], {
+        withSubAlbums: false,
+      });
       expect(mocks.job.queueAll).toHaveBeenCalled();
     });
   });

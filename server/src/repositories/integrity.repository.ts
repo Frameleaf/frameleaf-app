@@ -413,6 +413,9 @@ export class IntegrityRepository {
    */
   @GenerateSql({ params: [DummyValue.STRING] })
   async getTrackedPaths(paths: string[]): Promise<{ path: string }[]> {
+    if (paths.length === 0) {
+      return [];
+    }
     const tracked = await this.db
       .selectFrom('asset')
       .select('asset.originalPath as path')
@@ -433,16 +436,26 @@ export class IntegrityRepository {
           .where('video_moment_frame.path', 'in', paths),
       )
       .execute();
-    const found = new Set(
-      [
-        ...tracked,
-        ...(await this.getDevelopRevisionPathsByPaths(paths)),
-        ...(await this.getRegisteredFilePathsByPaths(paths)),
-        ...(await this.getInFlightPathsByPaths(paths)),
-      ].map(({ path }) => path),
-    );
+    const found = new Set(tracked.map(({ path }) => path));
+    const afterCore = paths.filter((path) => !found.has(path));
+    if (afterCore.length > 0) {
+      for (const { path } of await this.getRegisteredFilePathsByPaths(afterCore)) {
+        found.add(path);
+      }
+    }
+    // Only run the wide develop/workflow JSONB and in-flight scans for paths still unmatched after core lookups.
+    const afterRegistered = afterCore.filter((path) => !found.has(path));
+    if (afterRegistered.length > 0) {
+      const [develop, inFlight] = await Promise.all([
+        this.getDevelopRevisionPathsByPaths(afterRegistered),
+        this.getInFlightPathsByPaths(afterRegistered),
+      ]);
+      for (const { path } of [...develop, ...inFlight]) {
+        found.add(path);
+      }
+    }
     // ponytail: a few queries per leftover path, fine while stray files stay rare
-    const rest = paths.filter((path) => !found.has(path));
+    const rest = afterRegistered.filter((path) => !found.has(path));
     if (rest.length > 0) {
       await this.db.transaction().execute(async (trx) => {
         for (const path of rest) {
@@ -495,6 +508,86 @@ export class IntegrityRepository {
       .select((eb) => eb.fn.countAll<number>().as('count'))
       .executeTakeFirstOrThrow();
   }
+  /**
+   * External libraries whose `library_scan` completed at or after `since` (used when the overnight schedule
+   * ran Step 2 `folders` right before Step 4 `fileChecks`, so those folders do not get walked twice).
+   */
+  async getRecentlyScannedLibraryIds(since: Date): Promise<Set<string>> {
+    const { rows } = await sql<{ libraryId: string | null }>`
+      SELECT DISTINCT snapshot->>'libraryId' AS "libraryId"
+      FROM public.media_operation
+      WHERE kind = 'library_scan'
+        AND status = 'completed'
+        AND "finishedAt" >= ${since}
+        AND snapshot->>'libraryId' IS NOT NULL
+    `.execute(this.db);
+    return new Set(rows.map((row) => row.libraryId).filter((id): id is string => !!id));
+  }
+
+  /**
+   * Like `streamAssetPathsForMissingFiles`, plus `libraryId` on asset rows so the unified disk scan
+   * can skip external libraries already verified in the same overnight run.
+   */
+  streamAssetPathsForUnifiedScan() {
+    return this.db
+      .selectFrom((eb) =>
+        eb
+          .selectFrom('asset')
+          .where('asset.deletedAt', 'is', null)
+          .select('asset.originalPath as path')
+          .select((eb) => [
+            eb.ref('asset.id').$castTo<string | null>().as('assetId'),
+            sql<string | null>`null::uuid`.as('fileAssetId'),
+            eb.ref('asset.libraryId').as('libraryId'),
+          ])
+          .unionAll(
+            eb
+              .selectFrom('asset_file')
+              .select(['path'])
+              .select((eb) => [
+                sql<string | null>`null::uuid`.as('assetId'),
+                eb.ref('asset_file.id').$castTo<string | null>().as('fileAssetId'),
+                sql<string | null>`null::uuid`.as('libraryId'),
+              ]),
+          )
+          .as('allPaths'),
+      )
+      .leftJoin('integrity_report', (join) =>
+        join
+          .on('integrity_report.type', '=', IntegrityReport.MissingFile)
+          .on((eb) =>
+            eb.or([
+              eb('integrity_report.assetId', '=', eb.ref('allPaths.assetId')),
+              eb('integrity_report.fileAssetId', '=', eb.ref('allPaths.fileAssetId')),
+            ]),
+          ),
+      )
+      .select([
+        'allPaths.path as path',
+        'allPaths.assetId',
+        'allPaths.fileAssetId',
+        'allPaths.libraryId',
+        'integrity_report.id as reportId',
+      ])
+      .orderBy(sql`"allPaths"."path" collate "C"`)
+      .stream() as AsyncIterableIterator<
+      {
+        path: string;
+        reportId: string | null;
+        libraryId: string | null;
+      } & (
+        | {
+            assetId: string;
+            fileAssetId: null;
+          }
+        | {
+            assetId: null;
+            fileAssetId: string;
+          }
+      )
+    >;
+  }
+
   @GenerateSql({ params: [], stream: true })
   streamAssetPathsForMissingFiles() {
     return (

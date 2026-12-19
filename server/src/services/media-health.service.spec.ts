@@ -1341,7 +1341,13 @@ describe(MediaHealthService.name, () => {
       vi.mocked(mocks.crypto.hashFileDigests).mockResolvedValue({ sha1, sha256, sizeInBytes: 10 });
       vi.mocked(mocks.storage.stat).mockResolvedValue({ mtime: new Date('2026-09-04T00:00:00Z') } as never);
       vi.mocked(mediaHealthRepository.relinkManagedAsset).mockImplementation(async (input) => {
+        // FL-2202: the file was read before this transaction began; here only its identity is
+        vi.mocked(mocks.crypto.hashFileDigests).mockClear();
         expect(await input.verifyCandidate()).toEqual({ sha1, sha256, sizeInBytes: 10 });
+        expect(mocks.crypto.hashFileDigests).not.toHaveBeenCalled();
+        // replaced since it was read
+        vi.mocked(mocks.storage.stat).mockResolvedValue({ mtimeMs: 2, size: 11 } as never);
+        expect(await input.verifyCandidate()).toBeUndefined();
         return true;
       });
 
@@ -6601,11 +6607,23 @@ describe(MediaHealthService.name, () => {
 
         it.each([
           ['the current repair made it', { repairEngine: 2 }],
+          ['another photo was found to be its kept file', { redoLeft: 2 }],
           ['its owner said no to automatic repair', { autoRepairDeclined: true }],
         ])('is left as it is when %s', async (_, evidence) => {
           await oldRepair(evidence);
           await expect(sut.handleFixAsset(redo)).resolves.toBe(JobStatus.Skipped);
           expect(mediaHealthRepository.undoFix).not.toHaveBeenCalled();
+        });
+
+        it('is left for good when another photo already is its kept file (FL-2202)', async () => {
+          await oldRepair();
+          vi.mocked(mediaHealthRepository.undoFix).mockResolvedValue('duplicate');
+          await expect(sut.handleFixAsset(redo)).resolves.toBe(JobStatus.Skipped);
+          expect(mediaHealthRepository.settleFinding).toHaveBeenCalledWith({
+            healthId: 'health-1',
+            evidence: { redoLeft: 2 },
+            status: MediaHealthStatus.Resolved,
+          });
         });
 
         it('is never undone twice: a redo that stopped after its undo carries on with the fix', async () => {

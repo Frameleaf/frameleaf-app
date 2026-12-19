@@ -871,6 +871,29 @@ describe(AnalyticsService.name, () => {
       ).toBe(false);
     });
 
+    it('reuses generated folder measurements less than 7 days old without walking the filesystem nightly', async () => {
+      analyticsRepository.getLatestHostSamples.mockResolvedValue([
+        {
+          series: AnalyticsSeriesId.HostThumbnailBytes,
+          value: 1234,
+          observedAt: new Date('2026-09-17T00:00:00.000Z'), // 2 days old
+        },
+        {
+          series: AnalyticsSeriesId.HostEncodedVideoBytes,
+          value: 5678,
+          observedAt: new Date('2026-09-10T00:00:00.000Z'), // 9 days old -> due for refresh
+        },
+      ]);
+      storageRepository.getFolderBytes.mockResolvedValue(9999);
+
+      await expect(sut.handleCollect()).resolves.toBe(JobStatus.Success);
+
+      expect(storageRepository.getFolderBytes).toHaveBeenCalledExactlyOnceWith('/data/encoded-video');
+      const samples = written();
+      expect(samples.some((row) => row.series === AnalyticsSeriesId.HostThumbnailBytes)).toBe(false);
+      expect(samples.find((row) => row.series === AnalyticsSeriesId.HostEncodedVideoBytes)?.value).toBe(9999);
+    });
+
     it('retries once automatically, then waits for the next run', async () => {
       analyticsRepository.getCollectorSnapshot.mockRejectedValue(new Error('connection reset'));
       await expect(sut.handleCollect()).resolves.toBe(JobStatus.Failed);

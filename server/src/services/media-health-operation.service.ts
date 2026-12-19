@@ -221,7 +221,7 @@ export class MediaHealthOperationService {
       // scan of chosen photos (FL-737): it would turn the stray files File checks lists into photos.
       // FL-1686: nor for a night's share of the library. This step lists every folder of the account's originals,
       // which File checks' untracked-file check already does once a week, with the same result for a photo it finds.
-      if (done && !snapshot.assetIds && !snapshot.slice) {
+      if (done && !snapshot.assetIds && !snapshot.slice && !snapshot.skipUntrackedRestore) {
         await this.contended(() => this.mediaHealth.restoreUntracked(snapshot.userId));
       }
 

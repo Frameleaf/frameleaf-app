@@ -32,6 +32,15 @@ export class SystemMetadataRepository {
     return this.db.isTransaction ? run(this.db as Transaction<DB>) : this.db.transaction().execute(run);
   }
 
+  /** For a change that must match the settings but does not change them: many at once, held off only by a change. */
+  async withConfigRead<T>(callback: (tx: Transaction<DB>) => Promise<T>): Promise<T> {
+    const run = async (tx: Transaction<DB>) => {
+      await lockEffectiveConfig(tx, 'read');
+      return callback(tx);
+    };
+    return this.db.isTransaction ? run(this.db as Transaction<DB>) : this.db.transaction().execute(run);
+  }
+
   async getEffectiveConfigEpoch() {
     return this.get(SystemMetadataKey.EffectiveConfigEpoch);
   }

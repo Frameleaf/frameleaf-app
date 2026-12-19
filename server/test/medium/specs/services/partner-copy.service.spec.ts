@@ -5,6 +5,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  AlbumKind,
   AlbumUserRole,
   AssetFileType,
   AssetLockReason,
@@ -19,6 +20,7 @@ import {
   UserMetadataKey,
 } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
+import { AlbumChangeRunRepository } from 'src/repositories/album-change-run.repository.js';
 import { AlbumSummaryRepository } from 'src/repositories/album-summary.repository.js';
 import { AlbumUserRepository } from 'src/repositories/album-user.repository.js';
 import { AlbumRepository } from 'src/repositories/album.repository.js';
@@ -59,6 +61,7 @@ import { TrashRepository } from 'src/repositories/trash.repository.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
 import { WebsocketRepository } from 'src/repositories/websocket.repository.js';
 import { DB } from 'src/schema/index.js';
+import { up as migrateAlbumOrigins } from 'src/schema/migrations/1797710400000-PartnerAlbumCopyChoices.js';
 import { AlbumService } from 'src/services/album.service.js';
 import { AssetService } from 'src/services/asset.service.js';
 import { BaseService } from 'src/services/base.service.js';
@@ -82,6 +85,7 @@ afterAll(async () => {
 
 const real = [
   AccessRepository,
+  AlbumChangeRunRepository,
   AlbumRepository,
   AlbumSummaryRepository,
   AssetRepository,
@@ -1905,6 +1909,250 @@ describe(PartnerCopyService.name, () => {
       // and the copy holds Carol's copy of the photo, though it came from Alice and the album from Bob
       await expect(albumAssetIds(carolAlbums[0].albumId)).resolves.toEqual([carolPhoto]);
       expect(album.id).not.toBe(carolAlbums[0].albumId);
+    });
+
+    describe('nesting, icon and colour (FL-2203)', () => {
+      const albumRow = (id: string) =>
+        db
+          .selectFrom('album')
+          .select(['albumName', 'parentId', 'icon', 'color', 'kind'])
+          .where('id', '=', id)
+          .executeTakeFirstOrThrow();
+
+      const backfill = async ({ sut, ctx, origins }: ReturnType<typeof setup>, from: string, to: string) => {
+        await origins.startBackfill(from, to, 0);
+        await sut.handleBackfill({ sharedById: from, sharedWithId: to });
+        await drain(sut, [ctx]);
+      };
+
+      /** Alice's collection Work > album Projects > album Site visits, shared with Bob. */
+      const shareTree = async () => {
+        const harness = setup();
+        const { ctx, origins } = harness;
+        const { albums, albumCtx } = albumService();
+        const { user: alice } = await ctx.newUser();
+        const { user: bob } = await ctx.newUser();
+        await ctx.newPartner({ sharedById: alice.id, sharedWithId: bob.id });
+        const { album: work } = await ctx.newAlbum({
+          ownerId: alice.id,
+          albumName: 'Work',
+          kind: AlbumKind.Collection,
+          icon: 'mdiBriefcase',
+          color: 'blue',
+        });
+        const { album: projects } = await ctx.newAlbum({
+          ownerId: alice.id,
+          albumName: 'Projects',
+          parentId: work.id,
+          icon: 'mdiHammer',
+          color: 'teal',
+        });
+        const { album: visits } = await ctx.newAlbum({
+          ownerId: alice.id,
+          albumName: 'Site visits',
+          parentId: projects.id,
+        });
+        await backfill(harness, alice.id, bob.id);
+        const copyOf = async (id: string, ownerId = bob.id) => (await origins.getCopyId('album', id, ownerId))!;
+        const settle = () => drain(harness.sut, [ctx, albumCtx]);
+        return { ...harness, harness, albums, alice, bob, work, projects, visits, copyOf, settle };
+      };
+
+      it('copies the tree as it is, with its collections, icons and colours', async () => {
+        const { work, projects, visits, copyOf } = await shareTree();
+        await expect(albumRow(await copyOf(work.id))).resolves.toEqual({
+          albumName: 'Work',
+          parentId: null,
+          icon: 'mdiBriefcase',
+          color: 'blue',
+          kind: AlbumKind.Collection,
+        });
+        await expect(albumRow(await copyOf(projects.id))).resolves.toMatchObject({
+          parentId: await copyOf(work.id),
+          icon: 'mdiHammer',
+          color: 'teal',
+        });
+        await expect(albumRow(await copyOf(visits.id))).resolves.toMatchObject({ parentId: await copyOf(projects.id) });
+      });
+
+      it('follows a move, an icon and a colour until the recipient changes them', async () => {
+        const { albums, alice, bob, work, projects, visits, copyOf, settle } = await shareTree();
+        const asAlice = factory.auth({ user: alice });
+        const asBob = factory.auth({ user: bob });
+
+        await albums.update(asAlice, visits.id, { parentId: work.id, icon: 'mdiMap', color: 'red' });
+        await settle();
+        await expect(albumRow(await copyOf(visits.id))).resolves.toMatchObject({
+          parentId: await copyOf(work.id),
+          icon: 'mdiMap',
+          color: 'red',
+        });
+
+        await albums.update(asBob, await copyOf(visits.id), { parentId: null, icon: 'mdiStar', color: 'green' });
+        await albums.update(asAlice, visits.id, { parentId: projects.id, icon: 'mdiCar', color: 'pink' });
+        await settle();
+        await expect(albumRow(await copyOf(visits.id))).resolves.toMatchObject({
+          parentId: null,
+          icon: 'mdiStar',
+          color: 'green',
+        });
+        // the recipient's move never reaches the source
+        await expect(albumRow(visits.id)).resolves.toMatchObject({ parentId: projects.id });
+      });
+
+      it('places an album whose parent is copied after it', async () => {
+        const { sut, ctx, copyOf } = await shareTree();
+        const { user: alice } = await ctx.newUser();
+        const { user: bob } = await ctx.newUser();
+        await ctx.newPartner({ sharedById: alice.id, sharedWithId: bob.id });
+        const { album: parent } = await ctx.newAlbum({ ownerId: alice.id, albumName: 'Parent' });
+        const { album: child } = await ctx.newAlbum({ ownerId: alice.id, albumName: 'Child', parentId: parent.id });
+        for (const { id } of [child, parent]) {
+          await sut.handleCopyAlbum({ sourceAlbumId: id, targetOwnerId: bob.id, partnerSharedById: alice.id });
+        }
+        await drain(sut, [ctx]);
+        await expect(albumRow(await copyOf(child.id, bob.id))).resolves.toMatchObject({
+          parentId: await copyOf(parent.id, bob.id),
+        });
+      });
+
+      it('passes the nesting on (A→B→C)', async () => {
+        const { harness, ctx, albums, alice, bob, work, projects, visits, copyOf, settle } = await shareTree();
+        const { user: carol } = await ctx.newUser();
+        await ctx.newPartner({ sharedById: bob.id, sharedWithId: carol.id });
+        await backfill(harness, bob.id, carol.id);
+        const onward = async (id: string) => copyOf(await copyOf(id), carol.id);
+        await expect(albumRow(await onward(visits.id))).resolves.toMatchObject({ parentId: await onward(projects.id) });
+
+        await albums.update(factory.auth({ user: alice }), visits.id, { parentId: work.id });
+        await settle();
+        await expect(albumRow(await onward(visits.id))).resolves.toMatchObject({ parentId: await onward(work.id) });
+      });
+
+      it('copies a nested album only under parents in scope, and reveals no other', async () => {
+        const harness = setup();
+        const { ctx, origins } = harness;
+        const { user: alice } = await ctx.newUser();
+        const { user: bob } = await ctx.newUser();
+        await ctx.newPartner({ sharedById: alice.id, sharedWithId: bob.id });
+        const { album: top } = await ctx.newAlbum({ ownerId: alice.id, albumName: 'Top' });
+        const { album: secret } = await ctx.newAlbum({ ownerId: alice.id, albumName: 'Secret', parentId: top.id });
+        const { album: leaf } = await ctx.newAlbum({ ownerId: alice.id, albumName: 'Leaf', parentId: secret.id });
+        await ctx
+          .get(PartnerRepository)
+          .setScope(
+            { sharedById: alice.id, sharedWithId: bob.id },
+            { sinceDate: null, albumIds: [top.id, leaf.id], personIds: [], folders: [] },
+          );
+        await backfill(harness, alice.id, bob.id);
+        expect(await origins.getCopyId('album', secret.id, bob.id)).toBeUndefined();
+        await expect(albumRow((await origins.getCopyId('album', leaf.id, bob.id))!)).resolves.toMatchObject({
+          parentId: await origins.getCopyId('album', top.id, bob.id),
+        });
+      });
+
+      it('never re-creates an album copy the recipient deleted, whatever starts the copy again', async () => {
+        const { harness, sut, origins, albums, alice, bob, projects, visits, copyOf, settle } = await shareTree();
+        const visitsCopy = await copyOf(visits.id);
+        await albums.delete(factory.auth({ user: bob }), await copyOf(projects.id));
+        await settle();
+        await backfill(harness, alice.id, bob.id);
+        await expect(sut.copyAlbum(projects.id, bob.id, alice.id)).resolves.toBeUndefined();
+        expect(await origins.getCopyId('album', projects.id, bob.id)).toBeUndefined();
+        // the album inside it stays, and the owner's own albums are untouched
+        expect(await copyOf(visits.id)).toBe(visitsCopy);
+        await expect(albumRow(visits.id)).resolves.toMatchObject({ parentId: projects.id });
+      });
+
+      it('keeps following after the recipient deletes the parent copy', async () => {
+        const { albums, alice, bob, projects, visits, copyOf, settle } = await shareTree();
+        await albums.delete(factory.auth({ user: bob }), await copyOf(projects.id));
+        await albums.update(factory.auth({ user: alice }), visits.id, { parentId: null });
+        await settle();
+        await expect(albumRow(await copyOf(visits.id))).resolves.toMatchObject({ parentId: null });
+      });
+
+      it('moves the copies inside an album that was not sent when it moves', async () => {
+        const harness = setup();
+        const { sut, ctx, origins } = harness;
+        const { albums, albumCtx } = albumService();
+        const { user: alice } = await ctx.newUser();
+        const { user: bob } = await ctx.newUser();
+        await ctx.newPartner({ sharedById: alice.id, sharedWithId: bob.id });
+        const { album: top } = await ctx.newAlbum({ ownerId: alice.id, albumName: 'Top' });
+        const { album: other } = await ctx.newAlbum({ ownerId: alice.id, albumName: 'Other' });
+        const { album: secret } = await ctx.newAlbum({ ownerId: alice.id, albumName: 'Secret', parentId: top.id });
+        const { album: leaf } = await ctx.newAlbum({ ownerId: alice.id, albumName: 'Leaf', parentId: secret.id });
+        await ctx
+          .get(PartnerRepository)
+          .setScope(
+            { sharedById: alice.id, sharedWithId: bob.id },
+            { sinceDate: null, albumIds: [top.id, other.id, leaf.id], personIds: [], folders: [] },
+          );
+        await backfill(harness, alice.id, bob.id);
+        await albums.update(factory.auth({ user: alice }), secret.id, { parentId: other.id });
+        await drain(sut, [ctx, albumCtx]);
+        await expect(albumRow((await origins.getCopyId('album', leaf.id, bob.id))!)).resolves.toMatchObject({
+          parentId: await origins.getCopyId('album', other.id, bob.id),
+        });
+      });
+
+      it('finishes a copy or a move whose follow-up jobs were never queued', async () => {
+        const { harness, sut, ctx, alice, bob, work, visits, copyOf } = await shareTree();
+        const { user: carol } = await ctx.newUser();
+        await ctx.newPartner({ sharedById: bob.id, sharedWithId: carol.id });
+        await backfill(harness, bob.id, carol.id);
+
+        // the album was copied, but the job stopped before placing it
+        const { album: late } = await ctx.newAlbum({ ownerId: alice.id, albumName: 'Late', parentId: work.id });
+        await sut.copyAlbum(late.id, bob.id, alice.id);
+        await sut.handleCopyAlbum({ sourceAlbumId: late.id, targetOwnerId: bob.id, partnerSharedById: alice.id });
+        await drain(sut, [ctx]);
+        await expect(albumRow(await copyOf(late.id))).resolves.toMatchObject({ parentId: await copyOf(work.id) });
+
+        // Bob's copy moved, but the job stopped before passing that on to Carol
+        const albumRepository = ctx.get(AlbumRepository);
+        const visitsCopy = await copyOf(visits.id);
+        await albumRepository.reparent(visits.id, work.id);
+        await albumRepository.followParent(visitsCopy, () => copyOf(work.id));
+        await sut.handlePropagate({ kind: 'album', sourceId: visits.id, fields: ['parent'] });
+        await drain(sut, [ctx]);
+        await expect(albumRow(await copyOf(visitsCopy, carol.id))).resolves.toMatchObject({
+          parentId: await copyOf(await copyOf(work.id), carol.id),
+        });
+      });
+
+      it('tells open pages about a move, and follows a change between collection and album', async () => {
+        const { sut, ctx, albums, alice, bob, work, visits, copyOf, settle } = await shareTree();
+        const copy = await copyOf(visits.id);
+        const emit = ctx.getMock(EventRepository).emit;
+        emit.mockClear();
+        await albums.update(factory.auth({ user: alice }), visits.id, { parentId: work.id });
+        await settle();
+        expect(emit).toHaveBeenCalledWith('AlbumUpdate', { id: copy, userIds: [bob.id], recipientIds: [] });
+
+        for (const kind of [AlbumKind.Album, AlbumKind.Collection]) {
+          await db.updateTable('album').set({ kind }).where('id', '=', work.id).execute();
+          await sut.handlePropagate({ kind: 'album', sourceId: work.id, fields: ['membership'] });
+          await expect(albumRow(await copyOf(work.id))).resolves.toMatchObject({ kind });
+        }
+      });
+
+      it("keeps an icon, colour and place the recipient chose before copies followed the source's", async () => {
+        const { harness, albums, alice, bob, work, visits, copyOf, settle } = await shareTree();
+        const copy = await copyOf(visits.id);
+        const { album: mine } = await harness.ctx.newAlbum({ ownerId: bob.id, albumName: 'Mine' });
+        await db.updateTable('album').set({ icon: 'mdiStar', parentId: mine.id }).where('id', '=', copy).execute();
+        await migrateAlbumOrigins(db);
+        await migrateAlbumOrigins(db);
+        await albums.update(factory.auth({ user: alice }), visits.id, {
+          parentId: work.id,
+          icon: 'mdiCar',
+          color: 'pink',
+        });
+        await settle();
+        await expect(albumRow(copy)).resolves.toMatchObject({ parentId: mine.id, icon: 'mdiStar', color: 'pink' });
+      });
     });
 
     it("never lets a partner read the sharer's own rows: only their copies", async () => {

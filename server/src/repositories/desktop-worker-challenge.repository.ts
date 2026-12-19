@@ -55,7 +55,7 @@ export class DesktopWorkerChallengeRepository {
       throw new Error('desktop_challenge_runtime_invalid');
     const profileSha256 = sha(canonicalJson(profile));
     return this.db.transaction().execute(async (db) => {
-      const worker = await lockDesktopWorker(db, grant);
+      const worker = await lockDesktopWorker(db, grant, { serialize: true });
       if (!worker) return;
       const device = await db
         .selectFrom('desktop_device')
@@ -199,7 +199,7 @@ export class DesktopWorkerChallengeRepository {
     z.uuidv4().parse(id);
     if (!(receipt instanceof DesktopQualificationReceipt) || !Object.isFrozen(receipt)) return Promise.resolve(false);
     return this.db.transaction().execute(async (db) => {
-      if (!(await lockDesktopWorker(db, grant))) return false;
+      if (!(await lockDesktopWorker(db, grant, { serialize: true }))) return false;
       const row = await this.scoped(db, grant, id).forUpdate().executeTakeFirst();
       if (
         !row ||

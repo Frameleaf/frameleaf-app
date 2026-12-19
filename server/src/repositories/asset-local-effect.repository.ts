@@ -277,11 +277,14 @@ export class AssetLocalEffectRepository {
     return bundle;
   }
 
-  /** Queue first, never called underneath publication locks. Cursor ACK leaves immutable effects/epochs intact. */
+  /**
+   * Never called underneath publication locks. The queue's own row is left alone (FL-2202): locked, no background job
+   * could start meanwhile, and the unique key of a live job already keeps one per owner. Cursor ACK leaves immutable
+   * effects/epochs intact.
+   */
   async enqueuePending(): Promise<number> {
     return this.db.transaction().execute(async (tx) => {
       await sql`INSERT INTO job_queue(name) VALUES(${QueueName.BackgroundTask}) ON CONFLICT DO NOTHING`.execute(tx);
-      await sql`SELECT name FROM job_queue WHERE name=${QueueName.BackgroundTask} FOR NO KEY UPDATE`.execute(tx);
       const { rows } = await sql<{ ownerId: string }>`SELECT s."ownerId" FROM asset_local_effect_stream s
         JOIN asset_local_effect_cursor c USING("ownerId") WHERE s."nextSequence">coalesce(c."acknowledgedSequence",0)+1
         AND NOT EXISTS(SELECT 1 FROM job j WHERE j.queue=${QueueName.BackgroundTask}
@@ -291,15 +294,18 @@ export class AssetLocalEffectRepository {
         tx,
       );
       await new SqlQueueStore(this.db).enqueue(
-        rows.map((row) => ({
-          name: JobName.ICloudRelations,
-          queue: QueueName.BackgroundTask,
-          data: { kind: 'owner-stream', id: row.ownerId, ownerId: row.ownerId },
-          options: { deduplication: { id: key(row.ownerId), keepLastIfActive: true } },
-          sensitive: true,
-          safeToRetry: true,
-          deadlineMs: QUEUE_TIMING.opaqueDeadline,
-        })),
+        // in one order, so two callers adding the same owners wait for, and never deadlock on, each other
+        rows
+          .toSorted((a, b) => a.ownerId.localeCompare(b.ownerId))
+          .map((row) => ({
+            name: JobName.ICloudRelations,
+            queue: QueueName.BackgroundTask,
+            data: { kind: 'owner-stream', id: row.ownerId, ownerId: row.ownerId },
+            options: { deduplication: { id: key(row.ownerId), keepLastIfActive: true } },
+            sensitive: true,
+            safeToRetry: true,
+            deadlineMs: QUEUE_TIMING.opaqueDeadline,
+          })),
         tx,
       );
       return rows.length;

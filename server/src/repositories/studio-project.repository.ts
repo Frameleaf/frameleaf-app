@@ -615,7 +615,7 @@ export class StudioProjectRepository {
       }>`SELECT "stagedPath","targetPath"
         FROM public.studio_import_publication WHERE "projectId"=${id}::uuid ORDER BY id FOR UPDATE`.execute(tx);
       if (receipts.some((row) => row.stagedPath !== null || row.targetPath !== null)) return false;
-      await tx.selectFrom('user').select('id').where('id', '=', project.ownerId).forUpdate().execute();
+      await tx.selectFrom('user').select('id').where('id', '=', project.ownerId).forNoKeyUpdate().execute();
       await tx.deleteFrom('studio_project').where('id', '=', id).execute();
       // Only compact receipts may disappear, after permanent deletion; pending handles never cascade.
       await sql`DELETE FROM public.studio_import_publication WHERE "projectId"=${id}::uuid

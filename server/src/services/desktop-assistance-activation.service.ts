@@ -65,7 +65,7 @@ export class DesktopAssistanceActivationService {
     // Desktop AI processing is off for this account: the same 403 as on every other worker endpoint.
     if (!account) throw new ForbiddenException('desktop_pool_policy_required');
     try {
-      await this.metadata.withConfigTransaction(async (_metadata, tx) => {
+      await this.metadata.withConfigRead(async (tx) => {
         await this.policies.assertCurrent(ownerId, account.revisionId, tx);
         await assertProfile(tx);
         await admit?.(tx);

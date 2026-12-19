@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
-import { basename, dirname } from 'node:path';
+import { basename, dirname, extname } from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { ArgOf } from 'src/repositories/event.repository.js';
@@ -56,6 +56,35 @@ export const INTEGRITY_HISTORY_KEPT = 30;
 const FINDING_ASSETS_LIMIT = 10_000;
 /** FL-520: how often (in files) the damage check saves its progress and looks for a Stop. */
 const CHECKSUM_PROGRESS_EVERY = 100;
+/** Bounded filesystem stat concurrency for missing/untracked refresh and verification batches. */
+const INTEGRITY_STAT_CONCURRENCY = 32;
+/** Bounded read-stream concurrency for checksum refresh batches to avoid EMFILE/disk saturation. */
+const INTEGRITY_CHECKSUM_REFRESH_CONCURRENCY = 4;
+/** How often the unified merge-scan reports execution progress and checks for Stop. */
+const UNIFIED_SCAN_PROGRESS_EVERY = 2000;
+/** Flush batch size for resolved missing-file report IDs during a unified merge-scan. */
+const RESOLVED_REPORT_BATCH_SIZE = 1000;
+
+async function mapBounded<T, R>(items: readonly T[], concurrency: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  if (items.length === 0) {
+    return [];
+  }
+  const results = Array.from<R>({ length: items.length });
+  let next = 0;
+  const workerCount = Math.min(concurrency, items.length);
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (true) {
+        const index = next++;
+        if (index >= items.length) {
+          return;
+        }
+        results[index] = await fn(items[index]);
+      }
+    }),
+  );
+  return results;
+}
 
 /**
  * One CSV text cell. A file name is chosen by whoever uploaded it, so it can hold a comma, quote or
@@ -455,12 +484,21 @@ export class IntegrityService extends BaseService {
   }
 
   @OnJob({ name: JobName.IntegrityUntrackedFilesQueueAll, queue: QueueName.IntegrityCheck })
-  async handleUntrackedFilesQueueAll({ refreshOnly, manual }: IIntegrityJob = {}): Promise<JobStatus> {
+  async handleUntrackedFilesQueueAll({
+    refreshOnly,
+    manual,
+    includeMissing,
+    skipExternalLibrariesSince,
+  }: IIntegrityJob = {}): Promise<JobStatus> {
     await this.queueRefreshAllUntrackedFiles();
 
     if (refreshOnly) {
       this.logger.log('Refresh complete.');
       return JobStatus.Success;
+    }
+
+    if (includeMissing) {
+      return this.runUnifiedDiskScan({ manual, skipExternalLibrariesSince });
     }
 
     this.logger.log(`Scanning for untracked files...`);
@@ -514,6 +552,185 @@ export class IntegrityService extends BaseService {
     return JobStatus.Success;
   }
 
+  /**
+   * FL-2205: combines untracked-file discovery and missing-file verification into a single
+   * UTF-8 byte-ordered streaming merge-join between managed storage roots on disk and
+   * `streamAssetPathsForUnifiedScan()` (`ORDER BY path COLLATE "C"`).
+   */
+  private async runUnifiedDiskScan({
+    manual,
+    skipExternalLibrariesSince,
+  }: {
+    manual?: boolean;
+    skipExternalLibrariesSince?: string;
+  }): Promise<JobStatus> {
+    this.logger.log('Running unified disk scan for untracked and missing files...');
+    const startedAt = new Date().toISOString();
+    const untrackedRunId = await this.startCheckRun(IntegrityReport.UntrackedFile);
+    const missingRunId = await this.startCheckRun(IntegrityReport.MissingFile);
+
+    const normalizeRoot = (root: string) => root.replace(/\/+$/, '') || '/';
+    const managedRoots = [
+      StorageFolder.EncodedVideo,
+      StorageFolder.Library,
+      StorageFolder.Thumbnails,
+      StorageFolder.Upload,
+    ].map((folder) => normalizeRoot(StorageCore.getBaseFolder(folder)));
+    const thumbsPrefix = `${normalizeRoot(StorageCore.getBaseFolder(StorageFolder.Thumbnails))}/`;
+
+    const unreachable = await unreachableRoots(this.storageRepository, []).catch(() => []);
+    const unreachablePrefixes = unreachable.map((root) => `${normalizeRoot(root.path)}/`);
+    const reachableRoots = managedRoots.filter((root) => !unreachablePrefixes.includes(`${root}/`));
+
+    const recentlyScannedLibraries = skipExternalLibrariesSince
+      ? await this.integrityRepository.getRecentlyScannedLibraryIds(new Date(skipExternalLibrariesSince))
+      : new Set<string>();
+    const supportedExtensions = new Set(mimeTypes.getSupportedFileExtensions().map((ext) => ext.toLowerCase()));
+
+    const diskIter = this.storageRepository
+      .walkByteOrder(reachableRoots, { signal: executionSignal() })
+      [Symbol.asyncIterator]();
+    const dbIter = this.integrityRepository.streamAssetPathsForUnifiedScan()[Symbol.asyncIterator]();
+
+    const untrackedAssetBatch: string[] = [];
+    const untrackedFileBatch: string[] = [];
+    const missingBatch: IIntegrityMissingFilesJob['items'] = [];
+    const resolvedMissingIds: string[] = [];
+
+    let untrackedBatches = 0;
+    let missingBatches = 0;
+    let steps = 0;
+    let stopped = false;
+
+    const flushResolved = async () => {
+      if (resolvedMissingIds.length === 0) {
+        return;
+      }
+      await this.integrityRepository.deleteByIds(resolvedMissingIds.splice(0));
+    };
+
+    const flushUntracked = async (type: 'asset' | 'asset_file', batch: string[]) => {
+      if (batch.length === 0) {
+        return;
+      }
+      const paths = batch.splice(0);
+      await this.jobRepository.queue({
+        name: JobName.IntegrityUntrackedFiles,
+        data: {
+          type,
+          paths,
+          runId: untrackedRunId,
+          ...(manual && { manual }),
+        },
+      });
+      untrackedBatches++;
+    };
+
+    const flushMissing = async () => {
+      if (missingBatch.length === 0) {
+        return;
+      }
+      const items = missingBatch.splice(0);
+      await this.jobRepository.queue({
+        name: JobName.IntegrityMissingFiles,
+        data: {
+          items,
+          runId: missingRunId,
+        },
+      });
+      missingBatches++;
+    };
+
+    try {
+      let diskNext = await diskIter.next();
+      let dbNext = await dbIter.next();
+
+      while (!diskNext.done || !dbNext.done) {
+        steps++;
+        if (steps % UNIFIED_SCAN_PROGRESS_EVERY === 0) {
+          advanceExecutionProgress(UNIFIED_SCAN_PROGRESS_EVERY);
+          if (await this.stopRequestedSince(startedAt)) {
+            stopped = true;
+            break;
+          }
+        }
+
+        const cmp = diskNext.done
+          ? 1
+          : dbNext.done
+            ? -1
+            : Buffer.compare(Buffer.from(diskNext.value, 'utf8'), Buffer.from(dbNext.value.path, 'utf8'));
+
+        if (cmp === 0) {
+          const matchedPath = diskNext.value;
+          while (!dbNext.done && dbNext.value.path === matchedPath) {
+            if (dbNext.value.reportId) {
+              resolvedMissingIds.push(dbNext.value.reportId);
+              if (resolvedMissingIds.length >= RESOLVED_REPORT_BATCH_SIZE) {
+                await flushResolved();
+              }
+            }
+            dbNext = await dbIter.next();
+          }
+          diskNext = await diskIter.next();
+        } else if (cmp < 0) {
+          const filePath = diskNext.value;
+          if (supportedExtensions.has(extname(filePath).toLowerCase())) {
+            if (filePath.startsWith(thumbsPrefix)) {
+              untrackedFileBatch.push(filePath);
+              if (untrackedFileBatch.length >= JOBS_LIBRARY_PAGINATION_SIZE) {
+                await flushUntracked('asset_file', untrackedFileBatch);
+              }
+            } else {
+              untrackedAssetBatch.push(filePath);
+              if (untrackedAssetBatch.length >= JOBS_LIBRARY_PAGINATION_SIZE) {
+                await flushUntracked('asset', untrackedAssetBatch);
+              }
+            }
+          }
+          diskNext = await diskIter.next();
+        } else {
+          const row = dbNext.value;
+          const underUnreachable = unreachablePrefixes.some((prefix) => row.path.startsWith(prefix));
+          const skipExternal = !!row.libraryId && recentlyScannedLibraries.has(row.libraryId);
+          if (!underUnreachable && !skipExternal) {
+            missingBatch.push(
+              row.assetId
+                ? { path: row.path, reportId: row.reportId, assetId: row.assetId, fileAssetId: null }
+                : { path: row.path, reportId: row.reportId, assetId: null, fileAssetId: row.fileAssetId },
+            );
+            if (missingBatch.length >= JOBS_LIBRARY_PAGINATION_SIZE) {
+              await flushMissing();
+            }
+          }
+          dbNext = await dbIter.next();
+        }
+      }
+    } finally {
+      await Promise.allSettled([diskIter.return?.(undefined), dbIter.return?.(undefined)]);
+    }
+
+    await flushResolved();
+
+    if (stopped) {
+      await this.systemMetadataRepository.clearIntegrityRun(IntegrityReport.UntrackedFile, untrackedRunId);
+      await this.systemMetadataRepository.clearIntegrityRun(IntegrityReport.MissingFile, missingRunId);
+      this.logger.log('Unified disk scan stopped by an administrator.');
+      return JobStatus.Success;
+    }
+
+    await flushUntracked('asset', untrackedAssetBatch);
+    await flushUntracked('asset_file', untrackedFileBatch);
+    await flushMissing();
+
+    await this.progressCheckRun(IntegrityReport.UntrackedFile, untrackedRunId, { batches: untrackedBatches });
+    await this.progressCheckRun(IntegrityReport.MissingFile, missingRunId, { batches: missingBatches });
+    this.logger.log(
+      `Unified disk scan finished: queued ${untrackedBatches} untracked batch(es) and ${missingBatches} missing candidate batch(es).`,
+    );
+    return JobStatus.Success;
+  }
+
   @OnJob({ name: JobName.IntegrityUntrackedFiles, queue: QueueName.IntegrityCheck })
   async handleUntrackedFiles({ runId, ...job }: IIntegrityUntrackedFilesJob): Promise<JobStatus> {
     const status = await this.checkUntrackedFiles(job);
@@ -564,16 +781,14 @@ export class IntegrityService extends BaseService {
       items.length > 0 ? await this.integrityRepository.getTrackedPaths(items.map(({ path }) => path)) : [];
     const trackedPaths = new Set(tracked.map(({ path }) => path));
 
-    const results = await Promise.all(
-      items.map(async ({ reportId, path }) => {
-        // The path was untracked when the report was written; an asset may reference it now.
-        if (trackedPaths.has(path)) {
-          return reportId;
-        }
+    const results = await mapBounded(items, INTEGRITY_STAT_CONCURRENCY, async ({ reportId, path }) => {
+      // The path was untracked when the report was written; an asset may reference it now.
+      if (trackedPaths.has(path)) {
+        return reportId;
+      }
 
-        return (await this.pathExists(path)) === false ? reportId : undefined;
-      }),
-    );
+      return (await this.pathExists(path)) === false ? reportId : undefined;
+    });
 
     const reportIds = results.filter(Boolean) as string[];
 
@@ -607,7 +822,10 @@ export class IntegrityService extends BaseService {
   }
 
   @OnJob({ name: JobName.IntegrityMissingFilesQueueAll, queue: QueueName.IntegrityCheck })
-  async handleMissingFilesQueueAll({ refreshOnly }: IIntegrityJob = {}): Promise<JobStatus> {
+  async handleMissingFilesQueueAll({
+    refreshOnly,
+    skipExternalLibrariesSince,
+  }: IIntegrityJob = {}): Promise<JobStatus> {
     if (refreshOnly) {
       await this.queueRefreshAllMissingFiles();
       return JobStatus.Success;
@@ -616,11 +834,28 @@ export class IntegrityService extends BaseService {
     this.logger.log(`Scanning for missing files...`);
     const runId = await this.startCheckRun(IntegrityReport.MissingFile);
 
-    const assetPaths = this.integrityRepository.streamAssetPathsForMissingFiles();
+    const recentlyScannedLibraries = skipExternalLibrariesSince
+      ? await this.integrityRepository.getRecentlyScannedLibraryIds(new Date(skipExternalLibrariesSince))
+      : new Set<string>();
+    const rawPaths =
+      recentlyScannedLibraries.size > 0
+        ? this.integrityRepository.streamAssetPathsForUnifiedScan()
+        : this.integrityRepository.streamAssetPathsForMissingFiles();
+    async function* filteredPaths() {
+      for await (const item of rawPaths) {
+        const libraryId = 'libraryId' in item && typeof item.libraryId === 'string' ? item.libraryId : null;
+        if (libraryId && recentlyScannedLibraries.has(libraryId)) {
+          continue;
+        }
+        yield item.assetId
+          ? { path: item.path, reportId: item.reportId, assetId: item.assetId, fileAssetId: null }
+          : { path: item.path, reportId: item.reportId, assetId: null, fileAssetId: item.fileAssetId };
+      }
+    }
 
     let total = 0;
     let batches = 0;
-    for await (const batchPaths of batched(assetPaths, JOBS_LIBRARY_PAGINATION_SIZE)) {
+    for await (const batchPaths of batched(filteredPaths(), JOBS_LIBRARY_PAGINATION_SIZE)) {
       await this.jobRepository.queue({
         name: JobName.IntegrityMissingFiles,
         data: {
@@ -686,10 +921,8 @@ export class IntegrityService extends BaseService {
       }
       return listing;
     };
-    const exists = await Promise.all(
-      items.map(async ({ path }) =>
-        (await listed(dirname(path)))?.has(basename(path)) ? true : this.pathExists(path),
-      ),
+    const exists = await mapBounded(items, INTEGRITY_STAT_CONCURRENCY, async ({ path }) =>
+      (await listed(dirname(path)))?.has(basename(path)) ? true : this.pathExists(path),
     );
 
     const outdatedReports: string[] = [];
@@ -716,11 +949,9 @@ export class IntegrityService extends BaseService {
   async handleMissingRefresh({ items: paths }: IIntegrityPathWithReportJob): Promise<JobStatus> {
     this.logger.log(`Processing batch of ${paths.length} reports to check if they are out of date.`);
 
-    const results = await Promise.all(
-      paths.map(async ({ reportId, path }) => {
-        return (await this.pathExists(path)) === true ? reportId : undefined;
-      }),
-    );
+    const results = await mapBounded(paths, INTEGRITY_STAT_CONCURRENCY, async ({ reportId, path }) => {
+      return (await this.pathExists(path)) === true ? reportId : undefined;
+    });
 
     const reportIds = results.filter(Boolean) as string[];
 
@@ -1027,8 +1258,10 @@ export class IntegrityService extends BaseService {
   async handleChecksumRefresh({ items: paths }: IIntegrityPathWithChecksumJob): Promise<JobStatus> {
     this.logger.log(`Processing batch of ${paths.length} reports to check if they are out of date.`);
 
-    const results = await Promise.all(
-      paths.map(async ({ reportId, path, checksum, checksumAlgorithm }) => {
+    const results = await mapBounded(
+      paths,
+      INTEGRITY_CHECKSUM_REFRESH_CONCURRENCY,
+      async ({ reportId, path, checksum, checksumAlgorithm }) => {
         if (!checksum) {
           return reportId;
         }
@@ -1063,7 +1296,7 @@ export class IntegrityService extends BaseService {
         if (Buffer.from(checksum, 'hex').equals(hash.digest())) {
           return reportId;
         }
-      }),
+      },
     );
 
     const reportIds = results.filter(Boolean) as string[];

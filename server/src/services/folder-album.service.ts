@@ -6,7 +6,7 @@ import { OnJob } from 'src/decorators.js';
 import { AlbumKind, AlbumUserRole, AssetOrder, JobName, JobStatus, QueueName } from 'src/enum.js';
 import { AlbumOriginField } from 'src/repositories/partner-origin.repository.js';
 import { BaseService } from 'src/services/base.service.js';
-import { queueAlbumCopies, recordAlbumEdit } from 'src/services/partner-copy.service.js';
+import { propagateAlbumFields, queueAlbumCopies, recordAlbumEdit } from 'src/services/partner-copy.service.js';
 import {
   type AlbumFolderChoices,
   refreshAlbumFolderVersions,
@@ -297,6 +297,7 @@ export class FolderAlbumService extends BaseService {
           // a folder of folders that now holds photos, or one below the top
           await this.albumRepository.update(link.albumId, { id: link.albumId, kind: AlbumKind.Album }, ownerId);
           byPath.set(node.folderPath, { ...link, kind: AlbumKind.Album });
+          changed.add(link.albumId);
         }
         continue;
       }
@@ -330,7 +331,7 @@ export class FolderAlbumService extends BaseService {
         continue;
       }
       try {
-        await this.albumRepository.reparent(link.albumId, plannedParentId, link.parentId);
+        await this.moveAlbum(link.albumId, plannedParentId, link.parentId);
         byPath.set(node.folderPath, { ...link, parentId: plannedParentId });
       } catch (error) {
         if (!(error instanceof ConflictException)) {
@@ -414,6 +415,7 @@ export class FolderAlbumService extends BaseService {
         if (!stats?.assetCount) {
           await this.albumRepository.update(link.albumId, { id: link.albumId, kind: AlbumKind.Collection }, ownerId);
           byPath.set(node.folderPath, { ...link, kind: AlbumKind.Collection });
+          changed.add(link.albumId);
         }
       }
     }
@@ -533,7 +535,7 @@ export class FolderAlbumService extends BaseService {
       return;
     }
     try {
-      await this.albumRepository.reparent(link.albumId, target.albumId, link.parentId);
+      await this.moveAlbum(link.albumId, target.albumId, link.parentId);
       byPath.set(link.folderPath, { ...link, parentId: target.albumId });
     } catch (error) {
       if (!(error instanceof ConflictException)) {
@@ -638,11 +640,19 @@ export class FolderAlbumService extends BaseService {
       folderPath: node.folderPath,
       albumId: album.id,
     });
-    // FL-326: a plain album goes to everyone its owner shares their library with, as one made by hand does
-    if (kind === AlbumKind.Album) {
-      await queueAlbumCopies({ partner: this.partnerRepository, job: this.jobRepository }, ownerId, album.id);
-    }
+    // FL-326: it goes to everyone its owner shares their library with, as one made by hand does
+    await queueAlbumCopies({ partner: this.partnerRepository, job: this.jobRepository }, ownerId, album.id);
     return { ...link, isKept: false, albumName, parentId, kind };
+  }
+
+  /** A move, followed by partners' copies of the album (FL-2203). */
+  private async moveAlbum(albumId: string, parentId: string | null, expectedParentId: string | null) {
+    await this.albumRepository.reparent(albumId, parentId, expectedParentId);
+    await propagateAlbumFields(
+      { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
+      [albumId],
+      [AlbumOriginField.Parent],
+    );
   }
 
   private async followMove(
@@ -663,7 +673,7 @@ export class FolderAlbumService extends BaseService {
       return;
     }
     try {
-      await this.albumRepository.reparent(link.albumId, newParentId, oldParentId);
+      await this.moveAlbum(link.albumId, newParentId, oldParentId);
       byPath.set(to, { ...link, parentId: newParentId });
     } catch (error) {
       // the owner moved it meanwhile: where they put it wins

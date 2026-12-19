@@ -17,7 +17,7 @@ import { lockAlbumHierarchy } from 'src/repositories/album.repository.js';
 import { AlbumOriginField } from 'src/repositories/partner-origin.repository.js';
 import { AlbumChangeRunStatus } from 'src/schema/tables/album-change-run.table.js';
 import { BaseService } from 'src/services/base.service.js';
-import { recordAlbumEdit } from 'src/services/partner-copy.service.js';
+import { propagateAlbumFields, recordAlbumEdit } from 'src/services/partner-copy.service.js';
 
 export const ALBUM_CHANGE_UNDO_DAYS = 30;
 const DAY_MS = 86_400_000;
@@ -173,6 +173,9 @@ export class AlbumChangeRunService extends BaseService {
       membershipAlbumIds,
       [AlbumOriginField.Membership],
     );
+    await propagateAlbumFields({ partnerOrigin: this.partnerOriginRepository, job: this.jobRepository }, albumIds, [
+      AlbumOriginField.Parent,
+    ]);
     const members = Map.groupBy(
       await this.albumChangeRunRepository.getAlbumMembers(albumIds),
       ({ albumId }) => albumId,

@@ -384,21 +384,26 @@ export class PhysicalFileRepository {
     private db: Kysely<DB>,
   ) {}
   /** Job -> Buddy barrier -> path is the same order as claim-fenced publication. */
-  async sweepAttempts(roots: string[]) {
-    return sweepAttemptOutputs(this.db, roots, async (trx, path, unlink) => {
-      await lockFilePath(trx, path);
-      const physical = await trx
-        .selectFrom('physical_file')
-        .select(['id', 'type'])
-        .where('path', '=', path)
-        .executeTakeFirst();
-      // An unexpected registered original is never disposable generated output.
-      if (physical?.type === PhysicalFileType.Original || (await countPathReferences(trx, path, physical?.id)) > 0)
-        return false;
-      if (!(await unlink())) return false;
-      if (physical) await trx.deleteFrom('physical_file').where('id', '=', physical.id).execute();
-      return true;
-    });
+  async sweepAttempts(roots: string[], options?: { cooldownMs?: number }) {
+    return sweepAttemptOutputs(
+      this.db,
+      roots,
+      async (trx, path, unlink) => {
+        await lockFilePath(trx, path);
+        const physical = await trx
+          .selectFrom('physical_file')
+          .select(['id', 'type'])
+          .where('path', '=', path)
+          .executeTakeFirst();
+        // An unexpected registered original is never disposable generated output.
+        if (physical?.type === PhysicalFileType.Original || (await countPathReferences(trx, path, physical?.id)) > 0)
+          return false;
+        if (!(await unlink())) return false;
+        if (physical) await trx.deleteFrom('physical_file').where('id', '=', physical.id).execute();
+        return true;
+      },
+      options,
+    );
   }
   /**
    * Universal storage: the asset whose original file the server keeps for this content. Any active,
@@ -959,7 +964,9 @@ export class PhysicalFileRepository {
       .where('state', '=', 'published')
       .where('ingested', '=', false)
       .where('uploadOwner.deletedAt', 'is', null)
-      .forShare()
+      // the account's row only as far as keeping it from being deleted: its other uploads charge it meanwhile
+      .forShare('asset_upload_resource')
+      .forKeyShare('uploadOwner')
       .executeTakeFirst();
     if (!claim) {
       throw new ConflictException('Upload ingestion claim expired');
@@ -1301,7 +1308,8 @@ export class PhysicalFileRepository {
           .where('state', '=', 'published')
           .where('ingested', '=', false)
           .where('uploadOwner.deletedAt', 'is', null)
-          .forShare()
+          .forShare('asset_upload_resource')
+          .forKeyShare('uploadOwner')
           .executeTakeFirst();
         if (!claim) {
           throw new ConflictException('Upload ingestion claim expired');
@@ -1326,7 +1334,8 @@ export class PhysicalFileRepository {
           .where('asset_exif.fileSizeInByte', '=', expected.size)
           .where('asset.originalPath', '=', physicalFile.path)
           .where('masterOwner.deletedAt', 'is', null)
-          .forShare()
+          .forShare(['physical_file', 'asset', 'asset_exif'])
+          .forKeyShare('masterOwner')
           .executeTakeFirst();
         if (!current) {
           throw new ConflictException('Physical upload target changed');

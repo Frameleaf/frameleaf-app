@@ -342,8 +342,8 @@ export class DesktopMlRepository implements OnModuleDestroy {
     const identityConfig = stripDesktopV3ConfigEnvelope(config);
     const identityConfigSha256 = sha256(canonicalJson(identityConfig));
     const created = await this.db.transaction().execute(async (db) => {
-      // Bound durable transient inputs across API processes, including expired rows awaiting cleanup.
-      await sql`select pg_advisory_xact_lock(912740, 1)`.execute(db);
+      // Bounds durable transient inputs across API processes, including expired rows awaiting cleanup. Nothing
+      // serializes it: tasks made at the same moment may pass the bound by that many, which is harmless (FL-2202).
       const countOpen = () =>
         db
           .selectFrom('desktop_ml_task')
@@ -351,13 +351,14 @@ export class DesktopMlRepository implements OnModuleDestroy {
           .select(sql<string>`coalesce(sum(octet_length(input)), 0)`.as('bytes'))
           .where('state', '!=', 'consumed')
           .executeTakeFirstOrThrow();
+      // a row another transaction holds is left for the next sweep, never waited for
+      const sweepExpired = () =>
+        sql`DELETE FROM desktop_ml_task WHERE id IN (SELECT id FROM desktop_ml_task
+          WHERE "deadlineAt" <= clock_timestamp() FOR UPDATE SKIP LOCKED)`.execute(db);
       const now = performance.now();
       let swept = false;
       if (now - this.lastExpiredSweepAt >= 15_000) {
-        await db
-          .deleteFrom('desktop_ml_task')
-          .where('deadlineAt', '<=', sql<Date>`clock_timestamp()`)
-          .execute();
+        await sweepExpired();
         this.lastExpiredSweepAt = now;
         swept = true;
       }
@@ -366,10 +367,7 @@ export class DesktopMlRepository implements OnModuleDestroy {
         Number(count.count) >= MAX_OPEN_TASKS ||
         (Number(count.count) > 0 && Number(count.bytes) + request.input.length > maxOpenBytes);
       if (!swept && overCapacity()) {
-        await db
-          .deleteFrom('desktop_ml_task')
-          .where('deadlineAt', '<=', sql<Date>`clock_timestamp()`)
-          .execute();
+        await sweepExpired();
         this.lastExpiredSweepAt = performance.now();
         count = await countOpen();
       }
@@ -421,7 +419,8 @@ export class DesktopMlRepository implements OnModuleDestroy {
     if (!Number.isSafeInteger(requestedMax) || requestedMax < 1 || requestedMax > 16) return [];
     const multiLease = slots !== undefined || requestedMax > 1;
     const claimed = await this.db.transaction().execute(async (db) => {
-      const worker = await this.device(db, grant, true);
+      // one claim per computer at a time: what it holds is counted against its limits before it gets more
+      const worker = await lockDesktopWorker(db, grant, { serialize: true });
       if (!worker) return { claims: [] as DesktopMlClaim[], workerOwnerId: undefined as string | undefined };
       const readyKeys = modelKeys.filter((key) => {
         if (!worker.modelKeys.includes(key)) return false;
@@ -669,7 +668,7 @@ export class DesktopMlRepository implements OnModuleDestroy {
     if (modelKeys.length === 0 || modelKeys.length > 128) return {};
     const supportsV3 = protocolVersion >= 3;
     return this.db.transaction().execute(async (db) => {
-      const worker = await this.device(db, grant, false);
+      const worker = await lockDesktopWorker(db, grant);
       if (!worker) return {};
       const readyKeys = [...new Set(modelKeys)].filter((key) => {
         if (!worker.modelKeys.includes(key)) return false;
@@ -735,7 +734,7 @@ export class DesktopMlRepository implements OnModuleDestroy {
 
   /**
    * Reads inline task inputs in a separate post-commit read transaction so authorizeInput (which locks
-   * desktop_clip_index FOR SHARE) never runs while holding desktop_device/desktop_ml_task FOR UPDATE,
+   * desktop_clip_index FOR SHARE) never runs while holding desktop_ml_task FOR UPDATE,
    * and wraps each authorizeInput call in a SAVEPOINT so a SQL error never poisons the transaction (25P02).
    */
   private async attachInlineInputs(
@@ -1036,7 +1035,7 @@ export class DesktopMlRepository implements OnModuleDestroy {
     const keys = [...equivalentDesktopModelKeys(taskModelKey)];
     let requeued = false;
     const withdrawn = await this.db.transaction().execute(async (db) => {
-      const worker = await this.device(db, grant);
+      const worker = await lockDesktopWorker(db, grant, { serialize: true });
       if (!worker) return false;
       await db
         .deleteFrom('desktop_worker_qualification')
@@ -1468,7 +1467,6 @@ export class DesktopMlRepository implements OnModuleDestroy {
         .where('configSha256', '=', expected.configSha256)
         .where('inputSha256', '=', expected.inputSha256)
         .where('deadlineAt', '>', sql<Date>`clock_timestamp()`)
-        .forUpdate()
         .executeTakeFirst();
       if (!task || worker.modelKeys.every((key) => !sameModel(task.modelKey, key)))
         throw new Error('desktop_result_authority_lost');
@@ -1503,10 +1501,6 @@ export class DesktopMlRepository implements OnModuleDestroy {
       .execute();
   }
 
-  private device(db: Transaction<DesktopMlDatabase>, grant: DesktopWorkerGrant, exclusiveDevice = true) {
-    return lockDesktopWorker(db, grant, { exclusiveDevice });
-  }
-
   private withAttempt<T>(
     grant: DesktopWorkerGrant,
     id: string,
@@ -1515,7 +1509,7 @@ export class DesktopMlRepository implements OnModuleDestroy {
     transaction?: Transaction<DesktopMlDatabase>,
   ): Promise<T | undefined> {
     const execute = async (db: Transaction<DesktopMlDatabase>) => {
-      const worker = await this.device(db, grant, false);
+      const worker = await lockDesktopWorker(db, grant);
       if (!worker) return;
       const attempt = await db
         .selectFrom('desktop_ml_attempt')

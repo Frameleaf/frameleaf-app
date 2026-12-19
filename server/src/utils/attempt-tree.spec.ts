@@ -193,4 +193,20 @@ describe('bounded attempt tree traversal (real temporary files)', () => {
     expect(result.deleted).toBe(0);
     expect(await readFile(path, 'utf8')).toBe('fixture');
   });
+
+  it('skips regular files outside .attempts without counting or visiting them', async () => {
+    for (let i = 0; i < 20; i++) {
+      await file(join(root, 'owner', 'ab', 'cd', `thumb-${i}.webp`));
+    }
+    const result = await sweepAttemptTree({
+      roots: [root],
+      cursor: emptyAttemptCursor(),
+      now,
+      remove: () => Promise.resolve(false),
+    });
+    expect(result.done).toBe(true);
+    expect(result.examined).toBe(0);
+    // Only the 3 directories (owner, ab, cd) are visited; the 20 regular thumbnails are skipped directly via Dirent.
+    expect(result.visited).toBe(3);
+  });
 });
