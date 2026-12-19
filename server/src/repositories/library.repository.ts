@@ -333,7 +333,8 @@ export class LibraryRepository {
         .selectFrom('user')
         .select(['id', 'deletedAt', 'status'])
         .where('id', '=', library.ownerId)
-        .forShare()
+        // FL-2202: holds off deleting or disabling the account, and not its uploads, which charge its storage
+        .forKeyShare()
         .executeTakeFirst();
       if (!owner || owner.deletedAt || owner.status !== UserStatus.Active) return { stopReason: 'owner_deleted' };
       return { value: await mutate(new AssetRepository(tx), new LibraryRepository(tx)) };

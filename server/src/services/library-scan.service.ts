@@ -538,8 +538,9 @@ export class LibraryScanService {
       return;
     }
 
+    const importedPaths = new Set<string>();
     if (result.phase === 'crawl') {
-      const crawled = await this.crawl(operation, claimToken, library, roots, result, signal);
+      const crawled = await this.crawl(operation, claimToken, library, roots, result, signal, importedPaths);
       if (!crawled) {
         return;
       }
@@ -547,7 +548,7 @@ export class LibraryScanService {
     }
 
     if (result.phase === 'check') {
-      const checked = await this.check(operation, claimToken, library, roots, result, signal);
+      const checked = await this.check(operation, claimToken, library, roots, result, signal, importedPaths);
       if (!checked) {
         return;
       }
@@ -599,6 +600,7 @@ export class LibraryScanService {
     roots: string[],
     initial: LibraryScanResult,
     signal: AbortSignal,
+    importedPaths?: Set<string>,
   ): Promise<LibraryScanResult | undefined> {
     // A crawl always starts from the top: a resumed one finds what it imported already and skips it.
     let result: LibraryScanResult = {
@@ -642,7 +644,9 @@ export class LibraryScanService {
 
       for (let offset = 0; offset < batch.length; offset += QUEUE_BATCH) {
         const slice = batch.slice(offset, offset + QUEUE_BATCH);
-        const added = paused ? 0 : await this.importFiles(operation, claimToken, library, slice, result, signal);
+        const added = paused
+          ? 0
+          : await this.importFiles(operation, claimToken, library, slice, result, signal, importedPaths);
         if (added === undefined) return;
         result = { ...result, crawled: result.crawled + slice.length, added: result.added + added };
       }
@@ -669,6 +673,7 @@ export class LibraryScanService {
     roots: string[],
     initial: LibraryScanResult,
     signal: AbortSignal,
+    importedPaths?: Set<string>,
   ): Promise<LibraryScanResult | undefined> {
     // a scan paused before items were checked in path order left an item id as its cursor: its check starts again
     let result =
@@ -705,6 +710,7 @@ export class LibraryScanService {
           roots,
           result,
           signal,
+          importedPaths,
         );
         if (!counts) return;
         result = {
@@ -729,18 +735,56 @@ export class LibraryScanService {
     roots: string[],
     result: LibraryScanResult,
     signal: AbortSignal,
+    importedPaths?: Set<string>,
   ) {
     const assets = await this.assetJobRepository.getForSyncAssets(assetIds);
     signal.throwIfAborted();
+    // FL-539: "Check every file again" reads every file again, not only the ones that changed
+    const everyFile = parseLibraryScanSnapshot(operation.snapshot).everyFile;
     // Gone (null) is offline. Any other error (EIO, ESTALE, a share timing out, and EACCES/EPERM from a
     // subfolder that lost its permission) is `undefined`: the item is left as it is until a scan can read it,
-    // rather than sent to the Trash by a hiccup.
-    const stats = await Promise.all(
-      assets.map((asset) =>
-        this.storageRepository
-          .stat(asset.originalPath)
-          .catch((error: NodeJS.ErrnoException) => (GONE.has(error?.code ?? '') ? null : undefined)),
-      ),
+    // rather than sent to the Trash by a hiccup. Assets just stat'd and imported during this same scan's
+    // crawl phase do not need a redundant stat unless `everyFile` was requested.
+    const stats = Array.from<Stats | null | undefined>({ length: assets.length });
+    const toStatIndices: number[] = [];
+    const seenRoots = new Map<string, number>();
+    const markRootSeen = (filePath: string) => {
+      const root = roots.find((candidate) => isSameOrInside(filePath, candidate));
+      if (root) {
+        seenRoots.set(root, (seenRoots.get(root) ?? 0) + 1);
+      }
+    };
+    for (const [index, asset] of assets.entries()) {
+      if (
+        !everyFile &&
+        importedPaths?.has(asset.originalPath) &&
+        !asset.isOffline &&
+        asset.status === AssetStatus.Active
+      ) {
+        markRootSeen(asset.originalPath);
+        continue;
+      }
+      toStatIndices.push(index);
+    }
+    let nextStat = 0;
+    const statConcurrency = Math.min(24, toStatIndices.length);
+    await Promise.all(
+      Array.from({ length: statConcurrency }, async () => {
+        while (true) {
+          signal.throwIfAborted();
+          const slot = nextStat++;
+          if (slot >= toStatIndices.length) return;
+          const index = toStatIndices[slot];
+          const asset = assets[index];
+          const stat = await this.storageRepository
+            .stat(asset.originalPath)
+            .catch((error: NodeJS.ErrnoException) => (GONE.has(error?.code ?? '') ? null : undefined));
+          stats[index] = stat;
+          if (stat) {
+            markRootSeen(asset.originalPath);
+          }
+        }
+      }),
     );
     signal.throwIfAborted();
 
@@ -749,8 +793,6 @@ export class LibraryScanService {
     const toOnline: string[] = [];
     const trashedToOnline: string[] = [];
     const toUpdate: string[] = [];
-    // FL-539: "Check every file again" reads every file again, not only the ones that changed
-    const everyFile = parseLibraryScanSnapshot(operation.snapshot).everyFile;
 
     for (const [index, asset] of assets.entries()) {
       const stat = stats[index];
@@ -793,7 +835,7 @@ export class LibraryScanService {
     // stat may have waited on a share that disconnected. Recheck before any offline/online write.
     await this.requireSources(roots, signal);
     if (toOffline.length > 0 || trashedToOffline.length > 0) {
-      await this.requireNonemptySources(library, roots, signal);
+      await this.requireNonemptySources(library, roots, signal, seenRoots);
     }
     if (signal.aborted) return;
     let backOnline: string[] = [];
@@ -854,6 +896,7 @@ export class LibraryScanService {
     paths: string[],
     result: LibraryScanResult,
     signal: AbortSignal,
+    importedPaths?: Set<string>,
   ): Promise<number | undefined> {
     if (paths.length === 0) {
       return 0;
@@ -910,6 +953,7 @@ export class LibraryScanService {
     }
 
     signal.throwIfAborted();
+    let createdPaths: string[] = [];
     const assetIds = await this.applyBatch(
       operation,
       claimToken,
@@ -929,6 +973,7 @@ export class LibraryScanService {
           library.id,
           created.map((row) => ({ path: row.originalPath, size: sizes.get(row.originalPath) ?? 0 })),
         );
+        createdPaths = created.map((row) => row.originalPath);
         return ids;
       },
       {
@@ -938,6 +983,11 @@ export class LibraryScanService {
       },
     );
     if (!assetIds) return;
+    if (importedPaths) {
+      for (const createdPath of createdPaths) {
+        importedPaths.add(createdPath);
+      }
+    }
     if (assetIds.length === 0) return 0;
     signal.throwIfAborted();
     await Promise.all(

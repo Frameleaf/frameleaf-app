@@ -56,7 +56,12 @@ export class PhotoToolsRepository {
 
   createPreset(preset: Insertable<DevelopPresetTable>): Promise<DevelopPreset> {
     return this.db.transaction().execute(async (tx) => {
-      await tx.selectFrom('user').select('id').where('id', '=', preset.ownerId).forUpdate().executeTakeFirstOrThrow();
+      await tx
+        .selectFrom('user')
+        .select('id')
+        .where('id', '=', preset.ownerId)
+        .forNoKeyUpdate()
+        .executeTakeFirstOrThrow();
       const { count } = await tx
         .selectFrom('develop_preset')
         .select((eb) => eb.fn.countAll<number>().as('count'))

@@ -2061,6 +2061,18 @@ export class PersonRepository {
     const rows = await this.db.selectFrom('person').select('person.ownerId').distinct().execute();
     return rows.map(({ ownerId }) => ownerId);
   }
+  /** Owners whose assigned faces actually changed since `since`, avoiding full-household merge recomputes. */
+  async getPersonOwnerIdsWithFaceChangesSince(since: Date): Promise<string[]> {
+    const rows = await this.db
+      .selectFrom('asset_face')
+      .innerJoin('person', 'person.personGroupId', 'asset_face.personGroupId')
+      .select('person.ownerId')
+      .where('asset_face.updateId', '>=', uuidV7Floor(since))
+      .where('asset_face.updatedAt', '>', since)
+      .distinct()
+      .execute();
+    return rows.map(({ ownerId }) => ownerId);
+  }
   @GenerateSql({ params: [DummyValue.DATE] })
   async hasFaceChangesSince(since: Date): Promise<boolean> {
     const row = await this.db
@@ -3358,21 +3370,33 @@ export class PersonRepository {
   }
 
   /**
-   * FL-934: waits for, then holds until the surrounding transaction ends, the lock `withMergeWrite` takes for
-   * this owner, so a face publication and leaving a folder out of face recognition never interleave.
+   * FL-934: waits for, then holds until the surrounding transaction ends, the locks `withMergeWrite` and a face
+   * publication take for this owner, so copying faces and leaving a folder out of face recognition never interleave.
    */
   async lockOwnerFaceWrites(ownerId: string): Promise<void> {
     await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`partner-person-owner:v1:${ownerId.toLowerCase()}`},0))`.execute(
       this.db,
     );
+    await this.lockFaceFolders(ownerId);
   }
 
   /**
-   * FL-934: face detection publications only need to exclude a folder exclusion (exclusive, `withMergeWrite`), not
-   * each other. A transaction holding this must never escalate to `withMergeWrite`: two of them would deadlock.
+   * FL-934: held while a folder is left out of face recognition, or taken back in, so no face publication is under
+   * way. Always after `withMergeWrite`'s lock. FL-2202: apart from that one, which a run of merges queues for, up to
+   * a minute each; every photo's faces waited behind them, and failed.
    */
-  async lockOwnerFaceWritesShared(ownerId: string): Promise<void> {
-    await sql`SELECT pg_advisory_xact_lock_shared(hashtextextended(${`partner-person-owner:v1:${ownerId.toLowerCase()}`},0))`.execute(
+  async lockFaceFolders(ownerId: string): Promise<void> {
+    await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`face-folder:v1:${ownerId.toLowerCase()}`},0))`.execute(
+      this.db,
+    );
+  }
+
+  /**
+   * FL-934: face detection publications only need to exclude a folder exclusion (`lockFaceFolders`), not each other.
+   * A transaction holding this must never go on to `withMergeWrite`: two of them would deadlock.
+   */
+  async lockFaceFoldersShared(ownerId: string): Promise<void> {
+    await sql`SELECT pg_advisory_xact_lock_shared(hashtextextended(${`face-folder:v1:${ownerId.toLowerCase()}`},0))`.execute(
       this.db,
     );
   }

@@ -104,12 +104,22 @@ export class DevelopStyleService {
     const [photos, index] = await Promise.all([this.styles.trainingPhotos(userId), this.clipIndex.getActive()]);
     const producerModelKey = index?.space.visualModelKey ?? null;
     const samples: StyleSample[] = [];
-    for (const photo of photos) {
-      try {
-        const features = await this.features(photo, producerModelKey);
-        samples.push({ ...features, sliders: renderDevelopProjection(photo.recipe) });
-      } catch {
-        // A preview may disappear or become Locked between listing and decoding.
+    const concurrency = 4;
+    for (let offset = 0; offset < photos.length; offset += concurrency) {
+      const batch = photos.slice(offset, offset + concurrency);
+      const decoded = await Promise.all(
+        batch.map(async (photo) => {
+          try {
+            const features = await this.features(photo, producerModelKey);
+            return { ...features, sliders: renderDevelopProjection(photo.recipe) };
+          } catch {
+            // A preview may disappear or become Locked between listing and decoding.
+            return null;
+          }
+        }),
+      );
+      for (const sample of decoded) {
+        if (sample) samples.push(sample);
       }
     }
     if (samples.length < MIN_STYLE_EDITS) throw new BadRequestException('My style needs at least 50 edited photos');

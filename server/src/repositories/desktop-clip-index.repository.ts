@@ -84,12 +84,12 @@ export class DesktopClipIndexRepository {
     return key ? this.models.profiles.find((profile) => profile.modelKey === key)?.modelName : undefined;
   }
 
-  async getActive(target: Kysely<DB> = this.db): Promise<DesktopClipIndexBinding | undefined> {
+  async getActive(target: Kysely<DB> = this.db, fence = true): Promise<DesktopClipIndexBinding | undefined> {
     const row = await target
       .selectFrom('desktop_clip_index')
       .selectAll()
       .where('scope', '=', 'clip')
-      .forShare()
+      .$if(fence, (query) => query.forShare())
       .executeTakeFirst();
     if (!row) return;
     try {
@@ -217,6 +217,14 @@ export class DesktopClipIndexRepository {
           rows: [isolation],
         } = await sql<{ level: string }>`SELECT current_setting('transaction_isolation') level`.execute(tx);
         if (isolation.level !== 'read committed') throw new Error('desktop_clip_publication_isolation');
+        // FL-2202: a computer says it is ready again and again, and nearly always nothing is left to admit. Only a
+        // real change takes the lock, which waits for every job that is saving search data and holds off the next.
+        // Read without a lock: what the index is now is checked again when a vector is published.
+        const admitted = await this.admitted(tx, space);
+        if (admitted) {
+          await admission?.assertAuthority();
+          return admitted;
+        }
         await sql`SELECT pg_advisory_xact_lock(912741, 1)`.execute(tx);
         await admission?.assertAuthority();
         const current = await this.getActive(tx);
@@ -265,6 +273,21 @@ export class DesktopClipIndexRepository {
         throw new Error('desktop_clip_index_incompatible', { cause: error });
       throw error;
     }
+  }
+
+  /** The active index, when it already takes every encoder that admitting `space` would add. */
+  private async admitted(tx: Transaction<DB>, space: DesktopClipSpace): Promise<DesktopClipIndexBinding | undefined> {
+    const current = await this.getActive(tx, false);
+    if (!current) return;
+    const allowed = this.producers(current.space);
+    if (keys(space).some((key) => !allowed.includes(key))) return;
+    const { count } = await tx
+      .selectFrom('desktop_clip_producer')
+      .select((eb) => eb.fn.countAll<string>().as('count'))
+      .where('key', 'in', allowed)
+      .where('scope', '=', 'clip')
+      .executeTakeFirstOrThrow();
+    return Number(count) === new Set(allowed).size ? current : undefined;
   }
 
   private async assertDimensions(target: Kysely<DB>, space: DesktopClipSpace): Promise<void> {

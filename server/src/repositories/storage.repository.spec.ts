@@ -860,4 +860,33 @@ describe(StorageRepository.name, () => {
       read.mockRestore();
     }
   });
+
+  it('walkByteOrder yields regular non-hidden non-symlink files in exact UTF-8 COLLATE C order across punctuation boundaries', async () => {
+    await writeFiles({
+      '/order/a/z.jpg': '1',
+      '/order/a-b/1.jpg': '2',
+      '/order/a.jpg': '3',
+      '/order/a0.jpg': '4',
+      '/order/.hidden.jpg': '5',
+      '/order/.hidden-dir/file.jpg': '6',
+    });
+    await fs.symlink(fixturePath('/order/a.jpg'), fixturePath('/order/a-link.jpg'));
+
+    const root = fixturePath('/order');
+    const yielded: string[] = [];
+    for await (const file of sut.walkByteOrder([root, join(root, 'a')])) {
+      yielded.push(file);
+    }
+
+    const expected = [
+      fixturePath('/order/a-b/1.jpg'),
+      fixturePath('/order/a.jpg'),
+      fixturePath('/order/a/z.jpg'),
+      fixturePath('/order/a0.jpg'),
+    ];
+    expect(yielded).toEqual(expected);
+    for (let i = 1; i < yielded.length; i++) {
+      expect(Buffer.compare(Buffer.from(yielded[i - 1], 'utf8'), Buffer.from(yielded[i], 'utf8'))).toBeLessThan(0);
+    }
+  });
 });

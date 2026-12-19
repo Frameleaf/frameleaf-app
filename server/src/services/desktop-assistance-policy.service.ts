@@ -18,7 +18,6 @@ import {
   desktopAssistancePolicySchema,
   desktopRevisionCurrent,
 } from 'src/utils/desktop-assistance-policy.js';
-import { lockEffectiveConfig } from 'src/utils/effective-config-lock.js';
 import { CLAIMED_MEDIA_OPERATION_STATUSES } from 'src/utils/media-operation.js';
 
 export type { DesktopAssistancePolicyRegistry } from 'src/utils/desktop-assistance-policy.js';
@@ -287,8 +286,11 @@ export class DesktopAssistancePolicyService {
     return this.registry(this.metadata);
   }
 
+  /**
+   * Takes no settings lock (FL-2202): a job calls this in the transaction that saves its result, and would hold up
+   * every settings change until it commits. Removing a computer is fenced by its own row (`lockDesktopWorker`).
+   */
   async assertCurrent(ownerId: string, revisionId: string, tx?: Transaction<DB>) {
-    if (tx) await lockEffectiveConfig(tx, 'read');
     const policy = await this.registry(tx ? new SystemMetadataRepository(tx) : this.metadata);
     if (!desktopRevisionCurrent(policy, ownerId, revisionId))
       throw new ConflictException('desktop_pool_policy_changed');

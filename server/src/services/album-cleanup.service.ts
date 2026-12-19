@@ -28,7 +28,7 @@ import { AlbumDateHealService } from 'src/services/album-date-heal.service.js';
 import { AlbumMergeService, chooseMergeWinner } from 'src/services/album-merge.service.js';
 import { BaseService } from 'src/services/base.service.js';
 import { LockedEncryptionService } from 'src/services/locked-encryption.service.js';
-import { recordAlbumEdit } from 'src/services/partner-copy.service.js';
+import { propagateAlbumFields, queueAlbumCopies, recordAlbumEdit } from 'src/services/partner-copy.service.js';
 import {
   CLEANUP_APPLY_STALLED_MINUTES,
   CLEANUP_MAX_LOST_DATES_PER_ALBUM,
@@ -263,10 +263,10 @@ export class AlbumCleanupService extends BaseService {
     await this.jobRepository.queue({ name: JobName.AlbumCleanupScan, data: { userId: auth.user.id } });
   }
 
-  /** FL-1404: the overnight run looks again for everyone with albums, whether or not they open Albums. */
+  /** FL-1404: the overnight run scans users who have albums without a current snapshot or with changes since it. */
   @OnEvent({ name: 'NightlyDatabaseCleanup', workers: [FrameleafWorker.Microservices] })
   async onNightlyDatabaseCleanup(): Promise<void> {
-    const userIds = await this.albumCleanupRepository.getUserIdsWithAlbums();
+    const userIds = await this.albumCleanupRepository.getUserIdsNeedingNightlyScan();
     await this.jobRepository.queueAll(
       userIds.map((userId) => ({ name: JobName.AlbumCleanupScan as const, data: { userId } })),
     );
@@ -363,16 +363,23 @@ export class AlbumCleanupService extends BaseService {
       options: ordinary,
     });
     await this.save(userId, AlbumCleanupVariant.Ordinary, ordinaryFacts, computedAt);
-    const { facts: elevatedFacts } = await this.scanVariant({
-      userId,
-      albums,
-      readOnly,
-      collections,
-      trueCounts,
-      options: elevated,
-      // Hidden people and tags also differ between the two variants, so only a person without any can reuse the read.
-      reuse: ordinary.hiddenContent ? undefined : { facts: ordinaryFacts, healSkippedIds, withLocked },
-    });
+    // When no hidden-content filter is active and no album holds Locked items, Elevated sees the exact
+    // same library as Ordinary, so skip the duplicate variant scan and reuse ordinaryFacts directly.
+    const elevatedFacts =
+      !ordinary.hiddenContent && withLocked.size === 0
+        ? ordinaryFacts
+        : (
+            await this.scanVariant({
+              userId,
+              albums,
+              readOnly,
+              collections,
+              trueCounts,
+              options: elevated,
+              // Hidden people and tags also differ between the two variants, so only a person without any can reuse the read.
+              reuse: ordinary.hiddenContent ? undefined : { facts: ordinaryFacts, healSkippedIds, withLocked },
+            })
+          ).facts;
     await this.save(userId, AlbumCleanupVariant.Elevated, elevatedFacts, computedAt);
     return JobStatus.Success;
   }
@@ -1065,6 +1072,19 @@ export class AlbumCleanupService extends BaseService {
         AlbumOriginField.Membership,
       ]);
     }
+    // FL-2203: a collection made here goes to everyone its owner shares their library with, as one made by hand does
+    const collectionIds = new Set(context.collections.map(({ id }) => id));
+    for (const id of new Set(Object.values(context.targets))) {
+      if (collectionIds.has(id)) {
+        await queueAlbumCopies({ partner: this.partnerRepository, job: this.jobRepository }, userId, id);
+      }
+    }
+    // FL-2203: moves and merges change where albums sit; a copy already in its place is left alone
+    await propagateAlbumFields(
+      { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
+      [...context.candidates.keys(), ...winners],
+      [AlbumOriginField.Parent],
+    );
     // One change is enough to make an open Albums page read the directory again.
     await this.eventRepository.emit('AlbumUpdate', {
       id: winners[0] ?? context.runId,

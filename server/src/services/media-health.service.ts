@@ -284,6 +284,7 @@ const UNDO_CHANGED = "This photo changed since Frameleaf fixed it, so it can't b
 /** Task 11b: a photo that is Locked now keeps the file it has; Undo moves nothing. */
 const UNDO_LOCKED = "This photo is locked, so this fix can't be undone.";
 /** FL-2160: another photo now shares the restored file via Universal Storage. */
+const UNDO_DUPLICATE = "Another photo in this library is the same file, so this can't be undone.";
 const UNDO_SHARED = "Another photo shares this file now, so this restore can't be undone.";
 /** Task 11b: the damaged file a repair kept, for its owner to download. */
 const NO_KEPT_FILE = "Frameleaf didn't keep a damaged file for this photo.";
@@ -603,7 +604,7 @@ export class MediaHealthService {
    * on from its checkpoint, and an account with a scan already open keeps it instead of getting a
    * second one (a scan somebody paused stays paused). Returns how many accounts have a scan.
    */
-  async startScheduledScans(): Promise<number> {
+  async startScheduledScans(options: { skipUntrackedRestore?: boolean } = {}): Promise<number> {
     const { healthScan } = await this.careSettings({ withCache: false });
     if (!healthScan) {
       return 0;
@@ -613,7 +614,12 @@ export class MediaHealthService {
       try {
         const { changedSince, slice } = await this.scheduledScanScope(user.id);
         await this.mediaHealthRepository.withLibraryCareLock(user.id, () =>
-          this.admitDurableScan(user.id, { changedSince, slice, scheduled: true }),
+          this.admitDurableScan(user.id, {
+            changedSince,
+            slice,
+            scheduled: true,
+            ...(options.skipUntrackedRestore && { skipUntrackedRestore: true }),
+          }),
         );
         scheduled++;
       } catch (error) {
@@ -1505,9 +1511,23 @@ export class MediaHealthService {
       ...digests,
       fileModifiedAt: stat.mtime,
       ...record,
-      verifyCandidate: () => this.cryptoRepository.hashFileDigests(destination).catch((): undefined => {}),
+      verifyCandidate: await this.verifiedBeforeLocks(destination),
     });
     return { committed, destination };
+  }
+
+  /**
+   * FL-2202: reads the whole file now, before the relink's transaction locks the photo and its owner's account, and
+   * answers under those locks from the file's identity alone: nothing when it is not the same, unchanged file.
+   */
+  private async verifiedBeforeLocks(file: string) {
+    const identity = async () => {
+      const { dev, ino, size, mtimeMs, ctimeMs } = await this.storageRepository.stat(file);
+      return [dev, ino, size, mtimeMs, ctimeMs].join(':');
+    };
+    const before = await identity().catch((): undefined => {});
+    const digests = await this.cryptoRepository.hashFileDigests(file).catch((): undefined => {});
+    return async () => (before && before === (await identity().catch((): undefined => {})) ? digests : undefined);
   }
 
   /**
@@ -1727,6 +1747,7 @@ export class MediaHealthService {
    * that file is treated afresh: it may open whole now, or be repaired again by the current engine. Only where
    * automatic repair would repair it again; otherwise, and when the Undo refuses (the photo changed since, it
    * is in Locked, the kept file is gone), the old repair stays as it is and is asked about again at the next start.
+   * When another photo already is the kept file, it stays for good (`redoLeft`).
    */
   private async redoOldRepair(job: FixJob, asset: MediaHealthAsset): Promise<JobStatus> {
     const settings = await this.careSettings();
@@ -2435,7 +2456,7 @@ export class MediaHealthService {
       },
       evidence: { fixState: 'found-again' satisfies FixState },
       steps: device ? [{ step: 'asked-phones', outcome: 'ok', facts: { device } }] : [],
-      verifyCandidate: () => this.cryptoRepository.hashFileDigests(destination).catch((): undefined => {}),
+      verifyCandidate: await this.verifiedBeforeLocks(destination),
     };
   }
 
@@ -3012,6 +3033,17 @@ export class MediaHealthService {
     if (result === 'shared') {
       throw new ConflictException(UNDO_SHARED);
     }
+    if (result === 'duplicate') {
+      if (redo) {
+        // FL-2202: the library has the kept file as a photo of its own, so this engine never asks again at a start
+        await this.mediaHealthRepository.settleFinding({
+          healthId: record.id,
+          evidence: { redoLeft: REPAIR_ENGINE },
+          status: MediaHealthStatus.Resolved,
+        });
+      }
+      throw new ConflictException(UNDO_DUPLICATE);
+    }
     if (result === 'changed') {
       throw new ConflictException(UNDO_CHANGED);
     }
@@ -3055,7 +3087,7 @@ export class MediaHealthService {
       return await this.mediaHealthRepository.undoFix({ ...base, relinkTo, evidence });
     } catch (error) {
       if (isAssetChecksumConstraint(error)) {
-        throw new ConflictException("Another photo in this library is the same file, so this can't be undone.");
+        throw new ConflictException(UNDO_DUPLICATE);
       }
       throw error;
     }
@@ -3686,7 +3718,7 @@ export class MediaHealthService {
       fileModifiedAt: stat.mtime,
       provenance: { relinkedBy: actorId, ...(fix && { automatic: true }), rootId: this.candidateRootId(candidate) },
       ...(fix && { evidence: fix.evidence, steps: fix.steps }),
-      verifyCandidate: () => this.cryptoRepository.hashFileDigests(candidate.candidatePath).catch((): undefined => {}),
+      verifyCandidate: await this.verifiedBeforeLocks(candidate.candidatePath),
     };
     const relinked = asset.isExternal
       ? await this.mediaHealthRepository.relinkExternalAsset({ ...input, expectedLibraryId: asset.libraryId! })
@@ -3893,7 +3925,7 @@ export class MediaHealthService {
         recoveredAt: new Date().toISOString(),
       },
       ...(fix && { evidence: fix.evidence, steps: fix.steps }),
-      verifyCandidate: () => this.cryptoRepository.hashFileDigests(destination).catch((): undefined => {}),
+      verifyCandidate: await this.verifiedBeforeLocks(destination),
     });
     if (!committed) {
       // A replayed batch may find its own earlier commit: that is this entry done, not a change.
@@ -4121,6 +4153,7 @@ export class MediaHealthService {
       changedSince?: string;
       slice?: { after: string | null; to: string | null };
       scheduled?: boolean;
+      skipUntrackedRestore?: boolean;
       assetIds?: string[];
       resumeFrom?: MediaHealthScanResult;
     } = {},
@@ -4159,6 +4192,7 @@ export class MediaHealthService {
       ...(options.changedSince && { changedSince: options.changedSince }),
       ...(options.changedSince && options.slice && { slice: options.slice }),
       ...(options.scheduled && { scheduled: true }),
+      ...(options.skipUntrackedRestore && { skipUntrackedRestore: true }),
       ...(options.assetIds && { assetIds: options.assetIds }),
     };
     try {

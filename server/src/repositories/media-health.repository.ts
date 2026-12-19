@@ -216,9 +216,10 @@ export type UndoFileFix = {
 /**
  * What `undoFix` did: `undone`; `changed`, when the photo is no longer as the fix left it; `open`, when the
  * same photo has another problem open (Review Focus 5); `shared`, when another photo now shares the file
- * path that a restore undo would move or replace (FL-2160). Nothing is written or moved unless `undone`.
+ * path that a restore undo would move or replace (FL-2160); `duplicate`, when another photo of the owner already is
+ * the file the photo would go back to (FL-2202). Nothing is written or moved unless `undone`.
  */
-export type UndoFileFixResult = 'undone' | 'changed' | 'open' | 'locked' | 'sealed' | 'shared';
+export type UndoFileFixResult = 'undone' | 'changed' | 'open' | 'locked' | 'sealed' | 'shared' | 'duplicate';
 /** The fix states of each tab of Damaged and missing files (FL-1337 ruling 1). */
 const NEEDS_FIX_STATES = ['missing', 'waiting-phone', 'cant-repair', 'couldnt-check'];
 const FIXED_FIX_STATES = ['repaired', 'part-saved', 'found-again', 'restored'];
@@ -1447,7 +1448,7 @@ export class MediaHealthRepository {
         .selectFrom('user')
         .select('id')
         .where('id', '=', input.ownerId)
-        .forUpdate()
+        .forNoKeyUpdate()
         .executeTakeFirst();
       if (!owner) {
         return false;
@@ -2136,7 +2137,7 @@ export class MediaHealthRepository {
         .selectFrom('user')
         .select('id')
         .where('id', '=', asUuid(input.ownerId))
-        .forUpdate()
+        .forNoKeyUpdate()
         .executeTakeFirst();
       if (!owner) {
         return 'changed';
@@ -2236,6 +2237,20 @@ export class MediaHealthRepository {
             })
             .where('id', '=', asset.id)
             .execute();
+        } else if (
+          input.relinkTo.takeChecksum &&
+          input.relinkTo.digests &&
+          (await trx
+            .withSchema('public')
+            .selectFrom('asset')
+            .select('id')
+            .where('ownerId', '=', asset.ownerId)
+            .where('libraryId', 'is', null)
+            .where('checksum', '=', input.relinkTo.digests.sha256)
+            .where('id', '!=', asset.id)
+            .executeTakeFirst())
+        ) {
+          return 'duplicate';
         } else if (!(await this.relinkManagedBack(trx, asset, target, input.relinkTo))) {
           return 'changed';
         }

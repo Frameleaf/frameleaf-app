@@ -106,11 +106,12 @@ export class ZeroShotTaggingService extends BaseService {
     this.logger.log(`Encoding ${CLIP_ZERO_SHOT_LABELS.length} zero-shot labels for model ${clip.modelName}`);
     const results: LabelEmbedding[] = [];
     const selection = admitted ?? (await this.selectClipTextDestination());
-    for (const label of CLIP_ZERO_SHOT_LABELS) {
-      const raw = await this.machineLearningRepository.encodeText(selection, CLIP_ZERO_SHOT_PROMPT(label), {
-        modelName: clip.modelName,
-      });
-      const parsed = parseEmbedding(raw);
+    const prompts = CLIP_ZERO_SHOT_LABELS.map((label) => CLIP_ZERO_SHOT_PROMPT(label));
+    const encoded = await this.machineLearningRepository.encodeTextBatch(selection, prompts, {
+      modelName: clip.modelName,
+    });
+    for (const [index, label] of CLIP_ZERO_SHOT_LABELS.entries()) {
+      const parsed = parseEmbedding(encoded[index]);
       if (parsed) {
         results.push({ label, embedding: l2Normalize(parsed) });
       }

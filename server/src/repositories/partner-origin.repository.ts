@@ -48,6 +48,10 @@ export enum AlbumOriginField {
   Description = 'description',
   Membership = 'membership',
   Cover = 'cover',
+  Icon = 'icon',
+  Color = 'color',
+  /** Which album or collection it sits in; `AlbumRepository.reparentIn` marks a move by the copy's owner. */
+  Parent = 'parent',
 }
 export type OriginRow = {
   /** The copy: `assetId` or `albumId`. */
@@ -155,6 +159,8 @@ export type AlbumForCopy = {
   order: AssetOrder;
   kind: AlbumKind;
   albumThumbnailAssetId: string | null;
+  icon: string | null;
+  color: string | null;
   deletedAt: Date | null;
 };
 export enum PartnerBackfillState {
@@ -337,7 +343,12 @@ export class PartnerOriginRepository {
     return rows.map(({ id }) => id);
   }
   /** Of `ids`, those that have at least one live copy following them. */
-  async getIdsWithFollowers(kind: OriginKind, ids: string[]): Promise<string[]> {
+  async getIdsWithFollowers(
+    kind: OriginKind,
+    ids: string[],
+    /** Albums: the ones inside these too, at any depth. */
+    { withSubAlbums = false }: { withSubAlbums?: boolean } = {},
+  ): Promise<string[]> {
     const list = [...new Set(ids)];
     if (list.length === 0) {
       return [];
@@ -349,7 +360,16 @@ export class PartnerOriginRepository {
       SELECT DISTINCT origin.${sql.id(source)} AS id
       FROM ${sql.raw(table)} origin
       JOIN ${sql.raw(copy)} copy ON copy.id = origin.${sql.id(key)}
-      WHERE origin.${sql.id(source)} = ANY(${list}::uuid[]) AND origin.following
+      WHERE origin.following AND (
+        origin.${sql.id(source)} = ANY(${list}::uuid[])
+        ${
+          withSubAlbums
+            ? sql`OR origin.${sql.id(source)} IN (
+                SELECT id_descendant FROM album_closure WHERE id_ancestor = ANY(${list}::uuid[])
+              )`
+            : sql``
+        }
+      )
     `.execute(this.db);
     return rows.map(({ id }) => id);
   }
@@ -1214,14 +1234,14 @@ export class PartnerOriginRepository {
   async getAlbumForCopy(albumId: string): Promise<AlbumForCopy | undefined> {
     const { rows } = await sql<AlbumForCopy>`
       SELECT album.id, owner."userId" AS "ownerId", album."albumName", album.description, album."order",
-        album.kind, album."albumThumbnailAssetId", album."deletedAt"
+        album.kind, album."albumThumbnailAssetId", album.icon, album.color, album."deletedAt"
       FROM album
       JOIN album_user owner ON owner."albumId" = album.id AND owner.role = 'owner'
       WHERE album.id = ${albumId}::uuid AND ${libraryScopePredicate(LibraryScope.Personal, 'album')}
     `.execute(this.db);
     return rows[0];
   }
-  /** The plain albums `ownerId` owns, for the backfill. Collections and shared spaces are not copied. */
+  /** The albums and collections `ownerId` owns, for the backfill. Shared spaces are not copied. */
   async getOwnedAlbumIds(ownerId: string): Promise<string[]> {
     const { rows } = await sql<{
       id: string;
@@ -1229,7 +1249,8 @@ export class PartnerOriginRepository {
       SELECT album.id
       FROM album
       JOIN album_user owner ON owner."albumId" = album.id AND owner.role = 'owner'
-      WHERE owner."userId" = ${ownerId}::uuid AND album."deletedAt" IS NULL AND album.kind = 'album' AND ${libraryScopePredicate(LibraryScope.Personal, 'album')}
+      WHERE owner."userId" = ${ownerId}::uuid AND album."deletedAt" IS NULL AND album.kind <> ${AlbumKind.Space}
+        AND ${libraryScopePredicate(LibraryScope.Personal, 'album')}
       ORDER BY album.id
     `.execute(this.db);
     return rows.map(({ id }) => id);
@@ -1271,14 +1292,16 @@ export class PartnerOriginRepository {
     return rows.map(({ id }) => id);
   }
   /**
-   * Whether `ownerId` already holds a copy of this album or of any album it descends from or that
-   * descends from the same original (the root album): one copy per library per root album, however many
-   * partners pass it on (A→B, A→C, B→C must not give C two).
+   * `ownerId`'s copies of this album or of any album it descends from or that descends from the same original
+   * (the root album), however many partners pass it on. A copy they deleted is listed with `live` false: its
+   * origin row outlives it.
    */
-  async hasAlbumCopyOfRoot(albumId: string, ownerId: string, kysely: Kysely<DB> = this.db): Promise<boolean> {
-    const { rows } = await sql<{
-      present: boolean;
-    }>`
+  private async getAlbumCopiesOfRoot(
+    albumId: string,
+    ownerId: string,
+    kysely: Kysely<DB>,
+  ): Promise<{ id: string; live: boolean }[]> {
+    const { rows } = await sql<{ id: string; live: boolean }>`
       WITH RECURSIVE source_lineage(id, depth) AS (
         SELECT ${albumId}::uuid, 0
         UNION
@@ -1288,20 +1311,48 @@ export class PartnerOriginRepository {
         WHERE up."sourceAlbumId" IS NOT NULL AND source_lineage.depth < ${MAX_LINEAGE_DEPTH}
       ),
       root AS (SELECT id FROM source_lineage ORDER BY depth DESC LIMIT 1),
-      copy_lineage(id, depth) AS (
-        SELECT origin."sourceAlbumId", 1
+      copy_lineage("copyId", id, depth) AS (
+        SELECT origin."albumId", origin."sourceAlbumId", 1
         FROM public.album_origin origin
-        JOIN album copy ON copy.id = origin."albumId"
         WHERE origin."ownerId" = ${ownerId}::uuid AND origin."sourceAlbumId" IS NOT NULL
         UNION
-        SELECT up."sourceAlbumId", copy_lineage.depth + 1
+        SELECT copy_lineage."copyId", up."sourceAlbumId", copy_lineage.depth + 1
         FROM copy_lineage
         JOIN public.album_origin up ON up."albumId" = copy_lineage.id
         WHERE up."sourceAlbumId" IS NOT NULL AND copy_lineage.depth < ${MAX_LINEAGE_DEPTH}
       )
-      SELECT EXISTS (SELECT 1 FROM copy_lineage WHERE id IN (SELECT id FROM root)) AS present
+      SELECT DISTINCT copy_lineage."copyId" AS id,
+        EXISTS (SELECT 1 FROM album WHERE album.id = copy_lineage."copyId" AND album."deletedAt" IS NULL) AS live
+      FROM copy_lineage WHERE copy_lineage.id IN (SELECT id FROM root)
     `.execute(kysely);
-    return rows[0]?.present ?? false;
+    return rows;
+  }
+  /**
+   * Whether `ownerId` was ever given a copy of this album: one copy per library per root album (A→B, A→C, B→C must
+   * not give C two), and a copy they deleted is never made again (FL-2203).
+   */
+  async hasAlbumCopyOfRoot(albumId: string, ownerId: string, kysely: Kysely<DB> = this.db): Promise<boolean> {
+    const copies = await this.getAlbumCopiesOfRoot(albumId, ownerId, kysely);
+    return copies.length > 0;
+  }
+  /**
+   * FL-2203: where `ownerId`'s copy of `sourceAlbumId` belongs: in their copy of the nearest album or collection
+   * above the source. A parent they were not sent, or deleted, is passed over; null is the top level.
+   */
+  async getParentCopyId(sourceAlbumId: string, ownerId: string, kysely: Kysely<DB> = this.db): Promise<string | null> {
+    const { rows } = await sql<{ id: string }>`
+      SELECT above.id_ancestor AS id
+      FROM album_closure above
+      WHERE above.id_descendant = ${sourceAlbumId}::uuid AND above.id_ancestor <> above.id_descendant
+      ORDER BY (SELECT count(*) FROM album_closure up WHERE up.id_descendant = above.id_ancestor) DESC
+    `.execute(kysely);
+    for (const { id } of rows) {
+      const copy = (await this.getAlbumCopiesOfRoot(id, ownerId, kysely)).find(({ live }) => live);
+      if (copy) {
+        return copy.id;
+      }
+    }
+    return null;
   }
   /** The items in an album. */
   async getAlbumAssetIds(albumId: string): Promise<string[]> {

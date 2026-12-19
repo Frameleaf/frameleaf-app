@@ -36,6 +36,8 @@ export type MediaHealthScanSnapshot = {
   slice?: MediaHealthScanSlice;
   /** Started by the Library care schedule rather than by a person. */
   scheduled?: boolean;
+  /** Skip the redundant Upload/Library untracked walk when the same night's integrity scan already covers it. */
+  skipUntrackedRestore?: boolean;
   /**
    * FL-737: only these photos (File checks' findings, already checked as the person's to scan). Such a
    * scan brings back no untracked media and is not a full scan the schedule counts from.
@@ -116,6 +118,7 @@ export const parseMediaHealthSnapshot = (value: unknown): MediaHealthOperationSn
         },
       }),
       ...(value.scheduled === true && { scheduled: true }),
+      ...(value.skipUntrackedRestore === true && { skipUntrackedRestore: true }),
       ...(Array.isArray(value.assetIds) && { assetIds: [...new Set(asStrings(value.assetIds))] }),
     };
   }

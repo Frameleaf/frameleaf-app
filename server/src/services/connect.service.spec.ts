@@ -27,9 +27,9 @@ const auth: AuthDto = {
 
 describe('ConnectService additive writes', () => {
   const setup = () => {
-    const { sut } = newTestService(ConnectService);
+    const { sut, mocks } = newTestService(ConnectService);
     const repo = {
-      withGrantWrite: vi.fn((_auth, work) => work(auth)),
+      withGrantWrite: vi.fn((_auth, work, fence = (write: () => unknown) => write()) => fence(() => work(auth))),
       requireWritableAlbum: vi.fn().mockResolvedValue(undefined),
       requireReadableAssets: vi.fn().mockResolvedValue(undefined),
       asset: vi.fn().mockResolvedValue({ id: assetId, description: 'Updated', isFavorite: true, rating: 5 }),
@@ -56,7 +56,7 @@ describe('ConnectService additive writes', () => {
     };
     const assets = { update: vi.fn().mockResolvedValue(undefined) };
     Object.assign(sut, { connectRepository: repo, albumService: albums, tagService: tags, assetService: assets });
-    return { sut, repo, albums, tags, assets };
+    return { sut, mocks, repo, albums, tags, assets };
   };
 
   it('binds connection identity only to the authenticated Library owner and grant', async () => {
@@ -150,6 +150,21 @@ describe('ConnectService additive writes', () => {
     expect(repo.requireWritableAlbum).toHaveBeenCalledWith(auth, albumId);
     expect(repo.requireWritableAlbum).toHaveBeenCalledWith(auth, parentId);
     expect(repo.requireReadableAssets).toHaveBeenCalledWith(auth, [assetId]);
+  });
+  it('makes the edited fields a partner copy’s own in the same write, then passes them on', async () => {
+    const { sut, mocks, repo } = setup();
+    mocks.partnerOrigin.getIdsWithFollowers.mockResolvedValue([albumId]);
+    await sut.updateAlbum(auth, albumId, { name: 'Renamed', parentAlbumId: null });
+    const fields = ['title', 'parent'];
+    expect(mocks.partnerOrigin.withOriginEdit).toHaveBeenCalledWith('album', [albumId], fields, expect.any(Function));
+    expect(mocks.job.queueAll).toHaveBeenCalledWith([
+      { name: 'PartnerPropagate', data: { kind: 'album', sourceId: albumId, fields } },
+    ]);
+
+    mocks.job.queueAll.mockClear();
+    repo.updateAlbum.mockRejectedValue(new NotFoundException());
+    await expect(sut.updateAlbum(auth, albumId, { name: 'Again' })).rejects.toThrow(NotFoundException);
+    expect(mocks.job.queueAll).not.toHaveBeenCalled();
   });
   it('allows clearing parentAlbumId to null without requiring a parent album lookup', async () => {
     const { sut, repo } = setup();

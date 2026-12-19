@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
-import { ChecksumAlgorithm, IntegrityReport, JobStatus, SystemMetadataKey } from 'src/enum.js';
+import { ChecksumAlgorithm, IntegrityReport, JobName, JobStatus, SystemMetadataKey } from 'src/enum.js';
 import { IntegrityService, csvText } from 'src/services/integrity.service.js';
 import { ServiceMocks, newTestService } from 'test/utils.js';
 
@@ -1002,6 +1002,143 @@ describe(IntegrityService.name, () => {
       mocks.integrityReport.getFindingAssetIds.mockResolvedValue(['a']);
       await expect(sut.getFindingAssetIds({ kind: 'missing' })).resolves.toEqual({ assetIds: ['a'] });
       expect(mocks.integrityReport.getFindingAssetIds).toHaveBeenCalledWith('missing', 10_000);
+    });
+  });
+
+  describe('unified single-pass disk scan (FL-2205)', () => {
+    const asAsyncStream = async function* <T>(items: T[]) {
+      await Promise.resolve();
+      yield* items;
+    };
+
+    it('merges disk walk and DB paths once, resolving matched missing reports and queuing only deltas', async () => {
+      mocks.crypto.randomUUID.mockReturnValueOnce('untracked-run').mockReturnValueOnce('missing-run');
+      mocks.integrityReport.streamIntegrityReportsWithAssetChecksum.mockReturnValue(asAsyncStream([]) as never);
+      mocks.storage.stat.mockResolvedValue({} as never);
+      mocks.integrityReport.getRecentlyScannedLibraryIds.mockResolvedValue(new Set(['ext-lib-fresh']));
+      mocks.storage.walkByteOrder.mockReturnValue(
+        asAsyncStream([
+          '/data/library/a.jpg',
+          '/data/library/b-stray.jpg',
+          '/data/library/notes.txt',
+          '/data/thumbs/stray-thumb.jpg',
+          '/data/upload/shared.jpg',
+        ]) as never,
+      );
+      mocks.integrityReport.streamAssetPathsForUnifiedScan.mockReturnValue(
+        asAsyncStream([
+          {
+            path: '/data/library/a.jpg',
+            reportId: 'stale-missing-1',
+            assetId: 'asset-a',
+            fileAssetId: null,
+            libraryId: null,
+          },
+          {
+            path: '/data/library/gone.jpg',
+            reportId: null,
+            assetId: 'asset-gone',
+            fileAssetId: null,
+            libraryId: null,
+          },
+          {
+            path: '/data/upload/shared.jpg',
+            reportId: 'stale-missing-2',
+            assetId: 'asset-s1',
+            fileAssetId: null,
+            libraryId: null,
+          },
+          {
+            path: '/data/upload/shared.jpg',
+            reportId: null,
+            assetId: 'asset-s2',
+            fileAssetId: null,
+            libraryId: null,
+          },
+          {
+            path: '/mnt/ext/fresh.jpg',
+            reportId: null,
+            assetId: 'asset-ext-fresh',
+            fileAssetId: null,
+            libraryId: 'ext-lib-fresh',
+          },
+          {
+            path: '/mnt/ext/stale.jpg',
+            reportId: null,
+            assetId: 'asset-ext-stale',
+            fileAssetId: null,
+            libraryId: 'ext-lib-stale',
+          },
+        ]) as never,
+      );
+      mocks.systemMetadata.updateIntegrityRun.mockResolvedValue({
+        runId: 'untracked-run',
+        startedAt: '',
+        batches: 1,
+        done: 0,
+      });
+
+      await sut.handleUntrackedFilesQueueAll({
+        includeMissing: true,
+        skipExternalLibrariesSince: '2026-10-18T00:00:00.000Z',
+      });
+
+      // Stale missing reports for files confirmed present on disk are resolved directly without stat.
+      expect(mocks.integrityReport.deleteByIds).toHaveBeenCalledExactlyOnceWith(['stale-missing-1', 'stale-missing-2']);
+      // Only unmatched supported disk files are queued to IntegrityUntrackedFiles (notes.txt ignored).
+      expect(mocks.job.queue).toHaveBeenCalledWith({
+        name: JobName.IntegrityUntrackedFiles,
+        data: { type: 'asset', paths: ['/data/library/b-stray.jpg'], runId: 'untracked-run' },
+      });
+      expect(mocks.job.queue).toHaveBeenCalledWith({
+        name: JobName.IntegrityUntrackedFiles,
+        data: { type: 'asset_file', paths: ['/data/thumbs/stray-thumb.jpg'], runId: 'untracked-run' },
+      });
+      // Only truly unseen DB rows (excluding recently scanned external libraries) are queued to IntegrityMissingFiles.
+      expect(mocks.job.queue).toHaveBeenCalledWith({
+        name: JobName.IntegrityMissingFiles,
+        data: {
+          runId: 'missing-run',
+          items: [
+            { path: '/data/library/gone.jpg', reportId: null, assetId: 'asset-gone', fileAssetId: null },
+            { path: '/mnt/ext/stale.jpg', reportId: null, assetId: 'asset-ext-stale', fileAssetId: null },
+          ],
+        },
+      });
+      expect(mocks.storage.walk).not.toHaveBeenCalled();
+    });
+
+    it('skips unreachable managed roots so an unplugged drive never queues false missing candidates', async () => {
+      mocks.crypto.randomUUID.mockReturnValueOnce('u-run').mockReturnValueOnce('m-run');
+      mocks.integrityReport.streamIntegrityReportsWithAssetChecksum.mockReturnValue(asAsyncStream([]) as never);
+      mocks.storage.stat.mockImplementation((target: string) =>
+        target === '/data/library/.frameleaf'
+          ? Promise.reject(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }))
+          : Promise.resolve({} as never),
+      );
+      mocks.storage.walkByteOrder.mockReturnValue(asAsyncStream([]) as never);
+      mocks.integrityReport.streamAssetPathsForUnifiedScan.mockReturnValue(
+        asAsyncStream([
+          {
+            path: '/data/library/unplugged.jpg',
+            reportId: null,
+            assetId: 'a1',
+            fileAssetId: null,
+            libraryId: null,
+          },
+        ]) as never,
+      );
+      mocks.systemMetadata.updateIntegrityRun.mockResolvedValue({ runId: 'u-run', startedAt: '', batches: 0, done: 0 });
+
+      await sut.handleUntrackedFilesQueueAll({ includeMissing: true });
+
+      expect(mocks.storage.walkByteOrder).toHaveBeenCalledWith(
+        expect.not.arrayContaining(['/data/library']),
+        expect.anything(),
+      );
+      expect(mocks.job.queue).not.toHaveBeenCalledWith(
+        expect.objectContaining({ name: JobName.IntegrityMissingFiles }),
+      );
     });
   });
 });
