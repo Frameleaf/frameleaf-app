@@ -30,7 +30,13 @@ const newPass = (now: number): Pass => ({
 });
 
 /** Short durable lease; no reserved SQL connection while walking the filesystem. */
-export async function sweepAttemptOutputs(db: Kysely<DB>, roots: string[], remove: Remove) {
+export async function sweepAttemptOutputs(
+  db: Kysely<DB>,
+  roots: string[],
+  remove: Remove,
+  options: { cooldownMs?: number } = {},
+) {
+  const cooldownMs = options.cooldownMs ?? 0;
   const owner = randomUUID();
   const acquisition = await db.transaction().execute(async (tx) => {
     await sql`SET LOCAL lock_timeout='1s'`.execute(tx);
@@ -56,7 +62,7 @@ export async function sweepAttemptOutputs(db: Kysely<DB>, roots: string[], remov
     );
     if (row.value.expires > Number(row.now)) return;
     const sameRoots = JSON.stringify(row.value.roots) === JSON.stringify(roots);
-    if (sameRoots && row.value.nextPassAt && Number(row.now) < row.value.nextPassAt) return;
+    if (cooldownMs > 0 && sameRoots && row.value.nextPassAt && Number(row.now) < row.value.nextPassAt) return;
     // Legacy boundaries used the application clock. Their unseen-evidence cutoff is
     // unknowable, so restart the traversal instead of pruning with that saved pass.
     const resumable = sameRoots && row.value.pass?.clock === 'database';
@@ -93,7 +99,7 @@ export async function sweepAttemptOutputs(db: Kysely<DB>, roots: string[], remov
       const removed = await withLease((tx) => pruneAttemptEvidence(tx, state.pass));
       if (removed < 250) {
         state.pass = newPass(now);
-        state.nextPassAt = now + ATTEMPT_SWEEP_COOLDOWN_MS;
+        state.nextPassAt = cooldownMs > 0 ? now + cooldownMs : undefined;
       }
       await save();
       return { deleted: 0, visited: 0, examined: 0, done: true, incomplete: false };
@@ -146,7 +152,7 @@ export async function sweepAttemptOutputs(db: Kysely<DB>, roots: string[], remov
       // A missing/symlink/depth-limited subtree cannot prove absence. Keep its evidence.
       if (state.pass.incomplete) {
         state.pass = newPass(now);
-        state.nextPassAt = now + ATTEMPT_SWEEP_COOLDOWN_MS;
+        state.nextPassAt = cooldownMs > 0 ? now + cooldownMs : undefined;
       } else {
         state.pass = { ...state.pass, complete: true };
       }

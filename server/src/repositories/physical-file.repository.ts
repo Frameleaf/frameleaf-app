@@ -384,21 +384,26 @@ export class PhysicalFileRepository {
     private db: Kysely<DB>,
   ) {}
   /** Job -> Buddy barrier -> path is the same order as claim-fenced publication. */
-  async sweepAttempts(roots: string[]) {
-    return sweepAttemptOutputs(this.db, roots, async (trx, path, unlink) => {
-      await lockFilePath(trx, path);
-      const physical = await trx
-        .selectFrom('physical_file')
-        .select(['id', 'type'])
-        .where('path', '=', path)
-        .executeTakeFirst();
-      // An unexpected registered original is never disposable generated output.
-      if (physical?.type === PhysicalFileType.Original || (await countPathReferences(trx, path, physical?.id)) > 0)
-        return false;
-      if (!(await unlink())) return false;
-      if (physical) await trx.deleteFrom('physical_file').where('id', '=', physical.id).execute();
-      return true;
-    });
+  async sweepAttempts(roots: string[], options?: { cooldownMs?: number }) {
+    return sweepAttemptOutputs(
+      this.db,
+      roots,
+      async (trx, path, unlink) => {
+        await lockFilePath(trx, path);
+        const physical = await trx
+          .selectFrom('physical_file')
+          .select(['id', 'type'])
+          .where('path', '=', path)
+          .executeTakeFirst();
+        // An unexpected registered original is never disposable generated output.
+        if (physical?.type === PhysicalFileType.Original || (await countPathReferences(trx, path, physical?.id)) > 0)
+          return false;
+        if (!(await unlink())) return false;
+        if (physical) await trx.deleteFrom('physical_file').where('id', '=', physical.id).execute();
+        return true;
+      },
+      options,
+    );
   }
   /**
    * Universal storage: the asset whose original file the server keeps for this content. Any active,
