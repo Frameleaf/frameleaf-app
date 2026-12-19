@@ -1516,3 +1516,79 @@ func TestAssetsInventoryExposesInitialChangeCursor(t *testing.T) {
 		t.Fatalf("expected initial-zone-token forwarded to changes/zone, got %q", forwardedToken)
 	}
 }
+
+// Apple refuses some first signin/init requests with -900007 and takes a second one that carries the refusal's
+// scnt and session id and a new SRP key, as a browser sends.
+func TestSignInSendsARefusedFirstInitOnceMore(t *testing.T) {
+	const refusal = `{"iteration":0,"serviceErrors":[{"code":"-900007","suppressDismissal":false}]}`
+	const accepted = `{"iteration":1000,"salt":"c2FsdHNhbHRzYWx0c2FsdA==","protocol":"s2k","b":"BQ==","c":"challenge"}`
+	const locked = `{"serviceErrors":[{"code":"-20209","message":"This Apple Account has been locked."}]}`
+	type answer struct {
+		status int
+		body   string
+	}
+	for name, test := range map[string]struct {
+		answers  []answer
+		complete answer
+		ok       bool
+		why      string
+	}{
+		"accepted at once":       {[]answer{{200, accepted}}, answer{409, "{}"}, true, ""},
+		"refused, then accepted": {[]answer{{400, refusal}, {200, accepted}}, answer{409, "{}"}, true, ""},
+		"refused twice":          {[]answer{{400, refusal}, {400, refusal}}, answer{}, false, "signin_init_900007"},
+		"another code":           {[]answer{{400, `{"serviceErrors":[{"code":"-24000"}]}`}}, answer{}, false, "signin_init"},
+		"another status":         {[]answer{{503, "<html>-900007</html>"}}, answer{}, false, "signin_init"},
+		"wrong password":         {[]answer{{200, accepted}}, answer{403, `{"serviceErrors":[{"code":"-20101"}]}`}, false, "signin_complete"},
+		"locked account":         {[]answer{{200, accepted}}, answer{403, locked}, false, "account_locked"},
+		"locked account, as 200": {[]answer{{200, accepted}}, answer{200, locked}, false, "account_locked"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var paths, keys []string
+			var retry http.Header
+			s := api.NewSession()
+			s.ClientID = appleClientID
+			sessionClient(s).Transport = transportFunc(func(r *http.Request) (*http.Response, error) {
+				paths = append(paths, r.URL.Path)
+				a, h := answer{200, "{}"}, http.Header{"Scnt": {"scnt-start"}, "X-Apple-Id-Session-Id": {"session-start"}}
+				switch {
+				case strings.HasSuffix(r.URL.Path, "/signin/init"):
+					if len(keys) == len(test.answers) {
+						t.Fatal("signin/init sent too often")
+					}
+					var body struct {
+						A string `json:"a"`
+					}
+					if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+						t.Fatal(err)
+					}
+					a, h = test.answers[len(keys)], http.Header{"Scnt": {"scnt-init"}, "X-Apple-Id-Session-Id": {"session-init"}}
+					keys, retry = append(keys, body.A), r.Header
+				case strings.HasSuffix(r.URL.Path, "/signin/complete"):
+					a = test.complete
+				}
+				return &http.Response{StatusCode: a.status, Status: http.StatusText(a.status), Header: h, Body: io.NopCloser(strings.NewReader(a.body)), Request: r}, nil
+			})
+			err := signIn(context.Background(), s, "test@example.com", "password")
+			if (err == nil) != test.ok {
+				t.Fatalf("sign-in error: %v", err)
+			}
+			if why := signInStage(err); why != test.why {
+				t.Fatalf("stage %q, want %q", why, test.why)
+			}
+			if len(keys) != len(test.answers) {
+				t.Fatalf("sent signin/init %d times, want %d", len(keys), len(test.answers))
+			}
+			if len(keys) == 2 {
+				if keys[0] == keys[1] {
+					t.Error("the second signin/init reused the SRP key")
+				}
+				if retry.Get("scnt") != "scnt-init" || retry.Get("X-Apple-ID-Session-Id") != "session-init" {
+					t.Errorf("the second signin/init does not continue the refusal: %v", retry)
+				}
+			}
+			if count := strings.Count(strings.Join(paths, " "), "/federate"); count != 1 {
+				t.Errorf("federate sent %d times", count)
+			}
+		})
+	}
+}

@@ -74,6 +74,7 @@ import { executionDelay } from 'src/utils/execution-signal.js';
 import { maskAppleAccount } from 'src/utils/icloud-identity.js';
 import { hasWeeklyAuthorityInput, isPrivateICloudOperation } from 'src/utils/icloud-weekly.js';
 import { isActiveMediaOperation } from 'src/utils/media-operation.js';
+import { noteServerStrain, serverStrainedSince } from 'src/utils/server-strain.js';
 import { canonicalJson } from 'src/utils/studio-project.js';
 
 /** How often an idle worker looks for queued runs. A control also nudges it through the job queue. */
@@ -130,6 +131,12 @@ export const ICLOUD_FAILED_DOWNLOADS_IN_A_ROW = 8;
 
 /** Minimum concurrency floor for adaptive rate-limit step-down before escalating to full connection backoff. */
 const ICLOUD_ADAPTIVE_CONCURRENCY_FLOOR = 4;
+/** How long no new download starts after this server fell behind on media work, so it can catch up. */
+export const ICLOUD_STRAIN_PAUSE_MS = 30_000;
+/** How long the server must have kept up before more downloads run at once again. */
+const ICLOUD_STRAIN_CLEAR_MS = 5 * 60_000;
+/** Checks of a downloaded file that ran out of time: the server is too busy, not the file at fault. */
+const STRAIN_REASONS = new Set(['validation_timeout', 'decode_timeout']);
 /** How often an in-flight transfer renews its 30-minute resource lease. */
 const ICLOUD_RESOURCE_RENEW_MS = 5 * 60_000;
 
@@ -141,12 +148,14 @@ type TransferPool = {
   failedInARow: number;
   /** A download worked since the connection's count of transport failures was last cleared. */
   downloaded: boolean;
-  /** Adaptive concurrency cap after Apple rate-limits a high-concurrency pool; undefined when unthrottled. */
+  /** Adaptive concurrency cap after Apple rate-limits the pool or this server falls behind; undefined when unthrottled. */
   throttledConcurrency?: number;
   /** Brief admission pause timestamp after stepping down concurrency on a throttle response. */
   admitAfter: number;
   /** Successful downloads since the last adaptive step-down, used to ramp concurrency back up. */
   succeededSinceThrottle: number;
+  /** Server strain up to this time has been acted on. */
+  strainSeenAt: number;
   /** The counts as last read, and how long reading them took: a large library's are not read at every record. */
   counts?: { at: number; took: number; value: Record<string, number> };
   reconciledAt: number;
@@ -165,11 +174,14 @@ const at = (pool: TransferPool | undefined, stage: string) => {
 };
 
 const AWAITING_AUTH_STATES = new Set(['awaiting-2fa', 'awaiting-device-approval', 'reauthentication-required']);
+/** Apple locked the account. Every further sign-in fails and can keep it locked, so none is sent until it is unlocked. */
+const ACCOUNT_LOCKED = 'account_locked';
 /** Failures that are the account's to fix; the connection has already told its owner about them. */
 const SIGN_IN_CODES = new Set([
   'two_factor_required',
   'device_approval_required',
   'reauthentication_required',
+  ACCOUNT_LOCKED,
   'icloud_authenticating',
   'icloud_sign_in_required',
   'icloud_disconnected',
@@ -248,7 +260,7 @@ export const connectionStateCode = (connection: Pick<ICloudConnection, 'state' |
       return 'device_approval_required';
     }
     case 'reauthentication-required': {
-      return 'reauthentication_required';
+      return connection.lastError === ACCOUNT_LOCKED ? ACCOUNT_LOCKED : 'reauthentication_required';
     }
     case 'authenticating': {
       return 'icloud_authenticating';
@@ -471,12 +483,15 @@ export class ICloudSyncService {
   async authenticate(
     auth: AuthDto,
     id: string,
-    dto: ICloudAuthDto,
+    { accountUnlocked, ...dto }: ICloudAuthDto,
     secure: boolean,
   ): Promise<ICloudConnectionResponseDto> {
     const before = await this.owned(auth, id);
     if (!secure) {
       throw new BadRequestException('icloud_requires_https');
+    }
+    if (dto.action === 'login' && before.lastError === ACCOUNT_LOCKED && !accountUnlocked) {
+      throw new BadRequestException(ACCOUNT_LOCKED);
     }
     if (!(await this.repository.admitAuth(id, auth.user.id))) {
       throw new BadRequestException('icloud_auth_rate_limited');
@@ -920,6 +935,7 @@ export class ICloudSyncService {
       downloaded: false,
       admitAfter: 0,
       succeededSinceThrottle: 0,
+      strainSeenAt: Date.now(),
       stage: 'starting',
       stageAt: Date.now(),
     };
@@ -981,6 +997,7 @@ export class ICloudSyncService {
             // was written and nothing is wrong with the account. The downloads in flight carry on and the step is
             // tried again: stopping here used to wait for every one of them to finish, hours for a long video,
             // and then left a 350,000 photo sync waiting for someone to press Retry.
+            noteServerStrain();
             // ponytail: no limit on these retries; each one is logged. Count them if a conflict ever turns out to last.
             await executionDelay(ICLOUD_CONFLICT_WAIT_MS);
             outcome = 'more';
@@ -1067,6 +1084,21 @@ export class ICloudSyncService {
     }
   }
 
+  /** Downloads this run may have in flight: the connection's setting, or less while it is slowed down. */
+  private downloadCap({ config }: ICloudConnection, pool: TransferPool): number {
+    return Math.min(config.concurrency, pool.throttledConcurrency ?? config.concurrency);
+  }
+
+  /** Halves the downloads at once, down to `floor`, and starts no new one for `pauseMs`. */
+  private slowDown(connection: ICloudConnection, pool: TransferPool, floor: number, pauseMs: number, why: string) {
+    const from = this.downloadCap(connection, pool);
+    const to = Math.max(floor, Math.floor(from / 2));
+    pool.throttledConcurrency = to;
+    pool.succeededSinceThrottle = 0;
+    pool.admitAfter = Date.now() + pauseMs;
+    this.logger.warn(`iCloud connection ${connection.id}: ${why}; downloads at once reduced from ${from} to ${to}`);
+  }
+
   /**
    * One unit of work. Every part of it is safe to repeat: leases, checkpoints and receipts decide.
    *
@@ -1084,10 +1116,13 @@ export class ICloudSyncService {
     const listed = await this.repository.checkpoint(id, 'inventory-complete').then((result) => !!result?.complete);
     const inventoryComplete = listed || (await this.enumerate(connection, pool));
     let claimed = 0;
-    const targetConcurrency =
-      pool.throttledConcurrency === undefined
-        ? connection.config.concurrency
-        : Math.min(connection.config.concurrency, pool.throttledConcurrency);
+    if (serverStrainedSince(pool.strainSeenAt) && Date.now() >= pool.admitAfter) {
+      // Downloads in flight carry on (owner 2026-12-05); only new ones wait. At one at a time the pause still applies.
+      this.slowDown(connection, pool, 1, ICLOUD_STRAIN_PAUSE_MS, 'the server is behind on media work');
+      // what the downloads already running cause meanwhile belongs to this slowdown, not the next
+      pool.strainSeenAt = pool.admitAfter;
+    }
+    const targetConcurrency = this.downloadCap(connection, pool);
     const launch = (resource: ICloudResource) => {
       claimed++;
       // Owner 2026-12-05: an item that is still being worked on is never taken away. Its claim was renewed only
@@ -1115,17 +1150,13 @@ export class ICloudSyncService {
               // Already stepped down concurrency for this in-flight burst; let the wave settle.
               return;
             }
-            const currentCap =
-              pool.throttledConcurrency === undefined
-                ? connection.config.concurrency
-                : Math.min(connection.config.concurrency, pool.throttledConcurrency);
-            if (currentCap > ICLOUD_ADAPTIVE_CONCURRENCY_FLOOR) {
-              const nextCap = Math.max(ICLOUD_ADAPTIVE_CONCURRENCY_FLOOR, Math.floor(currentCap / 2));
-              pool.throttledConcurrency = nextCap;
-              pool.succeededSinceThrottle = 0;
-              pool.admitAfter = Date.now() + ICLOUD_RECORD_INTERVAL_MS;
-              this.logger.warn(
-                `iCloud connection ${id}: throttled at ${currentCap} concurrent downloads; stepping down to ${nextCap}`,
+            if (this.downloadCap(connection, pool) > ICLOUD_ADAPTIVE_CONCURRENCY_FLOOR) {
+              this.slowDown(
+                connection,
+                pool,
+                ICLOUD_ADAPTIVE_CONCURRENCY_FLOOR,
+                ICLOUD_RECORD_INTERVAL_MS,
+                'Apple asked to slow down',
               );
               return;
             }
@@ -1773,6 +1804,7 @@ export class ICloudSyncService {
         };
         const reused = await this.recovery.verifyMapped(authority);
         if (reused && reused.outcome !== 'reused') {
+          if (reused.reason && STRAIN_REASONS.has(reused.reason)) noteServerStrain();
           await this.finishResource(resource, reused.outcome, reused.reason ?? null);
           return;
         }
@@ -1806,7 +1838,10 @@ export class ICloudSyncService {
             pool.downloaded = true;
             if (pool.throttledConcurrency !== undefined) {
               pool.succeededSinceThrottle += 1;
-              if (pool.succeededSinceThrottle >= pool.throttledConcurrency * 2) {
+              if (
+                pool.succeededSinceThrottle >= pool.throttledConcurrency * 2 &&
+                !serverStrainedSince(Date.now() - ICLOUD_STRAIN_CLEAR_MS)
+              ) {
                 pool.succeededSinceThrottle = 0;
                 const nextCap = pool.throttledConcurrency + 2;
                 pool.throttledConcurrency = nextCap >= connection.config.concurrency ? undefined : nextCap;
@@ -1828,6 +1863,7 @@ export class ICloudSyncService {
                 typeof resource.source.fileCreatedAt === 'string' ? new Date(resource.source.fileCreatedAt) : undefined,
             });
             if (!['imported', 'reused', 'repaired-missing', 'repaired-corrupt'].includes(result.outcome)) {
+              if (result.reason && STRAIN_REASONS.has(result.reason)) noteServerStrain();
               await this.finishResource(resource, result.outcome, result.reason ?? null, result.matchAssetIds);
               return;
             }
@@ -1867,6 +1903,7 @@ export class ICloudSyncService {
       await this.repository.clearOutbox(resource);
       await this.repository.finalize(resource, () => this.staging.cleanup(committed));
     } catch (error) {
+      if (isLockContention(error)) noteServerStrain();
       const editReason = editAuthorityReviewReason(error);
       // Our own failures are thrown as a stable code (`staging_disk_full`, `source_size_mismatch`); that code is
       // the reason kept on the item. Anything else is a message, which is logged and never stored.
@@ -1912,7 +1949,7 @@ export class ICloudSyncService {
       return;
     }
     const state =
-      code === 'reauthentication_required'
+      code === 'reauthentication_required' || code === ACCOUNT_LOCKED
         ? 'reauthentication-required'
         : code === 'device_approval_required'
           ? 'awaiting-device-approval'

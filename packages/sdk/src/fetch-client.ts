@@ -1,6 +1,6 @@
 /**
  * Frameleaf
- * 1.3.22
+ * 1.3.23
  * DO NOT MODIFY - This file has been generated using oazapfts.
  * See https://www.npmjs.com/package/oazapfts
  */
@@ -13011,6 +13011,8 @@ export type ICloudConnectionUpdateDto = {
     label?: string;
 };
 export type ICloudAuthDto = {
+    /** Set on a login after Apple locked the account, once its owner has unlocked it with Apple */
+    accountUnlocked?: boolean;
     action: ICloudAuthAction;
     appleId?: string;
     code?: string;

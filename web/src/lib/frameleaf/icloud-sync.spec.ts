@@ -7,6 +7,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import {
   GB,
+  icloudAccountLocked,
   icloudAuthStep,
   icloudDraft,
   icloudDraftProblems,
@@ -108,6 +109,14 @@ describe('icloudAuthStep', () => {
     expect(icloudAuthStep(connection({ state: 'reauthentication-required' }))).toBe('sign-in');
     expect(icloudAuthStep(connection({ state: 'disconnected', authenticated: false }))).toBe('sign-in');
   });
+});
+
+it('knows an account Apple locked from one that only needs a new sign-in', () => {
+  const state = 'reauthentication-required';
+  expect(icloudAccountLocked({ state, lastError: 'account_locked' })).toBe(true);
+  expect(icloudAccountLocked({ state, lastError: null })).toBe(false);
+  expect(icloudAccountLocked({ state: 'connected', lastError: 'account_locked' })).toBe(false);
+  expect(icloudErrorKey('account_locked')).toBe('frameleaf_icloud_error_account_locked');
 });
 
 describe('icloudRunControls', () => {

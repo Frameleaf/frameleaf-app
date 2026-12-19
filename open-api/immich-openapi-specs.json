@@ -92387,7 +92387,7 @@
   "info": {
     "title": "Frameleaf",
     "description": "Frameleaf API",
-    "version": "1.3.22",
+    "version": "1.3.23",
     "contact": {}
   },
   "tags": [
@@ -135852,6 +135852,10 @@
       "ICloudAuthDto": {
         "additionalProperties": false,
         "properties": {
+          "accountUnlocked": {
+            "description": "Set on a login after Apple locked the account, once its owner has unlocked it with Apple",
+            "type": "boolean"
+          },
           "action": {
             "$ref": "#/components/schemas/ICloudAuthAction"
           },

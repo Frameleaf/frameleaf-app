@@ -30,6 +30,7 @@
     GB,
     ICLOUD_MAX_CONCURRENCY,
     ICLOUD_MAX_CONNECTIONS,
+    icloudAccountLocked,
     icloudAuthStep,
     icloudBlankDraft,
     icloudDraft,
@@ -104,11 +105,14 @@
   let authError = $state('');
   /** Start the sign-in again from a verification or approval step. */
   let signInAgain = $state(false);
+  /** The owner says they unlocked an account Apple had locked; only then is another sign-in sent. */
+  let unlocked = $state(false);
 
   const selected = $derived(connections.find(({ id }) => id === selectedId));
   const status = $derived(selected ? icloudStatus(selected) : undefined);
   const controls = $derived(selected ? icloudRunControls(selected) : undefined);
   const step = $derived(selected ? (signInAgain ? 'sign-in' : icloudAuthStep(selected)) : 'sign-in');
+  const locked = $derived(!!selected && icloudAccountLocked(selected));
   const signedIn = $derived(
     !!selected && selected.authenticated && ['connected', 'paused', 'error'].includes(selected.state),
   );
@@ -211,6 +215,7 @@
     albumSearch = '';
     authOpen = false;
     signInAgain = false;
+    unlocked = false;
     authError = '';
     clearSecrets();
     void loadInventory();
@@ -281,6 +286,7 @@
   const openAuth = () => {
     authError = '';
     signInAgain = false;
+    unlocked = false;
     clearSecrets();
     authOpen = true;
   };
@@ -289,7 +295,7 @@
     const id = selectedId;
     const request: ICloudAuthDto =
       action === ICloudAuthAction.Login
-        ? { action, appleId: appleId.trim(), password }
+        ? { action, appleId: appleId.trim(), password, ...(locked && unlocked && { accountUnlocked: true }) }
         : action === ICloudAuthAction.TwoFactor
           ? { action, code }
           : { action };
@@ -302,12 +308,13 @@
       const connection = await authenticateICloudConnection({ id, iCloudAuthDto: request });
       accept(connection);
       signInAgain = false;
+      unlocked = false;
       const next = icloudAuthStep(connection);
       if (next === 'connected' && connection.state === 'connected') {
         appleId = '';
         authOpen = false;
         notice = $t('frameleaf_icloud_notice_connected');
-      } else if (connection.lastError) {
+      } else if (connection.lastError && !icloudAccountLocked(connection)) {
         authError = $t(icloudErrorKey(connection.lastError));
       }
     } catch (error_) {
@@ -392,6 +399,7 @@
 
     clearSecrets();
     signInAgain = false;
+    unlocked = false;
     authError = '';
   });
 </script>
@@ -469,7 +477,7 @@
       </Button>
     </div>
 
-    {#if selected.state === 'error' && selected.lastError}
+    {#if (selected.state === 'error' || locked) && selected.lastError}
       <p class="ic-message error" role="alert">{$t(icloudErrorKey(selected.lastError))}</p>
     {/if}
 
@@ -829,6 +837,18 @@
             {$t('frameleaf_icloud_check_session')}
           </Button>
           <Button disabled={busy} onclick={() => void disconnect()}>{$t('frameleaf_icloud_disconnect')}</Button>
+        </div>
+      {:else if locked && !unlocked}
+        <p role="alert" class="ic-message error">{$t('frameleaf_icloud_error_account_locked')}</p>
+        <p class="ic-hint">{$t('frameleaf_icloud_locked_help')}</p>
+        <p class="ic-links">
+          <a href="https://iforgot.apple.com" target="_blank" rel="noopener noreferrer">
+            {$t('frameleaf_icloud_locked_unlock')}
+          </a>
+        </p>
+        <div class="ic-dialog-actions">
+          <Button onclick={() => (authOpen = false)}>{$t('cancel')}</Button>
+          <Button variant="primary" onclick={() => (unlocked = true)}>{$t('frameleaf_icloud_locked_confirm')}</Button>
         </div>
       {:else}
         <form

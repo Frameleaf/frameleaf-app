@@ -16,11 +16,14 @@ import {
   ICLOUD_RECORD_INTERVAL_MS,
   ICLOUD_SIGN_IN_STALE_MS,
   ICLOUD_SIGN_IN_WAIT_MS,
+  ICLOUD_STRAIN_PAUSE_MS,
   ICloudSyncService,
+  connectionStateCode,
   mapICloudRun,
 } from 'src/services/icloud-sync.service.js';
 import { LocalEffectsPendingError } from 'src/services/media-recovery.service.js';
 import { parseICloudAlbum } from 'src/utils/icloud-records.js';
+import { noteServerStrain } from 'src/utils/server-strain.js';
 
 describe(ICloudSyncService.name, () => {
   const connection = {
@@ -1504,6 +1507,50 @@ describe(ICloudSyncService.name, () => {
       }
     });
 
+    it.each([
+      { name: 'halves the downloads and pauses new ones', concurrency: 16, next: 8 },
+      { name: 'goes as low as one at a time', concurrency: 1, next: 1 },
+    ])('when checks of downloaded media time out, it $name', async ({ concurrency, next }) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      try {
+        repository.get.mockResolvedValue({ ...connection, config: { ...connection.config, concurrency } });
+        const asked: { at: number; needed: number }[] = [];
+        const item = (id: string) => ({ ...resource, id, sourceAssetId: id });
+        let strained: number | undefined;
+        let fine = false;
+        (repository as Record<string, unknown>).claimBatch = vi.fn((_id: string, _bytes: number, needed: number) => {
+          asked.push({ at: Date.now(), needed });
+          const id = asked.length === 1 ? 'slow' : strained !== undefined && !fine ? 'fine' : undefined;
+          fine ||= id === 'fine';
+          return Promise.resolve(id ? [item(id)] : []);
+        });
+        staging.download.mockImplementation(
+          () => new Promise((resolve) => setTimeout(() => resolve('/private/complete'), 10)),
+        );
+        recovery.reconcile.mockImplementationOnce(() => {
+          strained = Date.now();
+          return Promise.resolve({ outcome: 'retry', reason: 'validation_timeout' });
+        });
+
+        const done = sut.run(operation(), 'token');
+        await vi.runAllTimersAsync();
+        await done;
+
+        expect(operations.complete).toHaveBeenCalled();
+        expect(staging.download).toHaveBeenCalledTimes(2);
+        expect(asked[0].needed).toBe(concurrency);
+        const after = asked.find(({ at }) => at >= strained!)!;
+        expect(after.needed).toBe(next);
+        expect(after.at - strained!).toBeGreaterThanOrEqual(ICLOUD_STRAIN_PAUSE_MS);
+      } finally {
+        // the strain is remembered for the whole process: forget it before the next test
+        vi.setSystemTime(0);
+        noteServerStrain();
+        delete (repository as Record<string, unknown>).claimBatch;
+        vi.useRealTimers();
+      }
+    });
+
     it('seeds changes:<library> from the first assets page changeCursor to avoid a full-zone replay', async () => {
       const library = { area: 'private', zoneID: { zoneName: 'PrimarySync' } };
       repository.inventory.mockResolvedValue({ libraries: [{ id: 'lib', fields: library }], albums: [] });
@@ -2021,6 +2068,33 @@ describe(ICloudSyncService.name, () => {
       );
       expect(JSON.stringify(response)).not.toContain('private-password');
       expect(repository.queueOperation).not.toHaveBeenCalled();
+    });
+
+    it('sends no more sign-ins for an account Apple locked until its owner says it is unlocked', async () => {
+      const auth = { user: { id: 'owner' }, session: {} } as never;
+      const dto = { action: 'login', appleId: 'user@example.test', password: 'x' } as const;
+      repository.admitAuth.mockResolvedValue(true);
+      transport.authenticate.mockRejectedValue(new ICloudTransportError('account_locked'));
+      await sut.authenticate(auth, 'connection', dto, true);
+      expect(repository.block).toHaveBeenCalledWith(
+        'connection',
+        'owner',
+        'reauthentication-required',
+        'account_locked',
+      );
+
+      transport.authenticate.mockClear();
+      repository.admitAuth.mockClear();
+      const locked = { ...connection, state: 'reauthentication-required', lastError: 'account_locked' };
+      expect(connectionStateCode(locked)).toBe('account_locked');
+      repository.get.mockResolvedValue(locked);
+      await expect(sut.authenticate(auth, 'connection', dto, true)).rejects.toThrow('account_locked');
+      expect(transport.authenticate).not.toHaveBeenCalled();
+      expect(repository.admitAuth).not.toHaveBeenCalled();
+
+      await sut.authenticate(auth, 'connection', { ...dto, accountUnlocked: true }, true);
+      // the confirmation is ours; the bridge refuses fields it does not know
+      expect(transport.authenticate).toHaveBeenCalledExactlyOnceWith(dto, undefined);
     });
 
     it('queues a run once the account is connected, and not while a code is awaited', async () => {

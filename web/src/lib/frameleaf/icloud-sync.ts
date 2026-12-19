@@ -69,6 +69,10 @@ export const isActiveRun = (run: ICloudSyncRunDto | null | undefined): boolean =
 
 type Connection = Pick<ICloudConnectionResponseDto, 'state' | 'authenticated' | 'run'>;
 
+/** Apple locked the account: no sign-in can work until its owner unlocks it with Apple. */
+export const icloudAccountLocked = (connection: Pick<ICloudConnectionResponseDto, 'state' | 'lastError'>): boolean =>
+  connection.state === 'reauthentication-required' && connection.lastError === 'account_locked';
+
 export const icloudStatus = (connection: Connection): ICloudStatus => {
   switch (connection.state) {
     case 'authenticating': {
@@ -492,6 +496,7 @@ const ERROR_KEYS: Record<string, string> = {
   two_factor_required: 'two_factor_required',
   device_approval_required: 'device_approval_required',
   reauthentication_required: 'reauthentication_required',
+  account_locked: 'account_locked',
   icloud_authenticating: 'authenticating',
   icloud_sign_in_required: 'sign_in_required',
   icloud_disconnected: 'disconnected',
