@@ -103,11 +103,11 @@ describe('desktop conversion commands', () => {
       for (const maxBitrate of ['0', '20M']) {
         const better = hardware({ targetVideoCodec: codec, crf: 24, maxBitrate });
         const smaller = hardware({ targetVideoCodec: codec, crf: 36, maxBitrate });
-        for (const key of Object.keys(better)) {
-          expect(numbers(better[key]), `${key} at most ${maxBitrate}`).not.toEqual(numbers(smaller[key]));
-          expect(value(better[key], '-maxrate')).toBe(maxBitrate === '0' ? undefined : '20000k');
+        for (const [key, command] of Object.entries(better)) {
+          expect(numbers(command), `${key} at most ${maxBitrate}`).not.toEqual(numbers(smaller[key]));
+          expect(value(command, '-maxrate')).toBe(maxBitrate === '0' ? undefined : '20000k');
           // VideoToolbox ignores its quality when it is given a limit
-          expect(key.includes('videotoolbox') && maxBitrate !== '0' && !!value(better[key], '-q:v')).toBe(false);
+          expect(key.includes('videotoolbox') && maxBitrate !== '0' && !!value(command, '-q:v')).toBe(false);
         }
       }
     }
@@ -119,27 +119,97 @@ describe('desktop conversion commands', () => {
     const end = ['-movflags', 'faststart', '-fps_mode', 'passthrough', '-v', 'verbose', '-vf'];
     const scale = 'scale=-2:720';
     expect(planned.h264_videotoolbox.outputOptions).toEqual([
-      ...['-c:v', 'h264_videotoolbox', ...base, '-g', '256', '-q:v', '65', ...end, scale],
+      '-c:v',
+      'h264_videotoolbox',
+      ...base,
+      '-g',
+      '256',
+      '-q:v',
+      '65',
+      ...end,
+      scale,
     ]);
     expect(planned['h264_videotoolbox:intel'].outputOptions).toEqual([
-      ...['-c:v', 'h264_videotoolbox', ...base, '-g', '256', '-b:v', expect.stringMatching(/^\d+k$/), ...end, scale],
+      '-c:v',
+      'h264_videotoolbox',
+      ...base,
+      '-g',
+      '256',
+      '-b:v',
+      expect.stringMatching(/^\d+k$/),
+      ...end,
+      scale,
     ]);
     expect(planned.h264_nvenc.outputOptions).toEqual([
-      ...['-c:v', 'h264_nvenc', ...base, '-g', '256', '-preset', 'p1', '-rc', 'vbr', '-cq', '23', '-b:v', '0'],
-      ...['-tune', 'hq', ...end, scale],
+      '-c:v',
+      'h264_nvenc',
+      ...base,
+      '-g',
+      '256',
+      '-preset',
+      'p1',
+      '-rc',
+      'vbr',
+      '-cq',
+      '23',
+      '-b:v',
+      '0',
+      '-tune',
+      'hq',
+      ...end,
+      scale,
     ]);
     expect(planned.h264_qsv.outputOptions).toEqual([
-      ...['-c:v', 'h264_qsv', ...base, '-bf', '7', '-refs', '5', '-g', '256', '-preset', 'veryfast'],
-      ...['-global_quality', '23', '-pix_fmt', 'nv12', ...end, scale],
+      '-c:v',
+      'h264_qsv',
+      ...base,
+      '-bf',
+      '7',
+      '-refs',
+      '5',
+      '-g',
+      '256',
+      '-preset',
+      'veryfast',
+      '-global_quality',
+      '23',
+      '-pix_fmt',
+      'nv12',
+      ...end,
+      scale,
     ]);
     expect(planned.h264_vaapi.inputOptions).toEqual(['-vaapi_device', '/dev/dri/renderD128']);
     expect(planned.h264_vaapi.outputOptions).toEqual([
-      ...['-c:v', 'h264_vaapi', ...base, '-g', '256', '-rc_mode', 'CQP', '-qp', '23', ...end],
+      '-c:v',
+      'h264_vaapi',
+      ...base,
+      '-g',
+      '256',
+      '-rc_mode',
+      'CQP',
+      '-qp',
+      '23',
+      ...end,
       `${scale},format=nv12,hwupload`,
     ]);
     expect(planned.h264_amf.outputOptions).toEqual([
-      ...['-c:v', 'h264_amf', ...base, '-g', '256', '-quality', 'speed', '-rc', 'cqp', '-qp_i', '23', '-qp_p', '23'],
-      ...['-pix_fmt', 'nv12', ...end, scale],
+      '-c:v',
+      'h264_amf',
+      ...base,
+      '-g',
+      '256',
+      '-quality',
+      'speed',
+      '-rc',
+      'cqp',
+      '-qp_i',
+      '23',
+      '-qp_p',
+      '23',
+      '-pix_fmt',
+      'nv12',
+      ...end,
+      scale,
     ]);
   });
 
