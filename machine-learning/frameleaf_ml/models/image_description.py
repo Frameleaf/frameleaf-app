@@ -518,11 +518,7 @@ class ImageDescriptionModel(InferenceModel):
             from frameleaf_ml.models.base import ModelRuntimeUnavailable as RuntimeUnavailable
 
             memory = container_resources()["memoryBytes"]
-            if (
-                memory["status"] == "limited"
-                and memory["value"] is not None
-                and int(memory["value"]) < 6 * 1024**3
-            ):
+            if memory["status"] == "limited" and memory["value"] is not None and int(memory["value"]) < 6 * 1024**3:
                 raise RuntimeUnavailable(
                     f"Container memory limit ({int(memory['value']) // (1024**2)} MiB) is too low to load "
                     f"'{self.hf_model_name}' on CPU without risking OOM."
