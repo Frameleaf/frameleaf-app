@@ -1,4 +1,5 @@
 import type { StudioProjectImport } from 'src/repositories/studio-project.repository.js';
+import type { KnownDigests } from 'src/utils/studio-import-durability.js';
 import type { ProcessingProvenanceInput, RetainedProcessingProvenance } from 'src/utils/studio-import-provenance.js';
 import type { StudioImportKind } from 'src/utils/studio-imports.js';
 
@@ -51,8 +52,8 @@ export type ReceiptPage = { items: PublicationReceipt[]; nextCursor: string | nu
 export type CancelResult = { status: 'cancelled' | 'already-published'; receipt: PublicationReceipt };
 export interface FilePort {
   prepare(key: PublicationKey, incoming: string, declaration: ImportDeclaration): Promise<PreparedImport>;
-  publish(file: PreparedImport): Promise<void>;
-  release(file: PreparedImport, role: 'stage' | 'aborted'): Promise<void>;
+  publish(file: PreparedImport, known?: KnownDigests): Promise<void>;
+  release(file: PreparedImport, role: 'stage' | 'aborted', known?: KnownDigests): Promise<void>;
 }
 export type PrepareResult =
   { status: 'prepared'; file: PreparedImport } | { status: 'ready'; imported: StudioProjectImport };
@@ -64,14 +65,17 @@ export interface JournalPort {
   prepare(
     key: PublicationKey,
     file: PreparedImport,
-    discardDuplicate: (file: PreparedImport) => Promise<void>,
+    discardDuplicate: (file: PreparedImport, known: KnownDigests) => Promise<void>,
     reservationId?: string,
   ): Promise<PrepareResult>;
-  publish(key: PublicationKey, linkAndSync: (file: PreparedImport) => Promise<void>): Promise<StudioProjectImport>;
+  publish(
+    key: PublicationKey,
+    linkAndSync: (file: PreparedImport, known: KnownDigests) => Promise<void>,
+  ): Promise<StudioProjectImport>;
   cancel(key: PublicationKey): Promise<CancelResult>;
   release(
     key: PublicationKey,
-    removeAndSync: (file: PreparedImport, role: 'stage' | 'aborted') => Promise<void>,
+    removeAndSync: (file: PreparedImport, role: 'stage' | 'aborted', known: KnownDigests) => Promise<void>,
   ): Promise<void>;
 }
 export type RetentionUpload = {

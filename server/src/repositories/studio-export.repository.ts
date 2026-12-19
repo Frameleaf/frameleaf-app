@@ -830,7 +830,9 @@ export class StudioExportRepository {
         .select('id')
         .where('id', '=', input.ownerId)
         .where('deletedAt', 'is', null)
-        .forShare()
+        // FL-2211: not FOR SHARE. A library result raises this row's usage below, so two exports that both
+        // shared the row would each wait for the other.
+        .forNoKeyUpdate()
         .executeTakeFirst();
       if (!owner) {
         throw new StudioExportRefusal('owner-unavailable', 'The account this export belongs to is being deleted');

@@ -1681,6 +1681,30 @@ describe(StudioExportRepository.name, () => {
       expect(await lockOf(existing.id!)).toBeNull();
     });
 
+    it('publishes two exports of one owner at once without a deadlock over the account row', async () => {
+      const context = setup();
+      const { user } = await context.ctx.newUser();
+      let arrived = 0;
+      const publish = async () => {
+        const source = await ownSource(context.ctx, user.id);
+        const staged = await stagedExport(context, user.id, [source]);
+        const move = async () => {
+          arrived++;
+          // both hold the account row here, unless the first one makes the second wait
+          for (let attempt = 0; attempt < 50 && arrived < 2; attempt++) {
+            await new Promise((done) => setTimeout(done, 10));
+          }
+        };
+        return publication(staged, [source], { files: { paths: [], move, rollback: () => Promise.resolve() } });
+      };
+      const inputs = [await publish(), await publish()];
+      const results = await Promise.allSettled(inputs.map((input) => context.sut.publish(input)));
+      expect(results.map((result) => (result.status === 'rejected' ? String(result.reason) : 'published'))).toEqual([
+        'published',
+        'published',
+      ]);
+    });
+
     it('refuses a result that does not fit the owner’s quota, changing nothing', async () => {
       const context = setup();
       const { user } = await context.ctx.newUser({ quotaSizeInBytes: 100 });

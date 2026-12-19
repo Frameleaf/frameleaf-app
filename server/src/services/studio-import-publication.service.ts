@@ -28,16 +28,18 @@ export async function retainImport(
   const state = await journal.prepare(
     upload.key,
     prepared,
-    (duplicate) => files.release(duplicate, 'stage'),
+    (duplicate, known) => files.release(duplicate, 'stage', known),
     upload.reservationId,
   );
   await faults.reached('prepare-commit');
   // No link or cleanup follows a rejected/unknown prepare acknowledgement.
   const retained =
-    state.status === 'ready' ? state.imported : await journal.publish(upload.key, (file) => files.publish(file));
+    state.status === 'ready'
+      ? state.imported
+      : await journal.publish(upload.key, (file, known) => files.publish(file, known));
   if (state.status !== 'ready') await faults.reached('publication-commit');
   // The ready row is committed; cleanup failures remain discoverable on the receipt.
-  await journal.release(upload.key, (file, role) => files.release(file, role)).catch(() => {});
+  await journal.release(upload.key, (file, role, known) => files.release(file, role, known)).catch(() => {});
   return retained;
 }
 
@@ -127,7 +129,7 @@ export class StudioImportPublicationService {
 
   /** Internal recovery entry point: the repository rechecks the exact retained cleanup binding. */
   async release(key: PublicationKey): Promise<void> {
-    await this.journal.release(key, (file, role) => this.files.release(file, role));
+    await this.journal.release(key, (file, role, known) => this.files.release(file, role, known));
   }
 
   private async authorize(auth: AuthDto, key: PublicationKey): Promise<PublicationKey> {
