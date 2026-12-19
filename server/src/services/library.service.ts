@@ -88,6 +88,8 @@ const libraryEvent = (
 @Injectable()
 export class LibraryService extends BaseService {
   private watchLibraries = false;
+  private initialized = false;
+  private cronCreated = false;
   private schedule?: ScheduleLock<SystemConfig>;
   private watchers = new Map<string, () => Promise<void>>();
   private watchRequests = new Map<string, symbol>();
@@ -96,22 +98,36 @@ export class LibraryService extends BaseService {
     return BaseService.create(FolderAlbumService, this);
   }
 
-  @OnEvent({ name: 'ConfigInit', workers: [FrameleafWorker.Microservices] })
-  async onConfigInit({ newConfig }: ArgOf<'ConfigInit'>) {
-    // This ensures that library watching only occurs in one microservice
+  private ensureLibraryScanCron(expression: string, schedule?: ScheduleLock<SystemConfig>) {
+    if (this.cronCreated) {
+      this.cronRepository.update({
+        name: CronJob.LibraryScan,
+        expression,
+        start: false,
+      });
+      return;
+    }
+    this.cronCreated = true;
+    this.cronRepository.create({
+      name: CronJob.LibraryScan,
+      expression,
+      onTick: () =>
+        schedule
+          ? schedule.tick(() => this.jobRepository.queue({ name: JobName.LibraryScanQueueAll }))
+          : handlePromiseError(this.jobRepository.queue({ name: JobName.LibraryScanQueueAll }), this.logger),
+      // FL-363: added folders are checked by the overnight schedule (`OvernightService`), so this
+      // timer no longer starts; `scan.enabled` decides whether the overnight step runs.
+      start: false,
+    });
+  }
+
+  private createWatchSchedule(): ScheduleLock<SystemConfig> {
     const schedule = new ScheduleLock<SystemConfig>({
       database: this.databaseRepository,
       logger: this.logger,
       lock: DatabaseLock.Library,
       setUp: ({ library: { scan } }) => {
-        this.cronRepository.create({
-          name: CronJob.LibraryScan,
-          expression: scan.cronExpression,
-          onTick: () => schedule.tick(() => this.jobRepository.queue({ name: JobName.LibraryScanQueueAll })),
-          // FL-363: added folders are checked by the overnight schedule (`OvernightService`), so this
-          // timer no longer starts; `scan.enabled` decides whether the overnight step runs.
-          start: false,
-        });
+        this.ensureLibraryScanCron(scan.cronExpression, schedule);
       },
       taken: async ({ library: { watch } }) => {
         this.watchLibraries = watch.enabled;
@@ -125,22 +141,52 @@ export class LibraryService extends BaseService {
         await this.unwatchAll();
       },
     });
+    return schedule;
+  }
+
+  @OnEvent({ name: 'ConfigInit', workers: [FrameleafWorker.Microservices] })
+  async onConfigInit({ newConfig }: ArgOf<'ConfigInit'>) {
+    this.initialized = true;
+    this.cronCreated = false;
+    await this.schedule?.stop();
+    this.schedule = undefined;
+    // Only acquire `DatabaseLock.Library` and run the 30s lock poll when folder watching is enabled;
+    // the stopped `LibraryScan` cron needs no cross-worker advisory lock.
+    if (!newConfig.library.watch.enabled) {
+      this.ensureLibraryScanCron(newConfig.library.scan.cronExpression);
+      return;
+    }
+    const schedule = this.createWatchSchedule();
     this.schedule = schedule;
     await schedule.start(newConfig);
   }
 
-  @OnEvent({ name: 'ConfigUpdate', server: true })
+  @OnEvent({ name: 'ConfigUpdate', workers: [FrameleafWorker.Microservices], server: true })
   async onConfigUpdate({ newConfig }: ArgOf<'ConfigUpdate'>) {
+    if (!this.initialized) {
+      return;
+    }
     const { library } = newConfig;
-    if (!this.schedule?.update(newConfig)) {
+    if (this.cronCreated) {
+      this.cronRepository.update({
+        name: CronJob.LibraryScan,
+        expression: library.scan.cronExpression,
+        start: false,
+      });
+    }
+
+    if (!this.schedule) {
+      if (library.watch.enabled) {
+        const schedule = this.createWatchSchedule();
+        this.schedule = schedule;
+        await schedule.start(newConfig);
+      }
       return;
     }
 
-    this.cronRepository.update({
-      name: CronJob.LibraryScan,
-      expression: library.scan.cronExpression,
-      start: false,
-    });
+    if (!this.schedule.update(newConfig)) {
+      return;
+    }
 
     // while the watchers of a lost lock are closing, `taken` starts the new ones once they have
     if (this.schedule.held && !this.schedule.leaving && library.watch.enabled !== this.watchLibraries) {

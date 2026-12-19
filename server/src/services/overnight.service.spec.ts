@@ -618,6 +618,42 @@ describe(OvernightService.name, () => {
     await sut.handleStart();
     await expect(sut.runNow()).rejects.toThrow();
   });
+
+  it('does not hold OvernightSequenceRun during begin(cleanup), letting stop() run immediately (FL-2206)', async () => {
+    const { sut, mocks, stored } = setup();
+    const cleanupStarted = Promise.withResolvers<void>();
+    const finishCleanup = Promise.withResolvers<void>();
+    let lockDepth = 0;
+    let lockDepthDuringCleanup = -1;
+    const baseWithLock = mocks.database.withLock.getMockImplementation()!;
+    mocks.database.withLock.mockImplementation((lock, work) =>
+      baseWithLock(lock, async () => {
+        lockDepth++;
+        try {
+          return await work();
+        } finally {
+          lockDepth--;
+        }
+      }),
+    );
+    mocks.queue.handleNightlyJobs.mockImplementation(async () => {
+      lockDepthDuringCleanup = lockDepth;
+      cleanupStarted.resolve();
+      await finishCleanup.promise;
+    });
+
+    const startPromise = sut.handleStart();
+    await cleanupStarted.promise;
+    expect(lockDepthDuringCleanup).toBe(0);
+
+    // Admin stop() must not deadlock behind cleanup's handleNightlyJobs and must persist after cleanup finishes.
+    await sut.stop();
+    expect(stored.state?.run).toBeNull();
+
+    finishCleanup.resolve();
+    await startPromise;
+    expect(stored.state?.run).toBeNull();
+  });
 });
 
 describe('overnight rules', () => {

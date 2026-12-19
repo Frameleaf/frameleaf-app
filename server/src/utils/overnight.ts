@@ -45,6 +45,8 @@ export type OvernightRun = {
   trashDue?: { cutoff: string; count: number };
   /** FL-540: when the step began waiting for a running backup to finish; absent while it does not wait. */
   waitingForBackupSince?: string | null;
+  /** Lease timestamp while a worker is invoking `begin(step)` outside `OvernightSequenceRun`. */
+  startingAt?: string | null;
 };
 
 /**

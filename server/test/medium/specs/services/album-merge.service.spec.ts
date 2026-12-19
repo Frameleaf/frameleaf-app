@@ -587,15 +587,19 @@ describe(AlbumMergeService.name, () => {
           .where('libraryId', '=', library.id)
           .executeTakeFirstOrThrow();
 
-      // a folder-album sync running at the time (it holds the lock): the merge is refused, nothing moves
+      // a folder-album sync running on the same library (it holds that library's lock): the merge is refused, nothing moves
       await ctx.database.connection().execute(async (connection) => {
-        await sql`SELECT pg_advisory_lock(${DatabaseLock.LibraryFolderAlbums})`.execute(connection);
+        await sql`SELECT pg_advisory_lock(${DatabaseLock.LibraryFolderAlbums}::int, hashtext(${library.id})::int)`.execute(
+          connection,
+        );
         try {
           await expect(sut.merge(auth, winner.album.id, { otherId: loser.album.id })).rejects.toBeInstanceOf(
             ConflictException,
           );
         } finally {
-          await sql`SELECT pg_advisory_unlock(${DatabaseLock.LibraryFolderAlbums})`.execute(connection);
+          await sql`SELECT pg_advisory_unlock(${DatabaseLock.LibraryFolderAlbums}::int, hashtext(${library.id})::int)`.execute(
+            connection,
+          );
         }
       });
       await expect(link()).resolves.toEqual({ albumId: loser.album.id, isUserEdited: false });

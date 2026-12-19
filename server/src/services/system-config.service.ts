@@ -512,55 +512,60 @@ export class SystemConfigService extends BaseService {
     await this.requireOwnerCanMeetPolicy(incoming, auth);
     let prepared = await this.prepareAdminConfig(cloneDeep(incoming), expectedRevision);
 
-    const { oldConfig, newConfig } = await this.databaseRepository.withLock(
-      DatabaseLock.SystemConfigUpdate,
-      async () => {
-        for (let attempt = 0; attempt < 3; attempt++) {
-          const result = await withEffectiveConfigWrite(this.configRepos, async (repos) => {
-            const current = await this.readConfigForUpdate(repos);
-            if (getConfigRevision(current) !== prepared.revision) {
-              if (expectedRevision !== undefined) {
-                throw new ConflictException(SYSTEM_CONFIG_CHANGED_MESSAGE);
-              }
-              return { retry: current };
+    let committed: { oldConfig: SystemConfig; newConfig: SystemConfig } | undefined;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const outcome = await this.databaseRepository.withLock(DatabaseLock.SystemConfigUpdate, async () => {
+        const result = await withEffectiveConfigWrite(this.configRepos, async (repos) => {
+          const current = await this.readConfigForUpdate(repos);
+          if (getConfigRevision(current) !== prepared.revision) {
+            if (expectedRevision !== undefined) {
+              throw new ConflictException(SYSTEM_CONFIG_CHANGED_MESSAGE);
             }
-
-            // Credentials are not part of the revision, so one may have been replaced or cleared since
-            // step 1 without the draft becoming stale. Resolve the draft's credentials again against
-            // the settings read under the lock, so a "keep" keeps what is stored now.
-            const credentials = cloneDeep(incoming);
-            resolveCredentials(credentials, current);
-            copyCredentials(prepared.config, credentials);
-
-            // FL-977: the playback self-test's list is not part of the revision either.
-            if (prepared.config.ffmpeg) {
-              prepared.config.ffmpeg.softwareFallback = current.ffmpeg.softwareFallback;
-            }
-
-            // The re-queue reminder is not part of the revision and may have moved since step 1.
-            const description = prepared.config.machineLearning?.imageDescription;
-            if (description) {
-              const saved = current.machineLearning.imageDescription;
-              description.pendingRequeueAt = saved.pendingRequeueAt;
-              if (!prepared.descriptionChanged) {
-                description.lastConfigChangeAt = saved.lastConfigChangeAt;
-              }
-            }
-
-            const saved = await this.updateConfig(prepared.config, repos);
-            return { oldConfig: current, newConfig: saved };
-          });
-          if (result.retry) {
-            // Revalidation may perform provider I/O; never retain the write transaction during it.
-            prepared = await this.prepareAdminConfig(cloneDeep(incoming), undefined, result.retry);
-            continue;
+            return { retry: current };
           }
+
+          // Credentials are not part of the revision, so one may have been replaced or cleared since
+          // step 1 without the draft becoming stale. Resolve the draft's credentials again against
+          // the settings read under the lock, so a "keep" keeps what is stored now.
+          const credentials = cloneDeep(incoming);
+          resolveCredentials(credentials, current);
+          copyCredentials(prepared.config, credentials);
+
+          // FL-977: the playback self-test's list is not part of the revision either.
+          if (prepared.config.ffmpeg) {
+            prepared.config.ffmpeg.softwareFallback = current.ffmpeg.softwareFallback;
+          }
+
+          // The re-queue reminder is not part of the revision and may have moved since step 1.
+          const description = prepared.config.machineLearning?.imageDescription;
+          if (description) {
+            const saved = current.machineLearning.imageDescription;
+            description.pendingRequeueAt = saved.pendingRequeueAt;
+            if (!prepared.descriptionChanged) {
+              description.lastConfigChangeAt = saved.lastConfigChangeAt;
+            }
+          }
+
+          const saved = await this.updateConfig(prepared.config, repos);
+          return { oldConfig: current, newConfig: saved };
+        });
+        if (!result.retry) {
           await this.recordConfigHistory(result.oldConfig, result.newConfig, auth, { kind: 'settings' });
-          return result;
         }
-        throw new ConflictException(SYSTEM_CONFIG_CHANGED_MESSAGE);
-      },
-    );
+        return result;
+      });
+      if (outcome.retry) {
+        // Revalidation may perform provider I/O; never retain `SystemConfigUpdate` or a DB transaction during it.
+        prepared = await this.prepareAdminConfig(cloneDeep(incoming), undefined, outcome.retry);
+        continue;
+      }
+      committed = outcome;
+      break;
+    }
+    if (!committed) {
+      throw new ConflictException(SYSTEM_CONFIG_CHANGED_MESSAGE);
+    }
+    const { oldConfig, newConfig } = committed;
 
     await this.eventRepository.emit('ConfigUpdate', { newConfig, oldConfig });
 

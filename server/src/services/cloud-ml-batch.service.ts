@@ -299,7 +299,26 @@ export class CloudMlBatchService extends BaseService {
 
   @OnJob({ name: JobName.CloudMlDescriptionBatch, queue: QueueName.BackgroundTask })
   async handleBatchPass(): Promise<JobStatus> {
-    await this.databaseRepository.withLock(DatabaseLock.FrameleafCloudMlBatch, () => this.runPass());
+    const now = new Date();
+    const cloudMl = await this.cloudMlSettings();
+    // Hold the advisory lock only for the short DB batching/abandon-release/settle phases;
+    // `claimNext` + `step` already own per-operation leases and make outbound cloud HTTP/S3 calls.
+    await this.databaseRepository.withLock(DatabaseLock.FrameleafCloudMlBatch, async () => {
+      if (descriptionsOnCloud(cloudMl) && cloudMl.autoDescribe.enabled) {
+        try {
+          await this.batchNewPhotos(now, cloudMl.autoDescribe.dailyBudgetUsd);
+        } catch (error) {
+          this.logger.warn(`Automatic Frameleaf Cloud description batching did not run: ${errorMessage(error)}`);
+        }
+      }
+      await this.releaseAbandoned(now);
+    });
+
+    const finished = await this.stepBatches(now);
+
+    await this.databaseRepository.withLock(DatabaseLock.FrameleafCloudMlBatch, () =>
+      this.settle(now, finished, cloudMl.enabled),
+    );
     return JobStatus.Success;
   }
 
@@ -319,7 +338,11 @@ export class CloudMlBatchService extends BaseService {
       }
     }
     await this.releaseAbandoned(now);
+    const finished = await this.stepBatches(now);
+    await this.settle(now, finished, cloudMl.enabled);
+  }
 
+  private async stepBatches(now: Date): Promise<boolean> {
     let finished = false;
     for (let step = 0; step < CLOUD_DESCRIPTION_STEPS_PER_PASS; step++) {
       // Job manager's pause of Descriptions & tags holds cloud batches too; each step hands its batch back.
@@ -345,8 +368,7 @@ export class CloudMlBatchService extends BaseService {
         });
       }
     }
-
-    await this.settle(now, finished, cloudMl.enabled);
+    return finished;
   }
 
   /* ------------------------------------------------------------------ */

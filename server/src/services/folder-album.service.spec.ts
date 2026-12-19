@@ -1058,6 +1058,7 @@ describe(`${LibraryService.name} folder albums`, () => {
 
     await sut.update(library.id, { folderAlbumOptions: EVENT_FOLDER_ALBUM_OPTIONS });
     expect(mocks.library.setFolderAlbumsKept).toHaveBeenLastCalledWith(library.id, false);
+    expect(mocks.database.withLibraryFolderAlbumsLock).toHaveBeenCalledWith(library.id, expect.any(Function));
 
     await sut.update(library.id, { folderAlbumOptions: EVENT_FOLDER_ALBUM_OPTIONS, folderAlbumExisting: 'newOnly' });
     expect(mocks.library.setFolderAlbumsKept).toHaveBeenLastCalledWith(library.id, true);

@@ -414,6 +414,8 @@ export const getMocks = () => {
   databaseMock.withAssetMetadataLock.mockImplementation((_assetId, fn) => fn(undefined as never));
   databaseMock.withAssetMetadataLocks.mockImplementation((_assetIds, fn) => fn(undefined as never));
   databaseMock.withAssetSidecarLock.mockImplementation((_assetId, fn) => fn(undefined as never));
+  databaseMock.withAssetSidecarSessionLock.mockImplementation((_assetId, fn) => fn(undefined as never));
+  databaseMock.withLibraryFolderAlbumsLock.mockImplementation((_libraryId, fn) => fn());
   databaseMock.withUserPreferencesLock.mockImplementation((_userId, fn) => fn(undefined as never));
   databaseMock.withLockedKeyFileLock.mockImplementation((_userId, fn) => fn());
   databaseMock.getPostgresVersion = vitest.fn().mockResolvedValue('19.0 (Debian 19.0-2.pgdg12+1)');

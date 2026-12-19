@@ -38,14 +38,17 @@ export async function finishRuns(db: Kysely<any>, limit: number): Promise<number
   const around = await readSurroundings(db);
   let finished = 0;
   for (const { id } of candidates) {
-    const done = await db.transaction().execute(async (tx) => {
+    // Compute the potentially expensive summary in a lock-free read transaction so `job_run` is never
+    // held `FOR NO KEY UPDATE` for up to 120s while counting large runs.
+    const computed = await db.transaction().execute(async (tx) => {
       await sql`set local statement_timeout = '120s'`.execute(tx);
       const {
         rows: [run],
-      } = await sql<{ holds: unknown }>`select r.selection->'holds' holds from job_run r
-        where r.id = ${id}::uuid and r."enumerationDone" and not ${liveWork}
-        for no key update skip locked`.execute(tx);
-      if (!run) return false;
+      } = await sql<{ at: Date; holds: unknown; folded: unknown }>`select clock_timestamp() at,
+          r.selection->'holds' holds, r.selection->'folded' folded
+        from job_run r
+        where r.id = ${id}::uuid and r."enumerationDone" and not ${liveWork}`.execute(tx);
+      if (!run) return;
       const aggregate = await aggregateRun(tx, { id, holds: run.holds }, around, true);
       // FL-1349: the left-over photos by cause, kept so Recent work still says them once history is pruned
       const failures = aggregate.stageTotals.failed + aggregate.stageTotals.needsAttention;
@@ -61,8 +64,29 @@ export async function finishRuns(db: Kysely<any>, limit: number): Promise<number
         failedQueues: aggregate.failedQueues,
         ...(failureCauses && { failureCauses }),
       };
+      return {
+        at: run.at.toISOString(),
+        holds: run.holds ?? null,
+        folded: run.folded ?? null,
+        summary,
+      };
+    });
+    if (!computed) continue;
+    const done = await db.transaction().execute(async (tx) => {
+      const {
+        rows: [run],
+      } = await sql<{ id: string }>`select r.id from job_run r
+        where r.id = ${id}::uuid and r."enumerationDone" and not ${liveWork}
+          and r.selection->'holds' is not distinct from ${computed.holds === null ? null : JSON.stringify(computed.holds)}::text::jsonb
+          and r.selection->'folded' is not distinct from ${computed.folded === null ? null : JSON.stringify(computed.folded)}::text::jsonb
+          and not exists (
+            select 1 from job j where j."runId" = r.id
+              and (j."createdAt" > ${computed.at}::timestamptz or j."finishedAt" > ${computed.at}::timestamptz)
+          )
+        for no key update skip locked`.execute(tx);
+      if (!run) return false;
       const { numAffectedRows } = await sql`update job_run r set "finishedAt" = coalesce(r."finishedAt", now()),
-          summary = ${JSON.stringify(summary)}::text::jsonb
+          summary = ${JSON.stringify(computed.summary)}::text::jsonb
             || jsonb_build_object('complete', true, 'finishedAt', coalesce(r."finishedAt", now()))
         where r.id = ${id}::uuid and r."enumerationDone" and not ${liveWork}`.execute(tx);
       return numAffectedRows === 1n;

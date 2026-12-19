@@ -91,8 +91,8 @@ describe('face recognition inside a queue claim', () => {
     mock.queueAll.mockImplementation((items) => jobs.queueAll(items));
     mock.queueOutsideRun.mockImplementation((items) => jobs.queueOutsideRun(items));
 
-    /** Claims and runs one face's job; the returned `complete` publishes it in the claim's completion transaction. */
-    const start = async (faceId: string) => {
+    /** Claims one face's job; the returned `run` executes the handler and returns its `complete` publisher. */
+    const claimFace = async (faceId: string) => {
       const data = { id: faceId, deferred: false };
       // A run of its own, so completions never wait on a shared run row and the race below is real.
       await jobs.createRun('faces', {}, () => jobs.queue({ name: JobName.FacialRecognition, data }));
@@ -107,17 +107,20 @@ describe('face recognition inside a queue claim', () => {
         adoptions: [],
         followups: [],
       };
-      await queueExecution.run(context, () => sut.handleRecognizeFaces(data));
-      return () =>
-        queueExecution.run(context, () =>
-          store.complete(claim, context.followups, (tx) =>
-            publicationTransaction.run(tx, async () => {
-              context.buffering = true;
-              for (const adopt of context.adoptions) await adopt(tx);
-            }),
-          ),
-        );
+      return async () => {
+        await queueExecution.run(context, () => sut.handleRecognizeFaces(data));
+        return () =>
+          queueExecution.run(context, () =>
+            store.complete(claim, context.followups, (tx) =>
+              publicationTransaction.run(tx, async () => {
+                context.buffering = true;
+                for (const adopt of context.adoptions) await adopt(tx);
+              }),
+            ),
+          );
+      };
     };
+    const start = async (faceId: string) => (await claimFace(faceId))();
     const personOf = async (faceId: string) => {
       const face = await db
         .selectFrom('asset_face')
@@ -126,7 +129,7 @@ describe('face recognition inside a queue claim', () => {
         .executeTakeFirstOrThrow();
       return face.personGroupId;
     };
-    return { start, personOf, faces, user, ctx };
+    return { claimFace, start, personOf, faces, user, ctx };
   };
 
   const recognise = async (embedded: boolean) => {
@@ -150,7 +153,7 @@ describe('face recognition inside a queue claim', () => {
 
   // Recognising people runs several faces at once; two faces of one new person must not each start a person of their own.
   it('gives two faces of one new person the same person when they are recognised at the same time', async () => {
-    const { start, personOf, faces, user, ctx } = await setup(true);
+    const { claimFace, personOf, faces, user, ctx } = await setup(true);
     // Both faces finish their first search, finding nobody, before either may go on to create a person: the race
     // this guards against, every run.
     const search = ctx.get(SearchRepository);
@@ -165,7 +168,8 @@ describe('face recognition inside a queue claim', () => {
       }
       return matches;
     });
-    const [first, second] = [await start(faces[0]), await start(faces[1])];
+    const [runFirst, runSecond] = [await claimFace(faces[0]), await claimFace(faces[1])];
+    const [first, second] = await Promise.all([runFirst(), runSecond()]);
     expect(await Promise.all([first(), second()])).toEqual([true, true]);
     expect(searched).toBe(2);
 

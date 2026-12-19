@@ -2295,17 +2295,31 @@ describe(CloudMlBatchService.name, () => {
       });
     });
 
-    it('steps claimed batches under the batch lock', async () => {
+    it('runs batching/settle under the batch lock while stepping lease-owned batches outside the lock', async () => {
       addAssets(photos(ownerA, 2, 'a'));
       // the pass runs at the real time, so the sealed estimate must still be valid then
       mocks.frameleafCloudMl.createEstimate.mockResolvedValue({ ...sealed, expiresAt: '2099-01-01T00:00:00.000Z' });
+      let batchLockHeld = false;
+      let lockHeldDuringStep = true;
+      mocks.database.withLock.mockImplementation(async (lock, fn) => {
+        if (lock === DatabaseLock.FrameleafCloudMlBatch) batchLockHeld = true;
+        try {
+          return await fn();
+        } finally {
+          if (lock === DatabaseLock.FrameleafCloudMlBatch) batchLockHeld = false;
+        }
+      });
       mocks.mediaOperation.claimNext
-        .mockResolvedValueOnce({ operation: operation(), claimToken: 'claim-1' })
+        .mockImplementationOnce(() => {
+          lockHeldDuringStep = batchLockHeld;
+          return Promise.resolve({ operation: operation(), claimToken: 'claim-1' });
+        })
         .mockResolvedValueOnce(undefined);
 
       await sut.handleBatchPass();
 
       expect(mocks.database.withLock).toHaveBeenCalledWith(DatabaseLock.FrameleafCloudMlBatch, expect.any(Function));
+      expect(lockHeldDuringStep).toBe(false);
       expect(mocks.mediaOperation.claimNext).toHaveBeenCalledWith(
         expect.objectContaining({ kinds: [MediaOperationKind.CloudDescriptionBatch] }),
       );

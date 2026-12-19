@@ -33,7 +33,6 @@ import {
   AssetStatus,
   CacheControl,
   ChecksumAlgorithm,
-  DatabaseLock,
   FrameleafWorker,
   IntegrityReport,
   JobName,
@@ -126,7 +125,7 @@ export const csvText = (value: string | null) => {
 
 @Injectable()
 export class IntegrityService extends BaseService {
-  private integrityLock = false;
+  private cronsCreated = false;
 
   /**
    * FL-363: the three checks no longer start on timers of their own. The overnight schedule's
@@ -136,14 +135,10 @@ export class IntegrityService extends BaseService {
    * from the job manager still runs it.
    */
   @OnEvent({ name: 'ConfigInit', workers: [FrameleafWorker.Microservices] })
-  async onConfigInit({ newConfig }: ArgOf<'ConfigInit'>) {
+  onConfigInit({ newConfig }: ArgOf<'ConfigInit'>) {
     const {
       integrityChecks: { untrackedFiles, missingFiles, checksumFiles },
     } = newConfig;
-    this.integrityLock = await this.databaseRepository.tryLock(DatabaseLock.IntegrityCheck);
-    if (!this.integrityLock) {
-      return;
-    }
 
     this.cronRepository.create({
       name: 'integrityUntrackedFiles',
@@ -175,11 +170,12 @@ export class IntegrityService extends BaseService {
         handlePromiseError(this.jobRepository.queue({ name: JobName.IntegrityChecksumFiles, data: {} }), this.logger),
       start: false,
     });
+    this.cronsCreated = true;
   }
 
-  @OnEvent({ name: 'ConfigUpdate', server: true })
+  @OnEvent({ name: 'ConfigUpdate', workers: [FrameleafWorker.Microservices], server: true })
   onConfigUpdate({ newConfig }: ArgOf<'ConfigUpdate'>) {
-    if (!this.integrityLock) {
+    if (!this.cronsCreated) {
       return;
     }
     const {

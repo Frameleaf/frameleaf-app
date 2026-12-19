@@ -39,7 +39,8 @@ export async function coordinate({
   // LISTEN owns its own bounded one-connection pool; it can never reserve a dispatch connection.
   const listener = createClient(1);
   const heartbeatClient = createClient(1);
-  const maintenanceClient = createClient(1);
+  // Two sessions so `reconcileHolds` never waits behind a long `finishRuns`/`refreshRunCounts` sweep.
+  const maintenanceClient = createClient(2);
   const db = new Kysely<any>({ dialect: new PostgresJSDialect({ postgres: client }) });
   const store = new SqlQueueStore(db);
   const heartbeatDb = new Kysely<any>({ dialect: new PostgresJSDialect({ postgres: heartbeatClient }) });

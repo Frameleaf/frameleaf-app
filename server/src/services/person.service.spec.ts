@@ -4514,6 +4514,42 @@ describe(PersonService.name, () => {
         vi.useRealTimers();
       }
     });
+
+    it('runs initial HNSW searchFaces outside deferJobAdoption and skips adoption for isolated faces (FL-2206)', async () => {
+      const asset = AssetFactory.create();
+      const face = AssetFaceFactory.create({ assetId: asset.id });
+      mocks.systemMetadata.get.mockResolvedValue({ machineLearning: { facialRecognition: { minFaces: 2 } } });
+      mocks.person.getFaceForFacialRecognitionJob.mockResolvedValue(getForFacialRecognitionJob(face, asset));
+      mocks.search.searchFaces.mockResolvedValue([getForFaceSearch(face, 0)]);
+
+      const execution: QueueExecution = {
+        claim: {
+          id: 'fixture',
+          queue: 'fixture',
+          name: 'fixture',
+          data: {},
+          token: 'fixture',
+          workerId: 'fixture',
+          attempt: 1,
+          runId: null,
+          itemKey: null,
+          deadlineMs: 600_000,
+          startedAt: new Date(),
+        },
+        signal: new AbortController().signal,
+        progress: vi.fn(),
+        progressUnits: 0,
+        adoptions: [],
+        followups: [],
+        afterCommit: [],
+        buffering: false,
+      };
+
+      const status = await queueExecution.run(execution, () => sut.handleRecognizeFaces({ id: face.id }));
+      expect(status).toBe(JobStatus.Skipped);
+      expect(mocks.search.searchFaces).toHaveBeenCalledTimes(1);
+      expect(execution.adoptions).toHaveLength(0);
+    });
   });
 
   describe('getStatistics', () => {

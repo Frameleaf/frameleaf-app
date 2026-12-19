@@ -4102,7 +4102,7 @@ describe(MetadataService.name, () => {
 
     it('should skip assets that no longer exist on the sidecar lock connection', async () => {
       const connection = { lockConnection: true } as never;
-      mocks.database.withAssetSidecarLock.mockImplementation(async (_id, fn) => fn(connection));
+      mocks.database.withAssetSidecarSessionLock.mockImplementation(async (_id, fn) => fn(connection));
       mocks.assetJob.getForSidecarWriteJob.mockResolvedValue(void 0);
       mocks.assetJob.getForSidecarCheckJob.mockResolvedValue(void 0);
       await expect(sut.handleSidecarWrite({ id: 'asset-123' })).resolves.toBe(JobStatus.Skipped);
@@ -4117,7 +4117,7 @@ describe(MetadataService.name, () => {
     it('should fail an existing asset missing EXIF on the sidecar lock connection', async () => {
       const asset = AssetFactory.from().build();
       const connection = { lockConnection: true } as never;
-      mocks.database.withAssetSidecarLock.mockImplementation(async (_id, fn) => fn(connection));
+      mocks.database.withAssetSidecarSessionLock.mockImplementation(async (_id, fn) => fn(connection));
       mocks.assetJob.getForSidecarWriteJob.mockResolvedValue(void 0);
       mocks.assetJob.getForSidecarCheckJob.mockResolvedValue(forSidecarJob(asset));
       await expect(sut.handleSidecarWrite({ id: asset.id })).resolves.toBe(JobStatus.Failed);
@@ -4259,7 +4259,7 @@ describe(MetadataService.name, () => {
       mocks.assetJob.getForSidecarWriteJob.mockResolvedValue(getForSidecarWrite(asset));
       const trx = { lockConnection: true } as never;
       let locked = false;
-      mocks.database.withAssetSidecarLock.mockImplementation(async (_id, fn) => {
+      mocks.database.withAssetSidecarSessionLock.mockImplementation(async (_id, fn) => {
         locked = true;
         const result = await fn(trx);
         locked = false;
@@ -4270,7 +4270,7 @@ describe(MetadataService.name, () => {
         return Promise.resolve();
       });
       await expect(sut.handleSidecarWrite({ id: asset.id })).resolves.toBe(JobStatus.Success);
-      expect(mocks.database.withAssetSidecarLock).toHaveBeenCalledWith(asset.id, expect.any(Function));
+      expect(mocks.database.withAssetSidecarSessionLock).toHaveBeenCalledWith(asset.id, expect.any(Function));
       expect(mocks.metadata.writeTags).toHaveBeenCalled();
       // a second pooled connection per holder could deadlock the pool (see withAssetSidecarLock)
       expect(mocks.assetJob.getForSidecarWriteJob).toHaveBeenCalledWith(asset.id, trx);
