@@ -583,8 +583,8 @@ describe('resumable asset byte commit boundaries', () => {
         },
       },
     ]);
-    for (const [, , options] of h.physical.deleteUnreferencedPath.mock.calls as unknown[][])
-      expect(options).toEqual({ trash: { move: expect.any(Function) } });
+    for (const call of h.physical.deleteUnreferencedPath.mock.calls as unknown[][])
+      expect(call[2]).toEqual({ trash: { move: expect.any(Function) } });
   });
 
   it('refuses a Connect commit of an item its owner deleted while the bytes arrived', async () => {

@@ -136,7 +136,7 @@ export class ConnectMediaRepository {
       .where('operation', '=', operation)
       .where('requestId', '=', requestId)
       .executeTakeFirst();
-    if (row && ![payload, ...earlierPayloads].some((value) => row.requestHash.equals(connectRequestHash(value))))
+    if (row && [payload, ...earlierPayloads].every((value) => !row.requestHash.equals(connectRequestHash(value))))
       throw new ConflictException('Request ID payload changed');
     return row;
   }
