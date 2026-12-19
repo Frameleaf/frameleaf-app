@@ -75,6 +75,7 @@ import { AssetRestorationService } from 'src/services/asset-restoration.service.
 import { mapOperation } from 'src/services/media-operation.service.js';
 import { StudioProjectService } from 'src/services/studio-project.service.js';
 import { StudioAuthorizedEntry, StudioResourceService } from 'src/services/studio-resource.service.js';
+import { renderDestinationsOf } from 'src/utils/bundled-render-worker.js';
 import {
   assertOwnerRestoreFile,
   assertOwnerRestorePath,
@@ -87,9 +88,10 @@ import { pushJobData, shouldSendRenderProgress } from 'src/utils/frameleaf-push.
 import { evaluateApprovedRenderSession } from 'src/utils/gpu-working-budget-policy.js';
 import { getHiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import { getLockedOwnerId } from 'src/utils/locked.js';
+import { studioSourceIdsOf } from 'src/utils/media-operation.js';
 import { isNsfwHidingEnabled } from 'src/utils/misc.js';
 import { settleOperationStop, withOperationExecution } from 'src/utils/operation-execution.js';
-import { RenderOutputRequest, evaluateRenderOutput } from 'src/utils/render-admission.js';
+import { RenderOutputRequest, evaluateRenderOutput, operationOutputRequest } from 'src/utils/render-admission.js';
 import { openRenderArtifact } from 'src/utils/render-artifact.js';
 import {
   embeddedSubtitleSealOf,
@@ -467,7 +469,11 @@ export class StudioExportService {
         throw new BadRequestException('Audio-only exports have no captions');
     }
     const smoothMotion = await this.requireSmoothMotion(dto.smoothMotion);
-    await this.requireRenderableOutput(dto.destination, settings);
+    const sources = {
+      ownerId: auth.user.id,
+      assetIds: (authorized.manifest.sourceEpochs ?? []).map((source) => source.assetId),
+    };
+    await this.requireRenderableOutput(dto.destination, sources, settings);
     const { timing, contract } = await this.declareOutput(
       authorized.envelope.graph,
       authorized.manifest.entries,
@@ -491,7 +497,7 @@ export class StudioExportService {
       // The sources keep (or the colour asks for) an HDR picture: only a worker that verified that
       // precision, and for HLG that exact HLG master (FL-107), can take it. An SDR picture in a 10-bit
       // format needs a worker that writes one, not only HDR masters (FL-674).
-      await this.requireRenderableOutput(dto.destination, {
+      await this.requireRenderableOutput(dto.destination, sources, {
         ...settings,
         minBitDepth: contract.video.minBitDepth,
         transfer: contract.video.transfer,
@@ -715,17 +721,56 @@ export class StudioExportService {
    * smaller resolution, another format or SDR, or bring a qualified worker online) instead of
    * waiting in the queue for a worker that can never take it.
    */
-  private async requireRenderableOutput(destination: MediaOperationDestination, settings: RenderOutputRequest) {
+  private async requireRenderableOutput(
+    destination: MediaOperationDestination,
+    sources: { ownerId: string; assetIds: readonly string[] },
+    settings: RenderOutputRequest,
+  ) {
+    const verdict = evaluateRenderOutput(await this.renderCandidates(destination, sources), settings);
+    if (!verdict.supported) {
+      throw new ConflictException({
+        message: `No qualified render worker can produce this export (${verdict.refusal})`,
+        code: 'studio_export_unsupported',
+        reason: verdict.refusal,
+      });
+    }
+  }
+
+  /** FL-2197: is another worker up that can render this queued export, besides the ones named? */
+  async canRenderElsewhere(operation: MediaOperation, exceptWorkerIds: readonly string[]): Promise<boolean> {
+    const assetIds = studioSourceIdsOf(operation.snapshot);
+    // Pinned to one worker, or from before its sources were recorded, so who may read them is not known.
+    if (operation.destinationDetail || !assetIds) {
+      return false;
+    }
+    const candidates = await this.renderCandidates(
+      operation.destination,
+      { ownerId: operation.ownerId, assetIds },
+      exceptWorkerIds,
+    );
+    return evaluateRenderOutput(candidates, operationOutputRequest(operation.settings, operation.snapshot)).supported;
+  }
+
+  /** What each live, qualified session that may take this export proved it can write. */
+  private async renderCandidates(
+    destination: MediaOperationDestination,
+    sources: { ownerId: string; assetIds: readonly string[] },
+    exceptWorkerIds: readonly string[] = [],
+  ) {
     const sessions = await this.renderWorkers.listLiveSessions();
     const evaluated = await Promise.all(
       sessions
         .filter(
           ({ worker, session }) =>
-            worker.destination === destination &&
+            renderDestinationsOf(worker).includes(destination) &&
+            !exceptWorkerIds.includes(worker.id) &&
             worker.kinds.includes(MediaOperationKind.StudioExport) &&
             session.scopes.includes(MediaOperationKind.StudioExport),
         )
         .map(async (entry) => {
+          if (await this.renderWorkers.isLockedFromWorker(entry.worker, sources.ownerId, sources.assetIds)) {
+            return [];
+          }
           const capabilities = await this.renderWorkers.getSessionCapabilities(entry.session.id);
           const budget = evaluateApprovedRenderSession({ ...entry, capabilities, now: new Date() });
           return budget.valid && capabilities
@@ -741,15 +786,7 @@ export class StudioExportService {
             : [];
         }),
     );
-    const candidates = evaluated.flat();
-    const verdict = evaluateRenderOutput(candidates, settings);
-    if (!verdict.supported) {
-      throw new ConflictException({
-        message: `No qualified render worker can produce this export (${verdict.refusal})`,
-        code: 'studio_export_unsupported',
-        reason: verdict.refusal,
-      });
-    }
+    return evaluated.flat();
   }
 
   /** The project's exports, newest first. Owner only; a Locked result needs an unlocked session. */

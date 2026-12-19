@@ -22,6 +22,7 @@ import { cloudMlJobSpentUsd } from 'src/utils/cloud-ml-job.js';
 import { EditOperationTracker } from 'src/utils/edit-operation-tracker.js';
 import { EditOperationEdit, JOB_QUEUE_CLAIMANT, editOperationCreate } from 'src/utils/edit-operation.js';
 import { resetMediaOperationsAfterRestore } from 'src/utils/media-operation-restore.js';
+import { failedRenderWorkersOf } from 'src/utils/media-operation.js';
 import { tryPromise } from 'src/utils/promise.js';
 import { newMediumService } from 'test/medium.factory.js';
 import { factory } from 'test/small.factory.js';
@@ -638,6 +639,38 @@ describe(MediaOperationRepository.name, () => {
       });
     });
 
+    it('hands a failed export to another worker at once, until its attempts are spent (FL-2197)', async () => {
+      const { ctx, sut } = setup();
+      const { user } = await ctx.newUser();
+      const operation = await newOperation(sut, user.id, {
+        destination: MediaOperationDestination.Lan,
+        maxAttempts: 3,
+      });
+      for (const worker of ['desktop', 'bundled']) {
+        const claim = await claimExport(sut);
+        await expect(
+          sut.fail(operation.id, claim!.claimToken, { error: worker, errorCode: worker }, { handOverFrom: worker }),
+        ).resolves.toBe('retrying');
+      }
+      const waiting = await sut.getForOwner(operation.id, user.id);
+      expect(waiting).toMatchObject({ status: MediaOperationStatus.Queued, retryAt: null, attempt: 2 });
+      expect(failedRenderWorkersOf(waiting!.result)).toEqual(['desktop', 'bundled']);
+
+      const last = await claimExport(sut);
+      await expect(
+        sut.fail(
+          operation.id,
+          last!.claimToken,
+          { error: 'No encoder', errorCode: 'bundled_render_failed' },
+          { handOverFrom: 'laptop' },
+        ),
+      ).resolves.toBe('failed');
+      await expect(sut.getForOwner(operation.id, user.id)).resolves.toMatchObject({
+        status: MediaOperationStatus.Failed,
+        error: 'No encoder',
+      });
+    });
+
     it('clears the retried failure once the retry succeeds', async () => {
       const { ctx, sut } = setup();
       const { user } = await ctx.newUser();
@@ -696,6 +729,28 @@ describe(MediaOperationRepository.name, () => {
   });
 
   describe('recoverExpiredClaims', () => {
+    it.each([MediaOperationDestination.Local, MediaOperationDestination.Lan])(
+      'puts a %s export back in the queue when the computer rendering it goes away (FL-2197)',
+      async (destination) => {
+        const { ctx, sut } = setup();
+        const { user } = await ctx.newUser();
+        const operation = await newOperation(sut, user.id, { destination, maxAttempts: 3 });
+        await sut.claimNext({ kinds: [MediaOperationKind.StudioExport], workerId: 'desktop', leaseMs: LEASE_MS });
+        await ctx.database
+          .updateTable('media_operation')
+          .set({ claimExpiresAt: new Date(Date.now() - 60_000) })
+          .where('id', '=', operation.id)
+          .execute();
+
+        await sut.recoverExpiredClaims({ errorCode: 'worker_lost', error: 'The worker stopped responding' });
+        await expect(sut.getForOwner(operation.id, user.id)).resolves.toMatchObject({
+          status: MediaOperationStatus.Queued,
+          claimedBy: null,
+          autoRetries: 1,
+        });
+      },
+    );
+
     it('uses one retry for safe work regardless of maxAttempts and fails work that already retried', async () => {
       const { ctx, sut } = setup();
       const { user } = await ctx.newUser();

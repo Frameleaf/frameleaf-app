@@ -146,34 +146,39 @@ describe('desktop enrollment authority', () => {
       workerConcurrentLeases: true,
     });
   });
-  describe('render admission (FL-2196)', () => {
-    const renderWorkers = { getWorker: vi.fn() };
-    const offered = async (linked: boolean) => {
-      repository.list.mockResolvedValue([{ id: 'device', revokedAt: null }]);
-      metadata.get.mockImplementation((key: string) =>
-        Promise.resolve(
-          key === 'frameleaf-desktop-render-link'
-            ? { devices: { device: linked ? { renderWorkerId: 'worker' } : { requestedAt: 'now' } } }
-            : { id: 'server' },
-        ),
-      );
-      const sut = new DesktopDeviceService(
-        repository as never,
-        metadata as never,
-        policy as never,
-        renderWorkers as never,
-      );
-      return (await sut.capabilities(auth)).features.renderAdmission;
-    };
+  describe('render admission (FL-2197)', () => {
+    const renderWorkers = { revokeWorker: vi.fn(), revokeSessions: vi.fn() };
+    const sut = () =>
+      new DesktopDeviceService(repository as never, metadata as never, policy as never, renderWorkers as never);
+    beforeEach(() => void metadata.get.mockResolvedValue({ devices: { device: { renderWorkerId: 'worker' } } }));
     afterEach(() => void metadata.get.mockReset().mockResolvedValue({ id: 'server' }));
 
-    it('is offered until the desktop has a worker, and not while that waits for approval', async () => {
-      expect(await offered(false)).toBe(true);
-      renderWorkers.getWorker.mockResolvedValue({ id: 'worker', gpuWorkingBudgetApproval: null });
-      expect(await offered(true)).toBe(false);
+    it('is always offered', async () => {
+      metadata.get.mockResolvedValue({ id: 'server' });
+      expect((await sut().capabilities(auth)).features.renderAdmission).toBe(true);
+    });
+
+    it('ends the render worker of a desktop that is unpaired', async () => {
+      repository.revoke.mockResolvedValue(true);
+      await sut().revoke(auth, 'device');
+      expect(renderWorkers.revokeWorker).toHaveBeenCalledWith('worker');
+    });
+
+    it('ends the render sessions of a desktop that signs out, and lets it render again later', async () => {
+      repository.endSession.mockResolvedValue(true);
+      await sut().endSession(auth, 'device');
+      expect(renderWorkers.revokeSessions).toHaveBeenCalledWith('worker');
+      expect(renderWorkers.revokeWorker).not.toHaveBeenCalled();
+    });
+
+    it('never touches the render worker of another account', async () => {
+      repository.revoke.mockResolvedValue(false);
+      await expect(sut().revoke(auth, 'device')).rejects.toThrow('Desktop device not found');
+      expect(renderWorkers.revokeWorker).not.toHaveBeenCalled();
     });
 
     it('keeps the render worker of a desktop that pairs again', async () => {
+      metadata.get.mockResolvedValue({ id: 'server' });
       const mergeEntry = vi.fn().mockResolvedValue(true);
       const setEntry = vi.fn();
       Object.assign(metadata, { mergeEntry, setEntry });

@@ -6,10 +6,14 @@ import {
   evaluateBundledRenderSession,
   isBundledRenderWorker,
   isInternalWorkerOrigin,
+  isPairedDesktopRenderWorker,
+  pairedDesktopRenderWorkerApproval,
+  renderDestinationsOf,
   renderWorkerOriginOf,
 } from 'src/utils/bundled-render-worker.js';
 import { GpuWorkingBudgetApprovalSchema, evaluateApprovedRenderSession } from 'src/utils/gpu-working-budget-policy.js';
 import { LocalDestinationHealthProvider } from 'src/utils/render-admission.js';
+import { STUDIO_ENGINE_REVISION } from 'src/utils/studio-commands.generated.js';
 
 const GIB = 1024 ** 3;
 const now = new Date('2026-10-14T12:00:00.000Z');
@@ -41,6 +45,8 @@ const session = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
+const desktopApproval = pairedDesktopRenderWorkerApproval('11111111-1111-4111-8111-111111111111');
+
 const capabilities = { codecs: ['webcodecs-avc', 'webcodecs-aac'], formats: ['mp4'] };
 
 describe('bundled render worker (FL-408)', () => {
@@ -56,6 +62,27 @@ describe('bundled render worker (FL-408)', () => {
 
     it('cannot be set through the administrator approval schema', () => {
       expect(GpuWorkingBudgetApprovalSchema.safeParse(BUNDLED_RENDER_WORKER_APPROVAL).success).toBe(false);
+      expect(GpuWorkingBudgetApprovalSchema.safeParse(desktopApproval).success).toBe(false);
+    });
+
+    it('tells a paired desktop from the bundled worker (FL-2197)', () => {
+      expect(isPairedDesktopRenderWorker({ gpuWorkingBudgetApproval: desktopApproval })).toBe(true);
+      expect(isBundledRenderWorker({ gpuWorkingBudgetApproval: desktopApproval })).toBe(false);
+      expect(isPairedDesktopRenderWorker({ gpuWorkingBudgetApproval: BUNDLED_RENDER_WORKER_APPROVAL })).toBe(false);
+      expect(isPairedDesktopRenderWorker({ gpuWorkingBudgetApproval: null })).toBe(false);
+    });
+
+    it('shares one home queue between the workers the server enrolled, never Frameleaf Cloud', () => {
+      const home = [MediaOperationDestination.Local, MediaOperationDestination.Lan];
+      const { Local, Lan, FrameleafCloud } = MediaOperationDestination;
+      expect(
+        renderDestinationsOf({ destination: Local, gpuWorkingBudgetApproval: BUNDLED_RENDER_WORKER_APPROVAL }),
+      ).toEqual(home);
+      expect(renderDestinationsOf({ destination: Lan, gpuWorkingBudgetApproval: desktopApproval })).toEqual(home);
+      expect(renderDestinationsOf({ destination: Lan, gpuWorkingBudgetApproval: null })).toEqual([Lan]);
+      expect(renderDestinationsOf({ destination: FrameleafCloud, gpuWorkingBudgetApproval: null })).toEqual([
+        FrameleafCloud,
+      ]);
     });
   });
 
@@ -151,6 +178,18 @@ describe('bundled render worker (FL-408)', () => {
           now,
         }),
       ).toEqual({ valid: false, reason: 'session-unqualified' });
+    });
+
+    it("qualifies a paired desktop only on this server's engine (FL-2197)", () => {
+      const evaluate = (engineDigest: string) =>
+        evaluateApprovedRenderSession({
+          worker: worker({ engineDigest, gpuWorkingBudgetApproval: desktopApproval }),
+          session: session({ engineDigest }),
+          capabilities,
+          now,
+        } as never);
+      expect(evaluate(STUDIO_ENGINE_REVISION)).toMatchObject({ valid: true });
+      expect(evaluate('b'.repeat(40))).toEqual({ valid: false, reason: 'session-unqualified' });
     });
 
     it('refuses a session that proved no outputs', () => {

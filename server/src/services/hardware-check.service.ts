@@ -16,6 +16,7 @@ import {
 import { MlDestinationRow } from 'src/repositories/ml-destination.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import { RENDER_WORKER_STALE_MS } from 'src/services/worker-inventory.service.js';
+import { isServerEnrolledRenderWorker } from 'src/utils/bundled-render-worker.js';
 import { computeDesktopMemoryBudget, computeDesktopMemoryBudgetsByProvider } from 'src/utils/desktop-gpu-policy.js';
 import { loadDesktopV3ModelProfilesByKey } from 'src/utils/desktop-model-catalogue.js';
 import { evaluateApprovedRenderSession } from 'src/utils/gpu-working-budget-policy.js';
@@ -350,7 +351,11 @@ export class HardwareCheckService extends BaseService {
         const qualified = evaluated.find((entry) => entry.worker.id === worker.id && entry.budget.valid);
         const seenAt = worker.lastSeenAt ? new Date(worker.lastSeenAt).getTime() : null;
         const answering = seenAt !== null && Date.now() - seenAt <= RENDER_WORKER_STALE_MS;
-        return renderWorkerCheckFrom(worker, qualified?.budget.valid ? qualified.budget : null, answering);
+        return renderWorkerCheckFrom(
+          { ...worker, serverEnrolled: isServerEnrolledRenderWorker(worker) },
+          qualified?.budget.valid ? qualified.budget : null,
+          answering,
+        );
       });
     const restoration = await Promise.all(
       this.restorationDestinations(destinations).map(async (row) =>

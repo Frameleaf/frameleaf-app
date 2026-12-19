@@ -115,7 +115,7 @@ const claimInput = (
   worker: {
     id: 'worker-1',
     name: 'Basement GPU',
-    destination: MediaOperationDestination.Lan,
+    destinations: [MediaOperationDestination.Lan],
     revoked: false,
     kinds: [MediaOperationKind.StudioExport, MediaOperationKind.Restoration],
     gpuMemoryBytes: 24 * 1024 ** 3,
@@ -242,7 +242,7 @@ describe(evaluateClaimAdmission.name, () => {
     expect(
       evaluateClaimAdmission(
         claimInput({
-          worker: { destination: MediaOperationDestination.FrameleafCloud },
+          worker: { destinations: [MediaOperationDestination.FrameleafCloud] },
           operation: { destination: MediaOperationDestination.Local },
         }),
       ),
@@ -280,7 +280,7 @@ describe(evaluateClaimAdmission.name, () => {
       expect(
         evaluateClaimAdmission(
           claimInput({
-            worker: { kinds: [kind], destination: MediaOperationDestination.Local },
+            worker: { kinds: [kind], destinations: [MediaOperationDestination.Local] },
             session: { scopes: [kind] },
             operation: { kind, destination: MediaOperationDestination.Local },
           }),

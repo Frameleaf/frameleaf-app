@@ -40,6 +40,7 @@ import * as ownerPaths from 'src/utils/cloud-backup-owner-path.js';
 import { executionSignal } from 'src/utils/execution-signal.js';
 import { tryPromise } from 'src/utils/promise.js';
 import { SDR_TEN_BIT_PROFILE } from 'src/utils/render-admission.js';
+import { STUDIO_ENGINE_REVISION } from 'src/utils/studio-commands.generated.js';
 import { sealStudioEmbeddedSubtitles } from 'src/utils/studio-embedded-subtitles.js';
 import { studioExportStagingFolder } from 'src/utils/studio-export.js';
 import { StudioResourceKind } from 'src/utils/studio-resources.js';
@@ -285,6 +286,7 @@ describe(StudioExportService.name, () => {
   let renderWorkers: {
     listLiveSessions: ReturnType<typeof vi.fn>;
     getSessionCapabilities: ReturnType<typeof vi.fn<RenderWorkerRepository['getSessionCapabilities']>>;
+    isLockedFromWorker: ReturnType<typeof vi.fn<RenderWorkerRepository['isLockedFromWorker']>>;
   };
   let media: {
     probe: ReturnType<typeof vi.fn>;
@@ -420,6 +422,7 @@ describe(StudioExportService.name, () => {
     renderWorkers = {
       listLiveSessions: vi.fn(),
       getSessionCapabilities: vi.fn<RenderWorkerRepository['getSessionCapabilities']>(),
+      isLockedFromWorker: vi.fn<RenderWorkerRepository['isLockedFromWorker']>().mockResolvedValue(false),
     };
     mockRenderSessions([liveSession()]);
     media = {
@@ -805,6 +808,98 @@ describe(StudioExportService.name, () => {
         response: { reason: 'insufficient-memory' },
       });
       expect(repository.createWithRender).not.toHaveBeenCalled();
+    });
+
+    describe('workers the server enrolled (FL-2197)', () => {
+      const bundled = { bundled: 'frameleaf-bundled-studio-worker-v1' };
+      const desktop = { desktop: 'frameleaf-paired-desktop-v1', deviceId: '11111111-1111-4111-8111-111111111111' };
+      const serverSession = (id: string, approval: object, gpuMemoryBytes: number) => {
+        const entry = liveSession({ gpuMemoryBytes: String(gpuMemoryBytes) });
+        Object.assign(entry.worker, {
+          id,
+          engineDigest: STUDIO_ENGINE_REVISION,
+          gpuWorkingBudgetApproval: approval,
+        });
+        Object.assign(entry.session, {
+          workerId: id,
+          engineDigest: STUDIO_ENGINE_REVISION,
+          gpuWorkingBudgetEvidence: null,
+          lastUsedAt: new Date(),
+        });
+        return entry;
+      };
+      const GIB = 1024 ** 3;
+      const sourceEpochs = [{ assetId: CLIP, ownerId: OWNER, epoch: '0' }];
+      /** A Locked source: the desktop is signed in to another account, so only it is kept away. */
+      const lockSource = () =>
+        renderWorkers.isLockedFromWorker.mockImplementation((worker, ownerId, assetIds) =>
+          Promise.resolve(
+            worker.gpuWorkingBudgetApproval === (desktop as never) && ownerId === OWNER && assetIds.includes(CLIP),
+          ),
+        );
+
+      it.each([MediaOperationDestination.Local, MediaOperationDestination.Lan])(
+        'accepts a %s export only a paired desktop can render',
+        async (destination) => {
+          studio.authorizeRevision.mockResolvedValue(authorized());
+          mockRenderSessions([serverSession('bundled', bundled, 2 * GIB), serverSession('desktop', desktop, 4 * GIB)]);
+          repository.createWithRender.mockResolvedValue({
+            operation: operation({ status: MediaOperationStatus.Queued }),
+            version: versionRow({ state: StudioExportVersionState.Rendering }),
+          });
+          const large = { ...dto, destination, resolution: '1080p' } as never;
+          await expect(sut.create(auth(), PROJECT, large)).resolves.toBeDefined();
+
+          mockRenderSessions([serverSession('bundled', bundled, 2 * GIB)]);
+          await expect(sut.create(auth(), PROJECT, large)).rejects.toMatchObject({
+            response: { code: 'studio_export_unsupported', reason: 'insufficient-memory' },
+          });
+        },
+      );
+
+      it('finds another worker for a failed export only when it can render it', async () => {
+        const failed = (resolution: string, overrides = {}) =>
+          operation({
+            destination: MediaOperationDestination.Local,
+            snapshot: { sourceEpochs },
+            settings: { format: 'mp4-h264', color: 'preserve', resolution, quality: 'high', audio: 'preserve' },
+            ...overrides,
+          });
+        mockRenderSessions([serverSession('bundled', bundled, 2 * GIB), serverSession('desktop', desktop, 4 * GIB)]);
+
+        await expect(sut.canRenderElsewhere(failed('720p'), ['desktop'])).resolves.toBe(true);
+        await expect(sut.canRenderElsewhere(failed('1080p'), ['desktop'])).resolves.toBe(false);
+        await expect(sut.canRenderElsewhere(failed('720p'), ['desktop', 'bundled'])).resolves.toBe(false);
+        await expect(
+          sut.canRenderElsewhere(failed('720p', { destinationDetail: 'desktop' }), ['desktop']),
+        ).resolves.toBe(false);
+        // From before sources were recorded: who may read them is not known.
+        await expect(sut.canRenderElsewhere(failed('720p', { snapshot: {} }), ['desktop'])).resolves.toBe(false);
+      });
+
+      it('does not wait for a computer that may not read a Locked source', async () => {
+        const failed = operation({
+          destination: MediaOperationDestination.Local,
+          snapshot: { sourceEpochs },
+          settings: { format: 'mp4-h264', color: 'preserve', resolution: '720p', quality: 'high', audio: 'preserve' },
+        });
+        mockRenderSessions([serverSession('bundled', bundled, 2 * GIB), serverSession('desktop', desktop, 4 * GIB)]);
+        await expect(sut.canRenderElsewhere(failed, ['bundled'])).resolves.toBe(true);
+        lockSource();
+        await expect(sut.canRenderElsewhere(failed, ['bundled'])).resolves.toBe(false);
+        await expect(sut.canRenderElsewhere(failed, ['other'])).resolves.toBe(true);
+      });
+
+      it('refuses an export of a Locked source that only such a computer could render', async () => {
+        const { manifest } = authorized();
+        studio.authorizeRevision.mockResolvedValue(authorized({ manifest: { ...manifest, sourceEpochs } }));
+        mockRenderSessions([serverSession('desktop', desktop, 4 * GIB)]);
+        lockSource();
+        await expect(sut.create(auth(), PROJECT, dto)).rejects.toMatchObject({
+          response: { code: 'studio_export_unsupported', reason: 'no-qualified-worker' },
+        });
+        expect(repository.createWithRender).not.toHaveBeenCalled();
+      });
     });
 
     it('refuses split encoder and container evidence before creating any work', async () => {

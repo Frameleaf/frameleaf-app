@@ -203,6 +203,7 @@ describe(RenderWorkerService.name, () => {
     resolveProjectResources: ReturnType<typeof vi.fn>;
     issueReadGrants: ReturnType<typeof vi.fn>;
     verifyReadGrant: ReturnType<typeof vi.fn>;
+    sourceEpochsMatch: ReturnType<typeof vi.fn>;
   };
   let studioExports: Record<
     | 'stagingFolder'
@@ -213,7 +214,8 @@ describe(RenderWorkerService.name, () => {
     | 'onRenderFailed'
     | 'onRenderCancelAcknowledged'
     | 'listRemoteReferences'
-    | 'acknowledgeRemoteReference',
+    | 'acknowledgeRemoteReference'
+    | 'canRenderElsewhere',
     ReturnType<typeof vi.fn>
   >;
   let studioPreviews: Record<'onRenderClaimed' | 'onRenderCompleted' | 'onRenderFailed', ReturnType<typeof vi.fn>>;
@@ -267,6 +269,7 @@ describe(RenderWorkerService.name, () => {
       countActiveForOwner: vi.fn().mockResolvedValue(0),
       peekQueued: vi.fn().mockResolvedValue([]),
       claimQueued: vi.fn(),
+      isLockedFromWorker: vi.fn().mockResolvedValue(false),
       recordRefusal: vi.fn().mockResolvedValue(undefined),
       getClaimed: vi.fn().mockResolvedValue(undefined),
       getClaimedByWorker: vi.fn().mockResolvedValue(undefined),
@@ -288,6 +291,7 @@ describe(RenderWorkerService.name, () => {
       fail: vi.fn().mockResolvedValue('failed'),
       acknowledgeCancel: vi.fn().mockResolvedValue(true),
       settlePause: vi.fn().mockResolvedValue(true),
+      requeue: vi.fn().mockResolvedValue(true),
       isPublishableResult: vi.fn().mockResolvedValue(true),
     } as unknown as MediaOperationRepository;
 
@@ -295,6 +299,7 @@ describe(RenderWorkerService.name, () => {
       resolveProjectResources: vi.fn(),
       issueReadGrants: vi.fn().mockReturnValue([]),
       verifyReadGrant: vi.fn(),
+      sourceEpochsMatch: vi.fn().mockResolvedValue(true),
     };
     studioProjects = {
       listGeneratedResources: vi.fn().mockResolvedValue([]),
@@ -312,6 +317,7 @@ describe(RenderWorkerService.name, () => {
       onRenderCancelAcknowledged: vi.fn().mockResolvedValue(undefined),
       listRemoteReferences: vi.fn().mockResolvedValue([]),
       acknowledgeRemoteReference: vi.fn().mockResolvedValue(true),
+      canRenderElsewhere: vi.fn().mockResolvedValue(false),
     };
     studioStreams = {
       workerSignal: vi.fn().mockResolvedValue({ close: false }),
@@ -469,6 +475,24 @@ describe(RenderWorkerService.name, () => {
           }),
         ).resolves.toEqual(expect.objectContaining({ workerId: committed.workerId }));
         expect(workers.admitSession).toHaveBeenCalledOnce();
+      });
+
+      it('admits a paired desktop from the home network, which is not the container network (FL-2197)', async () => {
+        vi.mocked(workers.getWorker).mockResolvedValue(
+          workerStub({
+            gpuWorkingBudgetApproval: {
+              desktop: 'frameleaf-paired-desktop-v1',
+              deviceId: '11111111-1111-4111-8111-111111111111',
+            },
+          } as never),
+        );
+        vi.mocked(workers.admitSession).mockResolvedValue({
+          admitted: true,
+          session: sessionStub(workerA, SESSION_A),
+        });
+        await expect(
+          sut.admit(admission as never, { remoteAddress: '172.18.0.1', forwarded: true }),
+        ).resolves.toMatchObject({ workerId: workerA.id });
       });
 
       it('never offers the bundled trust marker as an approved hardware profile', async () => {
@@ -1328,8 +1352,94 @@ describe(RenderWorkerService.name, () => {
       await sut.claim(SESSION_A, {} as never);
 
       expect(workers.peekQueued).toHaveBeenCalledWith(
-        expect.objectContaining({ destination: MediaOperationDestination.Lan, kinds: workerA.kinds }),
+        expect.objectContaining({ destinations: [MediaOperationDestination.Lan], kinds: workerA.kinds }),
       );
+    });
+
+    describe('paired desktop (FL-2197)', () => {
+      const desktop = workerStub({
+        kinds: [MediaOperationKind.StudioExport],
+        maxConcurrentOperations: 1,
+        gpuWorkingBudgetApproval: {
+          desktop: 'frameleaf-paired-desktop-v1',
+          deviceId: '11111111-1111-4111-8111-111111111111',
+        },
+      } as never);
+      beforeEach(() => installSessions({ worker: desktop, session: sessionStub(desktop, SESSION_A) }));
+
+      it('claims an export sent to this server, with its own session as its health', async () => {
+        const local = operationStub({ destination: MediaOperationDestination.Local });
+        vi.mocked(workers.peekQueued).mockReset();
+        vi.mocked(workers.peekQueued)
+          .mockResolvedValueOnce([local] as never)
+          .mockResolvedValue([]);
+
+        await expect(sut.claim(SESSION_A, {} as never)).resolves.toMatchObject({ operationId: local.id });
+        expect(workers.peekQueued).toHaveBeenCalledWith(
+          expect.objectContaining({ destinations: [MediaOperationDestination.Local, MediaOperationDestination.Lan] }),
+        );
+        expect(workers.claimQueued).toHaveBeenCalledWith(
+          expect.objectContaining({
+            destinationHealth: expect.objectContaining({
+              destination: MediaOperationDestination.Lan,
+              state: 'available',
+            }),
+          }),
+        );
+      });
+
+      it("passes over another account's export with a Locked source without a word, and takes the next", async () => {
+        const sourceEpochs = ['clip-1', 'restored-original'].map((assetId) => ({
+          assetId,
+          ownerId: OWNER_A,
+          epoch: '0',
+        }));
+        const locked = studioOperationStub();
+        const next = studioOperationStub({ id: '0195e2a0-0000-7000-8000-0000000000bb' });
+        vi.mocked(workers.peekQueued).mockReset();
+        vi.mocked(workers.peekQueued)
+          .mockResolvedValueOnce([locked, next] as never)
+          .mockResolvedValue([]);
+        studioResources.resolveProjectResources.mockResolvedValue({
+          manifest: studioManifestStub({ sourceEpochs }),
+          refused: [],
+        });
+        vi.mocked(workers.isLockedFromWorker).mockResolvedValueOnce(true);
+        vi.mocked(workers.claimQueued).mockResolvedValue(undefined);
+
+        await sut.claim(SESSION_A, {} as never);
+
+        expect(workers.peekQueued).toHaveBeenCalledWith(
+          expect.objectContaining({ desktopDeviceId: '11111111-1111-4111-8111-111111111111' }),
+        );
+        expect(workers.isLockedFromWorker).toHaveBeenCalledWith(desktop, OWNER_A, ['clip-1', 'restored-original']);
+        expect(vi.mocked(workers.claimQueued).mock.calls.map(([{ id }]) => id)).toEqual([next.id]);
+        expect(workers.recordRefusal).not.toHaveBeenCalled();
+        expect(workers.recordAudit).not.toHaveBeenCalled();
+      });
+
+      it('leaves an export it already failed to another worker, but takes it when there is none', async () => {
+        const failed = operationStub({
+          destination: MediaOperationDestination.Local,
+          result: { failedWorkers: [desktop.id] },
+        });
+        const offer = () => {
+          vi.mocked(workers.peekQueued).mockReset();
+          vi.mocked(workers.peekQueued)
+            .mockResolvedValueOnce([failed] as never)
+            .mockResolvedValue([]);
+        };
+
+        offer();
+        studioExports.canRenderElsewhere.mockResolvedValue(true);
+        await expect(sut.claim(SESSION_A, {} as never)).resolves.toBeUndefined();
+        expect(studioExports.canRenderElsewhere).toHaveBeenCalledWith(failed, [desktop.id]);
+        expect(workers.claimQueued).not.toHaveBeenCalled();
+
+        offer();
+        studioExports.canRenderElsewhere.mockResolvedValue(false);
+        await expect(sut.claim(SESSION_A, {} as never)).resolves.toMatchObject({ operationId: failed.id });
+      });
     });
 
     it('never asks the queue for a server-side kind, even one a saved scope still lists (FL-73)', async () => {
@@ -1564,6 +1674,49 @@ describe(RenderWorkerService.name, () => {
       } as never);
 
       expect(result).toEqual({ accepted: true, refusal: null });
+    });
+
+    it('hands an export it could not render to another worker that can (FL-2197)', async () => {
+      vi.mocked(workers.getClaimed).mockResolvedValue({
+        ...claimedByA,
+        kind: MediaOperationKind.StudioExport,
+        result: { failedWorkers: ['earlier'] },
+      } as never);
+      vi.mocked(operations.fail).mockResolvedValue('retrying');
+      studioExports.canRenderElsewhere.mockResolvedValue(true);
+
+      await sut.fail(SESSION_A, claimedByA.id, {
+        claimToken: 'claim-1',
+        error: 'no encoder',
+        errorCode: 'bundled_render_failed',
+      } as never);
+
+      expect(studioExports.canRenderElsewhere).toHaveBeenCalledWith(expect.objectContaining({ id: claimedByA.id }), [
+        'earlier',
+        workerA.id,
+      ]);
+      expect(operations.fail).toHaveBeenCalledWith(
+        claimedByA.id,
+        'claim-1',
+        { error: 'no encoder', errorCode: 'bundled_render_failed' },
+        { handOverFrom: workerA.id },
+      );
+      expect(studioExports.onRenderFailed).not.toHaveBeenCalled();
+    });
+
+    it('returns an export whose source was Locked mid-render whole, for a worker that may read it (FL-2197)', async () => {
+      vi.mocked(workers.getClaimed).mockResolvedValue({
+        ...claimedByA,
+        snapshot: { sourceEpochs: [{ assetId: 'clip-1', ownerId: OWNER_A, epoch: '0' }] },
+      } as never);
+      vi.mocked(workers.isLockedFromWorker).mockResolvedValue(true);
+      const failure = { claimToken: 'claim-1', error: 'refused', errorCode: 'bundled_render_failed' } as never;
+
+      await expect(sut.fail(SESSION_A, claimedByA.id, failure)).resolves.toEqual({ accepted: true, refusal: null });
+      expect(workers.isLockedFromWorker).toHaveBeenCalledWith(workerA, OWNER_A, ['clip-1']);
+      expect(operations.requeue).toHaveBeenCalledWith(claimedByA.id, 'claim-1', { delayMs: 0, returnAttempt: true });
+      expect(operations.fail).not.toHaveBeenCalled();
+      expect(studioExports.onRenderFailed).not.toHaveBeenCalled();
     });
 
     it('does not accept a failure report the job no longer takes', async () => {
@@ -2145,6 +2298,25 @@ describe(RenderWorkerService.name, () => {
           backgroundRunner: true,
         });
         expect(mocks.asset.getById).not.toHaveBeenCalled();
+      });
+
+      it('stops serving a source Locked away from the worker since its claim (FL-2197)', async () => {
+        studioResources.verifyReadGrant.mockResolvedValue(
+          verified(
+            { kind: StudioResourceKind.LibraryAsset, id: 'clip-1', key: 'library-asset:clip-1' },
+            '/library/owner-a/clip-1.mov',
+          ),
+        );
+        const read = () =>
+          sut.readInput(
+            SESSION_A,
+            studioClaimed.id,
+            studioGrant({ inputId: 'library-asset:clip-1', resourceId: 'clip-1', token: 'fl90-clip-1' }),
+          );
+        await expect(read()).resolves.toMatchObject({ path: '/library/owner-a/clip-1.mov' });
+
+        vi.mocked(workers.isLockedFromWorker).mockResolvedValue(true);
+        await expect(read()).rejects.toBeInstanceOf(NotFoundException);
       });
 
       it('re-verifies the grant with the source admission the operation keeps', async () => {

@@ -282,6 +282,14 @@ export type ChunkReuseRejection =
 
 export type ChunkReuseDecision = { reusable: true } | { reusable: false; reason: ChunkReuseRejection };
 
+/** The render workers that failed an export before it was handed to another one (FL-2197). */
+export const failedRenderWorkersOf = (result: Record<string, unknown> | null): string[] =>
+  Array.isArray(result?.failedWorkers) ? result.failedWorkers.map(String) : [];
+
+/** Every library asset a Studio job was admitted with; undefined for a job from before they were recorded. */
+export const studioSourceIdsOf = (snapshot: Record<string, unknown>): string[] | undefined =>
+  Array.isArray(snapshot.sourceEpochs) ? snapshot.sourceEpochs.map((source) => String(source?.assetId)) : undefined;
+
 /**
  * Whether a stored chunk may be reused for a planned one.
  *

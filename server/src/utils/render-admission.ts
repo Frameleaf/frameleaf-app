@@ -86,7 +86,8 @@ export class UnknownDestinationHealthProvider implements DestinationHealthProvid
  * `local` destination is this deployment's own hardware, including the bundled machine-learning
  * container's Studio worker; a worker reaching this server to claim is itself the evidence that
  * it is up, and admission already holds what it reported about its renderer. LAN and cloud
- * destinations stay `unknown` until FL-110 probes them, so nothing is claimed for them.
+ * destinations stay `unknown` until FL-110 probes them, so no enrolled worker claims for them. A
+ * paired desktop is not checked here: its live session is its health (FL-2197).
  */
 export class LocalDestinationHealthProvider implements DestinationHealthProvider {
   check(destination: MediaOperationDestination): Promise<DestinationHealth> {
@@ -255,7 +256,8 @@ export type ClaimAdmissionInput = {
   worker: {
     id: string;
     name: string;
-    destination: MediaOperationDestination;
+    /** The destinations it takes jobs for (`renderDestinationsOf`). */
+    destinations: readonly MediaOperationDestination[];
     revoked: boolean;
     kinds: readonly MediaOperationKind[];
     gpuMemoryBytes: number | null;
@@ -315,8 +317,8 @@ export const evaluateClaimAdmission = (input: ClaimAdmissionInput): AdmissionDec
     return refuse(RenderWorkerRefusalReason.SessionExpired);
   }
 
-  if (operation.destination !== worker.destination) {
-    // A LAN worker never takes a cloud job and a cloud worker never takes a local one. The
+  if (!worker.destinations.includes(operation.destination)) {
+    // A home worker never takes a cloud job and a cloud worker never takes a local one. The
     // destination was the person's explicit choice; admission does not reinterpret it.
     return refuse(RenderWorkerRefusalReason.DestinationMismatch);
   }

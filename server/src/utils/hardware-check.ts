@@ -556,11 +556,11 @@ export type WorkerCheck = {
  */
 /**
  * A render worker answers when it has an admitted session and checked in recently: a session lasts
- * hours, so it alone outlives a worker that stopped. The Studio worker bundled with this server
- * (`local`) is admitted to render on the processor, so its session says nothing about a GPU.
+ * hours, so it alone outlives a worker that stopped. The Studio worker bundled with this server and
+ * paired desktops may render on the processor, so their session says nothing about a GPU.
  */
 export const renderWorkerCheckFrom = (
-  worker: { id: string; name: string; destination?: string },
+  worker: { id: string; name: string; serverEnrolled?: boolean },
   session: { valid: true; qualifiedBytes: string } | null,
   answering = true,
 ): WorkerCheck => {
@@ -573,7 +573,7 @@ export const renderWorkerCheckFrom = (
     model: null,
     // A measured working budget is not dedicated physical VRAM.
     vramGb: null,
-    gpu: reachable && worker.destination !== 'local' ? { present: true, visible: true, usable: true } : UNKNOWN_FACTS,
+    gpu: reachable && !worker.serverEnrolled ? { present: true, visible: true, usable: true } : UNKNOWN_FACTS,
   };
 };
 

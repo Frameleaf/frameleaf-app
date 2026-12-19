@@ -281,14 +281,14 @@ describe('hardware check (FL-159)', () => {
       });
     });
 
-    it('a lasting session is no answer from a worker that stopped, and the bundled worker claims no GPU', () => {
+    it('a lasting session is no answer from a worker that stopped, and a worker the server enrolled claims no GPU', () => {
       const session = { valid: true as const, qualifiedBytes: String(2 * GB) };
       expect(renderWorkerCheckFrom({ id: 'w1', name: 'Studio PC' }, session, false)).toMatchObject({
         reachable: false,
         gpu: { present: null, visible: null, usable: null },
       });
       expect(
-        renderWorkerCheckFrom({ id: 'w2', name: 'Studio worker (machine learning)', destination: 'local' }, session),
+        renderWorkerCheckFrom({ id: 'w2', name: 'Studio worker (machine learning)', serverEnrolled: true }, session),
       ).toMatchObject({ reachable: true, gpu: { present: null, visible: null, usable: null } });
     });
 

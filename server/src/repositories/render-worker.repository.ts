@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Insertable, Kysely, Selectable, Updateable, sql } from 'kysely';
+import { Expression, Insertable, Kysely, Selectable, Updateable, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -23,7 +23,13 @@ import {
   RenderWorkerSessionTable,
   RenderWorkerTable,
 } from 'src/schema/tables/render-worker.table.js';
-import { evaluateBundledAdmissionBudget, isBundledRenderWorker } from 'src/utils/bundled-render-worker.js';
+import {
+  evaluateBundledAdmissionBudget,
+  isPairedDesktopRenderWorker,
+  isServerEnrolledRenderWorker,
+  pairedDesktopDeviceOf,
+  renderDestinationsOf,
+} from 'src/utils/bundled-render-worker.js';
 import { notJobQueueExecuted } from 'src/utils/edit-operation.js';
 import {
   GpuWorkingBudgetApprovalSchema,
@@ -31,6 +37,7 @@ import {
   evaluateApprovedGpuWorkingBudget,
   evaluateApprovedRenderSession,
 } from 'src/utils/gpu-working-budget-policy.js';
+import { lockedAssetIdExists } from 'src/utils/locked.js';
 import { CLAIMED_MEDIA_OPERATION_STATUSES, isRenderWorkerMediaOperationKind } from 'src/utils/media-operation.js';
 import {
   DestinationHealth,
@@ -41,6 +48,7 @@ import {
   operationOutputRequest,
   tightestLimits,
 } from 'src/utils/render-admission.js';
+import { STUDIO_ENGINE_REVISION } from 'src/utils/studio-commands.generated.js';
 
 export type RenderWorker = Omit<Selectable<RenderWorkerTable>, 'gpuMemoryBytes'> & { gpuMemoryBytes: string | null };
 export type RenderWorkerSession = Omit<Selectable<RenderWorkerSessionTable>, 'gpuMemoryBytes'> & {
@@ -91,6 +99,21 @@ export type AuthenticatedRenderWorker = {
  */
 // The shared int8 decoder uses Number; memory ceilings must reach policy validation losslessly.
 const memoryBytes = sql<string | null>`"gpuMemoryBytes"::text`.as('gpuMemoryBytes');
+
+/**
+ * FL-2197: a desktop's render worker is trusted only while the desktop is paired and signed in, so
+ * unpairing it, signing it out or deleting its account stops it on its next request.
+ */
+const pairedDesktopIsLive = sql<boolean>`(render_worker."gpuWorkingBudgetApproval"->>'desktop' is null or exists (
+  select 1 from desktop_device device join "user" owner on owner.id = device."userId"
+  where device.id = (render_worker."gpuWorkingBudgetApproval"->>'deviceId')::uuid
+    and device.mode = 'client-worker' and device.state = 'preparing' and device."revokedAt" is null
+    and owner."deletedAt" is null))`;
+
+/** True when the paired desktop is signed in to this account. */
+const desktopBelongsTo = (deviceId: string, ownerId: Expression<unknown>) =>
+  sql<boolean>`exists (select 1 from desktop_device device
+    where device.id = ${deviceId}::uuid and device."userId" = ${ownerId})`;
 
 /** A Postgres text array literal, every element quoted and escaped. */
 const pgTextArray = (values: readonly string[]) =>
@@ -231,11 +254,12 @@ export class RenderWorkerRepository {
           .select(memoryBytes)
           .where('id', '=', report.workerId)
           .where('enrolmentSecret', '=', input.enrolmentSecret)
+          .where(pairedDesktopIsLive)
           .forUpdate()
           .executeTakeFirst();
         if (!worker) return { admitted: false, reason: RenderWorkerRefusalReason.InvalidCredential };
-        if (isBundledRenderWorker(worker)) {
-          return this.admitBundledSession(db, worker as unknown as RenderWorker, input);
+        if (isServerEnrolledRenderWorker(worker)) {
+          return this.admitServerEnrolledSession(db, worker as unknown as RenderWorker, input);
         }
         const approval = GpuWorkingBudgetApprovalSchema.safeParse(worker.gpuWorkingBudgetApproval);
         if (!approval.success)
@@ -372,13 +396,13 @@ export class RenderWorkerRepository {
   }
 
   /**
-   * FL-408: admit the server-enrolled bundled worker. The same freshness, replay, engine and
-   * single-active-claim rules as any worker; instead of hardware working-budget evidence the
-   * session records what the worker reported: its working memory and the outputs its conformance
+   * FL-408: admit a server-enrolled worker (the bundled one or a paired desktop). The same freshness,
+   * replay, engine and single-active-claim rules as any worker; instead of hardware working-budget
+   * evidence the session records what the worker reported: its working memory and the outputs its conformance
    * encode produced. A software renderer is allowed here because it is declared, not hidden.
    * Called inside the admission transaction with the worker row locked.
    */
-  private async admitBundledSession(
+  private async admitServerEnrolledSession(
     db: Kysely<DB>,
     worker: RenderWorker,
     input: {
@@ -399,10 +423,12 @@ export class RenderWorkerRepository {
       rows: [{ now }],
     } = await sql<{ now: Date }>`SELECT clock_timestamp() AS now`.execute(db);
     const conformanceReportedAt = new Date(report.conformanceReportedAt);
+    const desktop = isPairedDesktopRenderWorker(worker);
     const admission = evaluateSessionAdmission({
       worker: {
         revoked: worker.status !== RenderWorkerStatus.Active,
-        engineDigest: worker.engineDigest,
+        // The bundled worker is pinned again at every start; a desktop may still carry an older server's pin.
+        engineDigest: desktop ? STUDIO_ENGINE_REVISION : worker.engineDigest,
         conformanceMaxAgeMs: worker.conformanceMaxAgeMs,
         lastConformanceReportedAt: worker.lastConformanceReportedAt ? new Date(worker.lastConformanceReportedAt) : null,
       },
@@ -411,7 +437,7 @@ export class RenderWorkerRepository {
     });
     if (!admission.admitted) return admission;
     if (report.gpuWorkingBudgetEvidence) {
-      // Hardware evidence belongs to an administrator-approved profile, never to the bundled worker.
+      // Hardware evidence belongs to an administrator-approved profile, never to a server-enrolled worker.
       return {
         admitted: false,
         reason: RenderWorkerRefusalReason.GpuMemoryInsufficient,
@@ -435,7 +461,7 @@ export class RenderWorkerRepository {
       .limit(1)
       .executeTakeFirst();
     if (active) return { admitted: false, reason: RenderWorkerRefusalReason.WorkerConcurrency };
-    // One live session at a time: a restarted container replaces the session it lost.
+    // One live session at a time: a restarted worker replaces the session it lost.
     await db
       .updateTable('render_worker_session')
       .set({ revokedAt: now })
@@ -455,7 +481,7 @@ export class RenderWorkerRepository {
         codecs: report.codecs ?? [],
         colorPrecision: report.colorPrecision ?? null,
         expiresAt,
-        // Admission is use: the bundled session counts as a running worker from now (FL-408).
+        // Admission is use: the session counts as a running worker from now (FL-408).
         lastUsedAt: now,
       })
       .returningAll()
@@ -477,7 +503,7 @@ export class RenderWorkerRepository {
         event: RenderWorkerAuditEvent.Admitted,
         detail: {
           sessionId: session.id,
-          bundled: true,
+          ...(desktop ? { desktop: true } : { bundled: true }),
           softwareRenderer: report.softwareRenderer,
           gpuMemoryBytes: budget.qualifiedBytes,
           expiresAt: expiresAt.toISOString(),
@@ -549,8 +575,15 @@ export class RenderWorkerRepository {
     if (!session) {
       return undefined;
     }
-    const worker = await this.getWorker(session.workerId);
-    return worker?.status === RenderWorkerStatus.Active ? { worker, session } : undefined;
+    const worker = (await this.db
+      .selectFrom('render_worker')
+      .selectAll()
+      .select(memoryBytes)
+      .where('id', '=', session.workerId)
+      .where('status', '=', RenderWorkerStatus.Active)
+      .where(pairedDesktopIsLive)
+      .executeTakeFirst()) as unknown as RenderWorker | undefined;
+    return worker && { worker, session };
   }
   /**
    * Every session that could still render: unrevoked, unexpired and held by an active worker, with
@@ -580,6 +613,7 @@ export class RenderWorkerRepository {
         'render_worker_session.createdAt as sessionCreatedAt',
       ])
       .where('render_worker.status', '=', RenderWorkerStatus.Active)
+      .where(pairedDesktopIsLive)
       .where('render_worker_session.revokedAt', 'is', null)
       .where('render_worker_session.expiresAt', '>', sql<Date>`now()`)
       .execute();
@@ -728,15 +762,18 @@ export class RenderWorkerRepository {
     return Number(row?.count ?? 0);
   }
   /**
-   * The oldest queued operations a worker of this destination and these kinds could take, for
+   * The oldest queued operations a worker of these destinations and kinds could take, for
    * admission to look at. Nothing is locked here; `claimQueued` is what commits.
    */
   peekQueued(options: {
-    destination: MediaOperationDestination;
+    destinations: readonly MediaOperationDestination[];
     kinds: readonly MediaOperationKind[];
     excludeIds: readonly string[];
     take: number;
+    /** A paired desktop is not offered another account's export with a Locked source (`isLockedFromWorker`). */
+    desktopDeviceId?: string;
   }): Promise<MediaOperationRow[]> {
+    const { desktopDeviceId } = options;
     if (options.kinds.length === 0) {
       return Promise.resolve([]);
     }
@@ -745,19 +782,48 @@ export class RenderWorkerRepository {
         .selectFrom('media_operation')
         .selectAll()
         .where('status', '=', MediaOperationStatus.Queued)
-        .where('destination', '=', options.destination)
+        .where('destination', 'in', [...options.destinations])
         .where('kind', 'in', [...options.kinds])
         .where('cancelRequestedAt', 'is', null)
         // FL-43: a quick edit this server's job queue runs is never offered to a render worker.
         .where(notJobQueueExecuted())
         // A job waiting for its automatic retry is not offered before its retry time (FL-104).
         .where((eb) => eb.or([eb('retryAt', 'is', null), eb('retryAt', '<=', sql<Date>`now()`)]))
+        .$if(desktopDeviceId !== undefined, (qb) =>
+          qb.where(
+            sql<boolean>`(${desktopBelongsTo(desktopDeviceId!, sql.ref('media_operation.ownerId'))} or not exists (
+              select 1 from jsonb_array_elements(case
+                when jsonb_typeof(media_operation.snapshot->'sourceEpochs') = 'array'
+                then media_operation.snapshot->'sourceEpochs' else '[]'::jsonb end) source
+              where ${lockedAssetIdExists(sql`(source->>'assetId')::uuid`)}))`,
+          ),
+        )
         .$if(options.excludeIds.length > 0, (qb) => qb.where('id', 'not in', [...options.excludeIds]))
         .orderBy('createdAt', 'asc')
         .orderBy('id', 'asc')
         .limit(options.take)
         .execute() as unknown as Promise<MediaOperationRow[]>
     );
+  }
+  /**
+   * FL-2197: whether these sources keep a job of this owner from this worker. A computer signed in to
+   * another account never receives an account's Locked items; the owner's own computers and every other
+   * worker may. Reads the lock record, which exists before the Locked seal job has encrypted the file.
+   */
+  async isLockedFromWorker(
+    worker: Pick<RenderWorker, 'gpuWorkingBudgetApproval'>,
+    ownerId: string,
+    assetIds: readonly string[],
+  ): Promise<boolean> {
+    const deviceId = pairedDesktopDeviceOf(worker);
+    if (!deviceId || assetIds.length === 0) {
+      return false;
+    }
+    const { rows } = await sql<{ locked: boolean }>`
+      select not ${desktopBelongsTo(deviceId, sql`${ownerId}::uuid`)} and exists (
+        select 1 from unnest(${assetIds}::uuid[]) as source(id)
+        where ${lockedAssetIdExists(sql.ref('source.id'))}) as locked`.execute(this.db);
+    return !!rows[0]?.locked;
   }
   /**
    * Take one specific queued job. The `status = queued` guard is what makes the race safe: two
@@ -812,13 +878,14 @@ export class RenderWorkerRepository {
         .selectAll()
         .select(memoryBytes)
         .where('id', '=', options.workerId)
+        .where(pairedDesktopIsLive)
         .forUpdate()
         .executeTakeFirst();
       if (!worker) return refuse(RenderWorkerRefusalReason.InvalidCredential);
-      // FL-408: the bundled worker has no measured device lifetime; its own identity is the device.
-      const bundled = isBundledRenderWorker(worker);
+      // FL-408: a server-enrolled worker has no measured device lifetime; its own identity is the device.
+      const serverEnrolled = isServerEnrolledRenderWorker(worker);
       const approval = GpuWorkingBudgetApprovalSchema.safeParse(worker.gpuWorkingBudgetApproval);
-      if (!bundled && !approval.success)
+      if (!serverEnrolled && !approval.success)
         return refuse(RenderWorkerRefusalReason.GpuMemoryInsufficient, 'profile-unapproved');
       const lifetime = approval.success ? approval.data.evidence.deviceLifetimeId : null;
       await sql`SELECT pg_advisory_xact_lock(hashtextextended(${lifetime ? 'gpu-working-budget:' + lifetime : 'bundled-render-worker:' + worker.id}, 0))`.execute(
@@ -900,7 +967,7 @@ export class RenderWorkerRepository {
       const budget = evaluateApprovedRenderSession({ worker, session, capabilities, now });
       if (!budget.valid) return refuse(RenderWorkerRefusalReason.GpuMemoryInsufficient, budget.reason);
       const health = options.destinationHealth;
-      // Health must be newer than the measurement it vouches for; a bundled session has none.
+      // Health must be newer than the measurement it vouches for; a server-enrolled session has none.
       const completedAt = approval.success ? Date.parse(approval.data.evidence.completedAt) : 0;
       // Destination health has an independent 30-second deadline, shorter than measurement freshness.
       if (
@@ -935,6 +1002,7 @@ export class RenderWorkerRepository {
       const decision = evaluateClaimAdmission({
         worker: {
           ...worker,
+          destinations: renderDestinationsOf(worker),
           revoked: worker.status !== RenderWorkerStatus.Active,
           gpuMemoryBytes: null,
           activeOperations: 0,

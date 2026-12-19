@@ -105,9 +105,13 @@ const nowPlus = (ms: number) => sql<Date>`now() + ${sql.lit(ms)} * interval '1 m
  */
 const pausedIfRequested = () =>
   sql<MediaOperationStatus>`case when "pauseRequestedAt" is not null then ${sql.lit(MediaOperationStatus.Paused)} else ${sql.lit(MediaOperationStatus.Queued)} end`;
-/** Only audited local compute can replay without confirmation of an external side effect. */
+/**
+ * Only audited local compute can replay without confirmation of an external side effect. A Studio export
+ * sent to the home network is one too: the bundled worker and paired desktops render both alike (FL-2197).
+ */
 const safeAutomaticReplay = () => sql<boolean>`("kind" = any(${[...SAFE_MEDIA_OPERATION_REPLAY_KINDS]}::text[])
-  and "destination" = ${MediaOperationDestination.Local} and "remoteJobId" is null)`;
+  and ("destination" = ${MediaOperationDestination.Local} or ("destination" = ${MediaOperationDestination.Lan}
+    and "kind" = ${MediaOperationKind.StudioExport})) and "remoteJobId" is null)`;
 
 /**
  * FL-1459: what the lease sweep retries. A library scan carries on from its recorded phase and cursor, as it does
@@ -1450,9 +1454,16 @@ export class MediaOperationRepository {
       resumable?: boolean;
       /** Opt-in final-write lease fence for workers whose stop state can expire while awaiting a row lock. */
       requireActiveClaim?: boolean;
+      /**
+       * FL-2197: the render worker that failed, when another one can take the job. It goes back to the queue at
+       * once, within `maxAttempts`, and remembers who failed (`failedRenderWorkersOf`). That uses up the automatic
+       * retry, so the last worker's error is the one the owner sees.
+       */
+      handOverFrom?: string;
       executor?: Kysely<DB>;
     } = {},
   ): Promise<MediaOperationFailOutcome> {
+    const { handOverFrom } = options;
     const write = <T>(query: (db: Kysely<DB>) => Promise<T>) => {
       const fenced = async (db: Kysely<DB>) => {
         if (options.requireActiveClaim) await this.lockWorkerSettlement(db, id, claimToken);
@@ -1472,11 +1483,17 @@ export class MediaOperationRepository {
                 status: pausedIfRequested(),
                 error: failure.error,
                 errorCode: failure.errorCode,
-                autoRetries: sql<number>`"autoRetries" + 1`,
-                retryAt: nowPlus(MEDIA_OPERATION_AUTO_RETRY_DELAY_MS),
+                autoRetries: handOverFrom ? MEDIA_OPERATION_AUTO_RETRIES : sql<number>`"autoRetries" + 1`,
+                retryAt: handOverFrom ? null : nowPlus(MEDIA_OPERATION_AUTO_RETRY_DELAY_MS),
                 claimToken: null,
                 claimedBy: null,
                 claimExpiresAt: null,
+                ...(handOverFrom && {
+                  result: sql<
+                    Record<string, unknown>
+                  >`coalesce("result", '{}'::jsonb) || jsonb_build_object('failedWorkers',
+                    coalesce("result"->'failedWorkers', '[]'::jsonb) || to_jsonb(${handOverFrom}::text))`,
+                }),
               })
               .where('id', '=', id)
               .where('claimToken', '=', claimToken)
@@ -1486,7 +1503,8 @@ export class MediaOperationRepository {
               .where('status', 'in', WORKING_STATUSES)
               .where('cancelRequestedAt', 'is', null)
               .$if(options.resumable !== true, (qb) => qb.where(safeAutomaticReplay()))
-              .where('autoRetries', '<', MEDIA_OPERATION_AUTO_RETRIES)
+              .$if(!handOverFrom, (qb) => qb.where('autoRetries', '<', MEDIA_OPERATION_AUTO_RETRIES))
+              .$if(!!handOverFrom, (qb) => qb.whereRef('attempt', '<', 'maxAttempts'))
               .returning(['id', 'ownerId'])
               .executeTakeFirst(),
           );
