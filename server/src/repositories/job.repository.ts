@@ -1640,6 +1640,20 @@ export class JobRepository {
       case JobName.LandmarkInfer: {
         return item.data?.id ? null : { deduplication: { id: JobName.LandmarkInfer, keepLastIfActive: true } };
       }
+      case JobName.SidecarWrite: {
+        // Coalesce repeated tag/description/face sidecar writes for the same asset; keep lock-release payloads distinct.
+        if (item.data.releaseDateLock) {
+          return null;
+        }
+        return {
+          deduplication: {
+            id: item.data.facesOnly
+              ? `${JobName.SidecarWrite}:faces:${item.data.id}`
+              : `${JobName.SidecarWrite}:${item.data.id}`,
+            keepLastIfActive: true,
+          },
+        };
+      }
       case JobName.AssetGenerateThumbnails: {
         // FL-980: a tile waiting for its first-view thumbnail asks again and again; one job per photo is enough
         if (item.data.onDemand) {

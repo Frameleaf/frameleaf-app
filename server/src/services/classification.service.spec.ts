@@ -12,7 +12,7 @@ import {
 import { queueExecution } from 'src/queue/context.js';
 import { publicationTransaction } from 'src/queue/transaction.js';
 import { QueueExecution } from 'src/queue/types.js';
-import { ClassificationService } from 'src/services/classification.service.js';
+import { ClassificationService, clearClassificationPhraseCache } from 'src/services/classification.service.js';
 import { factory, newUuid } from 'test/small.factory.js';
 import { ServiceMocks, newTestService } from 'test/utils.js';
 
@@ -63,6 +63,7 @@ describe(ClassificationService.name, () => {
   let mocks: ServiceMocks;
 
   beforeEach(() => {
+    clearClassificationPhraseCache();
     ({ sut, mocks } = newTestService(ClassificationService));
     mocks.classification.getCounts.mockResolvedValue(new Map());
     mocks.classification.apply.mockResolvedValue({ ...emptyOutcome });
@@ -395,6 +396,26 @@ describe(ClassificationService.name, () => {
 
       await expect(sut.evaluateAsset('asset-1', first.ownerId)).resolves.toBeUndefined();
       expect(mocks.classification.apply).toHaveBeenCalledTimes(2);
+    });
+
+    it('reuses resolved visual phrase embeddings across queued asset evaluations on the same destination', async () => {
+      const rule = ruleOf({ visualQueries: ['golden hour lake'], tagIds: [] });
+      mocks.classification.getEnabledRules.mockResolvedValue([rule]);
+      mocks.machineLearning.encodeText.mockResolvedValue('[0.1,0.2]');
+      const makeContext = (): QueueExecution => ({
+        claim: {} as never,
+        signal: new AbortController().signal,
+        progress: vi.fn(),
+        progressUnits: 0,
+        adoptions: [],
+        followups: [],
+        buffering: false,
+      });
+
+      await queueExecution.run(makeContext(), () => sut.evaluateAsset('asset-1', rule.ownerId));
+      await queueExecution.run(makeContext(), () => sut.evaluateAsset('asset-2', rule.ownerId));
+
+      expect(mocks.machineLearning.encodeText).toHaveBeenCalledTimes(1);
     });
   });
 });

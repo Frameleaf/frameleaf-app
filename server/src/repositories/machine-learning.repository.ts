@@ -116,7 +116,7 @@ export type ModelPayload = { imagePath: string } | { text: string };
 
 type ModelOptions = { modelName: string };
 
-export type FaceDetectionOptions = ModelOptions & { minScore: number };
+export type FaceDetectionOptions = ModelOptions & { minScore: number; eyeScores?: boolean };
 export type OcrOptions = ModelOptions & {
   minDetectionScore: number;
   minRecognitionScore: number;
@@ -231,7 +231,7 @@ export type NsfwDetectionResponse = { [ModelTask.NSFW_DETECTION]: NsfwDetectionR
 export type FacialRecognitionRequest = {
   [ModelTask.FACIAL_RECOGNITION]: {
     [ModelType.DETECTION]: ModelOptions & { options: { minScore: number } };
-    [ModelType.RECOGNITION]: ModelOptions;
+    [ModelType.RECOGNITION]: ModelOptions & { options?: { eyeScores?: boolean } };
   };
 };
 
@@ -239,6 +239,8 @@ export interface Face {
   boundingBox: BoundingBox;
   embedding: string;
   score: number;
+  eyesOpen?: number | null;
+  eyeSharpness?: number | null;
 }
 
 export type FacialRecognitionResponse = { [ModelTask.FACIAL_RECOGNITION]: Face[] } & VisualResponse;
@@ -3504,11 +3506,11 @@ export class MachineLearningRepository implements RestorationInference, OnModule
   async detectFaces(
     selection: MlSelection,
     imagePath: string,
-    { modelName, minScore }: FaceDetectionOptions,
+    { modelName, minScore, eyeScores }: FaceDetectionOptions,
     signal?: AbortSignal,
   ) {
     signal?.throwIfAborted();
-    const request = faceEntries({ modelName, minScore });
+    const baseRequest = faceEntries({ modelName, minScore });
     let response: FacialRecognitionResponse;
     if (selection.desktopFace) {
       const size = await this.measure({ imagePath });
@@ -3517,15 +3519,31 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       let received = 0;
       let outcome: 'success' | 'failure' = 'failure';
       try {
-        const runtimeOptions = desktopFaceRuntimeOptions({ minScore });
-        const result = await selection.desktopFace({ imagePath }, request, runtimeOptions);
+        const runtimeOptions = desktopFaceRuntimeOptions({
+          minScore,
+          ...(eyeScores === true && { computeEyeScore: true }),
+        });
+        const result = await selection.desktopFace({ imagePath }, baseRequest, runtimeOptions);
         response = parseBoundFaceResult(result);
         received = Buffer.byteLength(JSON.stringify(result));
         outcome = 'success';
       } finally {
         selection.record({ bytesSent: size, bytesReceived: received, durationMs: Date.now() - started, outcome });
       }
-    } else response = await this.predictOrWait<FacialRecognitionResponse>(selection, { imagePath }, request, signal);
+    } else {
+      const request: FacialRecognitionRequest = eyeScores
+        ? {
+            [ModelTask.FACIAL_RECOGNITION]: {
+              ...baseRequest[ModelTask.FACIAL_RECOGNITION],
+              [ModelType.RECOGNITION]: {
+                ...baseRequest[ModelTask.FACIAL_RECOGNITION][ModelType.RECOGNITION],
+                options: { eyeScores: true },
+              },
+            },
+          }
+        : baseRequest;
+      response = await this.predictOrWait<FacialRecognitionResponse>(selection, { imagePath }, request, signal);
+    }
     signal?.throwIfAborted();
     return {
       imageHeight: response.imageHeight,

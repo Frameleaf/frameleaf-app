@@ -3993,6 +3993,70 @@ describe(PersonService.name, () => {
       expect(mocks.person.reassignFace).not.toHaveBeenCalled();
       expect(mocks.person.reassignFaces).not.toHaveBeenCalled();
     });
+
+    it('requests and persists inline eye scores for both new and matched faces', async () => {
+      const existingFace = AssetFaceFactory.create({
+        sourceType: SourceType.Exif,
+        boundingBoxX1: 10,
+        boundingBoxY1: 10,
+        boundingBoxX2: 90,
+        boundingBoxY2: 90,
+      });
+      const newFaceId = newUuid();
+      const asset = AssetFactory.from().face(existingFace).file({ type: AssetFileType.Preview }).exif().build();
+      mocks.assetJob.getForDetectFacesJob.mockResolvedValue(getForDetectedFaces(asset));
+      mocks.assetJob.getOwnerId.mockResolvedValue(asset.ownerId);
+      mocks.crypto.randomUUID.mockReturnValue(newFaceId);
+      mocks.person.refreshFaces.mockResolvedValue();
+      mocks.person.updateEyeScores.mockResolvedValue();
+      mocks.machineLearning.detectFaces.mockResolvedValue({
+        imageHeight: 400,
+        imageWidth: 400,
+        faces: [
+          {
+            boundingBox: { x1: 10, y1: 10, x2: 90, y2: 90 },
+            embedding: '[1, 2, 3, 4]',
+            score: 0.99,
+            eyesOpen: 0.92,
+            eyeSharpness: 0.81,
+          },
+          {
+            boundingBox: { x1: 200, y1: 200, x2: 280, y2: 280 },
+            embedding: '[5, 6, 7, 8]',
+            score: 0.98,
+            eyesOpen: null,
+            eyeSharpness: 0.45,
+          },
+        ],
+      });
+
+      await sut.handleDetectFaces({ id: asset.id });
+
+      expect(mocks.machineLearning.detectFaces).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.any(String),
+        expect.objectContaining({ eyeScores: true }),
+      );
+      expect(mocks.person.refreshFaces).toHaveBeenCalledWith(
+        [
+          expect.objectContaining({
+            id: newFaceId,
+            eyesOpen: null,
+            eyeSharpness: 0.45,
+            eyeScoreVersion: expect.any(Number),
+          }),
+        ],
+        [],
+        [
+          { faceId: existingFace.id, embedding: '[1, 2, 3, 4]' },
+          { faceId: newFaceId, embedding: '[5, 6, 7, 8]' },
+        ],
+      );
+      expect(mocks.person.updateEyeScores).toHaveBeenCalledWith(
+        [{ id: existingFace.id, eyesOpen: 0.92, eyeSharpness: 0.81 }],
+        expect.any(Number),
+      );
+    });
   });
 
   describe('handleRecognizeFaces', () => {

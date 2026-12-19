@@ -107,6 +107,17 @@ describe(JobRepository.name, () => {
     expect(enqueue.mock.calls[1][0][0].options).toBeUndefined();
   });
 
+  it('deduplicates plain and facesOnly SidecarWrite jobs separately while preserving releaseDateLock jobs', async () => {
+    await sut.queue({ name: JobName.SidecarWrite, data: { id: 'asset' } });
+    await sut.queue({ name: JobName.SidecarWrite, data: { id: 'asset', facesOnly: true } });
+    await sut.queue({ name: JobName.SidecarWrite, data: { id: 'asset', releaseDateLock: true } });
+    expect(enqueue.mock.calls.map(([items]) => items[0].options)).toEqual([
+      { deduplication: { id: `${JobName.SidecarWrite}:asset`, keepLastIfActive: true } },
+      { deduplication: { id: `${JobName.SidecarWrite}:faces:asset`, keepLastIfActive: true } },
+      undefined,
+    ]);
+  });
+
   it('keeps one fix per photo, and lets a fix put itself back beside its own live row (FL-1337)', async () => {
     await sut.queue({ name: JobName.MediaHealthFixAsset, data: { id: 'asset', from: 'preview' } });
     await sut.queue({ name: JobName.MediaHealthFixAsset, data: { id: 'asset', from: 'check', requeue: 0 } });

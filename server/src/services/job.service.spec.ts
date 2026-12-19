@@ -88,6 +88,7 @@ describe(JobService.name, () => {
     it('never scores a photo for Best Photos as its search, faces or edit finish (FL-1827)', async () => {
       const asset = AssetFactory.create({ type: AssetType.Image });
       mocks.asset.getById.mockResolvedValue(getForAsset(asset));
+      mocks.assetJob.hasPetRecognitionWork.mockResolvedValue(true);
       mocks.assetEdit.getWithSyncInfo.mockResolvedValue([] as never);
       mocks.job.run.mockResolvedValue(JobStatus.Success);
 
@@ -342,6 +343,9 @@ describe(JobService.name, () => {
         }
         if (item.name === JobName.AssetDetectFaces) {
           mocks.person.hasUnscoredFaces.mockResolvedValue(true);
+        }
+        if (item.name === JobName.SmartSearchPostprocess) {
+          mocks.assetJob.hasPetRecognitionWork.mockResolvedValue(true);
         }
 
         mocks.job.run.mockResolvedValue(JobStatus.Success);
@@ -938,6 +942,37 @@ describe(JobService.name, () => {
         edit: [],
       });
       expect(publication?.[2]).not.toHaveProperty('asset.originalPath');
+    });
+
+    it('skips queuing PetRecognition after SmartSearchPostprocess when the owner has no confirmed pets or detections', async () => {
+      const asset = AssetFactory.create({ id: 'asset-1', type: AssetType.Image });
+      mocks.asset.getById.mockResolvedValue(getForAsset(asset));
+      mocks.assetJob.hasPetRecognitionWork.mockResolvedValue(false);
+      mocks.job.run.mockResolvedValue(JobStatus.Success);
+
+      await sut.onJobRun(QueueName.SmartSearch, {
+        name: JobName.SmartSearchPostprocess,
+        data: { id: asset.id },
+      });
+
+      expect(mocks.assetJob.hasPetRecognitionWork).toHaveBeenCalledExactlyOnceWith(asset.ownerId, asset.id);
+      expect(mocks.job.queue).not.toHaveBeenCalled();
+    });
+
+    it('queues AssetExtractMetadata only after a successful non-facesOnly SidecarWrite', async () => {
+      mocks.job.run.mockResolvedValue(JobStatus.Skipped);
+      await sut.onJobRun(QueueName.Sidecar, { name: JobName.SidecarWrite, data: { id: 'asset-1' } });
+      expect(mocks.job.queue).not.toHaveBeenCalled();
+
+      mocks.job.run.mockResolvedValue(JobStatus.Success);
+      await sut.onJobRun(QueueName.Sidecar, { name: JobName.SidecarWrite, data: { id: 'asset-1', facesOnly: true } });
+      expect(mocks.job.queue).not.toHaveBeenCalled();
+
+      await sut.onJobRun(QueueName.Sidecar, { name: JobName.SidecarWrite, data: { id: 'asset-1' } });
+      expect(mocks.job.queue).toHaveBeenCalledExactlyOnceWith({
+        name: JobName.AssetExtractMetadata,
+        data: { id: 'asset-1', source: 'sidecar-write' },
+      });
     });
   });
 });

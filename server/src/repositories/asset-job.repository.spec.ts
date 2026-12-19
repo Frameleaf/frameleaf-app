@@ -121,3 +121,27 @@ describe('AssetJobRepository.updateProcessingFailures batching', () => {
     }
   });
 });
+
+describe('AssetJobRepository smart-album pagination and pet gating', () => {
+  it('omits fileCreatedAt sorting from selectionForSmartAlbumReevaluation to keep cursor pagination O(N)', async () => {
+    const { db } = scriptedKysely(() => ({ rows: [] }));
+    try {
+      const compiled = new AssetJobRepository(db).selectionForSmartAlbumReevaluation().compile();
+      expect(compiled.sql).not.toContain('fileCreatedAt');
+    } finally {
+      await db.destroy();
+    }
+  });
+
+  it('checks confirmed pets or existing pet detections in hasPetRecognitionWork', async () => {
+    const { db, queries } = scriptedKysely(() => ({ rows: [{ needed: true }] }));
+    try {
+      await expect(new AssetJobRepository(db).hasPetRecognitionWork(auth.user.id, assetA)).resolves.toBe(true);
+      expect(queries).toHaveLength(1);
+      expect(queries[0].sql).toContain('pet_observation');
+      expect(queries[0].sql).toContain('pet_detection');
+    } finally {
+      await db.destroy();
+    }
+  });
+});

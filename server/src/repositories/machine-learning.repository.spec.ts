@@ -2188,6 +2188,42 @@ describe(MachineLearningRepository.name, () => {
       expect(desktopOcr).toHaveBeenCalledTimes(1);
       expect(fetch).not.toHaveBeenCalled();
 
+      desktopFace.mockClear();
+      await sut.detectFaces({ ...selection(MlDestinationKind.Local, localUrl), desktopFace }, imagePath, {
+        ...faceConfig,
+        eyeScores: true,
+      });
+      expect(desktopFace).toHaveBeenCalledWith(
+        { imagePath },
+        expect.anything(),
+        expect.objectContaining({ recognition: { eyeScores: true } }),
+      );
+
+      const eyeFetch = vi.fn().mockResolvedValue(
+        jsonResponse({
+          imageWidth: 100,
+          imageHeight: 80,
+          [ModelTask.FACIAL_RECOGNITION]: [
+            {
+              boundingBox: { x1: 1, y1: 2, x2: 30, y2: 40 },
+              embedding: '[0.4,0.5]',
+              score: 0.99,
+              eyesOpen: 0.91,
+              eyeSharpness: 0.72,
+            },
+          ],
+        }),
+      );
+      vi.stubGlobal('fetch', eyeFetch);
+      const inlineResult = await sut.detectFaces(selection(MlDestinationKind.Local, localUrl), imagePath, {
+        ...faceConfig,
+        eyeScores: true,
+      });
+      const sentEntries = JSON.parse(String((eyeFetch.mock.calls[0][1].body as FormData).get('entries')));
+      expect(sentEntries[ModelTask.FACIAL_RECOGNITION].recognition.options).toEqual({ eyeScores: true });
+      expect(inlineResult.faces[0]).toMatchObject({ eyesOpen: 0.91, eyeSharpness: 0.72 });
+      vi.stubGlobal('fetch', fetch);
+
       const cloud: MlSelection = {
         destinationId: 'destination-frameleaf-cloud',
         kind: MlDestinationKind.FrameleafCloud,

@@ -406,7 +406,7 @@ export class JobService extends BaseService {
       }
 
       case JobName.SidecarWrite: {
-        if (item.data.facesOnly) break;
+        if (item.data.facesOnly || response !== JobStatus.Success) break;
         await this.jobRepository.queue({
           name: JobName.AssetExtractMetadata,
           data: { id: item.data.id, source: 'sidecar-write' },
@@ -630,10 +630,14 @@ export class JobService extends BaseService {
         // work that reads it follows from here. A Skipped SmartSearch (routed to Frameleaf Cloud, or no preview yet)
         // has no embedding to read.
         if (response !== JobStatus.Success) break;
-        // FL-58: a fresh CLIP embedding is what pet recognition reads. The handler returns at once
-        // for an owner who has not confirmed a pet yet, before any destination is contacted.
+        // FL-58: a fresh CLIP embedding is read by pet recognition only when the owner has confirmed pets or
+        // this photo still has stale pet detections to clear.
         const asset = await this.assetRepository.getById(item.data.id);
-        if (asset && asset.libraryScope !== LibraryScope.Design) {
+        if (
+          asset &&
+          asset.libraryScope !== LibraryScope.Design &&
+          (await this.assetJobRepository.hasPetRecognitionWork(asset.ownerId, asset.id))
+        ) {
           await this.jobRepository.queue({ name: JobName.PetRecognition, data: { id: item.data.id } });
         }
         break;

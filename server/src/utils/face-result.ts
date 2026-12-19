@@ -22,6 +22,8 @@ const schema = z
           boundingBox: z.strictObject({ x1: coordinate, y1: coordinate, x2: coordinate, y2: coordinate }),
           embedding: FaceEmbeddingSchema,
           score: z.number().finite().min(0).max(1),
+          eyesOpen: z.number().finite().min(0).max(1).nullable().optional(),
+          eyeSharpness: z.number().finite().min(0).max(1).nullable().optional(),
         }),
       )
       .max(4096),

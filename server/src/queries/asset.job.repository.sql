@@ -1719,8 +1719,6 @@ where
   )
   and asset_metadata.value -> 'description' ->> 'status' = $2
   and "asset"."id" = $3::uuid
-order by
-  "asset"."fileCreatedAt" desc
 
 -- AssetJobRepository.streamForNsfwDetectionJob
 select

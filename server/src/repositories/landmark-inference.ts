@@ -11,13 +11,35 @@ import {
 
 /** Predictions are associations only: no EXIF, sidecars, originals or network requests are involved. */
 export const inferLandmarks = async (db: Kysely<DB>, assetId?: string): Promise<void> => {
+  // Owners who have at least one eligible geotagged photo matched to a real landmark can donate places;
+  // assets of other owners only need visiting if they carry stale inferred rows to clear.
+  const donorOwnerRows = await db
+    .selectFrom('asset as donor')
+    .innerJoin('asset_exif as donor_exif', 'donor_exif.assetId', 'donor.id')
+    .innerJoin('asset_landmark as recorded', (join) =>
+      join.onRef('recorded.assetId', '=', 'donor.id').on('recorded.inference', 'is', null),
+    )
+    .select('donor.ownerId')
+    .where(landmarkInferenceEligible('donor'))
+    .where('donor_exif.latitude', 'is not', null)
+    .where('donor_exif.longitude', 'is not', null)
+    .$if(!!assetId, (qb) =>
+      qb
+        .where('donor.ownerId', '=', (eb) => eb.selectFrom('asset').select('ownerId').where('id', '=', assetId!))
+        .limit(1),
+    )
+    .distinct()
+    .execute();
+  const donorOwnerIds = donorOwnerRows.map(({ ownerId }) => ownerId);
+  const donorOwners = new Set(donorOwnerIds);
+
   let after = '';
   for (;;) {
     jobSignal()?.throwIfAborted();
     const targets = await db
       .selectFrom('asset')
       .innerJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
-      .select(['asset.id'])
+      .select(['asset.id', 'asset.ownerId'])
       .where(landmarkInferenceEligible())
       .where(
         sql<boolean>`not coalesce(asset_exif."lockedProperties" && array['latitude','longitude']::varchar[], false)`,
@@ -27,14 +49,26 @@ export const inferLandmarks = async (db: Kysely<DB>, assetId?: string): Promise<
         select 1 from smart_search where "assetId" = asset.id and "producerModelKey" is not null
       ))`,
       )
+      .where((eb) => {
+        const hasStaleInferred = eb.exists((qb) =>
+          qb
+            .selectFrom('asset_landmark')
+            .select('asset_landmark.assetId')
+            .whereRef('asset_landmark.assetId', '=', 'asset.id')
+            .where('asset_landmark.inference', 'is not', null),
+        );
+        return donorOwnerIds.length > 0
+          ? eb.or([eb('asset.ownerId', 'in', donorOwnerIds), hasStaleInferred])
+          : hasStaleInferred;
+      })
       .$if(!!assetId, (qb) => qb.where('asset.id', '=', assetId!))
       .$if(!!after, (qb) => qb.where('asset.id', '>', after))
       .orderBy('asset.id')
       .limit(100)
       .execute();
-    for (const { id } of targets) {
+    for (const { id, ownerId } of targets) {
       jobSignal()?.throwIfAborted();
-      await inferOne(db, id);
+      await inferOne(db, id, donorOwners.has(ownerId));
       advanceJobProgress(1);
     }
     if (targets.length < 100 || assetId) return;
@@ -42,7 +76,25 @@ export const inferLandmarks = async (db: Kysely<DB>, assetId?: string): Promise<
   }
 };
 
-const inferOne = async (db: Kysely<DB>, id: string): Promise<void> => {
+const sameInferredLandmarks = (
+  existing: Array<{ landmarkId: string; sourceAssetIds: string[] | null; inference: string | null }>,
+  prediction: { landmarkIds: string[]; sourceAssetIds: string[]; inference: 'temporal' | 'visual' } | undefined,
+): boolean => {
+  if (!prediction) return existing.length === 0;
+  if (existing.length !== prediction.landmarkIds.length) return false;
+  const expectedSources = [...prediction.sourceAssetIds].toSorted().join(',');
+  const expectedIds = [...prediction.landmarkIds].toSorted();
+  const actualIds = existing.map(({ landmarkId }) => landmarkId).toSorted();
+  if (expectedIds.some((id, index) => actualIds[index] !== id)) return false;
+  return existing.every(
+    (row) =>
+      row.inference === prediction.inference &&
+      row.sourceAssetIds !== null &&
+      [...row.sourceAssetIds].toSorted().join(',') === expectedSources,
+  );
+};
+
+const inferOne = async (db: Kysely<DB>, id: string, hasAnyDonors: boolean): Promise<void> => {
   await db.transaction().execute(async (tx) => {
     // Serialise repeated startup, metadata and embedding followups for this item.
     const target = await tx
@@ -68,9 +120,20 @@ const inferOne = async (db: Kysely<DB>, id: string): Promise<void> => {
       .forUpdate('asset')
       .executeTakeFirst();
     if (!target) return;
-    await tx.deleteFrom('asset_landmark').where('assetId', '=', id).where('inference', 'is not', null).execute();
+    const existing = await tx
+      .selectFrom('asset_landmark')
+      .select(['landmarkId', 'sourceAssetIds', 'inference'])
+      .where('assetId', '=', id)
+      .where('inference', 'is not', null)
+      .execute();
 
     let prediction: { landmarkIds: string[]; sourceAssetIds: string[]; inference: 'temporal' | 'visual' } | undefined;
+    if (!hasAnyDonors) {
+      if (existing.length > 0) {
+        await tx.deleteFrom('asset_landmark').where('assetId', '=', id).where('inference', 'is not', null).execute();
+      }
+      return;
+    }
     const donors = tx
       .selectFrom('asset as donor')
       .innerJoin('asset_exif as donor_exif', 'donor_exif.assetId', 'donor.id')
@@ -174,6 +237,12 @@ const inferOne = async (db: Kysely<DB>, id: string): Promise<void> => {
         const visual = selectVisualLandmarks(independent);
         if (visual) prediction = { ...visual, inference: 'visual' };
       }
+    }
+    if (sameInferredLandmarks(existing, prediction)) {
+      return;
+    }
+    if (existing.length > 0) {
+      await tx.deleteFrom('asset_landmark').where('assetId', '=', id).where('inference', 'is not', null).execute();
     }
     if (prediction) {
       jobSignal()?.throwIfAborted();

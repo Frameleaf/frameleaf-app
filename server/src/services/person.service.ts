@@ -1972,7 +1972,10 @@ export class PersonService extends BaseService {
     const { imageHeight, imageWidth, faces } = await this.machineLearningRepository.detectFaces(
       selection,
       previewFile.path,
-      machineLearning.facialRecognition,
+      {
+        ...machineLearning.facialRecognition,
+        ...(machineLearning.eyeScores.enabled && { eyeScores: true }),
+      },
     );
     this.logger.debug(`${faces.length} faces detected in ${previewFile.path}`);
 
@@ -1998,7 +2001,12 @@ export class PersonService extends BaseService {
       checksum: string;
       imageWidth: number;
       imageHeight: number;
-      faces: Array<{ boundingBox: { x1: number; y1: number; x2: number; y2: number }; embedding: string }>;
+      faces: Array<{
+        boundingBox: { x1: number; y1: number; x2: number; y2: number };
+        embedding: string;
+        eyesOpen?: number | null;
+        eyeSharpness?: number | null;
+      }>;
     },
     preserveImportedFaces?: boolean,
   ): Promise<void> {
@@ -2027,6 +2035,7 @@ export class PersonService extends BaseService {
       const currentAsset = latest;
       const facesToAdd: (Insertable<AssetFaceTable> & { id: string })[] = [];
       const facesToMove: ({ id: string } & DetectedFaceBox)[] = [];
+      const eyeScoresToUpdate: Array<{ id: string; eyesOpen: number | null; eyeSharpness: number | null }> = [];
       const embeddings: FaceSearchTable[] = [];
       const mlFaceIds = new Set<string>();
       const decided = await this.getDecidedFaceIds(currentAsset);
@@ -2080,7 +2089,8 @@ export class PersonService extends BaseService {
             .filter(({ overlap }) => overlap > 0.5),
         ),
       );
-      for (const [index, { boundingBox, embedding }] of faces.entries()) {
+      for (const [index, { boundingBox, embedding, eyesOpen, eyeSharpness }] of faces.entries()) {
+        const hasInlineEyeScores = eyesOpen !== undefined || eyeSharpness !== undefined;
         const matchId = assignments.get(index);
         const match = matchId === undefined ? undefined : retainedFaces.get(matchId);
         if (match) {
@@ -2088,6 +2098,13 @@ export class PersonService extends BaseService {
           // Imported ML faces can have no face_search row even though detection still matches them.
           mlFaceIds.delete(match.id);
           embeddings.push({ faceId: match.id, embedding });
+          if (hasInlineEyeScores) {
+            eyeScoresToUpdate.push({
+              id: match.id,
+              eyesOpen: eyesOpen ?? null,
+              eyeSharpness: eyeSharpness ?? null,
+            });
+          }
           // FL-1387: a face found again is where the detector finds it now, so its box and its embedding
           // come from one detection. A box a person placed or decided about stays, as does an imported
           // one while its import is being completed. This is also what repairs a box that an earlier
@@ -2103,7 +2120,16 @@ export class PersonService extends BaseService {
           }
         } else {
           const faceId = this.cryptoRepository.randomUUID();
-          facesToAdd.push({ id: faceId, assetId: currentAsset.id, ...detected(boundingBox) });
+          facesToAdd.push({
+            id: faceId,
+            assetId: currentAsset.id,
+            ...detected(boundingBox),
+            ...(hasInlineEyeScores && {
+              eyesOpen: eyesOpen ?? null,
+              eyeSharpness: eyeSharpness ?? null,
+              eyeScoreVersion: EYE_SCORE_VERSION,
+            }),
+          });
           embeddings.push({ faceId, embedding });
         }
       }
@@ -2138,6 +2164,9 @@ export class PersonService extends BaseService {
             featured.map((data) => ({ name: JobName.PersonGenerateThumbnail, data }) as const),
           );
         }
+      }
+      if (eyeScoresToUpdate.length > 0) {
+        await this.personRepository.updateEyeScores(eyeScoresToUpdate, EYE_SCORE_VERSION);
       }
 
       const reapplied =

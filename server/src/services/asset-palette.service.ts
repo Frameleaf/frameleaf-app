@@ -81,7 +81,7 @@ export class AssetPaletteService {
   @OnEvent({ name: 'AssetMetadataExtracted', workers: [FrameleafWorker.Microservices] })
   async onMetadataExtracted({ assetId }: ArgOf<'AssetMetadataExtracted'>) {
     const source = await this.palettes.source(assetId);
-    if (source?.files.some((file) => file.type === AssetFileType.Preview)) await this.enqueue(assetId);
+    if (source?.files.some((file) => file.type === AssetFileType.Preview)) await this.enqueue(assetId, source);
   }
 
   @OnEvent({ name: 'AssetRestoreAll', workers: [FrameleafWorker.Microservices] })
@@ -124,10 +124,10 @@ export class AssetPaletteService {
     await this.enqueue(id);
   }
 
-  private async enqueue(id: string) {
-    const source = await this.palettes.source(id);
+  private async enqueue(id: string, preloadedSource?: Source) {
+    const source = preloadedSource ?? (await this.palettes.source(id));
     if (!source) return;
-    const previous = await this.palettes.get(id);
+    const previous = await this.palettes.get(id, undefined, source);
     // An image whose colors are known is never decoded again for them, Retry and the nightly pass included.
     if (previous?.status === 'ready' && previous.sourceRevision === source.sourceRevision) return;
     await this.palettes.publish(id, source.sourceRevision, this.state(source, 'pending'));
@@ -137,7 +137,30 @@ export class AssetPaletteService {
   @OnJob({ name: JobName.AssetPaletteQueueAll, queue: QueueName.ThumbnailGeneration })
   async handleBackfill({ afterId }: JobOf<JobName.AssetPaletteQueueAll>): Promise<JobStatus> {
     const page = await this.palettes.page(afterId);
-    for (const { id } of page) await this.enqueue(id);
+    if (page.length > 0) {
+      const pending = await this.palettes.pendingForEnqueue(
+        page.map(({ id }) => id),
+        { skipTerminal: true },
+      );
+      if (pending.length > 0) {
+        const published = await this.palettes.publishPendingBatch(
+          pending.map((item) => ({
+            id: item.id,
+            sourceRevision: item.sourceRevision,
+            ownerOnly: item.hasDevelop,
+            state: this.state(item, 'pending'),
+          })),
+        );
+        if (published.length > 0) {
+          await this.jobs.queueAll(
+            published.map(({ id, sourceRevision }) => ({
+              name: JobName.AssetPaletteExtract,
+              data: { id, sourceRevision },
+            })),
+          );
+        }
+      }
+    }
     if (page.length === 100)
       await this.jobs.queue({ name: JobName.AssetPaletteQueueAll, data: { afterId: page.at(-1)!.id } });
     return JobStatus.Success;

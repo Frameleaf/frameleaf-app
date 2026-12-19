@@ -15,6 +15,16 @@ it('admits both exact face engines and validates their 512-value producer output
   expect(
     parseBoundFaceResult({ ...value.spec.expectedOutput, 'facial-recognition': [] })['facial-recognition'],
   ).toEqual([]);
+  const withEyeScores = structuredClone(value.spec.expectedOutput);
+  withEyeScores['facial-recognition'][0].eyesOpen = 0.85;
+  withEyeScores['facial-recognition'][0].eyeSharpness = null;
+  expect(parseBoundFaceResult(withEyeScores)['facial-recognition'][0]).toMatchObject({
+    eyesOpen: 0.85,
+    eyeSharpness: null,
+  });
+  const invalidEyeScores = structuredClone(value.spec.expectedOutput);
+  invalidEyeScores['facial-recognition'][0].eyesOpen = 1.5;
+  expect(() => parseBoundFaceResult(invalidEyeScores)).toThrow();
 });
 it.each(['vector', 'score', 'box', 'dimensions', 'extra'])('refuses malformed %s face output', (mode) => {
   const result = profile().spec.expectedOutput;

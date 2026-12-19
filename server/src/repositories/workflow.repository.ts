@@ -407,15 +407,32 @@ export class WorkflowRepository {
   }
   async finishBatchItem(batchId: string, itemId: string, status: 'completed' | 'skipped' | 'failed') {
     await this.db.transaction().execute(async (tx) => {
-      await sql`UPDATE workflow_batch_item SET status=${status} WHERE id=${itemId}::uuid AND "batchId"=${batchId}::uuid`.execute(
-        tx,
-      );
-      await sql`UPDATE workflow_batch SET status=CASE WHEN status='pending' THEN 'running' ELSE status END,"updatedAt"=now(),
-        completed=(SELECT count(*) FROM workflow_batch_item WHERE "batchId"=${batchId}::uuid AND status='completed'),
-        skipped=(SELECT count(*) FROM workflow_batch_item WHERE "batchId"=${batchId}::uuid AND status='skipped'),
-        failed=(SELECT count(*) FROM workflow_batch_item WHERE "batchId"=${batchId}::uuid AND status='failed') WHERE id=${batchId}::uuid`.execute(
-        tx,
-      );
+      const {
+        rows: [updated],
+      } = await sql<{ prevStatus: string }>`
+        WITH prev AS (
+          SELECT id, status FROM workflow_batch_item
+          WHERE id=${itemId}::uuid AND "batchId"=${batchId}::uuid
+          FOR UPDATE
+        ),
+        upd AS (
+          UPDATE workflow_batch_item i SET status=${status}
+          FROM prev WHERE i.id = prev.id
+          RETURNING prev.status AS "prevStatus"
+        )
+        SELECT "prevStatus" FROM upd
+      `.execute(tx);
+      if (!updated) return;
+      const prevStatus = updated.prevStatus;
+      const delta = (target: 'completed' | 'skipped' | 'failed') =>
+        (status === target ? 1 : 0) - (prevStatus === target ? 1 : 0);
+      await sql`UPDATE workflow_batch SET
+        status = CASE WHEN status = 'pending' THEN 'running' ELSE status END,
+        "updatedAt" = now(),
+        completed = GREATEST(0, completed + ${delta('completed')}),
+        skipped = GREATEST(0, skipped + ${delta('skipped')}),
+        failed = GREATEST(0, failed + ${delta('failed')})
+        WHERE id = ${batchId}::uuid`.execute(tx);
     });
   }
   async finishBatch(batchId: string) {

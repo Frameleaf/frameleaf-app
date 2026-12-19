@@ -62,8 +62,12 @@ export class AssetPaletteRepository {
       .executeTakeFirst();
   }
 
-  async get(id: string, viewerId?: string | null): Promise<AssetPaletteDto | undefined> {
-    const source = await this.source(id);
+  async get(
+    id: string,
+    viewerId?: string | null,
+    preloadedSource?: Awaited<ReturnType<AssetPaletteRepository['source']>>,
+  ): Promise<AssetPaletteDto | undefined> {
+    const source = preloadedSource ?? (await this.source(id));
     if (!source) return;
     if (source.develop && viewerId !== undefined && viewerId !== source.ownerId) {
       return {
@@ -124,7 +128,10 @@ export class AssetPaletteRepository {
     return db.isTransaction ? write(db) : db.transaction().execute(write);
   }
 
-  async pendingForEnqueue(ids: string[]): Promise<
+  async pendingForEnqueue(
+    ids: string[],
+    options: { skipTerminal?: boolean } = {},
+  ): Promise<
     Array<{
       id: string;
       sourceRevision: string;
@@ -157,9 +164,13 @@ export class AssetPaletteRepository {
             selectFrom('asset_palette')
               .select('asset_palette.assetId')
               .whereRef('asset_palette.assetId', '=', 'asset.id')
-              .where('asset_palette.status', '=', 'ready')
               .where('asset_palette.version', '=', 1)
-              .where('asset_palette.sourceRevision', '=', revision),
+              .where('asset_palette.sourceRevision', '=', revision)
+              .where(
+                'asset_palette.status',
+                'in',
+                options.skipTerminal ? ['ready', 'unavailable', 'failed'] : ['ready'],
+              ),
           ),
         ),
       )
@@ -228,6 +239,7 @@ export class AssetPaletteRepository {
   }
 
   page(afterId?: string) {
+    const revision = assetPaletteRevision();
     let query = this.db
       .selectFrom('asset')
       .select('id')
@@ -235,17 +247,25 @@ export class AssetPaletteRepository {
       .where('isOffline', '=', false)
       .where('visibility', '!=', AssetVisibility.Hidden)
       .where('type', 'in', [AssetType.Image, AssetType.Video])
-      // Images whose colors are known are never queued again by the restart and nightly pass. A finished palette
-      // whose picture later changed (an edit, a new develop, a replaced file) is redone by that change's event,
-      // or when the palette is read, not by this pass.
+      // Images whose colors are known, or whose current revision already settled as failed/unavailable,
+      // are skipped by the restart and nightly pass so they do not re-queue forever. Any file/preview/develop
+      // change advances `sourceRevision` and picks them up again automatically (and manual retry still runs).
       .where(({ not, exists, selectFrom }) =>
         not(
           exists(
             selectFrom('asset_palette')
               .select('asset_palette.assetId')
               .whereRef('asset_palette.assetId', '=', 'asset.id')
-              .where('asset_palette.status', '=', 'ready')
-              .where('asset_palette.version', '=', 1),
+              .where('asset_palette.version', '=', 1)
+              .where((eb) =>
+                eb.or([
+                  eb('asset_palette.status', '=', 'ready'),
+                  eb.and([
+                    eb('asset_palette.status', 'in', ['unavailable', 'failed']),
+                    eb('asset_palette.sourceRevision', '=', revision),
+                  ]),
+                ]),
+              ),
           ),
         ),
       );

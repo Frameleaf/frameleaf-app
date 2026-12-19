@@ -779,4 +779,41 @@ describe(PetRecognitionService.name, () => {
       expect(pets.flagStaleRegions).toHaveBeenCalledWith(assetId);
     });
   });
+
+  describe('queued prompt cache', () => {
+    it('reuses resolved CLIP prompt vectors across queued jobs on the same destination and model', async () => {
+      const makeExecution = (id: string): QueueExecution => ({
+        claim: {
+          id,
+          queue: 'fixture',
+          name: JobName.PetRecognition,
+          data: {},
+          token: `token-${id}`,
+          workerId: 'fixture',
+          attempt: 1,
+          runId: null,
+          itemKey: null,
+          deadlineMs: 600_000,
+          startedAt: new Date(),
+        },
+        signal: new AbortController().signal,
+        progress: vi.fn(),
+        progressUnits: 0,
+        adoptions: [],
+        followups: [],
+        buffering: false,
+      });
+
+      await queueExecution.run(makeExecution('job-1'), () => sut.handleRecognize({ id: assetId }));
+      const firstCallCount = mocks.machineLearning.encodeText.mock.calls.length;
+      expect(firstCallCount).toBeGreaterThan(0);
+
+      await queueExecution.run(makeExecution('job-2'), () => sut.handleRecognize({ id: assetId }));
+      expect(mocks.machineLearning.encodeText).toHaveBeenCalledTimes(firstCallCount);
+
+      clearPetPromptCache();
+      await queueExecution.run(makeExecution('job-3'), () => sut.handleRecognize({ id: assetId }));
+      expect(mocks.machineLearning.encodeText).toHaveBeenCalledTimes(firstCallCount * 2);
+    });
+  });
 });

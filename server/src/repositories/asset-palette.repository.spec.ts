@@ -110,4 +110,19 @@ describe('revision-bound palette publication', () => {
       await db.destroy();
     }
   });
+
+  it('skips terminal failed and unavailable palettes at the current revision in page() and pendingForEnqueue(skipTerminal)', async () => {
+    const { db, queries } = scriptedKysely(() => ({ rows: [] }));
+    try {
+      const repo = new AssetPaletteRepository(db);
+      await repo.page();
+      await repo.pendingForEnqueue(['00000000-0000-4000-8000-000000000010'], { skipTerminal: true });
+      expect(queries[0].sql).toContain('"asset_palette"."status" in ($');
+      expect(queries[0].sql).toContain('"asset_palette"."sourceRevision" =');
+      expect(queries[0].parameters).toEqual(expect.arrayContaining(['ready', 'unavailable', 'failed']));
+      expect(queries[1].parameters).toEqual(expect.arrayContaining(['ready', 'unavailable', 'failed']));
+    } finally {
+      await db.destroy();
+    }
+  });
 });

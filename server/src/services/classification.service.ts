@@ -53,6 +53,13 @@ type CriteriaInput = Omit<ClassificationRuleCriteria, 'ownerId'>;
  * evaluations share one request; a failure is evicted so the next evaluation retries.
  */
 const phraseCache = new Map<string, Promise<string>>();
+/** Resolved visual phrases for queued jobs (no shared in-flight promise across jobs). */
+const queuePhraseCache = new Map<string, string>();
+
+export const clearClassificationPhraseCache = () => {
+  phraseCache.clear();
+  queuePhraseCache.clear();
+};
 
 const toIso = (value: unknown): string => new Date(value as string).toISOString();
 const toIsoOrNull = (value: unknown): string | null => (value ? toIso(value) : null);
@@ -535,12 +542,25 @@ export class ClassificationService extends BaseService {
   }
 
   private async encodePhrase(modelName: string, phrase: string): Promise<string> {
+    const producer = await this.machineLearningRepository.clipCacheKey(modelName);
     if (queueExecution.getStore()) {
-      return this.selectClipTextDestination().then((selection) =>
-        this.machineLearningRepository.encodeText(selection, phrase, { modelName }),
-      );
+      const selection = await this.selectClipTextDestination();
+      const key = `${selection.destinationId}\u{0}${modelName}\u{0}${producer}\u{0}${phrase}`;
+      const ready = queuePhraseCache.get(key);
+      if (ready) {
+        queuePhraseCache.delete(key);
+        queuePhraseCache.set(key, ready);
+        return ready;
+      }
+      const encoded = await this.machineLearningRepository.encodeText(selection, phrase, { modelName });
+      if (queuePhraseCache.size >= 500) {
+        const oldest = queuePhraseCache.keys().next().value;
+        if (oldest !== undefined) queuePhraseCache.delete(oldest);
+      }
+      queuePhraseCache.set(key, encoded);
+      return encoded;
     }
-    const key = `${modelName}\u{0}${await this.machineLearningRepository.clipCacheKey(modelName)}\u{0}${phrase}`;
+    const key = `${modelName}\u{0}${producer}\u{0}${phrase}`;
     const cached = phraseCache.get(key);
     if (cached) {
       return cached;
