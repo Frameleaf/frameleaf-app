@@ -9,6 +9,7 @@ import { CryptoRepository } from 'src/repositories/crypto.repository.js';
 import { StorageRepository } from 'src/repositories/storage.repository.js';
 import { MediaIntegrityService } from 'src/services/media-integrity.service.js';
 import { RawRenderError, renderRawWithLibRaw } from 'src/utils/raw-renderer.js';
+import { noteServerStrain, serverStrainedSince } from 'src/utils/server-strain.js';
 import { getMocks } from 'test/utils.js';
 
 // a file that cannot be opened for reading now, though it was hashed a moment before (FL-1337)
@@ -439,14 +440,19 @@ describe(MediaIntegrityService.name, () => {
       });
     });
     it.each([
-      [new SharpResourceLimitError('Input image exceeds pixel limit')],
-      [new SharpOperationError('Sharp child closed (SIGKILL)')],
-    ])('%s is no verdict on the file', async (error) => {
+      [new SharpResourceLimitError('Input image exceeds pixel limit'), false],
+      [new SharpOperationError('Sharp child closed (SIGKILL)'), true],
+    ])('%s is no verdict on the file; the server is behind: %s', async (error, strained) => {
+      const before = Date.now() - 1;
+      vi.setSystemTime(0);
+      noteServerStrain();
+      vi.useRealTimers();
       mocks.media.decodeImage.mockRejectedValue(error);
       expect(await sut.validate({ ...input, deep: true })).toEqual({
         status: 'transient',
         reason: 'decoder_resource_limit',
       });
+      expect(serverStrainedSince(before)).toBe(strained);
     });
   });
   it('an unsupported-format message on a JPEG with junk in front is corrupt', async () => {

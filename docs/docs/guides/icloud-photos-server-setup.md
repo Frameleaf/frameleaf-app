@@ -28,6 +28,10 @@ Per-connection controls allow 1–100 concurrent downloads (10 by default). The 
 
 Set these on the workers that run sync. Increasing a reservation limit does not create disk space. Retained copies outside a user's current selection still consume their reservation; `staging_retained_capacity` requires reselection/recovery or additional capacity. Do not clear database reservations or empty staging to bypass it. Committed cleanup remains eligible when the budget is full.
 
+### When the server falls behind
+
+If checks or conversions of photos and videos run out of time, a media process is killed (usually because memory ran out), or the database is too busy, the sync stops starting downloads for 30 seconds and halves the number at once, down to one. Downloads already running finish. It speeds up again once the server has kept up for five minutes. The server log says when this happens and why.
+
 ### Media validation timeout
 
 The server environment variable `FRAMELEAF_MEDIA_VALIDATION_TIMEOUT_MS` controls the integrity validator's timeout, including full video decoding. Its default is **120000 ms (two minutes)**; finite values are clamped to **10000–86400000 ms** and invalid values use the default. Set it on each server/worker that performs validation, for example in an additional Compose override:

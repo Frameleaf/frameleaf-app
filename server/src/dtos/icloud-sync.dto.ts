@@ -90,6 +90,10 @@ export class ICloudAuthDto extends createZodDto(
         .string()
         .regex(/^\d{6}$/)
         .optional(),
+      accountUnlocked: z
+        .boolean()
+        .optional()
+        .describe('Set on a login after Apple locked the account, once its owner has unlocked it with Apple'),
     })
     .strict()
     .refine((value) => value.action !== 'login' || !!(value.appleId && value.password), {

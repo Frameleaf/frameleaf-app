@@ -26,13 +26,13 @@ Passwords and verification codes clear after submission. The server stores an en
 
 ## Choose import settings
 
-| Setting                                                                  | What it does                                                                                                                                                       |
-| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Import available Apple-edited versions and stack them with originals** | Imports available finished edits as separate assets in a Stack with the original. Enabled by default.                                                              |
-| **Allow damaged external-library matches to become managed assets**      | Allows a verified recovery copy to become Frameleaf-managed media while preserving the existing asset ID. It does not overwrite the external file. Off by default. |
-| **Interval (hours)**                                                     | Sets the interval between scheduled runs; default 24 hours.                                                                                                        |
-| **Concurrent downloads**                                                 | Sets the number of concurrent downloads for this connection; default 1, maximum 4, also subject to server limits.                                                  |
-| **Staging budget (bytes)**                                               | Reserves space for downloads and recovery copies; default 20 GiB (`21474836480` bytes). This is separate from your account's media quota.                          |
+| Setting                                                                  | What it does                                                                                                                                                                  |
+| ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Import available Apple-edited versions and stack them with originals** | Imports available finished edits as separate assets in a Stack with the original. Enabled by default.                                                                         |
+| **Allow damaged external-library matches to become managed assets**      | Allows a verified recovery copy to become Frameleaf-managed media while preserving the existing asset ID. It does not overwrite the external file. Off by default.            |
+| **Interval (hours)**                                                     | Sets the interval between scheduled runs; default 24 hours.                                                                                                                   |
+| **Concurrent downloads**                                                 | Sets the number of concurrent downloads for this connection; default 10, maximum 100, also subject to server limits. The sync lowers it by itself while the server is behind. |
+| **Staging budget (bytes)**                                               | Reserves space for downloads and recovery copies; default 20 GiB (`21474836480` bytes). This is separate from your account's media quota.                                     |
 
 Save changed settings before running. If you reduce the selection, downloaded recovery copies may remain in staging until they can be safely finalized. They still count toward capacity.
 
@@ -147,6 +147,7 @@ The Frameleaf app for iPhone can back up the same iCloud photos the sync imports
 | What you see                                         | What to do                                                                                                                                                                   |
 | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | iCloud Photos is turned off                          | Ask your administrator to turn it on in **Settings**, under **Server & updates**.                                                                                            |
+| Apple has locked this account                        | Unlock it at [iforgot.apple.com](https://iforgot.apple.com) before connecting again. More attempts can keep it locked.                                                       |
 | Device approval or sign-in required                  | Approve on your trusted device or sign in again. Use **Check saved session** to check access.                                                                                |
 | Waiting to retry or rate limited                     | Allow the retry delay. Do not create extra connections to bypass it.                                                                                                         |
 | Incomplete inventory                                 | Load the inventory again. Do not treat missing entries as deleted photos.                                                                                                    |

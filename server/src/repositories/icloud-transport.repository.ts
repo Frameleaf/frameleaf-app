@@ -312,6 +312,7 @@ export class ICloudTransportRepository {
               const safe = new Set([
                 'reauthentication_required',
                 'device_approval_required',
+                'account_locked',
                 'resource_changed',
                 'invalid_change_token',
                 'rate_limited',

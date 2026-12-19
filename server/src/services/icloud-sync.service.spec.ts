@@ -16,11 +16,14 @@ import {
   ICLOUD_RECORD_INTERVAL_MS,
   ICLOUD_SIGN_IN_STALE_MS,
   ICLOUD_SIGN_IN_WAIT_MS,
+  ICLOUD_STRAIN_PAUSE_MS,
   ICloudSyncService,
+  connectionStateCode,
   mapICloudRun,
 } from 'src/services/icloud-sync.service.js';
 import { LocalEffectsPendingError } from 'src/services/media-recovery.service.js';
 import { parseICloudAlbum } from 'src/utils/icloud-records.js';
+import { noteServerStrain } from 'src/utils/server-strain.js';
 
 describe(ICloudSyncService.name, () => {
   const connection = {
@@ -152,6 +155,10 @@ describe(ICloudSyncService.name, () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    // strain is remembered for the whole process: forget what the test before caused
+    vi.setSystemTime(0);
+    noteServerStrain();
+    vi.useRealTimers();
     repository.missingRecords.mockResolvedValue([]);
     repository.finish.mockImplementation(async (item, status, _error, cleanup) => {
       if (['needs-review', 'preserve-trashed', 'unsupported', 'failed'].includes(status)) await cleanup(item);
@@ -1249,9 +1256,11 @@ describe(ICloudSyncService.name, () => {
         const calls = repository.withSession.mock.calls.length;
         repository.withSession.mockRejectedValueOnce(Object.assign(new Error('lock timeout'), { code: '55P03' }));
         const run = sut.run(operation(), 'token');
-        await vi.advanceTimersByTimeAsync(5000);
+        // the wait before the retry is a real one: `timers/promises` is not faked
+        await vi.waitUntil(() => repository.withSession.mock.calls.length > calls + 1, { timeout: 10_000 });
+        // a lost lock wait is also a sign of a busy server: new downloads pause before the run goes on
+        await vi.advanceTimersByTimeAsync(2 * ICLOUD_STRAIN_PAUSE_MS);
         await run;
-        expect(repository.withSession.mock.calls.length).toBeGreaterThan(calls + 1);
         expect(repository.block).not.toHaveBeenCalled();
         expect(repository.defer).not.toHaveBeenCalled();
         expect(operations.fail).not.toHaveBeenCalled();
@@ -1498,6 +1507,72 @@ describe(ICloudSyncService.name, () => {
         // First batch asks for full concurrency (16); after the throttle burst it steps down to 8.
         expect(claimBatch.mock.calls[0][2]).toBe(16);
         expect(claimBatch.mock.calls[1][2]).toBe(8);
+      } finally {
+        delete (repository as Record<string, unknown>).claimBatch;
+        vi.useRealTimers();
+      }
+    });
+
+    it('starts slowed down when the server was already behind', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      try {
+        repository.get.mockResolvedValue({ ...connection, config: { ...connection.config, concurrency: 16 } });
+        const asked: { at: number; needed: number }[] = [];
+        (repository as Record<string, unknown>).claimBatch = vi.fn((_id: string, _bytes: number, needed: number) => {
+          asked.push({ at: Date.now(), needed });
+          return Promise.resolve([]);
+        });
+        noteServerStrain();
+        const strained = Date.now();
+        vi.advanceTimersByTime(1000);
+
+        const done = sut.run(operation(), 'token');
+        await vi.runAllTimersAsync();
+        await done;
+
+        expect(asked[0].needed).toBe(8);
+        expect(asked[0].at - strained).toBeGreaterThanOrEqual(ICLOUD_STRAIN_PAUSE_MS);
+      } finally {
+        delete (repository as Record<string, unknown>).claimBatch;
+        vi.useRealTimers();
+      }
+    });
+
+    it.each([
+      { name: 'halves the downloads and pauses new ones', concurrency: 16, next: 8 },
+      { name: 'goes as low as one at a time', concurrency: 1, next: 1 },
+    ])('when checks of downloaded media time out, it $name', async ({ concurrency, next }) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      try {
+        repository.get.mockResolvedValue({ ...connection, config: { ...connection.config, concurrency } });
+        const asked: { at: number; needed: number }[] = [];
+        const item = (id: string) => ({ ...resource, id, sourceAssetId: id });
+        let strained: number | undefined;
+        let fine = false;
+        (repository as Record<string, unknown>).claimBatch = vi.fn((_id: string, _bytes: number, needed: number) => {
+          asked.push({ at: Date.now(), needed });
+          const id = asked.length === 1 ? 'slow' : strained !== undefined && !fine ? 'fine' : undefined;
+          fine ||= id === 'fine';
+          return Promise.resolve(id ? [item(id)] : []);
+        });
+        staging.download.mockImplementation(
+          () => new Promise((resolve) => setTimeout(() => resolve('/private/complete'), 10)),
+        );
+        recovery.reconcile.mockImplementationOnce(() => {
+          strained = Date.now();
+          return Promise.resolve({ outcome: 'retry', reason: 'validation_timeout' });
+        });
+
+        const done = sut.run(operation(), 'token');
+        await vi.runAllTimersAsync();
+        await done;
+
+        expect(operations.complete).toHaveBeenCalled();
+        expect(staging.download).toHaveBeenCalledTimes(2);
+        expect(asked[0].needed).toBe(concurrency);
+        const after = asked.find(({ at }) => at >= strained!)!;
+        expect(after.needed).toBe(next);
+        expect(after.at - strained!).toBeGreaterThanOrEqual(ICLOUD_STRAIN_PAUSE_MS);
       } finally {
         delete (repository as Record<string, unknown>).claimBatch;
         vi.useRealTimers();
@@ -2021,6 +2096,36 @@ describe(ICloudSyncService.name, () => {
       );
       expect(JSON.stringify(response)).not.toContain('private-password');
       expect(repository.queueOperation).not.toHaveBeenCalled();
+    });
+
+    it('sends no more sign-ins for an account Apple locked until its owner says it is unlocked', async () => {
+      const auth = { user: { id: 'owner' }, session: {} } as never;
+      const dto = { action: 'login', appleId: 'user@example.test', password: 'x' } as const;
+      repository.admitAuth.mockResolvedValue(true);
+      transport.authenticate.mockRejectedValue(new ICloudTransportError('account_locked'));
+      await sut.authenticate(auth, 'connection', dto, true);
+      expect(repository.block).toHaveBeenCalledWith(
+        'connection',
+        'owner',
+        'reauthentication-required',
+        'account_locked',
+      );
+
+      transport.authenticate.mockClear();
+      repository.admitAuth.mockClear();
+      const locked = { ...connection, state: 'reauthentication-required', lastError: 'account_locked' };
+      expect(connectionStateCode(locked)).toBe('account_locked');
+      repository.get.mockResolvedValue(locked);
+      await expect(sut.authenticate(auth, 'connection', dto, true)).rejects.toThrow('account_locked');
+      await expect(sut.authenticate(auth, 'connection', { action: 'validate' }, true)).rejects.toThrow(
+        'account_locked',
+      );
+      expect(transport.authenticate).not.toHaveBeenCalled();
+      expect(repository.admitAuth).not.toHaveBeenCalled();
+
+      await sut.authenticate(auth, 'connection', { ...dto, accountUnlocked: true }, true);
+      // the confirmation is ours; the bridge refuses fields it does not know
+      expect(transport.authenticate).toHaveBeenCalledExactlyOnceWith(dto, undefined);
     });
 
     it('queues a run once the account is connected, and not while a code is awaited', async () => {

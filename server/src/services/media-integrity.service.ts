@@ -18,6 +18,7 @@ import { DAMAGED_CONTAINER, isUndecodableError } from 'src/utils/media-decode.js
 import { classifyImageDecodeFailure } from 'src/utils/media-health.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 import { RawRenderError, renderRawWithLibRaw } from 'src/utils/raw-renderer.js';
+import { noteIfServerStrain } from 'src/utils/server-strain.js';
 
 /** Whether the file's first 64 KiB hold a JPEG start marker; undefined when it could not be read (FL-1337). */
 const hasJpegMarker = async (path: string): Promise<boolean | undefined> => {
@@ -345,6 +346,7 @@ export class MediaIntegrityService {
       }
       if (/exited with code null/i.test(text)) {
         // killed from outside (out of memory, the host shutting down): nothing about the file
+        noteIfServerStrain(error);
         return { status: 'transient', reason: 'decoder_resource_limit' };
       }
       if (mimeTypes.isCinemaRaw(input.originalFileName) && isUndecodableError(error)) {
@@ -489,6 +491,7 @@ export class MediaIntegrityService {
       // the path is never part of the verdict: a folder may be called "corrupt"
       const message = error instanceof Error ? error.message.replaceAll(input.path, '') : '';
       if (isDecoderLimit(error)) {
+        noteIfServerStrain(error);
         return { status: 'transient', reason: 'decoder_resource_limit' };
       }
       if (isRaw) {
@@ -510,6 +513,7 @@ export class MediaIntegrityService {
           return { status: 'timeout', reason: 'validation_timeout' };
         }
         if (isDecoderLimit(lenientError)) {
+          noteIfServerStrain(lenientError);
           return { status: 'transient', reason: 'decoder_resource_limit' };
         }
         opens = false;

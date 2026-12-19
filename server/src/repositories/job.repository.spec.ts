@@ -17,6 +17,7 @@ import { AUTO_STACK_SOON_DELAY_MS } from 'src/utils/auto-stack.js';
 import { lockedKeys } from 'src/utils/locked-key-holder.js';
 import { LockedKeyUnavailableError, clearLockedDeferrals, deferForLockedKey } from 'src/utils/locked-read.js';
 import { queueLockedSealFor, queueLockedSealOf } from 'src/utils/locked-seal-queue.js';
+import * as serverStrain from 'src/utils/server-strain.js';
 import { scriptedKysely } from 'test/scripted-kysely.js';
 
 /** Facade behavior; actual locking, retries, accounting and rollback are tested with PostgreSQL. */
@@ -792,6 +793,23 @@ describe(JobRepository.name, () => {
     });
     expect(JSON.stringify(vi.mocked(sut['logger'].error).mock.calls)).not.toContain(privateValue);
   });
+
+  it.each([
+    { queue: QueueName.ThumbnailGeneration, message: 'ffmpeg was killed with signal SIGKILL', strained: true },
+    { queue: QueueName.ThumbnailGeneration, message: 'Invalid data found when processing input', strained: false },
+    { queue: QueueName.SmartSearch, message: 'ffmpeg was killed with signal SIGKILL', strained: false },
+  ])(
+    'tells the iCloud sync the server is behind: $queue, $message, $strained',
+    async ({ queue, message, strained }) => {
+      vi.spyOn(attemptEvidence, 'recordStoppedAttempt').mockResolvedValue(undefined);
+      const note = vi.spyOn(serverStrain, 'noteServerStrain').mockReturnValue(undefined);
+      sut['eventRepository'].emit = vi.fn().mockRejectedValue(new Error(message));
+      sut['store'].fail = vi.fn().mockResolvedValue(true);
+      const claim = { ...context().claim, name: JobName.AssetGenerateThumbnails, queue, startedAt: new Date() };
+      await sut['execute'](claim, new AbortController());
+      expect(note).toHaveBeenCalledTimes(strained ? 1 : 0);
+    },
+  );
 
   describe('database admission', () => {
     const claim = (index: number): QueueClaim => ({

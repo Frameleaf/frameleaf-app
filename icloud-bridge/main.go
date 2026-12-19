@@ -17,6 +17,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
@@ -215,7 +216,7 @@ func writeError(w http.ResponseWriter, err error) {
 	if errors.As(err, &typed) {
 		f = typed
 	}
-	messages := map[string]string{"invalid_request": "Invalid bridge request.", "unauthorized": "Authentication required.", "reauthentication_required": "Apple authentication must be renewed.", "device_approval_required": "Approve access on a trusted Apple device.", "resource_changed": "The source resource changed; refresh inventory.", "rate_limited": "The request was throttled; retry later.", "resource_unavailable": "The source no longer has this resource.", "invalid_change_token": "The change cursor expired; refresh inventory.", "range_not_satisfiable": "The requested byte range is outside the resource.", "upstream_error": "The Apple request could not be completed.", "unsupported": "This operation is unsupported."}
+	messages := map[string]string{"invalid_request": "Invalid bridge request.", "unauthorized": "Authentication required.", "reauthentication_required": "Apple authentication must be renewed.", "device_approval_required": "Approve access on a trusted Apple device.", "resource_changed": "The source resource changed; refresh inventory.", "rate_limited": "The request was throttled; retry later.", "account_locked": "Apple has locked this account.", "resource_unavailable": "The source no longer has this resource.", "invalid_change_token": "The change cursor expired; refresh inventory.", "range_not_satisfiable": "The requested byte range is outside the resource.", "upstream_error": "The Apple request could not be completed.", "unsupported": "This operation is unsupported."}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(f.status)
 	_ = json.NewEncoder(w).Encode(map[string]any{"version": 1, "error": map[string]string{"code": f.code, "message": messages[f.code]}})
@@ -273,6 +274,107 @@ func (b *bridge) allowAuth(account string, credential bool) bool {
 	b.global = append(b.global, now)
 	return true
 }
+
+// sessionClient is the HTTP client rclone made for this one session. rclone keeps it private, so it is read by
+// reflection; go.mod pins the version and TestSignInSendsARefusedFirstInitOnceMore fails if the fields move.
+func sessionClient(s *api.Session) *http.Client {
+	return (*http.Client)(reflect.ValueOf(s).Elem().FieldByName("srv").Elem().FieldByName("c").UnsafePointer())
+}
+
+// appleLocked is the code Apple's signin/complete sends for an account it has locked, usually with a 403, which
+// rclone reports as a wrong password.
+const appleLocked = "-20209"
+
+// signInAnswers keeps what rclone drops of Apple's sign-in answers: the headers of a refused signin/init, and that
+// the account is locked. Once resuming it answers the two steps before signin/init locally, so that rclone's
+// second SignIn goes straight to it.
+type signInAnswers struct {
+	base            http.RoundTripper
+	scnt, sessionID string
+	resuming        bool
+	locked          bool
+}
+
+func (t *signInAnswers) RoundTrip(r *http.Request) (*http.Response, error) {
+	if t.resuming && (strings.HasSuffix(r.URL.Path, "/authorize/signin") || strings.HasSuffix(r.URL.Path, "/federate")) {
+		if r.Body != nil {
+			_ = r.Body.Close()
+		}
+		return &http.Response{StatusCode: http.StatusOK, Status: "200 OK", Header: http.Header{}, Body: http.NoBody, Request: r}, nil
+	}
+	resp, err := t.base.RoundTrip(r)
+	if err == nil && resp.StatusCode == http.StatusBadRequest && strings.HasSuffix(r.URL.Path, "/signin/init") {
+		t.scnt, t.sessionID = resp.Header.Get("scnt"), resp.Header.Get("X-Apple-ID-Session-Id")
+	}
+	if err == nil && strings.HasSuffix(r.URL.Path, "/signin/complete") {
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxBody))
+		_ = resp.Body.Close()
+		if readErr != nil {
+			return nil, readErr
+		}
+		resp.Body = io.NopCloser(bytes.NewReader(body))
+		var answer struct {
+			ServiceErrors []struct {
+				Code string `json:"code"`
+			} `json:"serviceErrors"`
+		}
+		if json.Unmarshal(body, &answer) == nil {
+			for _, e := range answer.ServiceErrors {
+				t.locked = t.locked || e.Code == appleLocked
+			}
+		}
+	}
+	return resp, err
+}
+
+// signIn is rclone's SignIn, with signin/init sent once more when Apple refuses the first with -900007. A browser
+// gets the same refusal and does the same: a new SRP key, and the scnt and session id that came with the refusal.
+func signIn(ctx context.Context, s *api.Session, appleID, password string) error {
+	client := sessionClient(s)
+	answers := &signInAnswers{base: client.Transport}
+	client.Transport = answers
+	defer func() { client.Transport = answers.base }()
+	err := s.SignIn(ctx, appleID, password)
+	if signInStage(err) == "signin_init_900007" {
+		if answers.scnt != "" {
+			s.Scnt = answers.scnt
+		}
+		if answers.sessionID != "" {
+			s.SessionID = answers.sessionID
+		}
+		answers.resuming = true
+		err = s.SignIn(ctx, appleID, password)
+	}
+	if answers.locked {
+		return fault{status: 403, code: "account_locked", why: "account_locked"}
+	}
+	return err
+}
+
+// signInStage names the step a sign-in failed at, from a fixed set of tags.
+func signInStage(err error) string {
+	if err == nil {
+		return ""
+	}
+	var f fault
+	if errors.As(err, &f) {
+		return f.why
+	}
+	text := err.Error()
+	switch {
+	case strings.HasPrefix(text, "authStart:"):
+		return "authorize"
+	case strings.HasPrefix(text, "authFederate:"):
+		return "federate"
+	case strings.HasPrefix(text, "authSRPInit: HTTP error 400 ") && strings.Contains(text, "-900007"):
+		return "signin_init_900007"
+	case strings.HasPrefix(text, "authSRPInit:"):
+		return "signin_init"
+	case strings.HasPrefix(text, "authSRPComplete:"):
+		return "signin_complete"
+	}
+	return "signin"
+}
 func (b *bridge) auth(w http.ResponseWriter, r *http.Request, q *request) error {
 	var e *envelope
 	var err error
@@ -304,8 +406,12 @@ func (b *bridge) auth(w http.ResponseWriter, r *http.Request, q *request) error 
 	defer cancel()
 	if login {
 		e.Upstream.ClientID = appleClientID
-		err = e.Upstream.SignIn(ctx, e.AppleID, q.Password)
+		err = signIn(ctx, e.Upstream, e.AppleID, q.Password)
 		q.Password = ""
+		if err != nil {
+			// The caller is told to sign in again whatever happened; this line says what did.
+			diagnose(r.URL.Path, fault{status: 200, code: "sign_in_failed", why: signInStage(err)})
+		}
 		if err == nil && e.Upstream.Requires2FA() {
 			e.State = "awaiting-2fa"
 			if e.Upstream.RequestPushNotification(ctx) != nil {
@@ -353,7 +459,7 @@ func (b *bridge) auth(w http.ResponseWriter, r *http.Request, q *request) error 
 		e.State = "reauthentication-required"
 		if errors.As(err, &f) {
 			switch f.code {
-			case "rate_limited":
+			case "rate_limited", "account_locked":
 				return f
 			case "upstream_error":
 				// Apple did not answer the approval check: the session stays as it was, waiting for approval.

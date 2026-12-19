@@ -141,6 +141,38 @@ describe('ICloudSyncPanel', () => {
     expect(mocks.controlICloudConnection).not.toHaveBeenCalled();
   });
 
+  it('offers no password form for an account Apple locked until its owner says it is unlocked', async () => {
+    const locked = connection({ state: 'reauthentication-required', lastError: 'account_locked' });
+    mocks.authenticateICloudConnection.mockResolvedValue(locked);
+    render(ICloudSyncPanel, { initial: { enabled: true, connections: [locked] } });
+    await openConnectionDialog(en.frameleaf_icloud_connect_account);
+    expect(screen.queryByLabelText(en.frameleaf_icloud_password)).toBeNull();
+    expect(screen.getByRole('link', { name: en.frameleaf_icloud_locked_unlock })).toHaveAttribute(
+      'href',
+      'https://iforgot.apple.com',
+    );
+    await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_icloud_locked_confirm }));
+    const password = screen.getByLabelText(en.frameleaf_icloud_password);
+    await fireEvent.input(screen.getByLabelText(en.frameleaf_icloud_apple_id), {
+      target: { value: 'owner@example.com' },
+    });
+    await fireEvent.input(password, { target: { value: 'not-a-real-password' } });
+    await fireEvent.submit(password.closest('form')!);
+    await waitFor(() =>
+      expect(mocks.authenticateICloudConnection).toHaveBeenCalledWith({
+        id,
+        iCloudAuthDto: {
+          action: 'login',
+          appleId: 'owner@example.com',
+          password: 'not-a-real-password',
+          accountUnlocked: true,
+        },
+      }),
+    );
+    // still locked: the confirmation counts for one attempt
+    await waitFor(() => expect(screen.queryByLabelText(en.frameleaf_icloud_password)).toBeNull());
+  });
+
   it('asks for a six-digit code and sends it once per click', async () => {
     mocks.authenticateICloudConnection.mockResolvedValue(connection({ state: 'awaiting-2fa' }));
     render(ICloudSyncPanel, { initial: { enabled: true, connections: [connection({ state: 'awaiting-2fa' })] } });

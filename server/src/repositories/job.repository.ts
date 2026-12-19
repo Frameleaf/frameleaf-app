@@ -72,7 +72,15 @@ export const MERGE_CANDIDATES_DELAY_MS = 60_000;
 import { forgetLockedClaim, lockedKeyLoadedSinceDeferral } from 'src/utils/locked-read.js';
 import { FrameleafStartupError, getKeyByValue } from 'src/utils/misc.js';
 import { NIGHT_DATA_KEY, nightWork, withNight } from 'src/utils/night-work.js';
+import { isServerStrain, noteServerStrain } from 'src/utils/server-strain.js';
 import { inheritWorkflowCausation } from 'src/utils/workflow-context.js';
+
+/** Queues whose timeouts and killed processes say the server cannot keep up with new photos and videos. */
+const MEDIA_QUEUES = new Set<string>([
+  QueueName.ThumbnailGeneration,
+  QueueName.MetadataExtraction,
+  QueueName.VideoConversion,
+]);
 
 export type QueueJobRow = Omit<QueueJobResponseDto, 'name' | 'account' | 'worker'> & {
   name: JobName;
@@ -486,6 +494,10 @@ export class JobRepository {
         // A dependency refusal is a wait, not a failure, and repeats for every job behind it.
         this.warnDeferral(claim, context.dependencyReason);
       } else {
+        // an abort we asked for is judged by its reason: a deadline counts, a stopping worker does not
+        if (MEDIA_QUEUES.has(claim.queue) && isServerStrain(abort.signal.aborted ? abort.signal.reason : error)) {
+          noteServerStrain();
+        }
         this.logExecutionFailure(claim, context, abort, error);
       }
       try {
