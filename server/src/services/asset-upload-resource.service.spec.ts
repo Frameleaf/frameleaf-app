@@ -173,7 +173,7 @@ describe('resumable asset byte commit boundaries', () => {
     };
     const connectMedia = {
       assertUpload: vi.fn().mockResolvedValue({ user: { id: 'owner' } }),
-      commit: vi.fn(async (_tx, _auth, _row, _dto, publish) => {
+      commit: vi.fn(async (_tx, _auth, _row, _dto, publish, _displace) => {
         await publish();
         return { assetId: 'asset', status: 'created', sha256: row.expectedChecksum.toString('hex') };
       }),

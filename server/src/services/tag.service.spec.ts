@@ -577,7 +577,9 @@ describe(TagService.name, () => {
       async (action) => {
         mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
         mocks.tag.getAssetIds.mockResolvedValue(new Set(action === 'remove' ? ['asset-1'] : []));
-        mocks.tag.upsertAssetIds.mockResolvedValue([{ tagId: 'tag-1', assetId: 'asset-1', updateId: 'update-1' }]);
+        mocks.tag.upsertAssetIds.mockResolvedValue([
+          { tagId: 'tag-1', assetId: 'asset-1', updateId: 'update-1', connectClientId: null },
+        ]);
         mocks.partnerOrigin.withOriginEdit.mockRejectedValue(new Error('origin busy'));
 
         await expect(
@@ -609,12 +611,12 @@ describe(TagService.name, () => {
       mocks.access.tag.checkOwnerAccess.mockResolvedValue(new Set(['tag-1', 'tag-2']));
       mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1', 'asset-2', 'asset-3']));
       mocks.tag.upsertAssetIds.mockResolvedValue([
-        { tagId: 'tag-1', assetId: 'asset-1', updateId: 'update-id' },
-        { tagId: 'tag-1', assetId: 'asset-2', updateId: 'update-id' },
-        { tagId: 'tag-1', assetId: 'asset-3', updateId: 'update-id' },
-        { tagId: 'tag-2', assetId: 'asset-1', updateId: 'update-id' },
-        { tagId: 'tag-2', assetId: 'asset-2', updateId: 'update-id' },
-        { tagId: 'tag-2', assetId: 'asset-3', updateId: 'update-id' },
+        { tagId: 'tag-1', assetId: 'asset-1', updateId: 'update-id', connectClientId: null },
+        { tagId: 'tag-1', assetId: 'asset-2', updateId: 'update-id', connectClientId: null },
+        { tagId: 'tag-1', assetId: 'asset-3', updateId: 'update-id', connectClientId: null },
+        { tagId: 'tag-2', assetId: 'asset-1', updateId: 'update-id', connectClientId: null },
+        { tagId: 'tag-2', assetId: 'asset-2', updateId: 'update-id', connectClientId: null },
+        { tagId: 'tag-2', assetId: 'asset-3', updateId: 'update-id', connectClientId: null },
       ]);
       await expect(
         sut.bulkTagAssets(authStub.admin, { tagIds: ['tag-1', 'tag-2'], assetIds: ['asset-1', 'asset-2', 'asset-3'] }),

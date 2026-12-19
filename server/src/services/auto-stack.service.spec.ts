@@ -261,7 +261,7 @@ describe(AutoStackService.name, () => {
     await sut.handleAutoStack({ userId });
     expect(mocks.storage.readFile).not.toHaveBeenCalled();
 
-    mocks.stack.createAutomatic.mockResolvedValue({ id: 'stack-2' });
+    mocks.stack.createAutomatic.mockResolvedValue({ id: 'stack-2', joined: false });
     mocks.asset.addAdjustmentCompanion.mockRejectedValueOnce(new Error('db down'));
     await sut.handleAutoStack({ userId });
     const [target] = mocks.storage.createFile.mock.calls[0];
