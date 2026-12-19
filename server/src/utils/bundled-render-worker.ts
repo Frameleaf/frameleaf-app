@@ -33,9 +33,7 @@ export const BUNDLED_RENDER_WORKER_MARKER = 'frameleaf-bundled-studio-worker-v1'
 export const BundledRenderWorkerApprovalSchema = z.strictObject({
   bundled: z.literal(BUNDLED_RENDER_WORKER_MARKER),
 });
-export type BundledRenderWorkerApproval = z.infer<typeof BundledRenderWorkerApprovalSchema>;
-
-export const BUNDLED_RENDER_WORKER_APPROVAL: BundledRenderWorkerApproval = Object.freeze({
+export const BUNDLED_RENDER_WORKER_APPROVAL: z.infer<typeof BundledRenderWorkerApprovalSchema> = Object.freeze({
   bundled: BUNDLED_RENDER_WORKER_MARKER,
 });
 
@@ -54,6 +52,10 @@ export const pairedDesktopRenderWorkerApproval = (deviceId: string): PairedDeskt
   desktop: PAIRED_DESKTOP_RENDER_WORKER_MARKER,
   deviceId,
 });
+
+/** The markers this server writes on the workers it enrols itself, as the render worker table stores them. */
+export type BundledRenderWorkerApproval =
+  z.infer<typeof BundledRenderWorkerApprovalSchema> | PairedDesktopRenderWorkerApproval;
 
 /** What the bundled worker program may claim: whole exports only, not remote previews or conforms. */
 export const BUNDLED_RENDER_WORKER_KINDS: readonly MediaOperationKind[] = Object.freeze([

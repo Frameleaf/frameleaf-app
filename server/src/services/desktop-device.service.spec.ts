@@ -176,6 +176,7 @@ describe('desktop enrollment authority', () => {
     });
 
     it('keeps the render worker of a desktop that pairs again', async () => {
+      metadata.get.mockResolvedValue({ id: 'server' });
       const mergeEntry = vi.fn().mockResolvedValue(true);
       const setEntry = vi.fn();
       Object.assign(metadata, { mergeEntry, setEntry });
