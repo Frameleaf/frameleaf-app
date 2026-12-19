@@ -964,6 +964,8 @@ export type JobItem =
          * `waitId` is its `workflow_run_wait` row.
          */
         resume?: { waitId: string; blockId: string };
+        /** FL-2192: the "Which photos" condition the photo met before it stopped there (its hash). */
+        sourceSha256?: string;
         /** The complete definition at failure; continuation is refused if it has changed. */
         definitionSha256?: string;
         /** A manual retry is never retried automatically. */
