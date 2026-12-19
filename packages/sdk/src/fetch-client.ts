@@ -11362,6 +11362,11 @@ export type DesktopTranscodeClaimDto = {
         inputOptions: string[];
         maxOutputBytes: number;
         outputOptions: string[];
+        softwareFallback?: {
+            inputOptions: string[];
+            outputOptions: string[];
+            twoPass: boolean;
+        };
         sourceBytes: number;
         twoPass: boolean;
     } | null;

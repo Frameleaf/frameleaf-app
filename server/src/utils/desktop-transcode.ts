@@ -131,119 +131,195 @@ export const DESKTOP_TRANSCODE_HARDWARE_ENCODERS = new Set([
   'av1_amf',
 ] as const);
 
-const ALLOWED_CONTAINER_FORMATS = new Set(['mp4', 'mov', 'matroska', 'webm', 'm4v', 'mp4v', 'mpegts']);
-const NETWORK_PROTOCOL_RE = /(?:^|[=,\s])(?:https?|rtmp|rtsp|tcp|udp|pipe|concat|subfile|file|data|ftp|gopher|lavfi):/i;
-const DISALLOWED_FILTER_EXPR_RE =
-  /(?:^|[,;\s[\]])(?:movie|amovie|subtitles|ass|drawtext|sendcmd|zmq|textfile)\s*(?:=|:|$)/i;
-const FILTER_TEXTFILE_RE = /(?:^|[,:\s])textfile\s*=/i;
-const ALLOWED_SAFE_FILTERS = new Set([
-  'scale',
-  'format',
-  'hwupload',
-  'scale_vaapi',
-  'tonemapx',
-  'fps',
-  'setsar',
-  'setdar',
-  'transpose',
-  'yadif',
-  'bwdif',
-  'pad',
-  'crop',
-  'zscale',
-  'colorspace',
-  'null',
-]);
-const SAFE_VAAPI_FILTER_RE = /^(?:format=(?:nv12|p010)(?:,hwupload)?(?:,scale_vaapi=[a-zA-Z0-9_:=-]+)?)$/;
-const VAAPI_DEVICE_RE = /^\/dev\/dri\/renderD1[2-9][0-9]$/;
-
-const stripQuotes = (value: string): string => value.trim().replaceAll(/^['"]|['"]$/g, '');
-
-const validateFilterChain = (rawFilter: string, encoder: string | null): string | null => {
-  const normalized = stripQuotes(rawFilter);
-  if (
-    NETWORK_PROTOCOL_RE.test(normalized) ||
-    DISALLOWED_FILTER_EXPR_RE.test(normalized) ||
-    FILTER_TEXTFILE_RE.test(normalized)
-  ) {
-    return 'disallowed_video_filter';
-  }
-  const statements = normalized.split(';');
-  for (const statement of statements) {
-    const chain = statement.trim();
-    if (!chain) continue;
-    const steps = chain.split(',');
-    for (const step of steps) {
-      const cleaned = step
-        .trim()
-        // Strip leading and trailing pad labels like `[0:v]` or `[out]`.
-        .replaceAll(/^(?:\[[^\]]+\]\s*)+|(?:\s*\[[^\]]+\])+$/g, '')
-        .trim();
-      if (!cleaned) continue;
-      const filterName = cleaned.split(/[=:\s]/, 1)[0]?.toLowerCase() ?? '';
-      if (!ALLOWED_SAFE_FILTERS.has(filterName)) {
-        return 'disallowed_video_filter';
-      }
-    }
-  }
-  if (encoder?.endsWith('_vaapi') && !SAFE_VAAPI_FILTER_RE.test(normalized)) {
-    return 'unsafe_vaapi_filter';
-  }
-  return null;
+export type DesktopTranscodeCommand = {
+  inputOptions: string[];
+  outputOptions: string[];
+  twoPass: boolean;
+  frameCount: number;
 };
 
-export const validateDesktopHardwareTranscodeArgs = (
-  args: readonly string[],
-  reportedEncoders?: readonly string[],
-): { ok: true; encoder: string | null } | { ok: false; reason: string } => {
-  let encoder: string | null = null;
-  // Pass 1: resolve video encoder regardless of option order so `-vf` before `-c:v` cannot bypass VAAPI/HW checks.
-  for (let i = 0; i < args.length; i++) {
-    const token = args[i];
-    const eqIndex = token.indexOf('=');
-    const key = eqIndex === -1 ? token : token.slice(0, eqIndex);
-    const inlineValue = eqIndex === -1 ? undefined : token.slice(eqIndex + 1);
-    const next = inlineValue ?? args[i + 1];
-    if (NETWORK_PROTOCOL_RE.test(token)) {
-      return { ok: false, reason: 'disallowed_network_protocol' };
-    }
-    if (['-c:v', '-vcodec', '-c:v:0', '-codec:v'].includes(key) && next) {
-      encoder = next;
-      const isSw = ['libx264', 'libx265', 'libsvtav1', 'copy'].includes(next);
-      const isHw = DESKTOP_TRANSCODE_HARDWARE_ENCODERS.has(next as never);
-      if (!isSw && !isHw) {
-        return { ok: false, reason: 'unsupported_video_encoder' };
+/* The same list as the desktop's `transcode_args.rs`, which refuses a whole command over one option it does
+ * not know: what is checked here is what Desktop 1.3.12 and newer run. Change both sides together, and never
+ * send an option that released desktops refuse. */
+const MAX_OPTIONS = 96;
+const whole = (low: number, high: number) => (value: string) =>
+  /^(?:0|[1-9]\d{0,6})$/.test(value) && Number(value) >= low && Number(value) <= high;
+const oneOf =
+  (...values: string[]) =>
+  (value: string) =>
+    values.includes(value);
+const bitrate = (value: string) => /^(?:0|[1-9]\d{0,6})(?:\.\d{1,3})?[kKmM]?$/.test(value);
+const stream = (value: string) => value.startsWith('0:') && whole(0, 1024)(value.slice(2));
+const params = (value: string, allowed: (key: string, item: string) => boolean) => {
+  const pairs = value.split(':').map((pair) => [pair.split('=', 1)[0], pair.slice(pair.indexOf('=') + 1)]);
+  return (
+    value.split(':').every((pair) => pair.includes('=')) &&
+    new Set(pairs.map(([key]) => key)).size === pairs.length &&
+    pairs.every(([key, item]) => allowed(key, item))
+  );
+};
+const FILTERS: Record<string, (options: string) => boolean> = {
+  scale: (value) => {
+    const sides = value.split(':');
+    return sides.length === 2 && sides.filter((side) => whole(2, 16_384)(side)).length === 1 && sides.includes('-2');
+  },
+  format: oneOf('yuv420p', 'nv12', 'p010'),
+  scale_vaapi: (value) => /^[\w:=-]{1,64}$/.test(value),
+  tonemapx: (value) =>
+    /^tonemap=(?:hable|mobius|reinhard):desat=0:p=bt709:t=bt709:m=bt709:r=pc:peak=100:format=yuv420p$/.test(value),
+};
+/** Each filter once. None of them can name a file. */
+const filters = (value: string) => {
+  const steps = value.split(',').map((step) => {
+    const at = step.indexOf('=');
+    return at === -1 ? { name: step, options: null } : { name: step.slice(0, at), options: step.slice(at + 1) };
+  });
+  return (
+    new Set(steps.map(({ name }) => name)).size === steps.length &&
+    steps.every(({ name, options }) =>
+      options === null ? name === 'hwupload' : Object.hasOwn(FILTERS, name) && FILTERS[name](options),
+    )
+  );
+};
+const INPUT_OPTIONS: Record<string, (value: string) => boolean> = {
+  '-hwaccel': oneOf('cuda', 'qsv', 'videotoolbox', 'vaapi', 'd3d11va', 'dxva2', 'auto'),
+  '-hwaccel_output_format': oneOf('cuda', 'qsv', 'vaapi', 'videotoolbox_vld', 'nv12', 'p010'),
+  '-vaapi_device': (value) => /^\/dev\/dri\/renderD1[2-9]\d$/.test(value),
+};
+const X264_PRESETS = ['veryslow', 'slower', 'slow', 'medium', 'fast', 'faster', 'veryfast', 'superfast', 'ultrafast'];
+const flag = oneOf('0', '1');
+const OUTPUT_OPTIONS: Record<string, (value: string) => boolean> = {
+  '-c:v': oneOf('libx264', 'libx265', 'vp9', 'libsvtav1', 'copy', ...DESKTOP_TRANSCODE_HARDWARE_ENCODERS),
+  '-c:a': oneOf('aac', 'libopus', 'mp3', 'pcm_s16le', 'copy'),
+  '-map': stream,
+  '-map_metadata': oneOf('-1'),
+  '-ac': whole(1, 8),
+  '-bf': whole(0, 16),
+  '-refs': whole(1, 16),
+  '-g': whole(1, 100_000),
+  '-keyint_min': whole(1, 100_000),
+  '-tag:v': oneOf('hvc1'),
+  '-preset': (value) => X264_PRESETS.includes(value) || /^p[1-7]$/.test(value) || whole(4, 12)(value),
+  '-tune': oneOf('hq', 'll', 'ull'),
+  '-rc': oneOf('vbr', 'cbr', 'constqp', 'cqp', 'vbr_peak'),
+  '-rc_mode': oneOf('CQP', 'CBR', 'VBR'),
+  '-quality': oneOf('speed', 'balanced', 'quality'),
+  '-profile:v': oneOf('main', 'high', 'main10'),
+  '-pix_fmt': oneOf('yuv420p', 'nv12', 'p010le'),
+  '-allow_sw': flag,
+  '-realtime': flag,
+  '-look_ahead': flag,
+  '-spatial-aq': flag,
+  '-temporal-aq': flag,
+  '-cq': whole(0, 51),
+  '-qp': whole(0, 52),
+  '-qp_i': whole(0, 52),
+  '-qp_p': whole(0, 52),
+  '-global_quality': whole(1, 51),
+  '-cpu-used': whole(0, 5),
+  '-crf': whole(0, 100),
+  '-q:v': whole(0, 100),
+  '-b:v': bitrate,
+  '-minrate': bitrate,
+  '-maxrate': bitrate,
+  '-bufsize': bitrate,
+  '-threads': whole(1, 1024),
+  '-row-mt': oneOf('1'),
+  '-sc_threshold:v': oneOf('0'),
+  '-movflags': oneOf('faststart'),
+  '-fps_mode': oneOf('passthrough'),
+  '-v': oneOf('verbose'),
+  '-vf': filters,
+  '-x264-params': oneOf('frame-threads=1:pools=none'),
+  '-x265-params': (value) =>
+    params(value, (key, item) =>
+      ['no-scenecut=1', 'no-open-gop=1', 'frame-threads=1', 'pools=none'].includes(`${key}=${item}`),
+    ),
+  '-svtav1-params': (value) =>
+    params(value, (key, item) => {
+      switch (key) {
+        case 'hierarchical-levels': {
+          return item === '3';
+        }
+        case 'lookahead':
+        case 'enable-tf': {
+          return item === '0';
+        }
+        case 'lp': {
+          return whole(1, 1024)(item);
+        }
+        case 'mbr': {
+          return bitrate(item);
+        }
+        default: {
+          return false;
+        }
       }
-      if (isHw && reportedEncoders && !reportedEncoders.includes(next)) {
-        return { ok: false, reason: 'encoder_not_available_on_desktop' };
-      }
-    }
-  }
-  // Pass 2: validate container formats, filter graphs, protocols, and VAAPI device paths.
-  for (let i = 0; i < args.length; i++) {
-    const token = args[i];
-    const eqIndex = token.indexOf('=');
-    const key = eqIndex === -1 ? token : token.slice(0, eqIndex);
-    const inlineValue = eqIndex === -1 ? undefined : token.slice(eqIndex + 1);
-    const next = inlineValue ?? args[i + 1];
-    if (key === '-f' && next && !ALLOWED_CONTAINER_FORMATS.has(next.toLowerCase())) {
-      return { ok: false, reason: 'disallowed_container_format' };
-    }
-    if (['-vf', '-filter:v', '-filter:v:0', '-filter_complex', '-lavfi', '-filter', '-af'].includes(key) && next) {
-      const problem = validateFilterChain(next, encoder);
-      if (problem) return { ok: false, reason: problem };
-    }
-    if (key === '-vaapi_device' && (!next || !VAAPI_DEVICE_RE.test(next))) {
-      return { ok: false, reason: 'invalid_vaapi_device' };
-    }
-  }
-  return { ok: true, encoder };
+    }),
 };
 
+const pairs = (options: readonly string[]) =>
+  Array.from({ length: options.length / 2 }, (_, index) => [options[index * 2], options[index * 2 + 1]] as const);
+
+/**
+ * A hardware encoder must be given its own preset names and a quality or bitrate of its own: an option left
+ * over from the software command makes it fail, or ignore the quality the person chose.
+ */
+const hardwareOptionsFit = (encoder: string, input: Map<string, string>, output: Map<string, string>) => {
+  if (['-crf', '-x264-params', '-x265-params', '-svtav1-params'].some((name) => output.has(name))) return false;
+  const preset = output.get('-preset');
+  const has = (...names: string[]) => names.some((name) => output.has(name));
+  switch (encoder.split('_', 2)[1]) {
+    case 'nvenc': {
+      return (preset === undefined || /^p[1-7]$/.test(preset)) && has('-cq', '-qp', '-b:v');
+    }
+    case 'qsv': {
+      return (
+        (preset === undefined || X264_PRESETS.slice(0, 7).includes(preset)) && has('-global_quality', '-q:v', '-b:v')
+      );
+    }
+    case 'videotoolbox': {
+      return preset === undefined && has('-q:v', '-b:v');
+    }
+    case 'vaapi': {
+      const uploads = !!output.get('-vf')?.split(',').includes('hwupload');
+      return preset === undefined && has('-qp', '-b:v') && input.has('-vaapi_device') && uploads;
+    }
+    default: {
+      return preset === undefined && has('-qp_i', '-b:v');
+    }
+  }
+};
+
+/** Whether a desktop runs this command: every option, and the shape of its value, is on the list. */
+export const desktopTranscodeCommandAllowed = ({
+  inputOptions,
+  outputOptions,
+}: Pick<DesktopTranscodeCommand, 'inputOptions' | 'outputOptions'>): boolean => {
+  if (inputOptions.length > 12 || outputOptions.length > MAX_OPTIONS) return false;
+  if (inputOptions.length % 2 !== 0 || outputOptions.length % 2 !== 0) return false;
+  const known = (list: Record<string, (value: string) => boolean>, options: readonly string[]) =>
+    pairs(options).every(([name, value]) => Object.hasOwn(list, name) && list[name](value));
+  if (!known(INPUT_OPTIONS, inputOptions) || !known(OUTPUT_OPTIONS, outputOptions)) return false;
+  const input = new Map(pairs(inputOptions));
+  const single = pairs(outputOptions).filter(([name]) => name !== '-map');
+  const output = new Map(single);
+  const maps = outputOptions.length / 2 - single.length;
+  // nothing is given twice, except the one or two streams to keep
+  if (input.size !== inputOptions.length / 2 || output.size !== single.length || maps < 1 || maps > 2) return false;
+  const encoder = output.get('-c:v');
+  if (!encoder || !output.has('-c:a')) return false;
+  return !DESKTOP_TRANSCODE_HARDWARE_ENCODERS.has(encoder as never) || hardwareOptionsFit(encoder, input, output);
+};
+
+/**
+ * Undoes what servers before FL-2196 planned: a software command with a hardware encoder's name in it. An offer
+ * queued by one of them may still be waiting.
+ */
 export const stripDesktopHardwareTranscodeArgsToSoftware = (
-  command: { inputOptions: string[]; outputOptions: string[]; twoPass: boolean; frameCount: number },
+  command: DesktopTranscodeCommand,
   targetCodec?: string | null,
-): { inputOptions: string[]; outputOptions: string[]; twoPass: boolean; frameCount: number } => {
+): DesktopTranscodeCommand => {
   const swCodec =
     targetCodec?.toLowerCase() === 'hevc' || targetCodec?.toLowerCase() === 'h265'
       ? 'libx265'
@@ -335,7 +411,11 @@ export const selectDesktopHardwareVideoEncoder = (
     return null;
   }
   const normalized = (targetCodec ?? 'h264').toLowerCase();
-  const family = normalized === 'hevc' || normalized === 'h265' ? 'hevc' : normalized === 'av1' ? 'av1' : 'h264';
+  // No desktop encodes VP9 in hardware, and another codec would not be the planned copy.
+  const family = { h264: 'h264', hevc: 'hevc', h265: 'hevc', av1: 'av1' }[normalized];
+  if (!family) {
+    return null;
+  }
   const priority = [`${family}_videotoolbox`, `${family}_nvenc`, `${family}_qsv`, `${family}_vaapi`, `${family}_amf`];
   return priority.find((candidate) => reportedEncoders.includes(candidate)) ?? null;
 };

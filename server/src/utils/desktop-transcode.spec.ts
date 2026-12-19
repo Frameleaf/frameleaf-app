@@ -5,13 +5,13 @@ import {
   DESKTOP_TRANSCODE_MIN_OUTPUT_BYTES,
   DESKTOP_TRANSCODE_PRESENCE_MS,
   desktopMayTranscode,
+  desktopTranscodeCommandAllowed,
   desktopTranscodeMaxOutputBytes,
   desktopTranscodeOutputProblem,
   desktopTranscodeRefusal,
   hasDesktopForTranscode,
   selectDesktopHardwareVideoEncoder,
   stripDesktopHardwareTranscodeArgsToSoftware,
-  validateDesktopHardwareTranscodeArgs,
 } from 'src/utils/desktop-transcode.js';
 
 const ownerId = '11111111-1111-4111-8111-111111111111';
@@ -187,118 +187,81 @@ describe('desktop-transcode hardware encoder whitelist & selection', () => {
     expect(selectDesktopHardwareVideoEncoder('h264', [])).toBeNull();
   });
 
-  it('accepts valid hardware transcode args matching reported desktop encoders', () => {
-    expect(
-      validateDesktopHardwareTranscodeArgs(['-c:v', 'hevc_videotoolbox', '-q:v', '65'], ['hevc_videotoolbox']),
-    ).toEqual({ ok: true, encoder: 'hevc_videotoolbox' });
+  it('never picks another codec for a video planned as VP9 (FL-2196)', () => {
+    expect(selectDesktopHardwareVideoEncoder('vp9', ['h264_nvenc', 'hevc_nvenc'])).toBeNull();
+  });
 
+  const audio = ['-c:a', 'aac', '-map', '0:0', '-map', '0:1', '-ac', '2'];
+  const software = ['-c:v', 'libx264', ...audio, '-preset', 'ultrafast', '-crf', '23'];
+  const allowed = (outputOptions: string[], inputOptions: string[] = []) =>
+    desktopTranscodeCommandAllowed({ inputOptions, outputOptions });
+
+  it('accepts a software command and a hardware command with its own options', () => {
+    expect(allowed(software)).toBe(true);
+    expect(allowed(['-c:v', 'hevc_videotoolbox', ...audio, '-q:v', '65'])).toBe(true);
     expect(
-      validateDesktopHardwareTranscodeArgs(
-        [
-          '-vaapi_device',
-          '/dev/dri/renderD128',
-          '-c:v',
-          'h264_vaapi',
-          '-vf',
-          'format=nv12,hwupload,scale_vaapi=w=1280:h=-2',
-        ],
-        ['h264_vaapi'],
+      allowed(
+        ['-c:v', 'h264_vaapi', ...audio, '-rc_mode', 'CQP', '-qp', '23', '-vf', 'scale=-2:720,format=nv12,hwupload'],
+        ['-vaapi_device', '/dev/dri/renderD128'],
       ),
-    ).toEqual({ ok: true, encoder: 'h264_vaapi' });
+    ).toBe(true);
   });
 
-  it('rejects unreported hardware encoders, arbitrary filters, network protocols, and unsafe container formats', () => {
-    expect(validateDesktopHardwareTranscodeArgs(['-c:v', 'h264_nvenc'], ['h264_videotoolbox'])).toEqual({
-      ok: false,
-      reason: 'encoder_not_available_on_desktop',
-    });
-    expect(validateDesktopHardwareTranscodeArgs(['-c:v', 'libx264_custom'])).toEqual({
-      ok: false,
-      reason: 'unsupported_video_encoder',
-    });
-    expect(validateDesktopHardwareTranscodeArgs(['-c:v', 'libx264', '-vf', 'movie=/etc/passwd'])).toEqual({
-      ok: false,
-      reason: 'disallowed_video_filter',
-    });
-    expect(validateDesktopHardwareTranscodeArgs(['-c:v', 'libx264', '-vf', 'subtitles=/tmp/evil.srt'])).toEqual({
-      ok: false,
-      reason: 'disallowed_video_filter',
-    });
-    expect(
-      validateDesktopHardwareTranscodeArgs(['-c:v', 'h264_vaapi', '-vf', 'scale=1280:-2'], ['h264_vaapi']),
-    ).toEqual({
-      ok: false,
-      reason: 'unsafe_vaapi_filter',
-    });
-    expect(validateDesktopHardwareTranscodeArgs(['-vaapi_device', '/etc/passwd'])).toEqual({
-      ok: false,
-      reason: 'invalid_vaapi_device',
-    });
-    expect(validateDesktopHardwareTranscodeArgs(['-c:v', 'libx264', '-f', 'hls'])).toEqual({
-      ok: false,
-      reason: 'disallowed_container_format',
-    });
-    expect(validateDesktopHardwareTranscodeArgs(['-i', 'https://evil.invalid/video.mp4'])).toEqual({
-      ok: false,
-      reason: 'disallowed_network_protocol',
-    });
+  it.each(['h264_videotoolbox', 'h264_nvenc', 'h264_qsv', 'h264_vaapi', 'h264_amf'])(
+    'refuses a software command with %s in it, as servers sent before FL-2196',
+    (encoder) => {
+      expect(allowed(software.with(1, encoder))).toBe(false);
+    },
+  );
+
+  it.each([
+    ['another program', ['-c:v', 'libx264_custom', ...audio]],
+    ['a second codec flag', [...software, '-c:v:0', 'h264_nvenc']],
+    ['an alias', [...software, '-codec:v', 'h264_nvenc']],
+    ['an inline value', [...software, '-c:v=libx264', '1']],
+    ['a repeated option', [...software, '-crf', '20']],
+    ['a third stream', [...software, '-map', '0:2']],
+    ['another file’s stream', software.with(5, '1:0')],
+    ['an option without a value', [...software, '-y']],
+    ['an input', [...software, '-i', 'https://evil.invalid/video.mp4']],
+    ['a container', [...software, '-f', 'hls']],
+    ['a video filter flag', [...software, '-filter:v:0', 'movie=/etc/passwd']],
+    ['a filter graph', [...software, '-filter_complex', '[0:v]geq=lum=0[out]']],
+    ['an x264 log file', [...software, '-x264-params', 'stats=/tmp/a']],
+    ['an x265 log file', [...software, '-x265-params', 'pools=none:csv=/tmp/a']],
+    ['an svt-av1 log file', [...software, '-svtav1-params', 'stat-file=/tmp/a']],
+    ['an inherited name', [...software, 'constructor', '1']],
+    ['a VAAPI command that uploads nothing', ['-c:v', 'h264_vaapi', ...audio, '-qp', '23', '-vf', 'scale=-2:720']],
+  ])('refuses %s', (_, options) => {
+    expect(allowed(options)).toBe(false);
   });
 
-  it('blocks all 6 security bypasses: reordered VAAPI filters, inline = flags, -lavfi/-filter:v:0, non-whitelisted filters, file:/lavfi: protocols, and non-whitelisted containers', () => {
-    // 1. Filter flag BEFORE -c:v h264_vaapi cannot bypass VAAPI filter check
-    expect(
-      validateDesktopHardwareTranscodeArgs(['-vf', 'scale=1280:-2', '-c:v', 'h264_vaapi'], ['h264_vaapi']),
-    ).toEqual({ ok: false, reason: 'unsafe_vaapi_filter' });
+  it.each([
+    'movie=/etc/passwd',
+    'subtitles=/tmp/evil.srt',
+    'drawtext=textfile=/etc/passwd',
+    'lut3d=file=/tmp/a.cube',
+    'scale=-2:720,movie=/etc/passwd',
+    'scale=-2:720;movie=/etc/passwd',
+    'scale=1920:1080',
+    'scale=-2:720,scale=-2:480',
+    'toString=1',
+    'hwupload=1',
+    '',
+  ])('refuses the filter %s', (filter) => {
+    expect(allowed([...software, '-vf', filter])).toBe(false);
+  });
 
-    // 2. Inline `=` form & codec/filter aliases (-c:v:0=, -codec:v, -filter:v:0, -lavfi, -filter_complex)
-    expect(validateDesktopHardwareTranscodeArgs(['-c:v:0=libx264_custom'])).toEqual({
-      ok: false,
-      reason: 'unsupported_video_encoder',
-    });
-    expect(validateDesktopHardwareTranscodeArgs(['-codec:v', 'h264_nvenc'], ['h264_videotoolbox'])).toEqual({
-      ok: false,
-      reason: 'encoder_not_available_on_desktop',
-    });
-    expect(validateDesktopHardwareTranscodeArgs(['-filter:v:0', 'movie=/etc/passwd'])).toEqual({
-      ok: false,
-      reason: 'disallowed_video_filter',
-    });
-    expect(validateDesktopHardwareTranscodeArgs(['-lavfi', 'drawtext=textfile=/etc/passwd'])).toEqual({
-      ok: false,
-      reason: 'disallowed_video_filter',
-    });
-    expect(validateDesktopHardwareTranscodeArgs(['-filter_complex', '"[0:v]geq=lum=0[out]"'])).toEqual({
-      ok: false,
-      reason: 'disallowed_video_filter',
-    });
-
-    // 3. Disallowed protocols (file:, lavfi:, data:, pipe:, ftp:, gopher:)
-    for (const proto of ['file:/etc/passwd', 'lavfi:testsrc', 'data:text/plain,abc', 'pipe:0']) {
-      expect(validateDesktopHardwareTranscodeArgs(['-i', proto])).toEqual({
-        ok: false,
-        reason: 'disallowed_network_protocol',
-      });
+  it('refuses any device, protocol or option before the input that is not listed', () => {
+    for (const input of [
+      ['-vaapi_device', '/etc/passwd'],
+      ['-vaapi_device=/dev/sda1', '1'],
+      ['-hwaccel', 'http://evil'],
+      ['-i', 'file:/etc/passwd'],
+      ['-init_hw_device', 'cuda'],
+    ]) {
+      expect(allowed(software, input)).toBe(false);
     }
-
-    // 4. Container whitelist rejects tee / nut / avi / arbitrary muxers as well as hls / concat
-    expect(validateDesktopHardwareTranscodeArgs(['-f', 'tee'])).toEqual({
-      ok: false,
-      reason: 'disallowed_container_format',
-    });
-    expect(validateDesktopHardwareTranscodeArgs(['-f=nut'])).toEqual({
-      ok: false,
-      reason: 'disallowed_container_format',
-    });
-    expect(validateDesktopHardwareTranscodeArgs(['-c:v', 'libx264', '-f', 'mp4'])).toEqual({
-      ok: true,
-      encoder: 'libx264',
-    });
-
-    // 5. VAAPI device inline = validation
-    expect(validateDesktopHardwareTranscodeArgs(['-vaapi_device=/dev/sda1'])).toEqual({
-      ok: false,
-      reason: 'invalid_vaapi_device',
-    });
   });
 
   it('strips hardware encoder, hwaccel, and VAAPI filter flags down to safe software fallback', () => {
