@@ -19,11 +19,12 @@ const ownerId = '33333333-3333-4333-8333-333333333333';
 const deviceId = '44444444-4444-4444-8444-444444444444';
 const grant = { deviceId, sessionId: id, authorizationEpoch: 1, credentialHash: Buffer.alloc(32) };
 const checksum = Buffer.from('abcd', 'hex');
+const softwareOptions = ['-c:v', 'libx264', '-c:a', 'aac', '-map', '0:0', '-preset', 'ultrafast', '-crf', '23'];
 const snapshot = {
   assetId: id,
   checksum: 'abcd',
   sourceBytes: 1000,
-  command: { inputOptions: [], outputOptions: ['-c:v libx264'], twoPass: false, frameCount: 10 },
+  command: { inputOptions: [], outputOptions: softwareOptions, twoPass: false, frameCount: 10 },
 };
 
 describe(DesktopTranscodeService.name, () => {
@@ -41,7 +42,7 @@ describe(DesktopTranscodeService.name, () => {
   };
   const operations = { heartbeat: vi.fn(), fail: vi.fn(), reportProgress: vi.fn() };
   const assets = { getById: vi.fn() };
-  const metadata = { setEntry: vi.fn() };
+  const metadata = { setEntry: vi.fn(), get: vi.fn() };
   const storage = { unlinkDir: vi.fn() };
   let sut: DesktopTranscodeService;
 
@@ -153,6 +154,91 @@ describe(DesktopTranscodeService.name, () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
+  describe('the command a computer is sent (FL-2196)', () => {
+    const hardwareCommand = (encoder: string, ...quality: string[]) => ({
+      inputOptions: [],
+      outputOptions: ['-c:v', encoder, '-c:a', 'aac', '-map', '0:0', ...quality],
+      twoPass: false,
+      frameCount: 10,
+    });
+    const hardware = {
+      h264_videotoolbox: hardwareCommand('h264_videotoolbox', '-q:v', '65'),
+      'h264_videotoolbox:intel': hardwareCommand('h264_videotoolbox', '-b:v', '2500k'),
+      h264_nvenc: hardwareCommand('h264_nvenc', '-cq', '23'),
+    };
+    const profile = (platform: string, architecture: string, hardwareEncoders: string[]) => ({
+      platform,
+      architecture,
+      hardwareEncoders,
+      cpuCores: 8,
+      systemMemoryBytes: 1,
+      unifiedMemoryBytes: null,
+      proGpuPack: { available: false, installed: false, backend: null, version: null, error: null },
+      reportedAt: '2026-12-19T00:00:00Z',
+    });
+    const mac = profile('macos', 'aarch64', ['h264_videotoolbox', 'hevc_videotoolbox']);
+    const otherDevice = '55555555-5555-4555-8555-555555555555';
+    const operation = (changes: object = {}) => ({
+      id,
+      claimToken,
+      workerOwnerId: ownerId,
+      claimExpiresAt: new Date(),
+      snapshot: { ...snapshot, hardware, expected: { videoCodec: 'h264' }, ...changes },
+    });
+    const claimAs = async (hardwareProfile: unknown, changes: object = {}) => {
+      metadata.get.mockResolvedValue({
+        devices: { [otherDevice]: { hardwareProfile: mac }, [deviceId]: { hardwareProfile } },
+      });
+      repository.claim.mockResolvedValue(operation(changes));
+      const { task } = await sut.claim('Bearer x', 'proof');
+      return task!;
+    };
+
+    it('is for an encoder of its own, not of another computer in the home', async () => {
+      const task = await claimAs(profile('windows', 'x86_64', ['h264_nvenc']));
+      expect(task.outputOptions).toEqual(hardware.h264_nvenc.outputOptions);
+      expect(task.softwareFallback).toEqual({ inputOptions: [], outputOptions: softwareOptions, twoPass: false });
+    });
+
+    it('sets a bitrate on an Intel Mac, which has no quality setting', async () => {
+      expect((await claimAs(mac)).outputOptions).toContain('-q:v');
+      const intel = profile('macos', 'x86_64', ['h264_videotoolbox']);
+      expect((await claimAs(intel)).outputOptions).toContain('-b:v');
+    });
+
+    it.each([
+      ['with no hardware encoder', profile('linux', 'x86_64', [])],
+      ['with no encoder for this codec', profile('windows', 'x86_64', ['hevc_nvenc'])],
+      ['that reported nothing', undefined],
+    ])('is software on a computer %s', async (_, hardwareProfile) => {
+      const task = await claimAs(hardwareProfile);
+      expect(task.outputOptions).toEqual(softwareOptions);
+      expect(task.softwareFallback).toBeUndefined();
+    });
+
+    it('is software when the picture is copied as it is', async () => {
+      const copied = softwareOptions.with(1, 'copy');
+      const task = await claimAs(mac, { hardware: undefined, command: { ...snapshot.command, outputOptions: copied } });
+      expect(task.outputOptions).toEqual(copied);
+    });
+
+    it('is put right when an older server queued it with only the encoder swapped', async () => {
+      const swapped = { ...snapshot.command, outputOptions: softwareOptions.with(1, 'h264_videotoolbox') };
+      const task = await claimAs(mac, { hardware: undefined, command: swapped });
+      expect(task.outputOptions).toEqual(softwareOptions);
+    });
+
+    it('is software for a computer whose encoder just failed, and still hardware for others', async () => {
+      const windows = profile('windows', 'x86_64', ['h264_nvenc']);
+      repository.getClaimed.mockResolvedValue({ ownerId, snapshot: operation().snapshot });
+      operations.fail.mockResolvedValue('retrying');
+      await sut.fail('Bearer x', 'proof', claimToken, JSON.stringify({ claimToken, code: 'hardware_encode_failed' }));
+      expect((await claimAs(windows)).outputOptions).toEqual(softwareOptions);
+      auth.authenticate.mockResolvedValue({ ...grant, deviceId: otherDevice });
+      expect((await claimAs(windows)).outputOptions).toContain('h264_videotoolbox');
+    });
+  });
+
   it('fails without a retry, so the waiting job encodes on the server', async () => {
     repository.getClaimed.mockResolvedValue({ ownerId, snapshot });
     operations.fail.mockResolvedValue('failed');
@@ -175,7 +261,12 @@ describe('waitForDesktopTranscode', () => {
     logConversion: false,
   };
   const plan = () => ({
-    command: { inputOptions: [], outputOptions: [], twoPass: false, progress: { frameCount: 1, percentInterval: 5 } },
+    command: {
+      inputOptions: [],
+      outputOptions: softwareOptions,
+      twoPass: false,
+      progress: { frameCount: 1, percentInterval: 5 },
+    },
     expected: {
       durationSeconds: 10,
       videoCodec: 'h264',
@@ -194,13 +285,13 @@ describe('waitForDesktopTranscode', () => {
   const storageRepository = { stat: vi.fn(), unlinkDir: vi.fn() };
   const systemMetadataRepository = { get: vi.fn() };
   const present = { devices: { [deviceId]: { ownerId, at: new Date().toISOString() } } };
-  const run = (input = source) =>
+  const run = (input = source, planned: () => unknown = plan) =>
     queueExecution.run({ claim: { data: {} }, signal: new AbortController().signal } as never, () =>
       (MediaService.prototype as any).waitForDesktopTranscode.call(
         { mediaOperationRepository, storageRepository, systemMetadataRepository },
         asset,
         '/encoded/video.mp4',
-        plan,
+        planned,
         input,
       ),
     );
@@ -235,6 +326,23 @@ describe('waitForDesktopTranscode', () => {
       expect.objectContaining({ kind: MediaOperationKind.PlaybackTranscode, ownerId }),
       expect.objectContaining({ key: 'assetId', value: id }),
     );
+  });
+
+  it('offers a command for each hardware encoder beside the software one, without choosing (FL-2196)', async () => {
+    withPresence(present);
+    const hardware = { h264_nvenc: { inputOptions: [], outputOptions: [], twoPass: false, frameCount: 1 } };
+    await expect(run(source, () => ({ ...plan(), hardware }))).rejects.toBeInstanceOf(JobDependencyUnavailable);
+    const [{ snapshot: offered }] = mediaOperationRepository.createUnlessActive.mock.calls[0];
+    expect(offered.command.outputOptions).toEqual(softwareOptions);
+    expect(offered.hardware).toEqual(hardware);
+  });
+
+  it('encodes here when the command has an option desktops refuse (FL-2196)', async () => {
+    withPresence(present);
+    const refused = plan();
+    refused.command.outputOptions = [...softwareOptions, '-maxrate', '2000kbps'];
+    await expect(run(source, () => refused)).resolves.toBe(false);
+    expect(mediaOperationRepository.createUnlessActive).not.toHaveBeenCalled();
   });
 
   it('never offers a Locked video', async () => {

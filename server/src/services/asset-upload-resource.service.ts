@@ -24,7 +24,8 @@ import { AssetMediaStatus } from 'src/dtos/asset-media-response.dto.js';
 import { UploadFieldName } from 'src/dtos/asset-media.dto.js';
 import { LivePhotoUploadCommitDto } from 'src/dtos/asset-upload-resource.dto.js';
 import { ConnectUploadCommitDto } from 'src/dtos/connect-media.dto.js';
-import { AssetVisibility, FrameleafWorker, LibraryScope, Permission, StorageFolder } from 'src/enum.js';
+import { AssetVisibility, FrameleafWorker, JobName, LibraryScope, Permission, StorageFolder } from 'src/enum.js';
+import { publicationTransaction } from 'src/queue/transaction.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import {
   type AssetUploadResource,
@@ -32,8 +33,9 @@ import {
 } from 'src/repositories/asset-upload-resource.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { CaptureRepository } from 'src/repositories/capture.repository.js';
-import { ConnectMediaRepository } from 'src/repositories/connect-media.repository.js';
+import { ConnectMediaRepository, type DisplacedOriginal } from 'src/repositories/connect-media.repository.js';
 import { ICloudIdentityRepository } from 'src/repositories/icloud-identity.repository.js';
+import { JobRepository } from 'src/repositories/job.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { MediaDownloadError } from 'src/repositories/media-downloader.repository.js';
 import { type MediaImportAuthority, MediaImportRepository } from 'src/repositories/media-import.repository.js';
@@ -59,6 +61,7 @@ import {
   writeAssetUploadPart,
 } from 'src/utils/asset-upload-resource.js';
 import { captureActor } from 'src/utils/capture.js';
+import { moveFileWithin } from 'src/utils/file-trash.js';
 import { parseCloudIdentifier } from 'src/utils/icloud-identity.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 import { validateXmp } from 'src/utils/xmp-sidecar.js';
@@ -86,6 +89,7 @@ export class AssetUploadResourceService {
     private captures: CaptureRepository,
     private mediaImports: MediaImportRepository,
     private connectMedia: ConnectMediaRepository = undefined!,
+    private jobs: JobRepository = undefined!,
   ) {}
 
   async limits() {
@@ -424,13 +428,36 @@ export class AssetUploadResourceService {
       }
       const result = await this.uploads.locked(id, auth.user.id, async (tx, resource) => {
         await check(tx);
-        return this.connectMedia.commit(tx, auth, resource, dto, async () => {
-          if (!prepared) throw new ConflictException('Connect upload is not ready');
-          return this.uploads.publish(tx, resource, prepared);
-        });
+        return this.connectMedia.commit(
+          tx,
+          auth,
+          resource,
+          dto,
+          async () => {
+            if (!prepared) throw new ConflictException('Connect upload is not ready');
+            return this.uploads.publish(tx, resource, prepared);
+          },
+          (original) => this.trashDisplacedOriginal(tx, original),
+        );
       });
       await this.finalize(auth, id, check);
       return result;
+    });
+  }
+
+  /** A replaced original goes to Unused files, where the server owner can restore it, queued with the swap itself. */
+  private async trashDisplacedOriginal(tx: Transaction<DB>, { physicalFileId, checksum, ...file }: DisplacedOriginal) {
+    const next =
+      physicalFileId && (await publicationTransaction.run(tx, () => this.physical.electNextCanonical(physicalFileId)));
+    if (next) {
+      await this.jobs.queueInTransaction(tx, {
+        name: JobName.StorageTemplateMigrationSingle,
+        data: { id: next.assetId },
+      });
+    }
+    await this.jobs.queueInTransaction(tx, {
+      name: JobName.FileDelete,
+      data: { files: [file.path], original: { ...file, checksum: checksum.toString('hex') } },
     });
   }
 
@@ -952,7 +979,10 @@ export class AssetUploadResourceService {
     for (const name of files) {
       await check();
       const path = join(folder, name);
-      await this.physical.deleteUnreferencedPath(path, () => this.storage.unlink(path));
+      // a registered original is somebody's photo, even when nothing names it now: it is trashed, never unlinked
+      await this.physical.deleteUnreferencedPath(path, () => this.storage.unlink(path), {
+        trash: { move: (from, to) => moveFileWithin(this.storage, from, to) },
+      });
     }
     await rmdir(folder).catch((error: unknown) => {
       if (!['ENOENT', 'ENOTEMPTY', 'EEXIST'].includes((error as NodeJS.ErrnoException)?.code ?? '')) {

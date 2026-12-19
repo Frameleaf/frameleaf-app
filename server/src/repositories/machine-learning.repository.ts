@@ -153,6 +153,10 @@ export type OcrRequest = {
 };
 export type OcrResponse = { [ModelTask.OCR]: OCR } & VisualResponse;
 
+const nsfwAnswerSchema = z.object({
+  score: z.number().min(0).max(1),
+  labels: z.record(z.string(), z.number()).default({}),
+});
 export type NsfwDetectionResult = {
   isNsfw: boolean;
   score: number;
@@ -345,6 +349,11 @@ export type DesktopPoolOptions = {
   guestOwnerId?: string;
   /** Interactive/background owner ID when no source authority is bound on AsyncLocalStorage. */
   ownerId?: string;
+  /**
+   * The photo or video this work is from. Without it (and with none recorded by the running job) the work is
+   * only for the owner's own computers, never one that works on everyone's photos.
+   */
+  sourceAssetId?: string;
 };
 export type DesktopPoolSelector = (selection: MlSelection, options: DesktopPoolOptions) => Promise<MlSelection>;
 
@@ -3537,6 +3546,7 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       jobId?: string | null;
       ownerId?: string;
       guestOwnerId?: string;
+      sourceAssetId?: string;
       requireReady?: boolean;
       priority?: number;
       runtimeOptions?: Record<string, unknown>;
@@ -3548,6 +3558,7 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       jobId: options.jobId,
       ownerId: options.ownerId,
       guestOwnerId: options.guestOwnerId,
+      ...(options.sourceAssetId && { sourceAssetId: options.sourceAssetId }),
       requireReady: options.requireReady,
       modelName: options.modelName,
       workloadKey: options.workloadKey,
@@ -3575,10 +3586,14 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     selection: MlSelection,
     jobId?: string | null,
     requireReady = false,
+    /** Whose work this is, for work outside a queued job that recorded its photo. */
+    origin: Pick<DesktopPoolOptions, 'ownerId' | 'sourceAssetId'> = {},
   ): Promise<MlSelection> {
     const allowLiveClipText = !jobId && selection.workload === MlWorkload.Clip;
+    // An enrichment plan describes photos outside the queue and says which photo each one is.
+    const allowPlanDescription = !!origin.sourceAssetId && selection.workload === MlWorkload.Enrichment;
     if (
-      (!queueExecution.getStore() && !allowLiveClipText) ||
+      (!queueExecution.getStore() && !allowLiveClipText && !allowPlanDescription) ||
       ![MlWorkload.Clip, MlWorkload.Ocr, MlWorkload.Face, MlWorkload.Enrichment].includes(selection.workload)
     )
       return selection;
@@ -3588,6 +3603,7 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       const modelName = this.config.imageDescription.modelName;
       return this.desktopPoolSelector(selection, {
         jobId,
+        ...(origin.sourceAssetId && { sourceAssetId: origin.sourceAssetId }),
         ...(requireReady && { requireReady }),
         modelName,
         description: { modelName },
@@ -3599,6 +3615,7 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     const modelName = face?.modelName ?? ocr?.modelName ?? this.config.clip.modelName;
     return this.desktopPoolSelector(selection, {
       jobId,
+      ...(allowLiveClipText && origin.ownerId && { ownerId: origin.ownerId }),
       ...(requireReady && { requireReady }),
       modelName,
       ...(ocr && { ocr }),
@@ -4405,8 +4422,11 @@ export class MachineLearningRepository implements RestorationInference, OnModule
         input: { imagePath },
         config: request,
       });
-      const parsed = raw as Partial<NsfwDetectionResponse & NsfwDetectionResult>;
-      return (parsed[ModelTask.NSFW_DETECTION] ?? parsed) as NsfwDetectionResult;
+      // Checked like any other answer: an empty one must never read as "not sensitive". A desktop uses its
+      // model's own threshold, so the one in the settings decides here.
+      const answer = (raw as Partial<NsfwDetectionResponse> | null)?.[ModelTask.NSFW_DETECTION] ?? raw;
+      const { score, labels } = nsfwAnswerSchema.parse(answer);
+      return { isNsfw: score >= threshold, score, labels };
     }
     const response = await this.predict<NsfwDetectionResponse>(selection, { imagePath }, request);
     return response[ModelTask.NSFW_DETECTION];

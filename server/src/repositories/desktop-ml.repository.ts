@@ -20,6 +20,7 @@ import { DB } from 'src/schema/index.js';
 export type { DesktopWorkerGrant } from 'src/repositories/desktop-worker.repository.js';
 import { DesktopMlAttemptTable, DesktopMlTaskTable } from 'src/schema/tables/desktop-ml-task.table.js';
 import { type DesktopQualificationTables } from 'src/schema/tables/desktop-worker-qualification.table.js';
+import { type AssetSourceAuthority, assertAssetSource, readAssetSource } from 'src/utils/asset-source-authority.js';
 import { DESKTOP_V3_WORKLOAD_KEYS, stripDesktopV3ConfigEnvelope } from 'src/utils/desktop-gpu-policy.js';
 import { type DesktopMlDisclosure, desktopMlDisclosureSchema } from 'src/utils/desktop-ml-disclosure.js';
 import { equivalentDesktopModelKeys } from 'src/utils/desktop-model-equivalents.js';
@@ -44,6 +45,19 @@ type Task = Selectable<DesktopMlTaskTable>;
 /** FL-1484: `OR d.id IN (…)` for the computers that work on everyone's photos; nothing when there are none. */
 const householdMatch = (devices: readonly string[]) =>
   devices.length > 0 ? sql`OR d.id IN (${sql.join(devices.map((id) => sql`${id}::uuid`))})` : sql``;
+/**
+ * Which tasks a computer may be given and may read: its own account's, and (FL-1484) another account's only on
+ * a computer that works on everyone's photos, and only for a known photo that is not Locked. It fails closed: a
+ * task that does not say which photo it is from (`disclosure.source`) stays on its owner's own computers, as a
+ * gallery guest's selfie does (FL-1058).
+ */
+const mayRun = (worker: { ownerId: string; household: boolean }) =>
+  worker.household
+    ? sql<boolean>`(desktop_ml_task."ownerId" = ${worker.ownerId}::uuid OR (
+        desktop_ml_task.disclosure -> 'source' ->> 'assetId' IS NOT NULL
+        AND desktop_ml_task.disclosure ->> 'workload' IS DISTINCT FROM 'guest-face'
+        AND NOT ${lockedAssetIdExists(sql`(desktop_ml_task.disclosure -> 'source' ->> 'assetId')::uuid`)}))`
+    : sql<boolean>`desktop_ml_task."ownerId" = ${worker.ownerId}::uuid`;
 type Attempt = Selectable<DesktopMlAttemptTable>;
 type TaskMetadata = Omit<Task, 'input'>;
 const taskColumns = [
@@ -438,8 +452,6 @@ export class DesktopMlRepository implements OnModuleDestroy {
         const qual = qualificationFor(key);
         return !qual || (qual.configSha256 === task.configSha256 && qual.inputKind === task.inputKind);
       };
-      // FL-1484: a computer that works on everyone's photos at home
-      const household = worker.household;
       let openKeys = readyKeys;
       let totalHeld = 0;
       let limits: Record<string, number> = {};
@@ -487,9 +499,9 @@ export class DesktopMlRepository implements OnModuleDestroy {
           .selectFrom('desktop_ml_task')
           .select(taskColumns)
           .where('id', '=', attempt.taskId)
-          .executeTakeFirstOrThrow();
-        if (task.ownerId !== worker.ownerId && !household)
-          return { claims: [] as DesktopMlClaim[], workerOwnerId: worker.ownerId };
+          .where(mayRun(worker))
+          .executeTakeFirst();
+        if (!task) return { claims: [] as DesktopMlClaim[], workerOwnerId: worker.ownerId };
         const matchedKey = readyKeys.find((key) => matchesKey(task, key));
         if (!matchedKey) return { claims: [] as DesktopMlClaim[], workerOwnerId: worker.ownerId };
         const qual =
@@ -522,20 +534,7 @@ export class DesktopMlRepository implements OnModuleDestroy {
         const candidates = await db
           .selectFrom('desktop_ml_task')
           .select(taskColumns)
-          .$if(!household, (query) => query.where('ownerId', '=', worker.ownerId))
-          // FL-1484: another account's Locked photos stay on that account's own computers
-          .$if(household, (query) =>
-            query.where((eb) =>
-              eb.or([
-                eb('ownerId', '=', worker.ownerId),
-                eb.and([
-                  eb.not(lockedAssetIdExists(sql`(desktop_ml_task.disclosure -> 'source' ->> 'assetId')::uuid`)),
-                  // FL-1058: a gallery guest's selfie stays on the photographer's own computers
-                  sql<boolean>`desktop_ml_task.disclosure ->> 'workload' IS DISTINCT FROM 'guest-face'`,
-                ]),
-              ]),
-            ),
-          )
+          .where(mayRun(worker))
           .where((eb) => {
             if (liveQualifications.length === 0) return eb('modelKey', 'in', eligibleTaskModelKeys);
             return eb.or(
@@ -691,25 +690,13 @@ export class DesktopMlRepository implements OnModuleDestroy {
       const qualificationFor = (key: string) =>
         liveQualifications.find((row) => row.modelKey === key) ??
         liveQualifications.find((row) => sameModel(key, row.modelKey));
-      const household = worker.household;
       const eligibleTaskModelKeys = [...new Set(readyKeys.flatMap((key) => [...equivalentDesktopModelKeys(key)]))];
       const groups = await db
         .selectFrom('desktop_ml_task')
         .select(['modelKey', 'configSha256', 'inputKind'])
         .select(db.fn.countAll<string>().as('count'))
         .where('modelKey', 'in', eligibleTaskModelKeys)
-        .$if(!household, (query) => query.where('ownerId', '=', worker.ownerId))
-        .$if(household, (query) =>
-          query.where((eb) =>
-            eb.or([
-              eb('ownerId', '=', worker.ownerId),
-              eb.and([
-                eb.not(lockedAssetIdExists(sql`(desktop_ml_task.disclosure -> 'source' ->> 'assetId')::uuid`)),
-                sql<boolean>`desktop_ml_task.disclosure ->> 'workload' IS DISTINCT FROM 'guest-face'`,
-              ]),
-            ]),
-          ),
-        )
+        .where(mayRun(worker))
         .where('deadlineAt', '>', sql<Date>`clock_timestamp()`)
         .where((eb) =>
           eb.or([
@@ -1422,6 +1409,18 @@ export class DesktopMlRepository implements OnModuleDestroy {
     return !!rows[0]?.locked;
   }
 
+  /** One photo as it is now, for a task made outside a queued job that recorded it (`guardAssetSource`). */
+  async assetSource(assetId: string): Promise<AssetSourceAuthority | undefined> {
+    const snapshot = await readAssetSource(this.db, assetId, false);
+    return (
+      snapshot && {
+        ownerId: snapshot.ownerId,
+        snapshot,
+        assertCurrent: (tx) => assertAssetSource((tx ?? this.db) as unknown as Kysely<DB>, snapshot),
+      }
+    );
+  }
+
   result(id: string): Promise<TaskMetadata | undefined> {
     return this.db
       .selectFrom('desktop_ml_task')
@@ -1535,10 +1534,10 @@ export class DesktopMlRepository implements OnModuleDestroy {
         .where('generation', '=', attempt.generation)
         .where('state', 'in', state === 'running' ? ['running'] : ['completed', 'consumed'])
         .where('deadlineAt', '>', sql<Date>`clock_timestamp()`)
+        .where(mayRun(worker))
         .forUpdate()
         .executeTakeFirst();
       if (!task) return;
-      if (task.ownerId !== worker.ownerId && !worker.household) return;
       if (worker.modelKeys.every((key) => !sameModel(task.modelKey, key))) return;
       const live = await db
         .selectFrom('desktop_ml_attempt')

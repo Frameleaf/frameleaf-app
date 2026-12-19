@@ -1417,6 +1417,7 @@ export class AssetDevelopService {
       'semantic-mask',
       'frameleaf-florence2-sam2.1',
       auth.user.id,
+      assetId,
     );
     const png =
       desktopSelection && typeof this.machineLearningRepository.semanticMask === 'function'
@@ -1478,6 +1479,7 @@ export class AssetDevelopService {
       'semantic-mask',
       'frameleaf-florence2-sam2.1',
       auth.user.id,
+      assetId,
     );
     const png =
       desktopSelection && typeof this.machineLearningRepository.semanticMask === 'function'
@@ -1523,7 +1525,12 @@ export class AssetDevelopService {
     signal?.throwIfAborted();
     let filled: Buffer;
     try {
-      const desktopSelection = await this.selectV3DevelopDestination('inpaint', 'frameleaf-inpaint', auth.user.id);
+      const desktopSelection = await this.selectV3DevelopDestination(
+        'inpaint',
+        'frameleaf-inpaint',
+        auth.user.id,
+        assetId,
+      );
       filled =
         desktopSelection && typeof this.machineLearningRepository.inpaint === 'function'
           ? await this.machineLearningRepository.inpaint(desktopSelection, image, mask, signal)
@@ -1710,6 +1717,7 @@ export class AssetDevelopService {
           workloadKey: 'subject-matte',
           modelName: 'frameleaf-florence2-sam2.1',
           ownerId: auth.user.id,
+          sourceAssetId: dto.referenceAssetId,
           priority: 10,
           requireReady: true,
         });
@@ -2037,7 +2045,13 @@ export class AssetDevelopService {
     };
   }
 
-  private async selectV3DevelopDestination(workloadKey: string, modelName: string, ownerId: string) {
+  /** `sourceAssetId`: the one photo the work reads; left out when it reads another photo as well. */
+  private async selectV3DevelopDestination(
+    workloadKey: string,
+    modelName: string,
+    ownerId: string,
+    sourceAssetId?: string,
+  ) {
     if (
       !this.mlDestinationRepository ||
       typeof this.mlDestinationRepository.getAll !== 'function' ||
@@ -2065,6 +2079,7 @@ export class AssetDevelopService {
         workloadKey,
         modelName,
         ownerId,
+        sourceAssetId,
         priority: 10,
         requireReady: true,
       });
@@ -2150,6 +2165,7 @@ export class AssetDevelopService {
         'generative-edit',
         'qwen-image-2.1',
         revision.ownerId,
+        edit.referenceAssetId ? undefined : revision.assetId,
       );
       const editInput = {
         params: {

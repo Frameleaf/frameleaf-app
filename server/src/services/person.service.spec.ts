@@ -3236,6 +3236,30 @@ describe(PersonService.name, () => {
       );
     });
 
+    it('records the photo before reading it and names it to the desktops', async () => {
+      const asset = withFaces();
+      mocks.assetJob.getForDetectFacesJob.mockResolvedValue(getForDetectedFaces(asset));
+      mocks.media.getImageMetadata.mockResolvedValue({ width: 800, height: 1000, isTransparent: false });
+      vi.spyOn(sut as any, 'selectRoutedMlDestination').mockResolvedValue({});
+      mocks.machineLearning.selectV3DesktopPool.mockResolvedValue({ desktopTask: vi.fn() } as never);
+      mocks.machineLearning.faceEyeScores.mockResolvedValue([
+        { eyesOpen: 0.9, eyeSharpness: 0.7 },
+        { eyesOpen: 0.8, eyeSharpness: 0.6 },
+      ]);
+
+      await expect(sut.handleFaceEyeScore({ id: asset.id })).resolves.toBe(JobStatus.Success);
+
+      expect(mocks.job.guardAssetSource).toHaveBeenCalledWith(asset.id, { derivatives: false });
+      expect(mocks.job.guardAssetSource.mock.invocationCallOrder[0]).toBeLessThan(
+        mocks.assetJob.getForDetectFacesJob.mock.invocationCallOrder[0],
+      );
+      expect(mocks.machineLearning.selectV3DesktopPool).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ workloadKey: 'face-eye-score', sourceAssetId: asset.id }),
+      );
+      expect(mocks.machineLearning.faceEyeScoresLocal).not.toHaveBeenCalled();
+    });
+
     it('leaves faces that are already scored', async () => {
       const asset = withFaces();
       for (const face of asset.faces) Object.assign(face, { eyeScoreVersion: EYE_SCORE_VERSION });

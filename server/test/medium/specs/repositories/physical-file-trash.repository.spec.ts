@@ -354,6 +354,31 @@ describe(PhysicalFileTrashRepository.name, () => {
       });
     });
 
+    it.each([true, false])(
+      'FL-2194: answers for an original replaced in place by the photo that had it, Locked: %s',
+      async (locked) => {
+        const { ctx, sut } = setup();
+        const { user } = await ctx.newUser();
+        const asset = await newAssetWithSize(ctx, user.id, {
+          checksum: randomBytes(32),
+          ...(locked && { visibility: AssetVisibility.Locked }),
+        });
+        const result = await sut.trash(
+          {
+            physicalFileId: null,
+            path: `/data/upload/${user.id}/${asset.id}-before.jpg`,
+            checksum: randomBytes(32),
+            sizeInBytes: 1000,
+            lastOwnerId: user.id,
+            lastAssetId: asset.id,
+            originalFileName: 'before.jpg',
+          },
+          vi.fn().mockResolvedValue(undefined),
+        );
+        expect(result).toMatchObject({ status: 'trashed', entry: { wasLocked: locked } });
+      },
+    );
+
     it('untrashes to a target and purges permanently', async () => {
       const { ctx, sut, files } = setup();
       const first = await trashOne(ctx, sut, files);

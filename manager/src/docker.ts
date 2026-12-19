@@ -423,9 +423,9 @@ export class Docker {
     containerId.parse(id);
     return this.execute('docker', ['exec', id, SERVER_ADMIN, ...args], { timeout: 60_000 });
   }
-  async node(id: string, script: string, args: string[] = []): Promise<string> {
+  async node(id: string, script: string, args: string[] = [], options: { input?: string; timeout?: number } = {}): Promise<string> {
     containerId.parse(id);
-    return this.execute('docker', ['exec', id, 'node', '-e', script, '--', ...args]);
+    return this.execute('docker', ['exec', ...(options.input === undefined ? [] : ['-i']), id, 'node', '-e', script, '--', ...args], options);
   }
   async sql(db: Database, sql: string, timeout?: number): Promise<string> {
     containerId.parse(db.container);

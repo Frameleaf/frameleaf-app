@@ -38,7 +38,7 @@ import { asDateTimeString } from 'src/utils/date.js';
 import { getHiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import { isLockedKeyUnavailable, makeWorkDirFor, withPlainCopy } from 'src/utils/locked-read.js';
 import { ThumbnailConfig } from 'src/utils/media.js';
-import { isFacialRecognitionEnabled, isSmartSearchEnabled } from 'src/utils/misc.js';
+import { isFacialRecognitionEnabled, isOcrEnabled, isSmartSearchEnabled } from 'src/utils/misc.js';
 
 type BestPhotoScoringAsset = NonNullable<Awaited<ReturnType<AssetJobRepository['getForBestPhotoScoring']>>>;
 type ImageQuality = Awaited<ReturnType<MediaRepository['measureImageQuality']>>;
@@ -223,7 +223,11 @@ export class BestPhotosService {
       { configRepo: this.configRepository, metadataRepo: this.systemMetadataRepository, logger: this.logger },
       { withCache: true },
     );
-    return { search: isSmartSearchEnabled(machineLearning), faces: isFacialRecognitionEnabled(machineLearning) };
+    return {
+      search: isSmartSearchEnabled(machineLearning),
+      faces: isFacialRecognitionEnabled(machineLearning),
+      text: isOcrEnabled(machineLearning),
+    };
   }
 
   /** One worker runs the scan: the one that holds the lock, taken again on every tick until one has it. */

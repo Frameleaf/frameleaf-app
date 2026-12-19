@@ -192,7 +192,7 @@ describe('admission follows the processing order (FL-456)', () => {
       order(helpers, candidate(local.id, MlProcessingSource.Local));
       const selection = await run(() => sut.select({ workload: MlWorkload.Ocr, jobId: 'asset' }));
       expect(selection.desktopOcr).toBeDefined();
-      expect(mocks.machineLearning.selectBackgroundPool).toHaveBeenCalledWith(expect.anything(), 'asset', true);
+      expect(mocks.machineLearning.selectBackgroundPool).toHaveBeenCalledWith(expect.anything(), 'asset', true, {});
     });
 
     describe('on a retry, the job stays inside the order as it is now', () => {
@@ -213,7 +213,7 @@ describe('admission follows the processing order (FL-456)', () => {
         expect(context.dependencyReason).toBe('destination-unavailable');
         // the destination the desktops stand in for is not asked to do the work itself
         expect(mocks.machineLearning.probe).not.toHaveBeenCalled();
-        expect(mocks.machineLearning.selectBackgroundPool).toHaveBeenCalledWith(expect.anything(), 'asset', true);
+        expect(mocks.machineLearning.selectBackgroundPool).toHaveBeenCalledWith(expect.anything(), 'asset', true, {});
       });
 
       it('takes the desktop again when one is ready', async () => {
@@ -241,7 +241,7 @@ describe('admission follows the processing order (FL-456)', () => {
         expect(selection.desktopOcr).toBeUndefined();
         expect(context.dependencyReason).toBeUndefined();
         // the desktops were asked first, and the destination they stand in for was never asked itself
-        expect(mocks.machineLearning.selectBackgroundPool).toHaveBeenCalledWith(expect.anything(), 'asset', true);
+        expect(mocks.machineLearning.selectBackgroundPool).toHaveBeenCalledWith(expect.anything(), 'asset', true, {});
         expect(probed()).not.toContain(local.url);
       });
 

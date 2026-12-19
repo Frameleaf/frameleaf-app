@@ -64,6 +64,8 @@ describe('desktop enrollment authority', () => {
     );
     const result = await service.enroll(auth, request());
     expect(policy.enable).toHaveBeenCalledWith(accountId);
+    // which sign-in asks: a removed computer comes back only through one made after its removal
+    expect(repository.enroll).toHaveBeenCalledWith(expect.anything(), 'session');
     expect(result).toMatchObject({ id: 'device', state: 'preparing', routeEffects: { changed: [], preserved: 'all' } });
     expect(result).not.toHaveProperty('publicKey');
     expect(result).not.toHaveProperty('workerToken');
@@ -124,6 +126,48 @@ describe('desktop enrollment authority', () => {
       workerAutoSetup: true,
       workerWithdrawalNotice: true,
       workerConcurrentLeases: true,
+    });
+  });
+  describe('render admission (FL-2196)', () => {
+    const renderWorkers = { getWorker: vi.fn() };
+    const offered = async (linked: boolean) => {
+      repository.list.mockResolvedValue([{ id: 'device', revokedAt: null }]);
+      metadata.get.mockImplementation((key: string) =>
+        Promise.resolve(
+          key === 'frameleaf-desktop-render-link'
+            ? { devices: { device: linked ? { renderWorkerId: 'worker' } : { requestedAt: 'now' } } }
+            : { id: 'server' },
+        ),
+      );
+      const sut = new DesktopDeviceService(
+        repository as never,
+        metadata as never,
+        policy as never,
+        renderWorkers as never,
+      );
+      return (await sut.capabilities(auth)).features.renderAdmission;
+    };
+    afterEach(() => void metadata.get.mockReset().mockResolvedValue({ id: 'server' }));
+
+    it('is offered until the desktop has a worker, and not while that waits for approval', async () => {
+      expect(await offered(false)).toBe(true);
+      renderWorkers.getWorker.mockResolvedValue({ id: 'worker', gpuWorkingBudgetApproval: null });
+      expect(await offered(true)).toBe(false);
+    });
+
+    it('keeps the render worker of a desktop that pairs again', async () => {
+      const mergeEntry = vi.fn().mockResolvedValue(true);
+      const setEntry = vi.fn();
+      Object.assign(metadata, { mergeEntry, setEntry });
+      repository.enroll.mockImplementation((row) =>
+        Promise.resolve({ ...row, id: 'device', revokedAt: null, createdAt: new Date() }),
+      );
+      await service.enroll(auth, { ...request(), capabilities: ['render'] } as never);
+      Reflect.deleteProperty(metadata, 'mergeEntry');
+      Reflect.deleteProperty(metadata, 'setEntry');
+      const request_ = expect.objectContaining({ capabilities: ['render'] });
+      expect(mergeEntry).toHaveBeenCalledWith('frameleaf-desktop-render-link', 'devices', 'device', request_);
+      expect(setEntry).not.toHaveBeenCalledWith('frameleaf-desktop-render-link', 'devices', 'device', request_);
     });
   });
   it('ends a signed-in association without permanently revoking its installation', async () => {

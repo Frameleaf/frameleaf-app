@@ -210,7 +210,8 @@ describe('Connect', function()
     assert.are.equal('asset-1', receipt.assetId)
     assert.are.equal(content, received)
     assert.are.equal(Util.sha256Hex(content), start.sha256)
-    assert.are.equal('lr-77-' .. start.sha256, start.requestId)
+    assert.are.equal('lr-77-' .. start.sha256 .. '-album-1', start.requestId)
+    assert.are.equal('2024-05-01T10:00:00Z', start.fileModifiedAt)
     assert.are.same({ requestId = start.requestId, sha256 = start.sha256 }, commit)
     assert.are.equal('image/jpeg', start.contentType)
     assert.are.equal('photo', start.workspace)
@@ -230,6 +231,38 @@ describe('Connect', function()
     os.remove(path)
     assert.are.equal('asset-9', receipt.assetId)
     assert.are.equal(1, calls)
+  end)
+
+  it('asks again under a new request ID when the Library has closed the old one, and waits for nothing', function()
+    connected()
+    local path = os.tmpname()
+    local f = io.open(path, 'wb'); f:write('same'); f:close()
+    local ids = {}
+    server = function(_, _, body)
+      ids[#ids + 1] = Util.decodeJson(body).requestId
+      if #ids == 1 then return respond(409, { message = 'Connect operation unavailable' }) end
+      return respond(201, { id = 'u2', offset = 4, size = 4, state = 'published', receipt = { assetId = 'asset-9' } })
+    end
+    local receipt = Connect.upload(Connect.session(LIB), { path = path, albumId = 'a', localIdentifier = 1 })
+    os.remove(path)
+    assert.are.equal('asset-9', receipt.assetId)
+    assert.are.equal(2, #ids)
+    assert.are.equal(ids[1], ids[2]:sub(1, #ids[1]))
+    assert.are_not.equal(ids[1], ids[2])
+  end)
+
+  it('hashes files side by side in files of their own', function()
+    local outputs = {}
+    local execute = sdk.LrTasks.execute
+    sdk.LrTasks.execute = function(cmd) outputs[#outputs + 1] = cmd:match("> '([^']+)'$"); return execute(cmd) end
+    local path = os.tmpname()
+    local f = io.open(path, 'wb'); f:write('x'); f:close()
+    Connect.fileSha256(path)
+    Connect.fileSha256(path)
+    sdk.LrTasks.execute = execute
+    os.remove(path)
+    assert.are.equal(2, #outputs)
+    assert.are_not.equal(outputs[1], outputs[2])
   end)
 
   it('lists writable photo and mixed-workspace albums sorted by name', function()
@@ -290,7 +323,11 @@ describe('Connect', function()
       elseif url:find('/api/connect/assets%?') then
         return respond(200, { items = { { id = 'asset-1', title = 'Peak' } }, total = 1, page = 1, size = 100 })
       elseif url:find('/api/connect/assets/asset%-1/rendition%?variant=original') then
-        return 'RAWBYTES', { status = 200, { field = 'Content-Type', value = 'image/png' } }
+        return 'RAWBYTES', {
+          status = 200,
+          { field = 'Content-Type', value = 'image/x-raw' },
+          { field = 'Content-Disposition', value = "inline; filename*=UTF-8''asset-1.cr3" },
+        }
       end
       error('unexpected ' .. url)
     end
@@ -300,8 +337,9 @@ describe('Connect', function()
     assert.are.equal('r1', albums[1].id)
     local page = Connect.albumAssets(conn, 'r1', 1, 100)
     assert.are.equal(1, #page.items)
-    local ct = Connect.downloadRendition(conn, 'asset-1', 'original', dest)
-    assert.are.equal('image/png', ct)
+    local ct, extension = Connect.downloadRendition(conn, 'asset-1', 'original', dest)
+    assert.are.equal('image/x-raw', ct)
+    assert.are.equal('cr3', extension)
     local fh = assert(io.open(dest, 'rb'))
     assert.are.equal('RAWBYTES', fh:read('*a'))
     fh:close()
@@ -377,7 +415,7 @@ describe('Connect', function()
     assert.are.equal('POST', calls[3].method)
   end)
 
-  it('sends replaceAssetId when replacing in place and tracks last import time', function()
+  it('sends replaceAssetId when replacing in place and tracks imported photos', function()
     connected()
     local path = os.tmpname() .. '.jpg'
     local f = assert(io.open(path, 'wb'))
@@ -402,7 +440,9 @@ describe('Connect', function()
     assert.are.equal('target-1', receipt.assetId)
     assert.are.equal('target-1', startBody.replaceAssetId)
     assert.is_nil(startBody.stackOverAssetId)
-    Connect.setLastImportTime(LIB, 'a1', '2026-12-17T10:00:00Z')
-    assert.are.equal('2026-12-17T10:00:00Z', Connect.lastImportTime(LIB, 'a1'))
+    Connect.addImportedAssetIds(LIB, 'a1', { 'p1', 'p2' })
+    Connect.addImportedAssetIds(LIB, 'a1', { 'p2', 'p3' })
+    Connect.addImportedAssetIds(LIB, 'a2', { 'p9' })
+    assert.are.same({ 'p1', 'p2', 'p3' }, Connect.importedAssetIds(LIB, 'a1'))
   end)
 end)

@@ -594,6 +594,23 @@ describe('selectMlDestination', () => {
     expect(d.machineLearningRepository.probe).toHaveBeenCalledOnce();
   });
 
+  it('refuses a description meant for the desktops when none can take it, so the next place is asked', async () => {
+    const d = deps({});
+    const selectBackgroundPool = vi.fn((selection: MlSelection) => Promise.resolve(selection));
+    await expect(
+      selectMlDestination(
+        { ...d, selectBackgroundPool },
+        {
+          workload: MlWorkload.Enrichment,
+          destinationId: mlDestinationStub.local.id,
+          desktopPool: 'only',
+          description: true,
+        },
+      ),
+    ).rejects.toThrow('destination-unhealthy');
+    expect(selectBackgroundPool).toHaveBeenCalledOnce();
+  });
+
   it.each([undefined, 'only'] as const)(
     'asks for a desktop that is ready now, on a retry as on a first run (desktopPool: %s)',
     async (desktopPool) => {

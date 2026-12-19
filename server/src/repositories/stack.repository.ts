@@ -1,5 +1,13 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
-import { type ExpressionBuilder, type Insertable, type Kysely, type Transaction, type Updateable, sql } from 'kysely';
+import {
+  type ExpressionBuilder,
+  type Insertable,
+  type Kysely,
+  type RawBuilder,
+  type Transaction,
+  type Updateable,
+  sql,
+} from 'kysely';
 import { jsonArrayFrom } from 'kysely/helpers/postgres';
 import { InjectKysely } from 'nestjs-kysely';
 import { randomUUID } from 'node:crypto';
@@ -45,6 +53,7 @@ export type AutoStackCandidate = {
 /** FL-953: the scores the best-of-burst pick weighs. */
 export type AutoStackScores = {
   id: string;
+  originalFileName: string;
   fileCreatedAt: Date;
   technicalScore: number | null;
   aestheticScore: number | null;
@@ -52,13 +61,14 @@ export type AutoStackScores = {
   eyeScore: number | null;
 };
 
-/** An unstacked photo eligible for automatic RAW+JPEG or filename-suffix pairing. */
+/** A photo eligible for automatic RAW+JPEG or filename-suffix pairing: unstacked, or in an automatic stack nobody changed. */
 export type AutoStackPairCandidate = {
   id: string;
   originalFileName: string;
   originalPath: string;
   fileCreatedAt: Date;
   libraryId: string | null;
+  stackId: string | null;
   /** Same library, visibility and lock: only photos that share it may stack together. */
   partitionKey: string;
 };
@@ -96,13 +106,20 @@ type StackPrivacyOptions = HiddenContentQueryOptions & LockedVisibilityOptions;
 
 /** FL-2188: Apple's names for a video's edit and the original it edits (`IMG_E1234.MOV`, `FullSizeRender.mov`). */
 const APPLE_VIDEO_NAME = String.raw`^(img_e?\d+|fullsizerender([\s_-]*\d+)?)\.[^.]+$`;
-const pairCandidateColumns = sql`a.id, a."originalFileName", a."originalPath", a."fileCreatedAt", a."libraryId",
+const pairCandidateColumns = sql`a.id, a."originalFileName", a."originalPath", a."fileCreatedAt", a."libraryId", a."stackId",
   concat_ws(':', a.type, a."libraryId", a.visibility, ${isLocked('a')}) AS "partitionKey"`;
+/** FL-2194: an automatic stack another photo may join. One whose top or members its owner changed has no `autoVersion`. */
+const joinableStack = (assetStackId: RawBuilder<unknown>, onlyPairPrimary?: RawBuilder<unknown>) =>
+  sql`EXISTS (SELECT 1 FROM stack st WHERE st.id = ${assetStackId} AND st."isAutomatic" AND ${
+    onlyPairPrimary
+      ? sql`st."autoVersion" = ${AUTO_STACK_PAIR_VERSION} AND st."primaryAssetId" = ${onlyPairPrimary}`
+      : sql`st."autoVersion" IS NOT NULL`
+  })`;
 const pairCandidateFilter = sql`(a.type = ${AssetType.Image}
     OR (a.type = ${AssetType.Video} AND a."originalFileName" ~* ${APPLE_VIDEO_NAME}))
   AND a.status = ${AssetStatus.Active}
   AND a."deletedAt" IS NULL
-  AND a."stackId" IS NULL
+  AND (a."stackId" IS NULL OR ${joinableStack(sql`a."stackId"`)})
   AND a.visibility <> ${AssetVisibility.Hidden}
   AND NOT EXISTS (SELECT 1 FROM auto_stack_exclusion x WHERE x."assetId" = a.id)
   AND NOT EXISTS (SELECT 1 FROM asset_origin o WHERE o."assetId" = a.id)
@@ -560,6 +577,8 @@ export class StackRepository {
         if (member.stackId !== stackId || stack.primaryAssetId === assetId)
           throw new BadRequestException('Asset cannot be removed from stack');
         await rememberUnstacked(tx, [stackId], [assetId]);
+        // its owner has arranged it now: automatic stacking neither adds to it nor picks its top
+        await tx.updateTable('stack').set({ autoVersion: null }).where('id', '=', stackId).execute();
         await tx.updateTable('asset').set({ stackId: null }).where('id', '=', assetId).execute();
       },
       auth,
@@ -661,7 +680,8 @@ export class StackRepository {
   }
 
   /**
-   * FL-953: the owner's unstacked photos automatic stacking may group. Same camera, library, visibility and
+   * FL-953: the owner's unstacked photos automatic stacking may group, and the top photo of each automatic pair
+   * (a RAW+JPEG burst is one burst, FL-2194). Same camera, library, visibility and
    * lock only (partition), never a partner copy (it follows its source's stacks), never a photo the owner took
    * out of a stack. Only frames with a neighbour within `gapMs`, or with a camera burst id, are returned.
    */
@@ -679,7 +699,7 @@ export class StackRepository {
           AND a.type = ${AssetType.Image}
           AND a.status = ${AssetStatus.Active}
           AND a."deletedAt" IS NULL
-          AND a."stackId" IS NULL
+          AND (a."stackId" IS NULL OR ${joinableStack(sql`a."stackId"`, sql`a.id`)})
           AND a.visibility <> ${AssetVisibility.Hidden}
           AND e.make IS NOT NULL
           AND e.model IS NOT NULL
@@ -710,7 +730,7 @@ export class StackRepository {
   async getAutoStackScores(assetIds: string[]): Promise<AutoStackScores[]> {
     if (assetIds.length === 0) return [];
     const { rows } = await sql<AutoStackScores>`
-      SELECT a.id, a."fileCreatedAt", score."technicalScore", score."aestheticScore",
+      SELECT a.id, a."originalFileName", a."fileCreatedAt", score."technicalScore", score."aestheticScore",
         (SELECT min(least(f."eyesOpen", coalesce(f."eyeSharpness", f."eyesOpen")))::float8
           FROM asset_face f
           WHERE f."assetId" = a.id AND f."deletedAt" IS NULL AND f."isVisible" AND f."eyesOpen" IS NOT NULL) AS "eyeScore"
@@ -722,7 +742,8 @@ export class StackRepository {
   }
 
   /**
-   * Unstacked images eligible for automatic RAW+JPEG and filename-suffix pairing. Same type, library, visibility
+   * Images eligible for automatic RAW+JPEG and filename-suffix pairing: unstacked, or in an automatic stack nobody
+   * changed, which a variant added later joins. Same type, library, visibility
    * and lock only (partition), never a partner copy (FL-326: it follows its source's stacks), never a photo the
    * owner previously unstacked. Unlike burst detection, EXIF make/model are not required so edited exports and
    * stripped-EXIF pairs still match. Rows a library import brought in are ordinary assets and take part.
@@ -831,31 +852,51 @@ export class StackRepository {
 
   /**
    * FL-953: an automatic stack of `assetIds`, the first on top. Checked again under the rows' locks: a photo the
-   * owner has stacked or unstacked since the candidates were read is left out, and no existing stack is merged.
-   * Nothing is made when fewer than two photos are left.
+   * owner has stacked or unstacked since the candidates were read is left out. An automatic stack nobody changed that
+   * holds one of them is joined, whole, and keeps its top photo unless that is one of `assetIds`; no other stack is
+   * touched. Nothing is made when fewer than two photos are left, or they share a stack already.
    */
   async createAutomatic(
     ownerId: string,
     assetIds: string[],
     autoVersion: number,
     capture?: (sequenced: boolean) => void,
-  ): Promise<{ id: string } | undefined> {
+  ): Promise<{ id: string; joined: boolean } | undefined> {
     let joinedLocks: string[] = [];
+    const existing = await this.db
+      .selectFrom('stack')
+      .select('id')
+      .where('ownerId', '=', ownerId)
+      .where('isAutomatic', '=', true)
+      .where('autoVersion', 'is not', null)
+      .where('id', 'in', (eb) =>
+        eb.selectFrom('asset').select('stackId').where('id', 'in', assetIds).where('stackId', 'is not', null),
+      )
+      .orderBy('id')
+      .execute();
+    const existingIds = existing.map(({ id }) => id);
     return this.authorityWrite(
       ownerId,
       assetIds,
-      [],
+      existingIds,
       async (tx) => {
-        const { rows } = await sql<{ id: string; partitionKey: string }>`
-          SELECT id, concat_ws(':', "libraryId", visibility, ${isLocked('asset')}) AS "partitionKey"
+        const { rows } = await sql<{ id: string; partitionKey: string; stackId: string | null }>`
+          SELECT id, "stackId", concat_ws(':', "libraryId", visibility, ${isLocked('asset')}) AS "partitionKey"
           FROM asset
-          WHERE id = ANY(${assetIds}::uuid[]) AND "ownerId" = ${ownerId}::uuid AND "stackId" IS NULL
+          WHERE id = ANY(${assetIds}::uuid[]) AND "ownerId" = ${ownerId}::uuid
+            AND ("stackId" IS NULL
+              OR ("stackId" = ANY(${existingIds}::uuid[]) AND ${joinableStack(sql`asset."stackId"`)}))
             AND "deletedAt" IS NULL
             AND status = ${AssetStatus.Active}
             AND visibility <> ${AssetVisibility.Hidden}
             AND NOT EXISTS (SELECT 1 FROM auto_stack_exclusion x WHERE x."assetId" = asset.id)
             AND NOT EXISTS (SELECT 1 FROM asset_origin o WHERE o."assetId" = asset.id)
-            AND NOT EXISTS (SELECT 1 FROM icloud_resource r WHERE r."assetId" = asset.id)
+            ${
+              // the iCloud sync stacks a photo with its own edits; a burst is not its business
+              autoVersion === AUTO_STACK_PAIR_VERSION
+                ? sql`AND NOT EXISTS (SELECT 1 FROM icloud_resource r WHERE r."assetId" = asset.id)`
+                : sql``
+            }
           FOR UPDATE
         `.execute(tx);
         // Revalidate that every eligible member still shares one library, visibility and Locked partition
@@ -865,21 +906,50 @@ export class StackRepository {
         }
         const free = new Set(rows.map(({ id }) => id));
         const members = assetIds.filter((id) => free.has(id));
-        if (members.length < 2) {
+        const stackIds = [...new Set(rows.map(({ stackId }) => stackId))];
+        if (members.length < 2 || (stackIds.length === 1 && stackIds[0])) {
           return;
         }
-        const stack = await tx
-          .insertInto('stack')
-          .values({ ownerId, primaryAssetId: members[0], isAutomatic: true, autoVersion })
-          .returning('id')
-          .executeTakeFirstOrThrow();
+        const joining = stackIds.filter((id) => id !== null);
+        // a burst stays a burst when a variant of one of its frames joins it
+        const [target] =
+          joining.length > 0
+            ? await tx
+                .selectFrom('stack')
+                .select(['id', 'primaryAssetId', 'autoVersion'])
+                .where('id', 'in', joining)
+                .orderBy(sql`"autoVersion" = ${AUTO_STACK_VERSION}`, 'desc')
+                .orderBy('id')
+                .execute()
+            : [];
+        const stack =
+          target ??
+          (await tx
+            .insertInto('stack')
+            .values({ ownerId, primaryAssetId: members[0], isAutomatic: true, autoVersion })
+            .returning('id')
+            .executeTakeFirstOrThrow());
         await tx
           .updateTable('asset')
           .set({ stackId: stack.id, updatedAt: new Date() })
-          .where('id', 'in', members)
+          .where((eb) =>
+            eb.or([eb('id', 'in', members), ...(joining.length > 0 ? [eb('stackId', 'in', joining)] : [])]),
+          )
           .execute();
+        if (target) {
+          // the others first: a photo tops only one stack
+          await tx.deleteFrom('stack').where('id', 'in', joining).where('id', '!=', target.id).execute();
+          await tx
+            .updateTable('stack')
+            .set({
+              autoVersion: target.autoVersion === AUTO_STACK_VERSION ? AUTO_STACK_VERSION : autoVersion,
+              ...(members.includes(target.primaryAssetId) && { primaryAssetId: members[0] }),
+            })
+            .where('id', '=', target.id)
+            .execute();
+        }
         joinedLocks = await onStacksJoined(tx, [stack.id]);
-        return stack;
+        return { id: stack.id, joined: !!target };
       },
       undefined,
       capture,

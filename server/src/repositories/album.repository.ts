@@ -1991,25 +1991,38 @@ export class AlbumRepository {
   }
 
   /**
-   * Batched safe substitute covers for shared viewers (non-owner album/space members and shared-link
-   * visitors) whose stored album cover is Locked, sensitive, or hidden by rules. Returns albumId ->
-   * substitute assetId (or null when no safe photo exists). Never mutates the stored album row.
+   * The covers these albums show someone other than their owner (a member or a shared-link visitor): each `coverId`
+   * the viewer can open, else a photo they can, else null (`sharedViewerAlbumCover`). Never changes an album row.
    */
-  async getSharedViewerCoverSubstitutes(
-    albumIds: string[],
+  async getSharedViewerCovers(
+    covers: { albumId: string; coverId: string }[],
     scope: SharedViewerCoverScope,
     options: HiddenContentQueryOptions = {},
   ): Promise<Map<string, string | null>> {
-    const uniqueIds = [...new Set(albumIds)];
-    if (uniqueIds.length === 0) {
+    const shown = new Map(covers.map(({ albumId, coverId }) => [albumId, coverId]));
+    if (shown.size === 0) {
       return new Map();
     }
     const scores = await getBestPhotoScoreTable(this.db);
     const rows = await this.db
       .selectFrom('album')
+      .innerJoin(
+        sql<{ albumId: string; coverId: string }>`unnest(
+          ${shown.keys().toArray()}::uuid[], ${shown.values().toArray()}::uuid[]
+        )`.as<'shown'>(sql`shown("albumId", "coverId")`),
+        'shown.albumId',
+        'album.id',
+      )
       .select('album.id')
-      .select((eb) => sharedViewerAlbumCover(eb, scores, scope, options).as('coverAssetId'))
-      .where('album.id', '=', anyUuid(uniqueIds))
+      .select((eb) =>
+        sharedViewerAlbumCover(
+          eb as unknown as ExpressionBuilder<DB, 'album'>,
+          scores,
+          scope,
+          options,
+          sql.ref('shown.coverId'),
+        ).as('coverAssetId'),
+      )
       .execute();
     return new Map(rows.map(({ id, coverAssetId }) => [id, coverAssetId ?? null]));
   }

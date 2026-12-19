@@ -53,6 +53,8 @@ export const desktopMlDisclosureSchema = z.discriminatedUnion('version', [
   // FD-31: a photo description, run with the catalogue's GGUF build of the configured model.
   z.strictObject({
     ...common,
+    // none for an enrichment plan's, which runs outside the queue
+    job: common.job.optional(),
     version: z.literal(5),
     workload: z.literal('description'),
     modelKey: z.string().regex(/^description:[a-f0-9]{64}$/),

@@ -13,7 +13,7 @@ export type JournalOperation = {
   commonImport?: { requiresBootstrap: boolean };
   /** Set by Manager on imports from another photo app. */
   photoApp?: { kind: string; name: string };
-  /** FL-2152: where a thumbnail move went, and whether it started fresh (nothing copied, every thumbnail made again). */
+  /** FL-2152: where a thumbnail move went, and whether it started fresh (every thumbnail made again, only other files copied). */
   thumbnailMove?: { root: string; exact: boolean; fresh: boolean; from?: string };
   canCancel?: boolean;
 };
@@ -146,8 +146,10 @@ const plans: Record<string, string[]> = {
   // FL-1323: the steps the Storage page's review lists (frameleaf-prototype MOVES.thumbs and MOVES.rebuild).
   'move-thumbnails': ['move-stop-writers', 'move-copy', 'move-verify', 'move-switch', 'move-start'],
   'thumbnails-home': ['thumbs-home-switch', 'start', 'thumbs-queue'],
-  // FL-2152: starting fresh copies and checks nothing, and queues every thumbnail once Frameleaf is up.
-  'move-thumbnails-fresh': ['move-stop-writers', 'move-switch', 'move-start', 'thumbs-queue'],
+  // FL-2152: starting fresh copies only what can't be made again, and queues every thumbnail once Frameleaf is up.
+  'move-thumbnails-fresh': ['move-stop-writers', 'move-copy', 'move-verify', 'move-switch', 'move-start', 'thumbs-queue'],
+  // FL-2191: one an earlier Manager ran copied nothing, and its record doesn't say it did.
+  'move-thumbnails-fresh-uncopied': ['move-stop-writers', 'move-switch', 'move-start', 'thumbs-queue'],
   restore: [
     'download-images',
     'stop-previous-installation',
@@ -427,7 +429,9 @@ export function operationProgress(operation: JournalOperation, backupSkipped = f
   const own = kindSteps[operation.kind];
   if (own?.within) operation = grouped(operation, own.within);
   const capture = operation.step === 'capture-common-source' || operation.completed.includes('capture-common-source');
-  const kind = operation.kind === 'move-thumbnails' && operation.thumbnailMove?.fresh ? 'move-thumbnails-fresh' : operation.kind;
+  const fresh = operation.kind === 'move-thumbnails' && operation.thumbnailMove?.fresh;
+  const uncopied = operation.completed.includes('move-switch') && !operation.completed.includes('move-copy');
+  const kind = fresh ? `move-thumbnails-fresh${uncopied ? '-uncopied' : ''}` : operation.kind;
   const planned = operation.commonImport ? plans['common-import'] : capture ? [] : plans[kind] ?? [];
   const ids = [
     ...new Set([...(capture ? ['capture-common-source'] : []), ...planned, ...operation.completed, ...(operation.step ? [operation.step] : [])]),
@@ -442,7 +446,7 @@ export function operationProgress(operation: JournalOperation, backupSkipped = f
   const steps = ids.map((id) => ({
     id,
     label:
-      own?.labels[id] ??
+      (fresh && id === 'move-copy' ? 'Copy files that can’t be made again' : own?.labels[id]) ??
       (id === 'capture-common-source' && isFolderImport(operation.photoApp?.kind) ? 'Read the export folder' : readable(id)),
     state: operation.completed.includes(id)
       ? 'complete'

@@ -674,6 +674,31 @@ describe(FrameleafLicenseService.name, () => {
         expect(store()?.pendingKeyRemovals).toBeUndefined();
       });
 
+      it('retries a removal every hour while no certificate is due, and asks Cloud nothing without one (FL-2195)', async () => {
+        await holdPlanAndKey();
+        cloud.on('POST /api/v1/licenses/deactivate', () => ({ status: 204 }));
+        const held = store()!;
+        const nextRefreshAt = new Date(Date.now() + 3_600_000).toISOString();
+        const refreshedAt = new Date().toISOString();
+        metadata.set(SystemMetadataKey.FrameleafLicense, {
+          ...held,
+          key: { ...held.key!, nextRefreshAt, refreshedAt },
+          plan: { ...held.plan!, nextRefreshAt, refreshedAt },
+          pendingKeyRemovals: [{ licenseId: null, activationId: 'act-9', user: 'b' }],
+        });
+        const asked = () => cloud.requests.map(({ path }) => path).filter((path) => path.includes('/licenses/'));
+        const before = asked().length;
+
+        await sut.handleRefresh({});
+        expect(asked().slice(before)).toEqual(['/api/v1/licenses/deactivate']);
+        expect(store()?.pendingKeyRemovals).toBeUndefined();
+        expect(store()?.key).toBeTruthy();
+
+        const total = cloud.requests.length;
+        await sut.handleRefresh({});
+        expect(cloud.requests).toHaveLength(total);
+      });
+
       it('accepts an empty answer for a never-subscribed account without an expiry notice', async () => {
         link();
         serveToken();
@@ -1353,6 +1378,80 @@ describe(FrameleafLicenseService.name, () => {
       accepts = true;
       await sut.handleRefresh({});
       expect(store()?.pendingKeyRemovals).toBeUndefined();
+    });
+
+    describe('a key entered again before Cloud heard of its removal (FL-2195)', () => {
+      const other = { licenseId: null, activationId: 'act-other', user: 'b' };
+      const deactivations = () => cloud.requests.filter(({ path }) => path === '/api/v1/licenses/deactivate');
+      let locked: boolean;
+
+      beforeEach(() => {
+        link();
+        serveToken();
+        cloud.on('POST /api/v1/licenses/deactivate', () => ({ status: 204 }));
+        mocks.frameleafUserLicense.getByKeyHash.mockResolvedValue(undefined);
+        mocks.frameleafUserLicense.upsert.mockImplementation((row) =>
+          Promise.resolve({ ...row, kind: 'individual', activatedAt: new Date('2026-09-25T12:00:00.000Z') }),
+        );
+        metadata.set(SystemMetadataKey.FrameleafLicense, {
+          key: null,
+          plan: null,
+          pendingKeyRemovals: [{ licenseId: null, activationId: 'act-9', user: 'b' }, other],
+        });
+        locked = false;
+        mocks.database.withLock.mockImplementation(async (lock, callback) => {
+          if (lock !== DatabaseLock.FrameleafLicenseRefresh) {
+            return (await callback()) as never;
+          }
+          expect(locked).toBe(false);
+          locked = true;
+          try {
+            return (await callback()) as never;
+          } finally {
+            locked = false;
+          }
+        });
+      });
+
+      const answer = () => {
+        expect(locked).toBe(true);
+        return {
+          certificate: certificate({
+            ent: ['SUPPORTER_INDIVIDUAL'],
+            lic_exp: null,
+            lic: { id: 'lic-9', kind: 'individual', last4: '8EL6' },
+          }),
+          activationId: 'act-9',
+        };
+      };
+
+      const onlyOtherIsEnded = async () => {
+        expect(store()?.pendingKeyRemovals).toEqual([other]);
+        await sut.handleRefresh({});
+        expect(deactivations().map((request) => (request.json() as { activationId: string }).activationId)).toEqual([
+          'act-other',
+        ]);
+        expect(store()?.pendingKeyRemovals).toBeUndefined();
+      };
+
+      it('keeps a typed key active and still ends the other removed one', async () => {
+        cloud.on('POST /api/v1/licenses/activate', () => ({ status: 200, body: answer() }));
+        await sut.activateUserSupporter(authStub.user1, { key: PERSONAL_KEY });
+        await onlyOtherIsEnded();
+      });
+
+      it('keeps a key from a link code active and still ends the other removed one', async () => {
+        const base = cloud.discovery;
+        cloud.discovery = () => ({ ...base(), features: { licenseLinkCode: true } });
+        cloud.on('POST /api/v1/licenses/redeem-link-code', () => ({
+          status: 200,
+          body: { ...answer(), kind: 'individual', last4: '8EL6' },
+        }));
+        await sut.redeemLinkCode(authStub.user1, {
+          code: cloudContractFixture('licence/redeem-link-code-request.json').code,
+        });
+        await onlyOtherIsEnded();
+      });
     });
   });
 });

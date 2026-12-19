@@ -15661,153 +15661,6 @@
       "synchronize": true
     },
     {
-      "name": "tag_asset",
-      "columns": [
-        {
-          "type": "uuid",
-          "primary": false,
-          "name": "updateId",
-          "tableName": "tag_asset",
-          "nullable": false,
-          "isArray": false,
-          "default": "immich_uuid_v7()",
-          "synchronize": true
-        },
-        {
-          "type": "uuid",
-          "primary": false,
-          "name": "assetId",
-          "tableName": "tag_asset",
-          "nullable": false,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "uuid",
-          "primary": false,
-          "name": "tagId",
-          "tableName": "tag_asset",
-          "nullable": false,
-          "isArray": false,
-          "synchronize": true
-        }
-      ],
-      "indexes": [
-        {
-          "name": "tag_asset_tagId_idx",
-          "definition": "CREATE INDEX \"tag_asset_tagId_idx\" ON public.tag_asset USING btree (\"tagId\")",
-          "tableName": "tag_asset",
-          "columnNames": [
-            "tagId"
-          ],
-          "using": "btree",
-          "unique": false,
-          "synchronize": true
-        },
-        {
-          "name": "tag_asset_updateId_idx",
-          "definition": "CREATE INDEX \"tag_asset_updateId_idx\" ON public.tag_asset USING btree (\"updateId\")",
-          "tableName": "tag_asset",
-          "columnNames": [
-            "updateId"
-          ],
-          "using": "btree",
-          "unique": false,
-          "synchronize": true
-        }
-      ],
-      "triggers": [
-        {
-          "name": "tag_asset_delete_audit",
-          "definition": "CREATE TRIGGER tag_asset_delete_audit AFTER DELETE ON public.tag_asset REFERENCING OLD TABLE AS old FOR EACH STATEMENT EXECUTE FUNCTION tag_asset_delete_audit()",
-          "tableName": "tag_asset",
-          "functionName": "tag_asset_delete_audit",
-          "referencingOldTableAs": "old",
-          "when": null,
-          "synchronize": true,
-          "actions": [
-            "delete"
-          ],
-          "timing": "after",
-          "scope": "statement"
-        },
-        {
-          "name": "tag_asset_update_id",
-          "definition": "CREATE TRIGGER tag_asset_update_id BEFORE UPDATE ON public.tag_asset FOR EACH ROW EXECUTE FUNCTION tag_asset_update_id()",
-          "tableName": "tag_asset",
-          "functionName": "tag_asset_update_id",
-          "when": null,
-          "synchronize": true,
-          "actions": [
-            "update"
-          ],
-          "timing": "before",
-          "scope": "row"
-        },
-        {
-          "name": "tag_asset_timeline_change",
-          "definition": "CREATE TRIGGER tag_asset_timeline_change AFTER INSERT OR DELETE OR UPDATE ON public.tag_asset FOR EACH STATEMENT EXECUTE FUNCTION timeline_change_log()",
-          "tableName": "tag_asset",
-          "functionName": "timeline_change_log",
-          "when": null,
-          "synchronize": true,
-          "actions": [
-            "insert",
-            "delete",
-            "update"
-          ],
-          "timing": "after",
-          "scope": "statement"
-        }
-      ],
-      "constraints": [
-        {
-          "type": "primary-key",
-          "name": "tag_asset_pkey",
-          "definition": "PRIMARY KEY (\"assetId\", \"tagId\")",
-          "tableName": "tag_asset",
-          "columnNames": [
-            "assetId",
-            "tagId"
-          ],
-          "synchronize": true
-        },
-        {
-          "type": "foreign-key",
-          "name": "tag_asset_assetId_fkey",
-          "definition": "FOREIGN KEY (\"assetId\") REFERENCES asset(id) ON UPDATE CASCADE ON DELETE CASCADE",
-          "tableName": "tag_asset",
-          "columnNames": [
-            "assetId"
-          ],
-          "referenceTableName": "asset",
-          "referenceColumnNames": [
-            "id"
-          ],
-          "onUpdate": "CASCADE",
-          "onDelete": "CASCADE",
-          "synchronize": true
-        },
-        {
-          "type": "foreign-key",
-          "name": "tag_asset_tagId_fkey",
-          "definition": "FOREIGN KEY (\"tagId\") REFERENCES tag(id) ON UPDATE CASCADE ON DELETE CASCADE",
-          "tableName": "tag_asset",
-          "columnNames": [
-            "tagId"
-          ],
-          "referenceTableName": "tag",
-          "referenceColumnNames": [
-            "id"
-          ],
-          "onUpdate": "CASCADE",
-          "onDelete": "CASCADE",
-          "synchronize": true
-        }
-      ],
-      "synchronize": true
-    },
-    {
       "name": "tag",
       "columns": [
         {
@@ -66909,6 +66762,162 @@
             "assetId"
           ],
           "referenceTableName": "asset",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        }
+      ],
+      "synchronize": true
+    },
+    {
+      "name": "tag_asset",
+      "columns": [
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "updateId",
+          "tableName": "tag_asset",
+          "nullable": false,
+          "isArray": false,
+          "default": "immich_uuid_v7()",
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "assetId",
+          "tableName": "tag_asset",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "tagId",
+          "tableName": "tag_asset",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "connectClientId",
+          "tableName": "tag_asset",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        }
+      ],
+      "indexes": [
+        {
+          "name": "tag_asset_tagId_idx",
+          "definition": "CREATE INDEX \"tag_asset_tagId_idx\" ON public.tag_asset USING btree (\"tagId\")",
+          "tableName": "tag_asset",
+          "columnNames": [
+            "tagId"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "tag_asset_updateId_idx",
+          "definition": "CREATE INDEX \"tag_asset_updateId_idx\" ON public.tag_asset USING btree (\"updateId\")",
+          "tableName": "tag_asset",
+          "columnNames": [
+            "updateId"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        }
+      ],
+      "triggers": [
+        {
+          "name": "tag_asset_delete_audit",
+          "definition": "CREATE TRIGGER tag_asset_delete_audit AFTER DELETE ON public.tag_asset REFERENCING OLD TABLE AS old FOR EACH STATEMENT EXECUTE FUNCTION tag_asset_delete_audit()",
+          "tableName": "tag_asset",
+          "functionName": "tag_asset_delete_audit",
+          "referencingOldTableAs": "old",
+          "when": null,
+          "synchronize": true,
+          "actions": [
+            "delete"
+          ],
+          "timing": "after",
+          "scope": "statement"
+        },
+        {
+          "name": "tag_asset_update_id",
+          "definition": "CREATE TRIGGER tag_asset_update_id BEFORE UPDATE ON public.tag_asset FOR EACH ROW EXECUTE FUNCTION tag_asset_update_id()",
+          "tableName": "tag_asset",
+          "functionName": "tag_asset_update_id",
+          "when": null,
+          "synchronize": true,
+          "actions": [
+            "update"
+          ],
+          "timing": "before",
+          "scope": "row"
+        },
+        {
+          "name": "tag_asset_timeline_change",
+          "definition": "CREATE TRIGGER tag_asset_timeline_change AFTER INSERT OR DELETE OR UPDATE ON public.tag_asset FOR EACH STATEMENT EXECUTE FUNCTION timeline_change_log()",
+          "tableName": "tag_asset",
+          "functionName": "timeline_change_log",
+          "when": null,
+          "synchronize": true,
+          "actions": [
+            "insert",
+            "delete",
+            "update"
+          ],
+          "timing": "after",
+          "scope": "statement"
+        }
+      ],
+      "constraints": [
+        {
+          "type": "primary-key",
+          "name": "tag_asset_pkey",
+          "definition": "PRIMARY KEY (\"assetId\", \"tagId\")",
+          "tableName": "tag_asset",
+          "columnNames": [
+            "assetId",
+            "tagId"
+          ],
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "tag_asset_assetId_fkey",
+          "definition": "FOREIGN KEY (\"assetId\") REFERENCES asset(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "tag_asset",
+          "columnNames": [
+            "assetId"
+          ],
+          "referenceTableName": "asset",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "tag_asset_tagId_fkey",
+          "definition": "FOREIGN KEY (\"tagId\") REFERENCES tag(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "tag_asset",
+          "columnNames": [
+            "tagId"
+          ],
+          "referenceTableName": "tag",
           "referenceColumnNames": [
             "id"
           ],

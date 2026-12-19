@@ -294,8 +294,21 @@ WITH
       AND a.type = $2
       AND a.status = $3
       AND a."deletedAt" IS NULL
-      AND a."stackId" IS NULL
-      AND a.visibility <> $4
+      AND (
+        a."stackId" IS NULL
+        OR EXISTS (
+          SELECT
+            1
+          FROM
+            stack st
+          WHERE
+            st.id = a."stackId"
+            AND st."isAutomatic"
+            AND st."autoVersion" = $4
+            AND st."primaryAssetId" = a.id
+        )
+      )
+      AND a.visibility <> $5
       AND e.make IS NOT NULL
       AND e.model IS NOT NULL
       AND NOT EXISTS (
@@ -346,8 +359,8 @@ FROM
   chained
 WHERE
   "autoStackId" IS NOT NULL
-  OR "fileCreatedAt" - "prevAt" <= $5::int * interval '1 millisecond'
-  OR "nextAt" - "fileCreatedAt" <= $6::int * interval '1 millisecond'
+  OR "fileCreatedAt" - "prevAt" <= $6::int * interval '1 millisecond'
+  OR "nextAt" - "fileCreatedAt" <= $7::int * interval '1 millisecond'
 ORDER BY
   "partitionKey",
   "fileCreatedAt",
@@ -356,6 +369,7 @@ ORDER BY
 -- StackRepository.getAutoStackScores
 SELECT
   a.id,
+  a."originalFileName",
   a."fileCreatedAt",
   score."technicalScore",
   score."aestheticScore",
@@ -388,6 +402,7 @@ SELECT
   a."originalPath",
   a."fileCreatedAt",
   a."libraryId",
+  a."stackId",
   concat_ws(
     ':',
     a.type,
@@ -415,7 +430,19 @@ WHERE
   )
   AND a.status = $5
   AND a."deletedAt" IS NULL
-  AND a."stackId" IS NULL
+  AND (
+    a."stackId" IS NULL
+    OR EXISTS (
+      SELECT
+        1
+      FROM
+        stack st
+      WHERE
+        st.id = a."stackId"
+        AND st."isAutomatic"
+        AND st."autoVersion" IS NOT NULL
+    )
+  )
   AND a.visibility <> $6
   AND NOT EXISTS (
     SELECT
@@ -452,6 +479,7 @@ SELECT
   a."originalPath",
   a."fileCreatedAt",
   a."libraryId",
+  a."stackId",
   concat_ws(
     ':',
     a.type,
@@ -481,7 +509,19 @@ WHERE
   )
   AND a.status = $6
   AND a."deletedAt" IS NULL
-  AND a."stackId" IS NULL
+  AND (
+    a."stackId" IS NULL
+    OR EXISTS (
+      SELECT
+        1
+      FROM
+        stack st
+      WHERE
+        st.id = a."stackId"
+        AND st."isAutomatic"
+        AND st."autoVersion" IS NOT NULL
+    )
+  )
   AND a.visibility <> $7
   AND NOT EXISTS (
     SELECT

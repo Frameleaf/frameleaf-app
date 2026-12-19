@@ -1,4 +1,4 @@
-import { AfterDeleteTrigger, BeforeUpdateTrigger, ForeignKeyColumn, Table } from '@frameleaf/sql-tools';
+import { AfterDeleteTrigger, BeforeUpdateTrigger, Column, ForeignKeyColumn, Table } from '@frameleaf/sql-tools';
 import type { Generated } from '@frameleaf/sql-tools';
 import { TimelineChangeTrigger, UpdateIdColumn } from 'src/decorators.js';
 import { tag_asset_delete_audit, tag_asset_update_id } from 'src/schema/functions.js';
@@ -19,4 +19,8 @@ export class TagAssetTable {
 
   @ForeignKeyColumn(() => TagTable, { onUpdate: 'CASCADE', onDelete: 'CASCADE', primary: true, index: true })
   tagId!: string;
+
+  /** FL-2194: the connected app that gave the photo this tag, and may take it away again; null for anyone else's. */
+  @Column({ type: 'uuid', nullable: true })
+  connectClientId!: string | null;
 }

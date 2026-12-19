@@ -35,6 +35,14 @@ export class DesktopTranscodeTaskDto extends createZodDto(
     sourceBytes: z.number().int().positive(),
     maxOutputBytes: z.number().int().positive(),
     expiresAt: z.iso.datetime(),
+    // FL-2196: present when the command above uses the desktop's hardware encoder. Desktops from before it ignore it.
+    softwareFallback: z
+      .object({
+        inputOptions: z.array(z.string()),
+        outputOptions: z.array(z.string()),
+        twoPass: z.boolean(),
+      })
+      .optional(),
   }),
 ) {}
 export class DesktopTranscodeClaimDto extends createZodDto(

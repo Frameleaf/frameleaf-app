@@ -10915,6 +10915,8 @@ export type ConnectAsset = {
     height: number | null;
     id: string;
     isFavorite?: boolean;
+    /** The file name the photo was added with */
+    originalFileName?: string;
     rating?: number | null;
     stackId?: string | null;
     title: string | null;
@@ -10929,12 +10931,17 @@ export type ConnectAssetsDto = {
     total: number;
 };
 export type ConnectUpdateAssetDto = {
+    /** The copyright notice; null clears it */
+    copyright?: string | null;
     dateTimeOriginal?: string;
+    /** The caption. Null clears it; an empty string leaves it as it is */
     description?: string | null;
     isFavorite?: boolean;
     latitude?: number | null;
     longitude?: number | null;
     rating?: number | null;
+    /** The title; null clears it */
+    title?: string | null;
 };
 export type ConnectComment = {
     albumId: string;
@@ -11359,6 +11366,11 @@ export type DesktopTranscodeClaimDto = {
         inputOptions: string[];
         maxOutputBytes: number;
         outputOptions: string[];
+        softwareFallback?: {
+            inputOptions: string[];
+            outputOptions: string[];
+            twoPass: boolean;
+        };
         sourceBytes: number;
         twoPass: boolean;
     } | null;

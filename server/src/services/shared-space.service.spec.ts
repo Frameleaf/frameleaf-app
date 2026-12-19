@@ -328,11 +328,32 @@ describe(SharedSpaceService.name, () => {
       });
       mocks.album.getById.mockResolvedValue(getForAlbum(space));
       mocks.albumUser.acceptInvite.mockResolvedValue([]);
+      mocks.album.getSharedViewerCovers.mockResolvedValue(new Map());
 
       await sut.accept(AuthFactory.create(recipient), space.id);
 
       expect(mocks.albumUser.acceptInvite).toHaveBeenCalledWith({ albumId: space.id, userId: recipient.id });
       expect(mocks.albumUser.create).not.toHaveBeenCalled();
+    });
+
+    it("answers with a cover the new member can open, never the owner's own (FL-2195)", async () => {
+      const recipient = UserFactory.create();
+      const lockedCoverId = newUuid();
+      const space = AlbumFactory.from({ kind: AlbumKind.Space, albumThumbnailAssetId: lockedCoverId }).build();
+      mocks.albumUser.getInvite.mockResolvedValue({ role: AlbumUserRole.Viewer } as never);
+      mocks.album.getById.mockResolvedValue(getForAlbum(space));
+      mocks.albumUser.acceptInvite.mockResolvedValue([]);
+      mocks.album.getSharedViewerCovers.mockResolvedValue(new Map([[space.id, null]]));
+
+      await expect(sut.accept(AuthFactory.create(recipient), space.id)).resolves.toMatchObject({
+        id: space.id,
+        albumThumbnailAssetId: null,
+      });
+      expect(mocks.album.getSharedViewerCovers).toHaveBeenCalledWith(
+        [{ albumId: space.id, coverId: lockedCoverId }],
+        { viewerUserId: recipient.id },
+        expect.objectContaining({ othersRulesViewerId: recipient.id }),
+      );
     });
 
     it('refuses an invitation withdrawn before the atomic acceptance', async () => {

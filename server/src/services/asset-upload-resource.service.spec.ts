@@ -12,7 +12,7 @@ import type { AssetUploadResource } from 'src/repositories/asset-upload-resource
 import { AssetUploadResourceController } from 'src/controllers/asset-upload-resource.controller.js';
 import { StorageCore } from 'src/cores/storage.core.js';
 import { AssetMediaStatus } from 'src/dtos/asset-media-response.dto.js';
-import { AssetVisibility } from 'src/enum.js';
+import { AssetVisibility, JobName } from 'src/enum.js';
 import { MediaDownloadError } from 'src/repositories/media-downloader.repository.js';
 import { StorageRepository } from 'src/repositories/storage.repository.js';
 import { AssetUploadResourceService } from 'src/services/asset-upload-resource.service.js';
@@ -163,7 +163,9 @@ describe('resumable asset byte commit boundaries', () => {
         await remove();
         return { deleted: true, references: 0 };
       }),
+      electNextCanonical: vi.fn((): Promise<{ assetId: string } | undefined> => Promise.resolve(undefined)),
     };
+    const jobs = { queueInTransaction: vi.fn().mockResolvedValue(undefined) };
     const sources = { assertUpload: vi.fn().mockResolvedValue(undefined) };
     const captures = {
       assertActor: vi.fn().mockResolvedValue('key:capture-key'),
@@ -171,7 +173,7 @@ describe('resumable asset byte commit boundaries', () => {
     };
     const connectMedia = {
       assertUpload: vi.fn().mockResolvedValue({ user: { id: 'owner' } }),
-      commit: vi.fn(async (_tx, _auth, _row, _dto, publish) => {
+      commit: vi.fn(async (_tx, _auth, _row, _dto, publish, _displace) => {
         await publish();
         return { assetId: 'asset', status: 'created', sha256: row.expectedChecksum.toString('hex') };
       }),
@@ -190,12 +192,14 @@ describe('resumable asset byte commit boundaries', () => {
       captures as never,
       {} as never,
       connectMedia as never,
+      jobs as never,
     );
     vi.spyOn(service as unknown as { owner: (auth: AuthDto) => Promise<string> }, 'owner').mockResolvedValue('owner');
     vi.spyOn(service as unknown as { folder: (id: string) => string }, 'folder').mockReturnValue(folder);
     return {
       service,
       connectMedia,
+      jobs,
       sources,
       captures,
       media,
@@ -541,6 +545,46 @@ describe('resumable asset byte commit boundaries', () => {
     expect(h.media.restoreLostOriginal).not.toHaveBeenCalled();
     expect(h.uploads.publishRestored).not.toHaveBeenCalled();
     expect(h.uploads.publish).toHaveBeenCalledOnce();
+  });
+
+  it('sends an original Connect replaced in place to the file trash, never to the folder sweep (FL-2194)', async () => {
+    const h = setup();
+    h.mutate({
+      state: 'verified',
+      contentType: 'image/jpeg',
+      finalPath: join(folder, 'verified.jpg'),
+      verifiedChecksum: h.row().expectedChecksum,
+      legacyChecksum: Buffer.alloc(20),
+      metadata: {
+        ...h.row().metadata,
+        publication: 'connect',
+        connect: { grantId: 'grant', actor: 'oauth:grant', requestId: 'save-1', albumId: 'album', workspace: 'photo' },
+      },
+    });
+    const original = { path: '/upload/before.jpg', ownerId: 'owner', assetId: 'asset', originalFileName: 'before.jpg' };
+    h.connectMedia.commit.mockImplementation(async (_tx, _auth, _row, _dto, publish, displace) => {
+      await publish();
+      await displace({ ...original, sizeInBytes: 4, checksum: Buffer.alloc(32, 1), physicalFileId: 'shared-file' });
+      return { assetId: 'asset', status: 'created', sha256: h.row().expectedChecksum.toString('hex') };
+    });
+    h.physical.electNextCanonical.mockResolvedValue({ assetId: 'other-photo' });
+    await h.service.commitConnect(auth, h.row().id, {
+      requestId: 'save-1',
+      sha256: h.row().expectedChecksum.toString('hex'),
+    });
+    expect(h.physical.electNextCanonical).toHaveBeenCalledWith('shared-file');
+    expect(h.jobs.queueInTransaction.mock.calls.map(([, job]) => job)).toEqual([
+      { name: JobName.StorageTemplateMigrationSingle, data: { id: 'other-photo' } },
+      {
+        name: JobName.FileDelete,
+        data: {
+          files: ['/upload/before.jpg'],
+          original: { ...original, sizeInBytes: 4, checksum: Buffer.alloc(32, 1).toString('hex') },
+        },
+      },
+    ]);
+    for (const call of h.physical.deleteUnreferencedPath.mock.calls as unknown[][])
+      expect(call[2]).toEqual({ trash: { move: expect.any(Function) } });
   });
 
   it('refuses a Connect commit of an item its owner deleted while the bytes arrived', async () => {

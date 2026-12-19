@@ -32,11 +32,12 @@ describe('ConnectService additive writes', () => {
       withGrantWrite: vi.fn((_auth, work) => work(auth)),
       requireWritableAlbum: vi.fn().mockResolvedValue(undefined),
       requireReadableAssets: vi.fn().mockResolvedValue(undefined),
-      updateAsset: vi.fn().mockResolvedValue({ id: assetId, description: 'Updated', isFavorite: true, rating: 5 }),
+      asset: vi.fn().mockResolvedValue({ id: assetId, description: 'Updated', isFavorite: true, rating: 5 }),
       updateAlbum: vi
         .fn()
         .mockResolvedValue({ id: albumId, name: 'Renamed', workspace: 'photo', canRead: true, canWrite: true }),
-      getAssetTagIds: vi.fn().mockResolvedValue(['old-tag']),
+      getAppTagIds: vi.fn().mockResolvedValue(['old-tag']),
+      markAppTag: vi.fn().mockResolvedValue(undefined),
       assetComments: vi.fn().mockResolvedValue({ items: [] }),
       createAssetComment: vi.fn().mockResolvedValue({
         id: randomUUID(),
@@ -53,8 +54,9 @@ describe('ConnectService additive writes', () => {
       addAssets: vi.fn().mockResolvedValue([{ id: assetId, success: true }]),
       removeAssets: vi.fn().mockResolvedValue([{ id: assetId, success: true }]),
     };
-    Object.assign(sut, { connectRepository: repo, albumService: albums, tagService: tags });
-    return { sut, repo, albums, tags };
+    const assets = { update: vi.fn().mockResolvedValue(undefined) };
+    Object.assign(sut, { connectRepository: repo, albumService: albums, tagService: tags, assetService: assets });
+    return { sut, repo, albums, tags, assets };
   };
 
   it('binds connection identity only to the authenticated Library owner and grant', async () => {
@@ -100,7 +102,7 @@ describe('ConnectService additive writes', () => {
     await expect(sut.addTags(auth, assetId, { tags: ['Holiday'] })).rejects.toThrow();
   });
   it('updates writable asset metadata including GPS only after checking writable membership', async () => {
-    const { sut, repo } = setup();
+    const { sut, repo, assets } = setup();
     await expect(
       sut.updateAsset(auth, assetId, {
         description: 'Updated',
@@ -116,7 +118,7 @@ describe('ConnectService additive writes', () => {
       rating: 5,
     });
     expect(repo.requireReadableAssets).toHaveBeenCalledWith(auth, [assetId], true);
-    expect(repo.updateAsset).toHaveBeenCalledWith(auth, assetId, {
+    expect(assets.update).toHaveBeenCalledWith(auth, assetId, {
       description: 'Updated',
       isFavorite: true,
       rating: 5,
@@ -124,7 +126,7 @@ describe('ConnectService additive writes', () => {
       longitude: -0.1278,
     });
   });
-  it('replaces writable asset tags via TagService so EXIF tags and events stay in sync', async () => {
+  it('adds an app’s tags and removes the ones it gave earlier via TagService so EXIF tags and events stay in sync', async () => {
     const { sut, repo, tags } = setup();
     await expect(sut.replaceTags(auth, assetId, { tags: ['Wedding', 'Portrait'] })).resolves.toEqual({
       tagIds: ['tag', 'tag'],

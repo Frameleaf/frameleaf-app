@@ -28,6 +28,32 @@ const broker = {
 const warn = vi.spyOn(LoggingRepository.prototype, 'warn').mockImplementation(() => {});
 const warnings = () => warn.mock.calls.map(([message]) => message);
 const sessions = { revoke: vi.fn(), registerReadyModels: vi.fn() };
+// The shape of an administrator's approval; not a real measurement.
+const gpuWorkingBudgetApproval = {
+  evidence: {
+    metric: 'measured-usable-gpu-working-budget-v1',
+    profileDigest: 'a'.repeat(64),
+    measurementId: '11111111-1111-4111-8111-111111111111',
+    receiptDigest: 'b'.repeat(64),
+    engineDigest: 'sha256:engine',
+    buildDigest: 'c'.repeat(64),
+    browserIdentity: 'reviewed-browser-build',
+    deviceLifetimeId: '22222222-2222-4222-8222-222222222222',
+    bindingMethod: 'same-export-device',
+    topology: 'unknown',
+    topologyEvidenceDigest: null,
+    hardwareBackend: 'hardware',
+    encoderEvidenceDigest: 'd'.repeat(64),
+    pressureEnvelopeDigest: 'e'.repeat(64),
+    outputReceiptDigest: 'f'.repeat(64),
+    measuredBytes: '2147483648',
+    headroomBytes: '536870912',
+    completedAt: '2026-10-12T00:00:00.000Z',
+    validUntil: '2026-10-12T00:01:00.000Z',
+    status: 'passed',
+  },
+  capabilities: { codecs: ['h264'], formats: ['mp4'], colorPrecision: null },
+};
 let service: DesktopWorkerService;
 beforeEach(() => {
   vi.resetAllMocks();
@@ -539,8 +565,11 @@ it('claims batches with inline inputs and nullable qualification fields', async 
 it('supports v3 12 MiB binary-base64 completion, chunked artifact upload, wake-on-resume, render admission, and zero-RAM streamInput', async () => {
   const metadata = { get: vi.fn().mockResolvedValue(null), setEntry: vi.fn().mockResolvedValue(undefined) };
   const jobs = { wakeDestinationDeferrals: vi.fn().mockResolvedValue(3) };
+  const renderWorkerId = '22222222-2222-4222-8222-222222222222';
   const renderWorkers = {
-    createWorker: vi.fn().mockResolvedValue({ id: '22222222-2222-4222-8222-222222222222' }),
+    createWorker: vi.fn().mockResolvedValue({ id: renderWorkerId }),
+    getWorker: vi.fn(),
+    setEnrolmentSecret: vi.fn().mockResolvedValue(true),
   };
   const v3Broker = {
     ...broker,
@@ -630,10 +659,27 @@ it('supports v3 12 MiB binary-base64 completion, chunked artifact upload, wake-o
   expect(v3Broker.notifyWork).toHaveBeenCalled();
   expect(jobs.wakeDestinationDeferrals).toHaveBeenCalled();
 
-  // 5. renderAdmission admits a desktop as a render worker
+  // 5. renderAdmission gives a desktop one render worker, and a secret for it only once that is approved (FL-2196)
   metadata.get.mockResolvedValue({ devices: { [grant.deviceId]: { protocolVersion: 3 } } });
+  await expect(v3Service.renderAdmission('token', 'proof', '{}')).rejects.toThrow('desktop_render_approval_required');
+  expect(metadata.setEntry).toHaveBeenCalledWith(
+    'frameleaf-desktop-render-link',
+    'devices',
+    grant.deviceId,
+    expect.objectContaining({ renderWorkerId }),
+  );
+  metadata.get.mockResolvedValue({ devices: { [grant.deviceId]: { protocolVersion: 3, renderWorkerId } } });
+  renderWorkers.getWorker.mockResolvedValue({ id: renderWorkerId, gpuWorkingBudgetApproval: null });
+  metadata.setEntry.mockClear();
+  await expect(v3Service.renderAdmission('token', 'proof', '{}')).rejects.toThrow('desktop_render_approval_required');
+  expect(renderWorkers.createWorker).toHaveBeenCalledTimes(1);
+  expect(renderWorkers.setEnrolmentSecret).not.toHaveBeenCalled();
+  expect(metadata.setEntry).not.toHaveBeenCalled();
+
+  renderWorkers.getWorker.mockResolvedValue({ id: renderWorkerId, gpuWorkingBudgetApproval });
   const admitted = await v3Service.renderAdmission('token', 'proof', '{}');
-  expect(admitted.renderWorkerId).toBe('22222222-2222-4222-8222-222222222222');
+  expect(renderWorkers.createWorker).toHaveBeenCalledTimes(1);
+  expect(admitted.renderWorkerId).toBe(renderWorkerId);
   expect(admitted.destination).toBe('lan');
   expect(admitted.enrollmentSecret).toBeTruthy();
 });

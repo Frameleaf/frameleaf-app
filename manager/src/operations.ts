@@ -330,6 +330,12 @@ type PreviousInstallation = {
   onboardingFinished: unknown;
   archive: string;
 };
+const ORIGINALS_PAGE = 20_000;
+/**
+ * Reads `[id, path]` lines and answers the ids without a usable original: no path, or not a file the server can open
+ * with something in it. Files are looked up, never read.
+ */
+const UNREADABLE_ORIGINALS = `const fs=require('node:fs/promises');(async()=>{let s='';for await(const c of process.stdin.setEncoding('utf8'))s+=c;const q=s.split('\\n').filter(Boolean).map(l=>JSON.parse(l)),out=[];await Promise.all(Array.from({length:16},async()=>{for(let e;(e=q.pop());){const ok=e[1]!==null&&await fs.stat(e[1]).then(async t=>t.isFile()&&t.size>0&&(await fs.access(e[1],fs.constants.R_OK),true)).catch(()=>false);if(!ok)out.push(e[0]);}}));process.stdout.write(out.join('\\n'));})().catch(()=>process.exit(1));`;
 export class Operations {
   private mediaMove: LibraryMove;
   /** FL-1322: host paths resolved as the host sees them, before a retained database folder is removed. */
@@ -374,7 +380,45 @@ export class Operations {
           this.libraryMovePause('GET', operationId ? `?operationId=${encodeURIComponent(operationId)}` : ''),
         resume: (operationId) => this.libraryMovePause('POST', '/resume', { operationId }),
       },
+      undefined,
+      () => this.unmakeableThumbnails(),
     );
+  }
+  /**
+   * FL-2191: the photos whose thumbnails Frameleaf would not make again: the original is known to be missing, damaged,
+   * offline or encrypted, the photo is one the server's rebuild leaves out (in the trash, or hidden), or the server
+   * can't open its original now, whatever the database says. Originals are looked at, not read, so damage nobody has
+   * found yet is not noticed.
+   */
+  private async unmakeableThumbnails(): Promise<string[]> {
+    const server = await this.runningServer();
+    const database = await this.targetDatabase();
+    // Tables an earlier release may not have yet.
+    const has = async (table: string) => (await this.docker.sql(database, `SELECT to_regclass('public.${table}') IS NOT NULL;`)).trim() === 't';
+    const where = [
+      `a."deletedAt" IS NOT NULL OR a.visibility = 'hidden' OR a."isOffline"`,
+      ...((await has('asset_health')) ? [`EXISTS (SELECT 1 FROM public.asset_health h WHERE h."assetId" = a.id AND h."resolvedAt" IS NULL)`] : []),
+      ...((await has('asset_lock')) ? [`EXISTS (SELECT 1 FROM public.asset_lock l WHERE l."assetId" = a.id)`] : []),
+    ].join(' OR ');
+    const ids: string[] = [];
+    // In pages: one answer from the database holds at most 8 MB. A photo already known by the database has no path.
+    for (let after = '00000000-0000-0000-0000-000000000000'; ; ) {
+      const page = (
+        await this.docker.sql(
+          database,
+          `SELECT json_build_array(a.id, CASE WHEN ${where} THEN NULL ELSE a."originalPath" END) FROM public.asset a WHERE a.id > '${after}' ORDER BY a.id LIMIT ${ORIGINALS_PAGE};`,
+        )
+      )
+        .split('\n')
+        .filter(Boolean);
+      if (page.length) {
+        // Inside the server's container, where these paths are the ones it makes thumbnails from.
+        const missing = await this.docker.node(server.Id, UNREADABLE_ORIGINALS, [], { input: page.join('\n'), timeout: 1_800_000 });
+        for (const id of missing.split('\n')) if (id) ids.push(id);
+      }
+      if (page.length < ORIGINALS_PAGE) return ids;
+      after = JSON.parse(page.at(-1)!)[0];
+    }
   }
   /** FL-360: the server's machine-authenticated library move pause, called from inside its container. */
   private async libraryMovePause(method: 'GET' | 'POST', path: string, body?: unknown): Promise<ServerPauseStatus> {
@@ -408,6 +452,15 @@ export class Operations {
    * mounted Manager token. A refusal surfaces as `server_refused_<status>`; the token is never echoed.
    */
   private async serverRequest(method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown): Promise<unknown> {
+    const server = await this.runningServer();
+    const script = `const fs=require('node:fs'),b=process.argv[3];fetch('http://127.0.0.1:2283/api/server/'+process.argv[2],{method:process.argv[1],headers:{'x-frameleaf-manager':fs.readFileSync('/run/frameleaf/manager-token','utf8').trim(),...(b?{'content-type':'application/json'}:{})},body:b||undefined}).then(async r=>process.stdout.write(JSON.stringify(r.ok?{value:await r.json()}:{status:r.status}))).catch(()=>process.exit(1));`;
+    const result = JSON.parse(
+      await this.docker.node(server.Id, script, [method, path, body ? JSON.stringify(body) : '']),
+    ) as { value?: unknown; status?: number };
+    if (result.status !== undefined) throw new Refusal(`server_refused_${Number(result.status)}`, 502);
+    return result.value;
+  }
+  private async runningServer() {
     const installation = this.installation();
     if (!installation) throw new Refusal('no_installation');
     const server = (await this.docker.inventory()).find(
@@ -417,12 +470,7 @@ export class Operations {
         c.Config.Labels?.['com.docker.compose.service'] === 'frameleaf-server',
     );
     if (!server?.State.Running) throw new Refusal('application_unavailable');
-    const script = `const fs=require('node:fs'),b=process.argv[3];fetch('http://127.0.0.1:2283/api/server/'+process.argv[2],{method:process.argv[1],headers:{'x-frameleaf-manager':fs.readFileSync('/run/frameleaf/manager-token','utf8').trim(),...(b?{'content-type':'application/json'}:{})},body:b||undefined}).then(async r=>process.stdout.write(JSON.stringify(r.ok?{value:await r.json()}:{status:r.status}))).catch(()=>process.exit(1));`;
-    const result = JSON.parse(
-      await this.docker.node(server.Id, script, [method, path, body ? JSON.stringify(body) : '']),
-    ) as { value?: unknown; status?: number };
-    if (result.status !== undefined) throw new Refusal(`server_refused_${Number(result.status)}`, 502);
-    return result.value;
+    return server;
   }
   /** A move never lands in a folder given to a container as an external folder: a later Containers save would refuse it. */
   private checkMoveDestination(root: string): void {
@@ -445,7 +493,7 @@ export class Operations {
     if (this.store.locked()) throw new Refusal('operation_in_progress');
     this.checkMoveDestination(root);
     const review = await this.mediaMove.review(root, 'thumbs', exact, fresh);
-    // FL-2152: starting fresh copies nothing; the review says how many photos and videos get new thumbnails.
+    // FL-2152: a fresh start copies only what can't be made again; the review also says how many photos and videos get new thumbnails.
     if (review.fresh) {
       const summary = (await this.librarySummary().catch(() => null)) as { assets?: number } | null;
       return { ...review, assets: summary?.assets ?? null, networkShare: onNetworkShare(root, await readFile('/proc/self/mountinfo', 'utf8').catch(() => '')) };
@@ -471,15 +519,15 @@ export class Operations {
       operation,
       (name, action) => this.step(operation, name, action),
       async () => {
-        // Thumbnails can be made again from the photos, and the database is not touched: only the stack's
-        // settings are kept, to return to. A library move saves a verified database recovery point first.
+        // The old thumbnails folder is kept, and the database is not touched: only the stack's settings are kept,
+        // to return to. A library move saves a verified database recovery point first.
         if (operation.kind === 'move-thumbnails') return this.checkpointSettings(operation);
         await this.backups.initialize();
         return this.backups.snapshot(await this.checkpoint(operation), operation.id);
       },
       () => this.libraryStatus(),
     );
-    // FL-2152: a fresh start ends on an empty folder: every thumbnail, person thumbnails included, is made again
+    // FL-2152: a fresh start ends on a folder without thumbnails: every one, person thumbnails included, is made again
     // through the same server job that putting thumbnails back with the photos uses.
     // A move that went back to the old folder instead (recovery) never started on the new one, and queues nothing.
     if (

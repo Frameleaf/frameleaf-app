@@ -772,7 +772,10 @@ export class BaseService {
         selectBackgroundPool: (selection, options) =>
           request.guestFace && request.ownerId
             ? this.machineLearningRepository.selectGuestFacePool(selection, request.ownerId, options?.requireReady)
-            : this.machineLearningRepository.selectBackgroundPool(selection, request.jobId, options?.requireReady),
+            : this.machineLearningRepository.selectBackgroundPool(selection, request.jobId, options?.requireReady, {
+                ownerId: request.ownerId,
+                sourceAssetId: request.sourceAssetId,
+              }),
       },
       request,
     );

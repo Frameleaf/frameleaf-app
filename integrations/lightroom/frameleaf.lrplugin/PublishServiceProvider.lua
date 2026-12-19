@@ -531,25 +531,55 @@ function provider.processRenderedPhotos(functionContext, exportContext)
     local maxWorkers = math.max(1, math.min(4, tonumber(settings.maxConcurrentUploads) or 3))
     local activeUploads, completedCount, fatalErr = 0, 0, nil
 
-    local function metadataPatch(photo, captured)
-      local patch = {}
-      local caption = photo:getFormattedMetadata('caption')
-      if type(caption) == 'string' then patch.description = caption end
-      if captured then patch.dateTimeOriginal = Util.isoFromCocoa(captured) end
+    local collectionId = isPublish and exportContext.publishedCollection.localIdentifier or nil
+
+    -- The photo's metadata in Lightroom, as Util.metadataPatch takes it.
+    local function metadataValues(photo, captured)
+      local values = {}
+      for field, key in pairs({ description = 'caption', title = 'title', copyright = 'copyright' }) do
+        local text = photo:getFormattedMetadata(key)
+        values[field] = {
+          present = type(text) == 'string' and text:find('%S') ~= nil,
+          patch = { [field] = text },
+          clear = { [field] = Util.null },
+        }
+      end
+      if captured then
+        values.date = { present = true, inFile = true, patch = { dateTimeOriginal = Util.isoFromCocoa(captured) } }
+      end
       if settings.includeLocation then
         local gps = photo:getRawMetadata('gps')
-        if type(gps) == 'table' and type(gps.latitude) == 'number' and type(gps.longitude) == 'number' then
-          patch.latitude = gps.latitude
-          patch.longitude = gps.longitude
-        end
+        local located = type(gps) == 'table' and type(gps.latitude) == 'number' and type(gps.longitude) == 'number'
+        values.location = {
+          present = located,
+          patch = located and { latitude = gps.latitude, longitude = gps.longitude } or nil,
+          clear = { latitude = Util.null, longitude = Util.null },
+        }
       end
       if settings.syncRatings then
         local rating = photo:getRawMetadata('rating')
-        local pick = photo:getRawMetadata('pickStatus')
-        if type(rating) == 'number' then patch.rating = rating end
-        patch.isFavorite = (pick == 1) or (rating == 5)
+        local rated = type(rating) == 'number' and rating > 0
+        values.rating = { present = rated, patch = { rating = rating }, clear = { rating = Util.null } }
+        values.favorite = {
+          present = photo:getRawMetadata('pickStatus') == 1 or rating == 5,
+          patch = { isFavorite = true },
+          clear = { isFavorite = false },
+        }
       end
-      return patch
+      return values
+    end
+
+    -- Sends what changed since `sent`. Returns whether Frameleaf took it, and the fields to remember.
+    local function syncMetadata(photo, captured, assetId, sent, embedded)
+      local patch, fields = Util.metadataPatch(metadataValues(photo, captured), sent)
+      if next(patch) == nil then return true, fields end
+      local ok = LrTasks.pcall(Connect.updateAsset, conn, assetId, patch)
+      if not ok and embedded and (patch.title or patch.copyright) then
+        -- An older Library doesn't know these two here, and reads them from the uploaded file.
+        patch.title, patch.copyright = nil, nil
+        ok = next(patch) == nil or LrTasks.pcall(Connect.updateAsset, conn, assetId, patch)
+      end
+      return ok, ok and fields or sent
     end
 
     local function syncPhotoTags(photo, assetId, exact)
@@ -590,7 +620,7 @@ function provider.processRenderedPhotos(functionContext, exportContext)
         albumId = job.targetAlbumId,
         limits = caps and caps.limits,
         localIdentifier = job.photo.localIdentifier,
-        capturedAt = job.captured and Util.isoFromCocoa(job.captured) or nil,
+        capturedAt = job.capturedAt,
         replaceAssetId = job.replaceAssetId,
         stackOverAssetId = job.stackOverAssetId,
         isCanceled = function() return progress:isCanceled() or fatalErr ~= nil end,
@@ -607,15 +637,25 @@ function provider.processRenderedPhotos(functionContext, exportContext)
           job.rendition:recordPublishedPhotoId(result.assetId)
           job.rendition:recordPublishedPhotoUrl(photoUrl)
         end
-        syncedRecords[#syncedRecords + 1] = {
+        local record = {
           photo = job.photo,
           assetId = result.assetId,
           albumName = job.targetAlbumName or '',
           photoUrl = photoUrl,
           developHash = job.currentDevHash,
+          renderHash = job.currentRenderHash,
         }
-        if settings.syncRatings or settings.includeLocation then
-          LrTasks.pcall(Connect.updateAsset, conn, result.assetId, metadataPatch(job.photo, job.captured))
+        syncedRecords[#syncedRecords + 1] = record
+        if job.replaceAssetId then
+          local _, fields = syncMetadata(job.photo, job.captured, result.assetId, job.sent, true)
+          record.fields = fields
+        elseif settings.syncRatings or settings.includeLocation then
+          local _, fields = syncMetadata(job.photo, job.captured, result.assetId, nil, true)
+          record.fields = fields
+        else
+          -- A new photo's title, caption and copyright came with its file.
+          local _, fields = Util.metadataPatch(metadataValues(job.photo, job.captured))
+          record.fields = fields
         end
         syncPhotoTags(job.photo, result.assetId, job.replaceAssetId ~= nil)
       else
@@ -630,19 +670,38 @@ function provider.processRenderedPhotos(functionContext, exportContext)
       progress:setPortionComplete(completedCount / count)
     end
 
+    -- For a photo without a capture date: its file's own date, the same each time it is published.
+    local function sourceDate(photo)
+      local ok, attrs = LrTasks.pcall(LrFileUtils.fileAttributes, photo:getRawMetadata('path'))
+      local modified = ok and type(attrs) == 'table' and attrs.fileModificationDate or nil
+      return type(modified) == 'number' and Util.isoFromCocoa(modified) or nil
+    end
+
     for i, rendition in session:renditions { stopIfCanceled = true } do
       if fatalErr then break end
       progress:setCaption(LOC('$$$/Frameleaf/Progress/Photo=Publishing ^1 of ^2…', tostring(i), tostring(count)))
       local photo = rendition.photo
       local captured = photo:getRawMetadata('dateTimeOriginal') or photo:getRawMetadata('dateTimeDigitized')
       local currentDevHash = Util.developHash(photo:getDevelopSettings())
+      local currentRenderHash = Util.renderHash(currentDevHash, settings)
       local priorAssetId = isPublish and rendition.publishedPhotoId or nil
-      local priorDevHash = priorAssetId and photo:getPropertyForPlugin(_PLUGIN, 'developHash') or nil
+      local records = isPublish and photo:getPropertyForPlugin(_PLUGIN, 'publishRecords') or nil
+      local sent = priorAssetId and Util.publishRecord(records, collectionId, priorAssetId) or nil
+      -- A photo linked to one already in Frameleaf continues from that one the first time it is published.
+      local link = not priorAssetId and isPublish and Util.linkedRecord(records, library) or nil
+      if link then priorAssetId = link.asset end
       local targetAlbumId, targetAlbumName = albumOf(photo)
 
+      local unchanged = false
+      if link then
+        unchanged = currentDevHash ~= nil and link.develop == currentDevHash
+      elseif sent then
+        unchanged = currentRenderHash ~= nil and sent.render == currentRenderHash
+      end
       local metadataUpdated = false
-      if priorAssetId and settings.metadataOnlyRepublish and currentDevHash and priorDevHash and currentDevHash == priorDevHash then
-        local patchOk = LrTasks.pcall(Connect.updateAsset, conn, priorAssetId, metadataPatch(photo, captured))
+      if priorAssetId and settings.metadataOnlyRepublish and unchanged then
+        local patchOk, fields = syncMetadata(photo, captured, priorAssetId, sent and sent.fields)
+        if patchOk and link then patchOk = LrTasks.pcall(Connect.addAssets, conn, targetAlbumId, { priorAssetId }) end
         if patchOk then
           rendition:skipRender()
           local photoUrl = library .. '/photos/' .. priorAssetId
@@ -654,8 +713,11 @@ function provider.processRenderedPhotos(functionContext, exportContext)
             albumName = targetAlbumName or '',
             photoUrl = photoUrl,
             developHash = currentDevHash,
+            -- A linked photo's file is the one already there, whatever this collection exports.
+            renderHash = currentRenderHash,
+            fields = fields,
           }
-          syncPhotoTags(photo, priorAssetId, true)
+          syncPhotoTags(photo, priorAssetId, not link)
           completedCount = completedCount + 1
           progress:setPortionComplete(completedCount / count)
           metadataUpdated = true
@@ -669,7 +731,8 @@ function provider.processRenderedPhotos(functionContext, exportContext)
           completedCount = completedCount + 1
           progress:setPortionComplete(completedCount / count)
         else
-          local replaceAssetId = (priorAssetId and settings.republishMode == 'replace' and hasReplaceScope) and priorAssetId or nil
+          -- A linked photo may be an original only Frameleaf has: the new version goes over it, never in its place.
+          local replaceAssetId = (priorAssetId and not link and settings.republishMode == 'replace' and hasReplaceScope) and priorAssetId or nil
           local stackOverAssetId = nil
           if not replaceAssetId then
             if priorAssetId and settings.republishMode == 'replace' then
@@ -683,7 +746,10 @@ function provider.processRenderedPhotos(functionContext, exportContext)
             photo = photo,
             path = path,
             captured = captured,
+            capturedAt = captured and Util.isoFromCocoa(captured) or sourceDate(photo),
             currentDevHash = currentDevHash,
+            currentRenderHash = currentRenderHash,
+            sent = sent and sent.fields,
             targetAlbumId = targetAlbumId,
             targetAlbumName = targetAlbumName,
             replaceAssetId = replaceAssetId,
@@ -727,6 +793,15 @@ function provider.processRenderedPhotos(functionContext, exportContext)
             rec.photo:setPropertyForPlugin(_PLUGIN, 'syncStatus', 'published')
             if rec.developHash then
               rec.photo:setPropertyForPlugin(_PLUGIN, 'developHash', rec.developHash)
+            end
+            if collectionId then
+              local records = rec.photo:getPropertyForPlugin(_PLUGIN, 'publishRecords')
+              records = Util.withPublishRecord(records, 'link', nil)
+              rec.photo:setPropertyForPlugin(_PLUGIN, 'publishRecords', Util.withPublishRecord(records, collectionId, {
+                asset = rec.assetId,
+                render = rec.renderHash,
+                fields = rec.fields,
+              }))
             end
           end
         end)
@@ -823,9 +898,17 @@ function provider.addCommentToPublishedCollection(publishSettings, remotePhotoId
   if not library then return false end
   local ok = LrTasks.pcall(function()
     local conn = Connect.session(library)
-    local albums = Connect.writableAlbums(conn)
-    for _, album in ipairs(albums) do
-      local posted = LrTasks.pcall(Connect.createAssetComment, conn, remotePhotoId, album.id, commentText)
+    -- Lightroom doesn't say which collection the comment was written in: it is the one on screen. A photo in several
+    -- albums gets it there; the other albums are tried only when that isn't an album holding the photo.
+    local albumIds = {}
+    for _, source in ipairs(LrApplication.activeCatalog():getActiveSources() or {}) do
+      if type(source) == 'table' and source.getRemoteId and source:type() == 'LrPublishedCollection' then
+        albumIds[#albumIds + 1] = source:getRemoteId()
+      end
+    end
+    for _, album in ipairs(Connect.writableAlbums(conn)) do albumIds[#albumIds + 1] = album.id end
+    for _, albumId in ipairs(albumIds) do
+      local posted = LrTasks.pcall(Connect.createAssetComment, conn, remotePhotoId, albumId, commentText)
       if posted then return end
     end
     error('no writable album matched', 0)

@@ -12,7 +12,7 @@ import {
   QueueName,
 } from 'src/enum.js';
 import { MediaOperation, MediaOperationRepository } from 'src/repositories/media-operation.repository.js';
-import { EnrichmentPlanService } from 'src/services/enrichment-plan.service.js';
+import { ENRICHMENT_PLAN_LEASE_MS, EnrichmentPlanService } from 'src/services/enrichment-plan.service.js';
 import {
   EnrichmentPlanSnapshot,
   emptyEnrichmentPlanResult,
@@ -494,6 +494,27 @@ describe(EnrichmentPlanService.name, () => {
         snapshot.assetIds[0],
         expect.objectContaining({ planRun: true, searchDestinationId: null }),
       );
+    });
+
+    it('keeps its claim while one photo takes longer than the claim lasts', async () => {
+      const snapshot = snapshotOf({ assetIds: [newUuid()] });
+      momentRepository.getAssetKinds.mockResolvedValue(kindsOf([[snapshot.assetIds[0], AssetType.Image]]));
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(snapshot.assetIds));
+      let renewedMeanwhile = 0;
+      vi.useFakeTimers();
+      try {
+        enrichment.describeAsset.mockImplementation(async () => {
+          const before = vi.mocked(operations.heartbeat).mock.calls.length;
+          await vi.advanceTimersByTimeAsync(ENRICHMENT_PLAN_LEASE_MS);
+          renewedMeanwhile = vi.mocked(operations.heartbeat).mock.calls.length - before;
+          return { status: JobStatus.Success };
+        });
+        await sut.run(operationOf(snapshot), 'token');
+        expect(renewedMeanwhile).toBeGreaterThanOrEqual(2);
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('stops working on an asset as soon as the claim is lost', async () => {

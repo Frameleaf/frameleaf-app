@@ -178,6 +178,7 @@ export class StudioVoiceCleanupService {
         null,
         (selection) => this.machineLearning.analyzeVoice(selection, wavPath, signal),
         auth.user.id,
+        resolved.assetId,
       );
       return { clipId, noises: voiceNoisesOf(found.noises), humHz: found.humHz };
     } finally {
@@ -430,6 +431,7 @@ export class StudioVoiceCleanupService {
               },
             ),
           operation.ownerId,
+          resolved.assetId,
         );
         controller.signal.throwIfAborted();
         seconds = cleaned.seconds;
@@ -581,6 +583,7 @@ export class StudioVoiceCleanupService {
     jobId: string | null,
     work: (selection: MlSelection) => Promise<T>,
     ownerId?: string,
+    sourceAssetId?: string | null,
   ): Promise<T> {
     const candidates = await this.mlDestinations.resolveRoute(MlWorkload.StudioAi);
     let cloudOnly = false;
@@ -614,6 +617,7 @@ export class StudioVoiceCleanupService {
             modelName: 'deepfilternet3',
             jobId,
             ownerId,
+            sourceAssetId: sourceAssetId ?? undefined,
             priority: 10,
             requireReady: true,
           });

@@ -1,5 +1,5 @@
 return {
-  schemaVersion = 2,
+  schemaVersion = 3,
   metadataFieldsForPhotos = {
     {
       id = 'assetId',
@@ -46,6 +46,14 @@ return {
     },
     {
       id = 'developHash',
+      dataType = 'string',
+      searchable = false,
+      browsable = false,
+      readOnly = true,
+    },
+    -- What each published collection last sent for the photo (Util.publishRecord).
+    {
+      id = 'publishRecords',
       dataType = 'string',
       searchable = false,
       browsable = false,

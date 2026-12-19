@@ -4,6 +4,8 @@ const { constants } = require('node:fs');
 const { join, dirname } = require('node:path');
 const { createHash, randomBytes } = require('node:crypto');
 const { spawn, execFileSync } = require('node:child_process');
+const { createReadStream, createWriteStream } = require('node:fs');
+const { pipeline } = require('node:stream/promises');
 
 function extendedMetadata(path) {
   const run = (program, args) =>
@@ -40,24 +42,68 @@ async function knownLink(relative, path) {
   return /^[^/]+$/.test(target) && target !== '.' && target !== '..' ? target : undefined;
 }
 
-/** Walks the folder in a fixed order, handing each entry on as one line, so no library's size is held in memory. */
-async function inventory(root, each = () => {}) {
+const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+/** Where the server keeps a photo's thumbnails: its owner's folder, two levels of two letters, perhaps one job's attempt. */
+const THUMBNAIL_FOLDER = new RegExp(String.raw`^${UUID}/[^/]{2}/[^/]{2}(/\.attempts/[^/]+/[^/]+)?$`);
+/** A thumbnail, preview or full-size copy of an original, as the server's StorageCore.getImagePath names it. */
+const THUMBNAIL = new RegExp(
+  String.raw`^(${UUID})[_-](?:thumbnail|preview|fullsize|hdr_preview|hdr_fullsize)\.(?:jpeg|webp|jxl|tiff)$`,
+);
+const TIMELINE_CACHE = new RegExp(String.raw`^\.${UUID}-timeline$`);
+/**
+ * Whether Frameleaf makes this entry of a thumbnails folder again by itself. The folder also holds files with no
+ * other copy (uploaded developed versions, generative edits, restorations, creator pictures, captions, restored
+ * versions), so this names only what is certainly made again and everything else counts as worth keeping: a kind of
+ * file added later is copied, never lost. `keep` holds the photos whose thumbnails can't be made again.
+ */
+function madeAgain(folder, entry, keep) {
+  if (!folder)
+    return entry.isDirectory() ? entry.name === '.landmark-icons' : entry.isFile() && entry.name === '.frameleaf';
+  if (!THUMBNAIL_FOLDER.test(folder)) return false;
+  if (entry.isDirectory()) return TIMELINE_CACHE.test(entry.name);
+  const thumbnail = entry.isFile() && THUMBNAIL.exec(entry.name);
+  return !!thumbnail && !keep.has(thumbnail[1]);
+}
+/**
+ * FL-2191: starting fresh on a new thumbnails folder copies only what can't be made again. Manager leaves the photos
+ * whose thumbnails must come too (their original is missing, say) in this file, one id a line; without the file
+ * everything is copied.
+ */
+async function startsFresh(state) {
+  try {
+    return new Set((await fs.readFile(join(state, 'start-fresh'), 'utf8')).split('\n').filter(Boolean));
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+}
+
+/**
+ * Walks the folder in a fixed order, handing each entry on as one line, so no library's size is held in memory.
+ * With `fresh`, entries hold only what that copy keeps, and a folder is listed only once something in it is; with
+ * its `keep`, what Frameleaf makes again is left out.
+ */
+async function inventory(root, each = () => {}, fresh) {
   const total = { files: 0, bytes: 0 };
   const device = (await fs.lstat(root, { bigint: true })).dev;
+  const folders = [];
+  async function list(line) {
+    for (const folder of folders.splice(0)) await each(folder.line);
+    await each(line);
+  }
   async function visit(relative) {
     const path = relative ? join(root, relative) : root;
     const before = await fs.lstat(path, { bigint: true });
     const link = before.isSymbolicLink() && before.dev === device ? await knownLink(relative, path) : undefined;
     if (link !== undefined) {
       // Only its target is compared: a link's own mode, owner and times are not kept alike by every cp.
-      await each(JSON.stringify({ path: relative, link }));
+      await list(JSON.stringify({ path: relative, link }));
       return;
     }
     if (
       before.dev !== device ||
       before.isSymbolicLink() ||
       !(before.isDirectory() || before.isFile()) ||
-      (before.isFile() && before.nlink !== 1n)
+      (before.isFile() && before.nlink !== 1n && !fresh)
     )
       throw new Error('unsupported_media_entry');
     const entry = {
@@ -69,7 +115,8 @@ async function inventory(root, each = () => {}) {
       mtime: before.mtimeNs.toString(),
       size: before.isFile() ? Number(before.size) : 0,
     };
-    entry.metadata = extendedMetadata(path);
+    if (!fresh) entry.metadata = extendedMetadata(path);
+    else if (entry.directory) delete entry.mtime;
     if (before.isFile()) {
       const file = await fs.open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
       try {
@@ -87,9 +134,16 @@ async function inventory(root, each = () => {}) {
     }
     if (!entry.directory) total.files++;
     total.bytes += entry.size;
-    await each(JSON.stringify(entry));
+    if (fresh && relative && entry.directory) folders.push({ relative, line: JSON.stringify(entry) });
+    else await list(JSON.stringify(entry));
     if (before.isDirectory()) {
-      for (const name of (await fs.readdir(path)).sort()) await visit(relative ? join(relative, name) : name);
+      const names = fresh?.keep
+        ? (await fs.readdir(path, { withFileTypes: true }))
+            .filter((item) => !madeAgain(relative, item, fresh.keep))
+            .map((item) => item.name)
+        : await fs.readdir(path);
+      for (const name of names.sort()) await visit(relative ? join(relative, name) : name);
+      if (folders.at(-1)?.relative === relative) folders.pop();
       const after = await fs.lstat(path, { bigint: true });
       if (after.ino !== before.ino || after.mtimeNs !== before.mtimeNs || after.ctimeNs !== before.ctimeNs)
         throw new Error('media_source_changed');
@@ -120,9 +174,36 @@ async function* manifestLines(manifest) {
     await file.close();
   }
 }
+/**
+ * An entry without its mode, nor what Linux derives from the mode: getfacl's base entries and mask, and the stored
+ * form of the same ACL. What a named user or group may really do (its entry within the mask) is still compared.
+ */
 const withoutMode = (line) => {
   const { mode, ...rest } = JSON.parse(line);
+  if (typeof rest.metadata?.attributes === 'string') {
+    const mask = /^mask::(\S+)/m.exec(rest.metadata.acl)?.[1] ?? 'rwx';
+    rest.metadata = {
+      acl: rest.metadata.acl
+        .split('\n')
+        .filter((entry) => !/^(user::|group::|other::|mask::)/.test(entry))
+        .map((entry) =>
+          entry
+            .replace(/\s*#effective:.*$/, '')
+            .replace(/^((?:user|group):[^:]+:)(\S+)$/, (_, who, rights) => who + [...rights].map((right) => (mask.includes(right) ? right : '-')).join('')),
+        )
+        .join('\n'),
+      attributes: rest.metadata.attributes
+        .split('\n')
+        .filter((attribute) => !attribute.startsWith('system.posix_acl_access='))
+        .join('\n'),
+    };
+  }
   return JSON.stringify(rest);
+};
+/** What a fresh start's copy must match: every file's bytes. Owners, access and times are kept where the drive can. */
+const contentOnly = (line) => {
+  const { path, link, directory, size, sha256 } = JSON.parse(line);
+  return JSON.stringify({ path, link, directory, size, sha256 });
 };
 /** The marker, beside the manifest, that the destination's filesystem sets its own permission modes. */
 const modesNotKept = (manifest) => join(dirname(manifest), 'modes-not-kept');
@@ -154,15 +235,14 @@ async function keepsModes(destination, manifest) {
     await fs.rm(probe, { force: true });
   }
 }
-/** The folder must be exactly the manifest's entries, in order; `ignoreMode` leaves out only each entry's mode. */
-async function compare(root, manifest, difference, ignoreMode = false) {
+/** The folder must be exactly the manifest's entries, in order; `reduce` leaves out what need not match. */
+async function compare(root, manifest, difference, reduce = (line) => line, fresh = undefined) {
   const expected = manifestLines(manifest);
-  const same = ignoreMode ? (a, b) => withoutMode(a) === withoutMode(b) : (a, b) => a === b;
   try {
     const total = await inventory(root, async (line) => {
       const next = await expected.next();
-      if (next.done || !same(next.value, line)) throw new Error(difference);
-    });
+      if (next.done || reduce(next.value) !== reduce(line)) throw new Error(difference);
+    }, fresh);
     if (!(await expected.next()).done) throw new Error(difference);
     return total;
   } finally {
@@ -170,6 +250,8 @@ async function compare(root, manifest, difference, ignoreMode = false) {
   }
 }
 async function freeze(source, manifest) {
+  const keep = await startsFresh(dirname(manifest));
+  const fresh = keep && { keep };
   try {
     await fs.stat(manifest);
   } catch (error) {
@@ -184,7 +266,7 @@ async function freeze(source, manifest) {
         if (pending.length < 65_536) return;
         await file.appendFile(pending);
         pending = '';
-      });
+      }, fresh);
       await file.appendFile(pending);
       await file.sync();
     } finally {
@@ -193,7 +275,7 @@ async function freeze(source, manifest) {
     await fs.rename(manifest + '.partial', manifest);
     return total;
   }
-  return compare(source, manifest, 'media_source_changed');
+  return compare(source, manifest, 'media_source_changed', undefined, fresh);
 }
 async function exists(path) {
   try {
@@ -204,8 +286,42 @@ async function exists(path) {
     return false;
   }
 }
+/**
+ * Gives a copy the original's access list, in place of any the new folder hands down, so nobody the old folder kept
+ * out can read it. Best effort: a drive with another kind of access list (NFSv4, say) keeps its own rules.
+ */
+function copyAccess(from, to, directory) {
+  if (process.platform !== 'linux') return;
+  try {
+    const acl = execFileSync('getfacl', ['-c', '-p', '-n', '--', from], { stdio: ['ignore', 'pipe', 'ignore'] });
+    execFileSync('setfacl', [...(directory ? ['-k'] : []), '--set-file=-', '--', to], { input: acl, stdio: ['pipe', 'ignore', 'ignore'] });
+  } catch {}
+}
+/** Copies a fresh start's files one by one, so a drive that can't keep an owner, a mode or a time still gets every file. */
+async function copyListed(source, destination, manifest, signal) {
+  for await (const line of manifestLines(manifest)) {
+    signal.throwIfAborted();
+    const entry = JSON.parse(line);
+    const to = join(destination, entry.path);
+    if (entry.link !== undefined) {
+      await fs.rm(to, { force: true });
+      await fs.symlink(entry.link, to);
+      continue;
+    }
+    if (entry.directory) await fs.mkdir(to, { recursive: true });
+    else await pipeline(createReadStream(join(source, entry.path)), createWriteStream(to), { signal });
+    await fs.chown(to, entry.uid, entry.gid).catch(() => {});
+    await fs.chmod(to, entry.mode).catch(() => {});
+    copyAccess(join(source, entry.path), to, entry.directory);
+    if (!entry.directory) {
+      const time = Number(BigInt(entry.mtime) / 1_000_000n) / 1000;
+      await fs.utimes(to, time, time).catch(() => {});
+    }
+  }
+}
 async function copy(source, destination, manifest, cancel) {
   if (await exists(cancel)) throw new Error('media_move_cancelled');
+  if (await startsFresh(dirname(manifest))) return copyFresh(source, destination, manifest, cancel);
   await compare(source, manifest, 'media_source_changed');
   // Refuse links/special files before cp sees a partially copied destination.
   await inventory(destination);
@@ -237,29 +353,62 @@ async function copy(source, destination, manifest, cancel) {
       );
     });
     if (await exists(cancel)) throw new Error('media_move_cancelled');
-    const total = await verify(source, destination, manifest);
-    for await (const line of manifestLines(manifest)) {
-      const entry = JSON.parse(line);
-      if (entry.link !== undefined) continue;
-      const file = await fs.open(join(destination, entry.path), constants.O_RDONLY | constants.O_NOFOLLOW);
-      try {
-        await file.sync();
-      } finally {
-        await file.close();
-      }
-    }
-    return total;
+    return await settled(source, destination, manifest);
   } finally {
     clearInterval(timer);
   }
 }
-async function verify(source, destination, manifest) {
-  const total = await compare(source, manifest, 'media_source_changed');
-  // Only where the copy step found the filesystem can't keep modes; every other field is still compared exactly.
-  await compare(destination, manifest, 'media_copy_mismatch', await exists(modesNotKept(manifest)));
+async function copyFresh(source, destination, manifest, cancel) {
+  await compare(source, manifest, 'media_source_changed', undefined, { keep: await startsFresh(dirname(manifest)) });
+  // Refuse links/special files before anything is written over a partial copy.
+  await inventory(destination, undefined, {});
+  const stop = new AbortController();
+  const timer = setInterval(
+    () => exists(cancel).then((found) => found && stop.abort(), () => stop.abort()),
+    250,
+  );
+  try {
+    await copyListed(source, destination, manifest, stop.signal).catch(() => {
+      throw new Error(stop.signal.aborted ? 'media_move_cancelled' : 'media_copy_failed');
+    });
+    if (await exists(cancel)) throw new Error('media_move_cancelled');
+    return await settled(source, destination, manifest);
+  } finally {
+    clearInterval(timer);
+  }
+}
+/** The finished copy, checked against the manifest and written through to the drive. */
+async function settled(source, destination, manifest) {
+  const total = await verify(source, destination, manifest);
+  for await (const line of manifestLines(manifest)) {
+    const entry = JSON.parse(line);
+    if (entry.link !== undefined) continue;
+    const file = await fs.open(join(destination, entry.path), constants.O_RDONLY | constants.O_NOFOLLOW);
+    try {
+      await file.sync();
+    } finally {
+      await file.close();
+    }
+  }
   return total;
 }
-module.exports = { freeze, copy, verify, compare, manifestLines, measure: (source) => inventory(source) };
+async function verify(source, destination, manifest) {
+  const keep = await startsFresh(dirname(manifest));
+  if (keep) {
+    const total = await compare(source, manifest, 'media_source_changed', undefined, { keep });
+    await compare(destination, manifest, 'media_copy_mismatch', contentOnly, {});
+    return total;
+  }
+  const total = await compare(source, manifest, 'media_source_changed');
+  // Only where the copy step found the filesystem can't keep modes; every other field is still compared exactly.
+  await compare(destination, manifest, 'media_copy_mismatch', (await exists(modesNotKept(manifest))) ? withoutMode : undefined);
+  return total;
+}
+async function measure(source, state) {
+  const keep = await startsFresh(state);
+  return inventory(source, undefined, keep && { keep });
+}
+module.exports = { freeze, copy, verify, compare, manifestLines, withoutMode, measure };
 if (require.main === module) {
   const action = process.argv[2];
   if (!['measure', 'freeze', 'copy', 'verify'].includes(action)) throw new Error('invalid_media_copy_action');
@@ -268,7 +417,7 @@ if (require.main === module) {
     manifest = '/state/manifest.json',
     cancel = '/state/cancel';
   (action === 'measure'
-    ? inventory(source)
+    ? measure(source, '/state')
     : action === 'freeze'
       ? freeze(source, manifest)
       : module.exports[action](source, destination, manifest, cancel)

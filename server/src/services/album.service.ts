@@ -92,6 +92,7 @@ import {
 } from 'src/utils/album-tree.js';
 import { albumViewerKey } from 'src/utils/album-viewer-key.js';
 import { addAssets, removeAssets } from 'src/utils/asset.util.js';
+import { sharedViewerCoverScope } from 'src/utils/cover-references.js';
 import { asDateTimeString } from 'src/utils/date.js';
 import { resolveFolderAlbumOptions } from 'src/utils/folder-albums.js';
 import {
@@ -2312,44 +2313,21 @@ export class AlbumService extends BaseService {
     const ownerThumbIds = albums.flatMap((album) =>
       album.albumThumbnailAssetId && isOwnerOf(album) ? [album.albumThumbnailAssetId] : [],
     );
-    const sharedThumbIds = albums.flatMap((album) =>
-      album.albumThumbnailAssetId && !isOwnerOf(album) ? [album.albumThumbnailAssetId] : [],
-    );
 
-    const [ownerHiddenIds, sharedHiddenIds] = await Promise.all([
+    const [ownerHiddenIds, sharedCovers] = await Promise.all([
       checkOwnerHidden && ownerThumbIds.length > 0
         ? this.assetRepository.getHiddenContentAssetIds(ownerThumbIds, options).then((set) => set ?? new Set<string>())
         : Promise.resolve(new Set<string>()),
-      sharedThumbIds.length > 0
-        ? this.assetRepository
-            .getHiddenContentAssetIds(sharedThumbIds, {
-              ...options,
-              excludeNsfw: true,
-              ...everyOwnersRules,
-            })
-            .then((set) => set ?? new Set<string>())
-        : Promise.resolve(new Set<string>()),
+      this.albumRepository.getSharedViewerCovers(
+        albums.flatMap((album) =>
+          album.albumThumbnailAssetId && !isOwnerOf(album)
+            ? [{ albumId: album.id, coverId: album.albumThumbnailAssetId }]
+            : [],
+        ),
+        sharedViewerCoverScope(auth),
+        options,
+      ),
     ]);
-
-    const needsSubstituteIds: string[] = [];
-    for (const album of albums) {
-      const coverId = album.albumThumbnailAssetId;
-      if (!coverId || isOwnerOf(album)) {
-        continue;
-      }
-      if (lockedOwners.has(coverId) || sharedHiddenIds.has(coverId)) {
-        needsSubstituteIds.push(album.id);
-      }
-    }
-
-    const substitutes =
-      needsSubstituteIds.length > 0
-        ? ((await this.albumRepository.getSharedViewerCoverSubstitutes(
-            needsSubstituteIds,
-            { viewerUserId: auth.user.id },
-            options,
-          )) ?? new Map())
-        : new Map<string, string | null>();
 
     return albums.map((album) => {
       const coverId = album.albumThumbnailAssetId;
@@ -2365,10 +2343,7 @@ export class AlbumService extends BaseService {
         }
         return ownerHiddenIds.has(coverId) ? { ...album, albumThumbnailAssetId: null } : album;
       }
-      if (lockedOwners.has(coverId) || sharedHiddenIds.has(coverId)) {
-        return { ...album, albumThumbnailAssetId: substitutes.get(album.id) ?? null };
-      }
-      return album;
+      return { ...album, albumThumbnailAssetId: sharedCovers.get(album.id) ?? null };
     });
   }
 
@@ -2407,33 +2382,12 @@ export class AlbumService extends BaseService {
         return hiddenIds.has(coverId) ? { ...child, coverAssetId: null } : child;
       });
     }
-    const sharedHiddenIds =
-      (await this.assetRepository.getHiddenContentAssetIds(coverIds, {
-        ...options,
-        excludeNsfw: true,
-        ...everyOwnersRules,
-      })) ?? new Set<string>();
-    const needsSubstituteIds = children
-      .filter(
-        (child) =>
-          !!child.coverAssetId && (lockedOwners.has(child.coverAssetId) || sharedHiddenIds.has(child.coverAssetId)),
-      )
-      .map((child) => child.albumId);
-    const substitutes =
-      needsSubstituteIds.length > 0
-        ? ((await this.albumRepository.getSharedViewerCoverSubstitutes(
-            needsSubstituteIds,
-            { viewerUserId: auth.user.id },
-            options,
-          )) ?? new Map())
-        : new Map<string, string | null>();
-    return children.map((child) => {
-      const coverId = child.coverAssetId;
-      if (!coverId || (!lockedOwners.has(coverId) && !sharedHiddenIds.has(coverId))) {
-        return child;
-      }
-      return { ...child, coverAssetId: substitutes.get(child.albumId) ?? null };
-    });
+    const sharedCovers = await this.albumRepository.getSharedViewerCovers(
+      children.flatMap(({ albumId, coverAssetId }) => (coverAssetId ? [{ albumId, coverId: coverAssetId }] : [])),
+      sharedViewerCoverScope(auth),
+      options,
+    );
+    return children.map((child) => ({ ...child, coverAssetId: sharedCovers.get(child.albumId) ?? null }));
   }
 
   async findOrFail(id: string, auth: AuthDto, options: AlbumInfoOptions) {

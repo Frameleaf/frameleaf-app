@@ -198,6 +198,8 @@ export type MlSelectionRequest = {
    * naming Frameleaf Cloud is refused.
    */
   ownerId?: string;
+  /** The photo or video this work is from: what a computer working on everyone's photos needs to take it. */
+  sourceAssetId?: string;
   /** Bind an explicitly named request to the destination kind before probing or accounting. */
   requiredKind?: MlDestinationKind;
   /**
@@ -1130,7 +1132,9 @@ export const selectMlDestination = async (
       MlWorkload.Interpolation,
       MlWorkload.Upscale,
     ].includes(request.workload) ||
-    (request.workload === MlWorkload.Enrichment && request.desktopPool === 'only');
+    // A description is taken by the pool asked below or not at all; the Locked-content check is offered to a
+    // desktop by its own caller after admission.
+    (request.workload === MlWorkload.Enrichment && request.desktopPool === 'only' && !request.description);
   const poolEligible =
     !!selectBackgroundPool &&
     (isLegacyPool || isV3Pool) &&
