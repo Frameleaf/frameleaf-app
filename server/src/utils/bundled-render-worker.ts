@@ -76,8 +76,12 @@ export const BUNDLED_RENDER_WORKER_MIN_MEMORY = 2n * 1024n ** 3n;
 export const isBundledRenderWorker = (worker: { gpuWorkingBudgetApproval: unknown }): boolean =>
   BundledRenderWorkerApprovalSchema.safeParse(worker.gpuWorkingBudgetApproval).success;
 
+/** The paired desktop behind a render worker, or undefined for any other worker. */
+export const pairedDesktopDeviceOf = (worker: { gpuWorkingBudgetApproval: unknown }): string | undefined =>
+  PairedDesktopRenderWorkerApprovalSchema.safeParse(worker.gpuWorkingBudgetApproval).data?.deviceId;
+
 export const isPairedDesktopRenderWorker = (worker: { gpuWorkingBudgetApproval: unknown }): boolean =>
-  PairedDesktopRenderWorkerApprovalSchema.safeParse(worker.gpuWorkingBudgetApproval).success;
+  pairedDesktopDeviceOf(worker) !== undefined;
 
 /** The workers this server enrols itself: the bundled one and every paired desktop. */
 export const isServerEnrolledRenderWorker = (worker: { gpuWorkingBudgetApproval: unknown }): boolean =>

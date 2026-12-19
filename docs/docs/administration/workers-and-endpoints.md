@@ -83,6 +83,7 @@ Any computer paired through Frameleaf Desktop can render Studio exports, with no
 
 - **One queue.** Paired computers and the Studio worker in the server's machine learning container take exports from the same queue. Whichever is free first renders the next one, and each works on one export at a time.
 - **What each can make.** An export goes only to a computer that has proved it can write that format at that size. The export sheet offers what any of them can make.
+- **Locked items.** An export that uses a Locked photo or video is rendered only by the server's own Studio worker or by a computer signed in to that person's account. If an item is moved to Locked while someone else's computer is rendering with it, that computer gets nothing more and another one takes over the export.
 - **When one goes away or fails.** If a computer goes offline while rendering, the export goes back to the queue. If it reports that it could not render the export, another computer that can takes it; when there is none, you see the error.
 - **Stopping a computer.** Unpair it, or sign it out. Its access ends at once. Paired computers are listed by name under **Render workers**.
 

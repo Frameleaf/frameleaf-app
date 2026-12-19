@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Insertable, Kysely, Selectable, Updateable, sql } from 'kysely';
+import { Expression, Insertable, Kysely, Selectable, Updateable, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -27,6 +27,7 @@ import {
   evaluateBundledAdmissionBudget,
   isPairedDesktopRenderWorker,
   isServerEnrolledRenderWorker,
+  pairedDesktopDeviceOf,
   renderDestinationsOf,
 } from 'src/utils/bundled-render-worker.js';
 import { notJobQueueExecuted } from 'src/utils/edit-operation.js';
@@ -36,6 +37,7 @@ import {
   evaluateApprovedGpuWorkingBudget,
   evaluateApprovedRenderSession,
 } from 'src/utils/gpu-working-budget-policy.js';
+import { lockedAssetIdExists } from 'src/utils/locked.js';
 import { CLAIMED_MEDIA_OPERATION_STATUSES, isRenderWorkerMediaOperationKind } from 'src/utils/media-operation.js';
 import {
   DestinationHealth,
@@ -107,6 +109,11 @@ const pairedDesktopIsLive = sql<boolean>`(render_worker."gpuWorkingBudgetApprova
   where device.id = (render_worker."gpuWorkingBudgetApproval"->>'deviceId')::uuid
     and device.mode = 'client-worker' and device.state = 'preparing' and device."revokedAt" is null
     and owner."deletedAt" is null))`;
+
+/** True when the paired desktop is signed in to this account. */
+const desktopBelongsTo = (deviceId: string, ownerId: Expression<unknown>) =>
+  sql<boolean>`exists (select 1 from desktop_device device
+    where device.id = ${deviceId}::uuid and device."userId" = ${ownerId})`;
 
 /** A Postgres text array literal, every element quoted and escaped. */
 const pgTextArray = (values: readonly string[]) =>
@@ -763,7 +770,10 @@ export class RenderWorkerRepository {
     kinds: readonly MediaOperationKind[];
     excludeIds: readonly string[];
     take: number;
+    /** A paired desktop is not offered another account's export with a Locked source (`isLockedFromWorker`). */
+    desktopDeviceId?: string;
   }): Promise<MediaOperationRow[]> {
+    const { desktopDeviceId } = options;
     if (options.kinds.length === 0) {
       return Promise.resolve([]);
     }
@@ -779,12 +789,41 @@ export class RenderWorkerRepository {
         .where(notJobQueueExecuted())
         // A job waiting for its automatic retry is not offered before its retry time (FL-104).
         .where((eb) => eb.or([eb('retryAt', 'is', null), eb('retryAt', '<=', sql<Date>`now()`)]))
+        .$if(desktopDeviceId !== undefined, (qb) =>
+          qb.where(
+            sql<boolean>`(${desktopBelongsTo(desktopDeviceId!, sql.ref('media_operation.ownerId'))} or not exists (
+              select 1 from jsonb_array_elements(case
+                when jsonb_typeof(media_operation.snapshot->'sourceEpochs') = 'array'
+                then media_operation.snapshot->'sourceEpochs' else '[]'::jsonb end) source
+              where ${lockedAssetIdExists(sql`(source->>'assetId')::uuid`)}))`,
+          ),
+        )
         .$if(options.excludeIds.length > 0, (qb) => qb.where('id', 'not in', [...options.excludeIds]))
         .orderBy('createdAt', 'asc')
         .orderBy('id', 'asc')
         .limit(options.take)
         .execute() as unknown as Promise<MediaOperationRow[]>
     );
+  }
+  /**
+   * FL-2197: whether these sources keep a job of this owner from this worker. A computer signed in to
+   * another account never receives an account's Locked items; the owner's own computers and every other
+   * worker may. Reads the lock record, which exists before the Locked seal job has encrypted the file.
+   */
+  async isLockedFromWorker(
+    worker: Pick<RenderWorker, 'gpuWorkingBudgetApproval'>,
+    ownerId: string,
+    assetIds: readonly string[],
+  ): Promise<boolean> {
+    const deviceId = pairedDesktopDeviceOf(worker);
+    if (!deviceId || assetIds.length === 0) {
+      return false;
+    }
+    const { rows } = await sql<{ locked: boolean }>`
+      select not ${desktopBelongsTo(deviceId, sql`${ownerId}::uuid`)} and exists (
+        select 1 from unnest(${assetIds}::uuid[]) as source(id)
+        where ${lockedAssetIdExists(sql.ref('source.id'))}) as locked`.execute(this.db);
+    return !!rows[0]?.locked;
   }
   /**
    * Take one specific queued job. The `status = queued` guard is what makes the race safe: two

@@ -1,6 +1,7 @@
-import { Kysely } from 'kysely';
+import { Kysely, sql } from 'kysely';
 import { randomBytes, randomUUID } from 'node:crypto';
 import {
+  AssetLockReason,
   MediaOperationDestination,
   MediaOperationKind,
   MediaOperationStatus,
@@ -11,11 +12,12 @@ import { RenderWorkerRepository } from 'src/repositories/render-worker.repositor
 import { DB } from 'src/schema/index.js';
 import {
   BUNDLED_RENDER_WORKER_APPROVAL,
+  pairedDesktopDeviceOf,
   pairedDesktopRenderWorkerApproval,
   renderDestinationsOf,
 } from 'src/utils/bundled-render-worker.js';
 import { STUDIO_ENGINE_REVISION } from 'src/utils/studio-commands.generated.js';
-import { seedCanonicalUser } from 'test/fixtures/canonical-database.js';
+import { seedCanonicalAsset, seedCanonicalUser } from 'test/fixtures/canonical-database.js';
 import { getKyselyDB } from 'test/utils.js';
 
 // FL-2197: a paired desktop's render worker shares the server's export queue, through the real SQL fences.
@@ -192,6 +194,50 @@ it('never offers a desktop work that was sent to Frameleaf Cloud', async () => {
   await expect(claim({ worker, ...rest }, cloud)).resolves.toEqual({
     refused: RenderWorkerRefusalReason.DestinationMismatch,
   });
+});
+
+it("keeps another account's Locked sources from a desktop, but not its owner's own or the bundled worker", async () => {
+  const owners = await desktop();
+  const others = await desktop();
+  const { worker: server } = await bundled();
+  const ownerId = owners.device.userId;
+  const asset = await seedCanonicalAsset(db, { ownerId });
+  const open = await seedCanonicalAsset(db, { ownerId });
+  const locked = await queueExport(MediaOperationDestination.Local, ownerId);
+  const next = await queueExport(MediaOperationDestination.Local, ownerId);
+  await db
+    .updateTable('media_operation')
+    .set({
+      snapshot: sql<Record<string, unknown>>`snapshot || ${JSON.stringify({
+        sourceEpochs: [open, asset].map(({ id }) => ({ assetId: id, ownerId, epoch: '0' })),
+      })}::text::jsonb`,
+    })
+    .where('id', '=', locked.id)
+    .execute();
+  const offered = async (worker: typeof server) => {
+    const rows = await sut.peekQueued({
+      destinations: renderDestinationsOf(worker),
+      kinds: [MediaOperationKind.StudioExport],
+      excludeIds: [],
+      take: 1000,
+      desktopDeviceId: pairedDesktopDeviceOf(worker),
+    });
+    return rows.map(({ id }) => id).filter((id) => id === locked.id || id === next.id);
+  };
+  const isLockedFrom = (worker: typeof server) => sut.isLockedFromWorker(worker, ownerId, [open.id, asset.id]);
+
+  await expect(offered(others.worker)).resolves.toEqual([locked.id, next.id]);
+  await expect(isLockedFrom(others.worker)).resolves.toBe(false);
+
+  await db.insertInto('asset_lock').values({ assetId: asset.id, reason: AssetLockReason.Marked }).execute();
+
+  await expect(offered(others.worker)).resolves.toEqual([next.id]);
+  await expect(isLockedFrom(others.worker)).resolves.toBe(true);
+  await expect(sut.isLockedFromWorker(others.worker, ownerId, [open.id])).resolves.toBe(false);
+  for (const worker of [owners.worker, server]) {
+    await expect(offered(worker)).resolves.toEqual([locked.id, next.id]);
+    await expect(isLockedFrom(worker)).resolves.toBe(false);
+  }
 });
 
 it.each([
