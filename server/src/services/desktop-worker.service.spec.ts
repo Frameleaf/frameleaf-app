@@ -717,6 +717,7 @@ describe('FL-2189 desktop GPU memory policy', () => {
       service.renew('token', 'proof', JSON.stringify({ protocolVersion: 3, hardwareProfile: broken })),
     ).resolves.toEqual({ sessionId: 'session' });
     // Anything else wrong still fails it, as before.
+    await expect(service.renew('token', 'proof', '')).rejects.toThrow('desktop_worker_payload_invalid');
     await expect(service.renew('token', 'proof', '{"protocolVersion":9}')).rejects.toThrow();
     await expect(service.renew('token', 'proof', '{"other":true}')).rejects.toThrow();
   });

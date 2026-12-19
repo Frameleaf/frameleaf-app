@@ -1005,7 +1005,7 @@ export class DesktopWorkerService {
       async () => {
         // A bad hardware profile alone does not fail the renewal: the stored one is kept.
         const request = readDesktopSessionTelemetry(DesktopRenewRequestSchema, payload);
-        if (!request.valid || Buffer.byteLength(payload) > 4 * 1024 * 1024) {
+        if (!payload || !request.valid || Buffer.byteLength(payload) > 4 * 1024 * 1024) {
           throw new BadRequestException('desktop_worker_payload_invalid');
         }
         let session: DesktopSessionDto;

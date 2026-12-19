@@ -363,7 +363,9 @@ export const desktopFleetFromHardware = (check: HardwareCheckResponseDto | null 
   }
   return fleet
     .map((device): DesktopGpuCandidate | null => {
-      const primaryGpu = device.gpus?.[0];
+      // With several cards the budget is the biggest one's, so that is the card named.
+      const primaryGpu =
+        device.gpus?.find((gpu) => !gpu.integrated && gpu.vramBytes === device.totalMemoryBytes) ?? device.gpus?.[0];
       // The server's own budget for this computer: the same figure it holds models to.
       const vramGb = desktopBudgetGb(device.usableMemoryBytes);
       if (!primaryGpu && vramGb <= 0) {

@@ -332,7 +332,7 @@ describe('desktop fleet memory (FL-2189)', () => {
       desktopFleet: [entry({ usableMemoryBytes: 24 * gb, totalMemoryBytes: 24 * gb })],
     } as unknown as HardwareCheckResponseDto);
     // the server picked the bigger second card; the first card's 12 GB is not used
-    expect(desktop).toMatchObject({ vramGb: 24, totalMemoryGb: 24 });
+    expect(desktop).toMatchObject({ chip: 'RTX 4090', vramGb: 24, totalMemoryGb: 24 });
   });
 
   it('knows no budget when the server reported none', () => {
