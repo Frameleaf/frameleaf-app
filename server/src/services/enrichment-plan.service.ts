@@ -726,10 +726,14 @@ export class EnrichmentPlanService {
       }
 
       let outcome: MomentStageOutcome;
+      // A desktop may take a large model's whole ten minutes, and this server may then do the work itself.
+      const renewal = setInterval(() => void this.heartbeat(job).catch(() => {}), ENRICHMENT_PLAN_LEASE_MS / 3);
       try {
         outcome = await this.runStage(job, stage, assetId);
       } catch (error) {
         outcome = { state: EnrichmentItemState.Failed, reasonKey: 'stage-error', message: errorMessage(error) };
+      } finally {
+        clearInterval(renewal);
       }
       item.stages[stage] = {
         state: outcome.state,

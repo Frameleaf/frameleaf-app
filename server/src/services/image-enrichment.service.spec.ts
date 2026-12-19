@@ -106,6 +106,35 @@ describe(ImageEnrichmentService.name, () => {
     );
   });
 
+  it('does the Locked-content check here when the desktop that had it fails, and does not put the job back', async () => {
+    mocks.systemMetadata.get.mockResolvedValue({
+      machineLearning: { nsfwDetection: { enabled: true }, imageDescription: { enabled: false } },
+    });
+    mocks.machineLearning.selectV3DesktopPool.mockImplementation((selection) =>
+      Promise.resolve({ ...selection, desktopTask: vi.fn() }),
+    );
+    const context = {
+      claim: {} as QueueExecution['claim'],
+      signal: new AbortController().signal,
+      progress: () => {},
+      progressUnits: 0,
+      buffering: false,
+      followups: [],
+      adoptions: [],
+    } as QueueExecution;
+    mocks.machineLearning.detectNsfw.mockImplementation((selection) => {
+      if (!selection.desktopTask) return Promise.resolve({ isNsfw: false, score: 0.01, labels: {} });
+      // as the desktop pool does when its computer goes away
+      context.dependencyReason = 'destination-unavailable';
+      return Promise.reject(new Error('desktop_helper_unavailable'));
+    });
+    await expect(queueExecution.run(context, () => sut.handleNsfwDetection({ id: assetId }))).resolves.toBe(
+      JobStatus.Success,
+    );
+    expect(mocks.machineLearning.detectNsfw).toHaveBeenCalledTimes(2);
+    expect(context.dependencyReason).toBeUndefined();
+  });
+
   it('should queue description backfill jobs in batches when description generation is enabled', async () => {
     const firstAssetId = newUuid();
     const secondAssetId = newUuid();

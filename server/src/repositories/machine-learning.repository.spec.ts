@@ -1775,6 +1775,21 @@ describe(MachineLearningRepository.name, () => {
     };
     const nsfwConfig = { modelName: 'nsfw-model', threshold: 0.5, device: 'AUTO' };
 
+    it('judges a desktop’s Locked-content score by the threshold here and refuses an answer without one', async () => {
+      const answer = (value: unknown) => ({
+        ...selection(MlDestinationKind.Local, localUrl, vi.fn()),
+        desktopTask: vi.fn().mockResolvedValue(value),
+      });
+      const check = (value: unknown) => sut.detectNsfw(answer(value) as never, imagePath, nsfwConfig);
+      await expect(check({ 'nsfw-detection': { isNsfw: false, score: 0.6, labels: {} } })).resolves.toEqual({
+        isNsfw: true,
+        score: 0.6,
+        labels: {},
+      });
+      await expect(check({})).rejects.toThrow();
+      await expect(check({ 'nsfw-detection': { isNsfw: false } })).rejects.toThrow();
+    });
+
     it('coalesces concurrent clip, face, ocr, and nsfw tasks on the same photo into one /predict call', async () => {
       const fetch = vi.fn().mockImplementation(() =>
         Promise.resolve(

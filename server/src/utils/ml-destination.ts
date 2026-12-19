@@ -1132,7 +1132,9 @@ export const selectMlDestination = async (
       MlWorkload.Interpolation,
       MlWorkload.Upscale,
     ].includes(request.workload) ||
-    (request.workload === MlWorkload.Enrichment && request.desktopPool === 'only');
+    // A description is taken by the pool asked below or not at all; the Locked-content check is offered to a
+    // desktop by its own caller after admission.
+    (request.workload === MlWorkload.Enrichment && request.desktopPool === 'only' && !request.description);
   const poolEligible =
     !!selectBackgroundPool &&
     (isLegacyPool || isV3Pool) &&
