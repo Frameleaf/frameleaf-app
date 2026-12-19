@@ -258,7 +258,21 @@ export class CloudLibraryBatchService extends BaseService {
 
   @OnJob({ name: JobName.CloudMlLibraryBatch, queue: QueueName.BackgroundTask })
   async handleBatchPass(): Promise<JobStatus> {
-    await this.databaseRepository.withLock(DatabaseLock.FrameleafCloudMlLibraryBatch, () => this.runPass());
+    const now = new Date();
+    const cloudMl = (await this.getConfig({ withCache: false })).frameleafCloud.cloudMl;
+    // Hold the advisory lock only for batch creation and abandoned release; `claimNext` + `step`
+    // hold per-operation leases and perform outbound cloud HTTP/S3 I/O.
+    await this.databaseRepository.withLock(DatabaseLock.FrameleafCloudMlLibraryBatch, async () => {
+      if (cloudMl.enabled) {
+        try {
+          await this.batchQueued(now);
+        } catch (error) {
+          this.logger.warn(`Frameleaf Cloud smart search and faces batching did not run: ${errorMessage(error)}`);
+        }
+      }
+      await this.releaseAbandoned();
+    });
+    await this.stepBatches(now);
     return JobStatus.Success;
   }
 
@@ -277,7 +291,10 @@ export class CloudLibraryBatchService extends BaseService {
       }
     }
     await this.releaseAbandoned();
+    await this.stepBatches(now);
+  }
 
+  private async stepBatches(now: Date): Promise<void> {
     for (let step = 0; step < CLOUD_LIBRARY_STEPS_PER_PASS; step++) {
       const paused = await this.pausedWorkloads();
       if (paused.size === 2) {

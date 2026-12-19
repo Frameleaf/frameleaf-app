@@ -192,9 +192,15 @@ describe(LibraryService.name, () => {
 
     it('should do nothing if instance does not have the watch lock', async () => {
       mocks.database.tryLock.mockResolvedValue(false);
-      await sut.onConfigInit({ newConfig: defaults });
+      await sut.onConfigInit({ newConfig: systemConfigStub.libraryWatchEnabled as SystemConfig });
       await sut.onConfigUpdate({ newConfig: systemConfigStub.libraryScan as SystemConfig, oldConfig: defaults });
       expect(mocks.cron.update).not.toHaveBeenCalled();
+    });
+
+    it('skips acquiring the watch lock when folder watching is disabled (FL-2206)', async () => {
+      mocks.database.tryLock.mockClear();
+      await sut.onConfigInit({ newConfig: defaults });
+      expect(mocks.database.tryLock).not.toHaveBeenCalled();
     });
 
     it('should update cron job and enable watching', async () => {

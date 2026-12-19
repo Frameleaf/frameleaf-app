@@ -252,17 +252,21 @@ export class AlbumMergeRepository {
    * holds album rows the sync may need).
    */
   private async holdFolderAlbumSync(albumId: string): Promise<void> {
-    const { rows } = await sql<{ linked: boolean }>`
-      SELECT EXISTS (SELECT 1 FROM library_folder_album WHERE "albumId" = ${albumId}::uuid) AS linked
+    const { rows } = await sql<{ libraryId: string }>`
+      SELECT DISTINCT "libraryId" FROM library_folder_album
+      WHERE "albumId" = ${albumId}::uuid
+      ORDER BY "libraryId"
     `.execute(this.db);
-    if (!rows[0]?.linked) {
+    if (rows.length === 0) {
       return;
     }
-    const { rows: held } = await sql<{ held: boolean }>`
-      SELECT pg_try_advisory_xact_lock(${DatabaseLock.LibraryFolderAlbums}) AS held
-    `.execute(this.db);
-    if (!held[0]?.held) {
-      throw new ConflictException('Albums from folders are being updated. Try again in a minute.');
+    for (const { libraryId } of rows) {
+      const { rows: held } = await sql<{ held: boolean }>`
+        SELECT pg_try_advisory_xact_lock(${DatabaseLock.LibraryFolderAlbums}::int, hashtext(${libraryId})::int) AS held
+      `.execute(this.db);
+      if (!held[0]?.held) {
+        throw new ConflictException('Albums from folders are being updated. Try again in a minute.');
+      }
     }
   }
 

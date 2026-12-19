@@ -118,7 +118,7 @@ const FOLLOW_UP_STEPS: Partial<Record<string, string[]>> = {
   [QueueName.MetadataExtraction]: [JobName.AssetMetadataPostprocess],
 };
 /** Pages of the coordinator's hold reconciliation, one statement each. */
-const HOLD_PAGE = 2000;
+const HOLD_PAGE = 500;
 
 /** Whether the run holds this stage: its jobs are inserted or retried held. */
 const stageHeld = (runId: RawBuilder<unknown>, name: RawBuilder<unknown>) =>
@@ -255,8 +255,9 @@ export class SqlQueueStore {
       await sql`update job_run set "finishedAt" = null where id = any(${reopened}::uuid[])`.execute(db);
     }
     if (runIds.length > 0) {
-      // A run's holds are read under its row, so a concurrent `setRunHolds` cannot be overwritten by an older view.
-      await sql`select id from job_run where id = any(${runIds}::uuid[]) and selection ? 'holds' order by id for share`.execute(
+      // A run's holds are read under its row, so a concurrent `setRunHolds` (`for update`) cannot be overwritten by an
+      // older view, while `for key share` avoids blocking `for no key update` (`foldOpenRunsPage`, `finishRuns`, counts).
+      await sql`select id from job_run where id = any(${runIds}::uuid[]) and selection ? 'holds' order by id for key share`.execute(
         db,
       );
     }
@@ -455,7 +456,9 @@ export class SqlQueueStore {
   ): Promise<{ inserted: number; last: string | null }> {
     if (!intent.runId) throw new Error('A selection page belongs to a run');
     await sql`insert into job_queue(name) values (${intent.queue}) on conflict do nothing`.execute(tx);
-    await sql`select id from job_run where id = ${intent.runId}::uuid and selection ? 'holds' for share`.execute(tx);
+    await sql`select id from job_run where id = ${intent.runId}::uuid and selection ? 'holds' for key share`.execute(
+      tx,
+    );
     const kind = typeof intent.data.kind === 'string' ? intent.data.kind : 'all';
     // Same item identity as `JobRepository.intent` gives one queued item.
     const itemKey =
@@ -538,10 +541,16 @@ export class SqlQueueStore {
       if (!config) {
         return [];
       }
-      // FL-1479: jobs whose wait is over go back to their place at the front of the line
-      await sql`update job set "availableAt" = "resumeAt", "resumeAt" = null
-        where queue = ${queue} and state in ('pending','waiting') and "resumeAt" is not null
-          and "availableAt" <= now() and "availableAt" > "resumeAt"`.execute(tx);
+      // FL-1479: jobs whose wait is over go back to their place at the front of the line.
+      // Bounded and `skip locked` so a contended or large burst of resuming rows cannot stall `claim`.
+      await sql`with due as (
+          select id from job
+          where queue = ${queue} and state in ('pending','waiting') and "resumeAt" is not null
+            and "availableAt" <= now() and "availableAt" > "resumeAt"
+          order by "resumeAt", id limit ${QUEUE_BATCH} for update skip locked
+        )
+        update job j set "availableAt" = j."resumeAt", "resumeAt" = null
+        from due where j.id = due.id`.execute(tx);
       // Started by hand (Start now, Run on one item): claimed first, even while the task is paused, closed or full.
       const byHand = await this.claimPending(tx, queue, workerId, Math.min(QUEUE_BATCH, maxClaims), true);
       if (config.paused || config.closed || byHand.length >= maxClaims) {
@@ -1481,26 +1490,49 @@ export class SqlQueueStore {
         selected: number;
         changed: number;
         released: number;
+        skipped: number;
         itemKey: string | null;
         name: string | null;
       }>`
         with page as materialized (
-          select id, "itemKey", name from job where "runId" = ${run.id}::uuid
+          select id, "itemKey", name, state, "availableAt" from job where "runId" = ${run.id}::uuid
             ${run.itemKey === null ? sql`` : sql`and ("itemKey", name) > (${run.itemKey}, ${run.name})`}
           order by "itemKey", name limit ${HOLD_PAGE}
+        ), targets as materialized (
+          select id,
+            (name = any(${held}::text[])) as should_hold
+          from page
+          where state in ('pending','waiting') and (
+            (name = any(${held}::text[]) and "availableAt" <> ${HELD})
+            or (not (name = any(${held}::text[])) and "availableAt" = ${HELD})
+          )
+        ), locked as materialized (
+          select j.id, t.should_hold
+          from job j join targets t on t.id = j.id
+          order by j.id
+          for update of j skip locked
         ), held as (
-          update job j set "availableAt" = ${HELD} from page p where j.id = p.id and j.state in ('pending','waiting')
-            and j.name = any(${held}::text[]) and j."availableAt" <> ${HELD} returning 1
+          update job j set "availableAt" = ${HELD}
+          from locked l where j.id = l.id and l.should_hold
+            and j.state in ('pending','waiting') and j."availableAt" <> ${HELD}
+          returning 1
         ), released as (
           update job j set "availableAt" = case when ${arrivalRun(sql`${run.id}::uuid`)} then ${ARRIVAL} else now() end
-            from page p where j.id = p.id and j.state in ('pending','waiting')
-            and not (j.name = any(${held}::text[])) and j."availableAt" = ${HELD} returning 1
+          from locked l where j.id = l.id and not l.should_hold
+            and j.state in ('pending','waiting') and j."availableAt" = ${HELD}
+          returning 1
         ), last as (select "itemKey", name from page order by "itemKey" desc, name desc limit 1)
         select (select count(*) from page)::int selected,
           ((select count(*) from held) + (select count(*) from released))::int changed,
           (select count(*) from released)::int released,
+          greatest((select count(*) from targets) - (select count(*) from locked), 0)::int skipped,
           (select "itemKey" from last) "itemKey", (select name from last) name`.execute(this.db);
       changed += page.changed;
+      if (page.released > 0) this.wake();
+      if (page.skipped > 0) {
+        // One or more target rows were locked by a concurrent claim/completion; retry this page next tick.
+        break;
+      }
       const done = page.selected < HOLD_PAGE || page.itemKey === null;
       // Written only while the descriptor is the one this page applied; a newer one starts its own pass.
       await sql`update job_run set selection = ${
@@ -1510,7 +1542,6 @@ export class SqlQueueStore {
       } where id = ${run.id}::uuid and coalesce(selection->'holds', '{}'::jsonb) = ${JSON.stringify(holds)}::text::jsonb`.execute(
         this.db,
       );
-      if (page.released > 0) this.wake();
     }
     if (changed > 0) this.forgetRunReads();
     return changed;

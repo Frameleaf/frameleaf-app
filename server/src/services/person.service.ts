@@ -14,6 +14,7 @@ import type {
   PersonRepository,
   UpdateFacesData,
 } from 'src/repositories/person.repository.js';
+import type { SearchRepository } from 'src/repositories/search.repository.js';
 import type { AssetFaceTable } from 'src/schema/tables/asset-face.table.js';
 import type { FaceSearchTable } from 'src/schema/tables/face-search.table.js';
 import type { PersonTable } from 'src/schema/tables/person.table.js';
@@ -84,6 +85,7 @@ import {
   deferJobAdoption,
   jobFailed,
   publishJobResult,
+  queueExecution,
 } from 'src/queue/context.js';
 import { deferJobUntilDependency } from 'src/queue/dependency.js';
 import { processingSetAsideOverride } from 'src/queue/processing-failure.js';
@@ -2311,6 +2313,66 @@ export class PersonService extends BaseService {
       return JobStatus.Skipped;
     }
 
+    type RawFaceForRecognition = NonNullable<Awaited<ReturnType<PersonRepository['getFaceForFacialRecognitionJob']>>>;
+    type FaceForRecognition = RawFaceForRecognition & {
+      asset: NonNullable<RawFaceForRecognition['asset']>;
+      faceSearch: NonNullable<RawFaceForRecognition['faceSearch']>;
+    };
+    type FaceSearchMatch = Awaited<ReturnType<SearchRepository['searchFaces']>>[number];
+
+    // For normal (non-forced) queued recognition, load the face and run the initial HNSW vector scan
+    // OUTSIDE `deferJobAdoption` / `complete()` so `job`, `asset`, and `asset_face` rows are never held
+    // `FOR UPDATE` during HNSW scans (and skipped/isolated/non-core faces take zero row locks).
+    let prefetched: { face: FaceForRecognition; matches: FaceSearchMatch[]; isCore: boolean } | undefined;
+    if (!force && queueExecution.getStore()) {
+      const loaded = await this.personRepository.getFaceForFacialRecognitionJob(id);
+      if (!loaded || !loaded.asset) {
+        this.logger.debug(`Face ${id} no longer exists, skipping`);
+        return JobStatus.Skipped;
+      }
+      if (loaded.sourceType !== SourceType.MachineLearning) {
+        this.logger.warn(`Skipping face ${id} due to source ${loaded.sourceType}`);
+        return JobStatus.Skipped;
+      }
+      if (!loaded.faceSearch?.embedding) {
+        this.logger.debug(`Face ${id} has no embedding yet, skipping`);
+        return JobStatus.Skipped;
+      }
+      if (loaded.personGroupId) {
+        this.logger.debug(`Face ${id} already has a person assigned`);
+        return JobStatus.Skipped;
+      }
+      if (loaded.correctedAt) {
+        this.logger.debug(`Face ${id} carries an explicit decision, skipping`);
+        return JobStatus.Skipped;
+      }
+      const face: FaceForRecognition = { ...loaded, asset: loaded.asset, faceSearch: loaded.faceSearch };
+      const matches = await this.searchRepository.searchFaces({
+        clusterGroupId: face.asset.clusterGroupId,
+        embedding: face.faceSearch.embedding,
+        maxDistance: machineLearning.facialRecognition.maxDistance,
+        numResults: machineLearning.facialRecognition.minFaces,
+        minBirthDate: new Date(face.asset.fileCreatedAt),
+      });
+      if (machineLearning.facialRecognition.minFaces > 1 && matches.length <= 1) {
+        this.logger.debug(`Face ${id} only matched the face itself, skipping`);
+        return JobStatus.Skipped;
+      }
+      this.logger.debug(`Face ${id} has ${matches.length} matches`);
+      const isCore =
+        matches.length >= machineLearning.facialRecognition.minFaces &&
+        face.asset.visibility === AssetVisibility.Timeline;
+      if (!isCore && !deferred) {
+        this.logger.debug(`Deferring non-core face ${id} for later processing`);
+        await this.jobRepository.queue({
+          name: JobName.FacialRecognition,
+          data: { id, deferred: true },
+        });
+        return JobStatus.Skipped;
+      }
+      prefetched = { face, matches, isCore };
+    }
+
     const recognize = async (): Promise<JobStatus> => {
       const tx = publicationTransaction.getStore();
       if (tx) {
@@ -2322,76 +2384,104 @@ export class PersonService extends BaseService {
         }
         // The row locks close the manual-correction race before group/person creation.
         await tx.selectFrom('asset').select('id').where('id', '=', ref.assetId).forUpdate().executeTakeFirstOrThrow();
-        await tx.selectFrom('asset_face').select('id').where('id', '=', id).forUpdate().executeTakeFirstOrThrow();
+        const lockedFace = await tx
+          .selectFrom('asset_face')
+          .select(['id', 'sourceType', 'personGroupId', 'correctedAt'])
+          .where('id', '=', id)
+          .forUpdate()
+          .executeTakeFirstOrThrow();
+        if (prefetched) {
+          if (lockedFace.sourceType !== SourceType.MachineLearning) {
+            this.logger.warn(`Skipping face ${id} due to source ${lockedFace.sourceType}`);
+            return JobStatus.Skipped;
+          }
+          if (lockedFace.personGroupId) {
+            this.logger.debug(`Face ${id} already has a person assigned`);
+            return JobStatus.Skipped;
+          }
+          if (lockedFace.correctedAt) {
+            this.logger.debug(`Face ${id} carries an explicit decision, skipping`);
+            return JobStatus.Skipped;
+          }
+        }
       }
 
-      const face = await this.personRepository.getFaceForFacialRecognitionJob(id);
-      if (!face || !face.asset) {
-        // The face was removed after this job was queued (re-detection, deleted photo): nothing to recognise.
-        this.logger.debug(`Face ${id} no longer exists, skipping`);
-        return JobStatus.Skipped;
-      }
+      let face: FaceForRecognition;
+      let matches: FaceSearchMatch[];
+      let isCore: boolean;
 
-      if (face.sourceType !== SourceType.MachineLearning) {
-        this.logger.warn(`Skipping face ${id} due to source ${face.sourceType}`);
-        return JobStatus.Skipped;
-      }
-
-      if (!face.faceSearch?.embedding) {
-        // An imported face has no embedding until detection finds it again. There is nothing to
-        // recognise yet, and nothing went wrong: the nightly run picks the face up once it has one.
-        this.logger.debug(`Face ${id} has no embedding yet, skipping`);
-        return JobStatus.Skipped;
-      }
-
-      if (face.personGroupId && !force) {
-        this.logger.debug(`Face ${id} already has a person assigned`);
-        return JobStatus.Skipped;
-      }
-
-      // FL-38/FL-57: a face its owner corrected (for example unassigned on purpose) keeps that
-      // answer; recognition never overrides an explicit decision
-      if (face.correctedAt) {
-        this.logger.debug(`Face ${id} carries an explicit decision, skipping`);
-        return JobStatus.Skipped;
-      }
-
-      if (force && face.personGroupId) {
-        if (!(await this.personRepository.resetFaceRecognition(id))) {
+      if (prefetched) {
+        ({ face, matches, isCore } = prefetched);
+      } else {
+        const loaded = await this.personRepository.getFaceForFacialRecognitionJob(id);
+        if (!loaded || !loaded.asset) {
+          // The face was removed after this job was queued (re-detection, deleted photo): nothing to recognise.
+          this.logger.debug(`Face ${id} no longer exists, skipping`);
           return JobStatus.Skipped;
         }
-        face.personGroupId = null;
+
+        if (loaded.sourceType !== SourceType.MachineLearning) {
+          this.logger.warn(`Skipping face ${id} due to source ${loaded.sourceType}`);
+          return JobStatus.Skipped;
+        }
+
+        if (!loaded.faceSearch?.embedding) {
+          // An imported face has no embedding until detection finds it again. There is nothing to
+          // recognise yet, and nothing went wrong: the nightly run picks the face up once it has one.
+          this.logger.debug(`Face ${id} has no embedding yet, skipping`);
+          return JobStatus.Skipped;
+        }
+
+        if (loaded.personGroupId && !force) {
+          this.logger.debug(`Face ${id} already has a person assigned`);
+          return JobStatus.Skipped;
+        }
+
+        // FL-38/FL-57: a face its owner corrected (for example unassigned on purpose) keeps that
+        // answer; recognition never overrides an explicit decision
+        if (loaded.correctedAt) {
+          this.logger.debug(`Face ${id} carries an explicit decision, skipping`);
+          return JobStatus.Skipped;
+        }
+
+        if (force && loaded.personGroupId) {
+          if (!(await this.personRepository.resetFaceRecognition(id))) {
+            return JobStatus.Skipped;
+          }
+          loaded.personGroupId = null;
+        }
+
+        face = { ...loaded, asset: loaded.asset, faceSearch: loaded.faceSearch };
+        matches = await this.searchRepository.searchFaces({
+          clusterGroupId: face.asset.clusterGroupId,
+          embedding: face.faceSearch.embedding,
+          maxDistance: machineLearning.facialRecognition.maxDistance,
+          numResults: machineLearning.facialRecognition.minFaces,
+          minBirthDate: new Date(face.asset.fileCreatedAt),
+        });
+
+        // `matches` also includes the face itself
+        if (machineLearning.facialRecognition.minFaces > 1 && matches.length <= 1) {
+          this.logger.debug(`Face ${id} only matched the face itself, skipping`);
+          return JobStatus.Skipped;
+        }
+
+        this.logger.debug(`Face ${id} has ${matches.length} matches`);
+
+        isCore =
+          matches.length >= machineLearning.facialRecognition.minFaces &&
+          face.asset.visibility === AssetVisibility.Timeline;
+        if (!isCore && !deferred) {
+          this.logger.debug(`Deferring non-core face ${id} for later processing`);
+          await this.jobRepository.queue({
+            name: JobName.FacialRecognition,
+            data: { id, deferred: true, ...(force !== undefined && { force }) },
+          });
+          return JobStatus.Skipped;
+        }
       }
 
       const { ownerId, clusterGroupId } = face.asset;
-      const matches = await this.searchRepository.searchFaces({
-        clusterGroupId,
-        embedding: face.faceSearch.embedding,
-        maxDistance: machineLearning.facialRecognition.maxDistance,
-        numResults: machineLearning.facialRecognition.minFaces,
-        minBirthDate: new Date(face.asset.fileCreatedAt),
-      });
-
-      // `matches` also includes the face itself
-      if (machineLearning.facialRecognition.minFaces > 1 && matches.length <= 1) {
-        this.logger.debug(`Face ${id} only matched the face itself, skipping`);
-        return JobStatus.Skipped;
-      }
-
-      this.logger.debug(`Face ${id} has ${matches.length} matches`);
-
-      const isCore =
-        matches.length >= machineLearning.facialRecognition.minFaces &&
-        face.asset.visibility === AssetVisibility.Timeline;
-      if (!isCore && !deferred) {
-        this.logger.debug(`Deferring non-core face ${id} for later processing`);
-        await this.jobRepository.queue({
-          name: JobName.FacialRecognition,
-          data: { id, deferred: true, ...(force !== undefined && { force }) },
-        });
-        return JobStatus.Skipped;
-      }
-
       let personGroupId = matches.find((match) => match.personGroupId)?.personGroupId;
       let person = personGroupId ? await this.personRepository.getByGroupId({ ownerId, personGroupId }) : undefined;
       if (!person) {

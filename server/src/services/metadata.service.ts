@@ -1277,7 +1277,7 @@ export class MetadataService extends BaseService {
     if (job.facesOnly && (await this.getConfig({ withCache: true })).metadata.faces.write === false) {
       return JobStatus.Skipped;
     }
-    const status = await this.databaseRepository.withAssetSidecarLock(job.id, (kysely) =>
+    const status = await this.databaseRepository.withAssetSidecarSessionLock(job.id, (kysely) =>
       this.writeSidecar(job, kysely),
     );
     if (status === JobStatus.Success) {

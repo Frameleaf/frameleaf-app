@@ -437,7 +437,7 @@ export class JobRepository {
       if (context.dependencyReason) {
         await recordStop();
         this.warnDeferral(claim, context.dependencyReason);
-        settled = await this.store.defer(claim, context.dependencyReason);
+        settled = await retryLockContention(abort.signal, () => this.store.defer(claim, context.dependencyReason!));
         await this.wakeIfLockedKeyLoaded(claim, context.dependencyReason, settled);
         return;
       }
@@ -504,7 +504,9 @@ export class JobRepository {
         if (!started || context.dependencyReason) {
           // No handler ran on an admission refusal, even for unsafe/operation-owned jobs.
           // A rejected fence can only settle below with matching stop proof; never invent a new claim.
-          settled = await this.store.defer(claim, context.dependencyReason ?? 'local-capacity');
+          settled = await retryLockContention(undefined, () =>
+            this.store.defer(claim, context.dependencyReason ?? 'local-capacity'),
+          );
           await this.wakeIfLockedKeyLoaded(claim, context.dependencyReason, settled);
           return;
         }
@@ -1133,35 +1135,42 @@ export class JobRepository {
     if (queueExecution.getStore() || runAdmission.getStore()) {
       return this.queue(item);
     }
-    await this.store.db.transaction().execute(async (tx) => {
-      await sql`select pg_advisory_xact_lock(-1459, hashtext(${`${origin.ownerId}/${origin.origin}/${origin.label ?? ''}`}))`.execute(
-        tx,
-      );
-      const {
-        rows: [open],
-      } = await sql<{ id: string }>`select id from job_run where "ownerId" = ${origin.ownerId}::uuid
-        and origin = ${origin.origin} and kind = ${UPLOAD_RUN_KIND} and label is not distinct from ${origin.label}
-        and "createdAt" > now() - interval '12 hours'
-        and ("finishedAt" is null or "finishedAt" > now() - interval '15 minutes')
-        order by "createdAt" desc limit 1`.execute(tx);
-      const runId = open?.id ?? randomUUID();
-      if (!open) {
-        await sql`insert into job_run(id, kind, selection, "enumerationDone", "ownerId", origin, label, "itemCount")
-          values (${runId}::uuid, ${UPLOAD_RUN_KIND}, ${JSON.stringify(withNight({}))}::text::jsonb, true,
-            ${origin.ownerId}::uuid, ${origin.origin}, ${origin.label}, 0)`.execute(tx);
-      }
-      // The photo is the root of all its work, as a scanned photo is: the run counts photos
-      const intent = runSubmission.run(runId, () => this.intent(item));
-      const inserted = await this.store.enqueue([{ ...intent, rootItemKey: (item.data as { id: string }).id }], tx);
-      // A retried ingestion queues the same photo again: only new work counts it, so a run never counts it twice
-      if (inserted > 0 && origin.count > 0) {
-        await sql`update job_run set "itemCount" = coalesce("itemCount", 0) + ${origin.count}
-          where id = ${runId}::uuid`.execute(tx);
-      } else if (inserted === 0 && !open) {
-        await sql`delete from job_run r where r.id = ${runId}::uuid
-          and not exists (select 1 from job where "runId" = r.id)`.execute(tx);
-      }
-    });
+    await retryLockContention(undefined, () =>
+      this.store.db.transaction().execute(async (tx) => {
+        await sql`select pg_advisory_xact_lock(-1459, hashtext(${`${origin.ownerId}/${origin.origin}/${origin.label ?? ''}`}))`.execute(
+          tx,
+        );
+        const {
+          rows: [open],
+        } = await sql<{ id: string }>`select id from job_run where "ownerId" = ${origin.ownerId}::uuid
+          and origin = ${origin.origin} and kind = ${UPLOAD_RUN_KIND} and label is not distinct from ${origin.label}
+          and "createdAt" > now() - interval '12 hours'
+          and ("finishedAt" is null or "finishedAt" > now() - interval '15 minutes')
+          order by "createdAt" desc limit 1`.execute(tx);
+        const runId = open?.id ?? randomUUID();
+        if (!open) {
+          await sql`insert into job_run(id, kind, selection, "enumerationDone", "ownerId", origin, label, "itemCount")
+            values (${runId}::uuid, ${UPLOAD_RUN_KIND}, ${JSON.stringify(withNight({}))}::text::jsonb, true,
+              ${origin.ownerId}::uuid, ${origin.origin}, ${origin.label}, 0)`.execute(tx);
+        }
+        // The photo is the root of all its work, as a scanned photo is: the run counts photos.
+        // A newly inserted run is already open inside this transaction, so `liveRunId` skips reopening it.
+        const intent = runSubmission.run(runId, () => this.intent(item));
+        const inserted = await this.store.enqueue(
+          [{ ...intent, rootItemKey: (item.data as { id: string }).id }],
+          tx,
+          open ? undefined : runId,
+        );
+        // A retried ingestion queues the same photo again: only new work counts it, so a run never counts it twice
+        if (inserted > 0 && origin.count > 0) {
+          await sql`update job_run set "itemCount" = coalesce("itemCount", 0) + ${origin.count}
+            where id = ${runId}::uuid`.execute(tx);
+        } else if (inserted === 0 && !open) {
+          await sql`delete from job_run r where r.id = ${runId}::uuid
+            and not exists (select 1 from job where "runId" = r.id)`.execute(tx);
+        }
+      }),
+    );
   }
 
   /** A library scan's run (its operation id) exists before its first batch; idempotent. FL-1459: it names its owner. */
@@ -1215,29 +1224,32 @@ export class JobRepository {
       throw new Error('Library acceptance is limited to 250 examined items');
     if (runAdmission.getStore() || publicationTransaction.getStore())
       throw new Error('Library acceptance cannot nest publication transactions');
-    return this.fenced(
-      queueExecution.getStore(),
-      async (tx) => {
-        const { value, assetIds, accepted } = await work(tx);
-        if (!accepted) return value;
-        if (assetIds.length > QUEUE_BATCH) throw new Error('Library acceptance is limited to 250 source intents');
-        await this.openLibraryScanRun(tx, identity);
-        const intents = assetIds.map((id) => ({
-          ...this.intent({ name: JobName.SidecarCheck, data: { id, source: 'upload' } }),
-          runId: identity.operationId,
-          itemKey: id,
-          rootItemKey: id,
-          parentId: undefined,
-        }));
-        await this.store.enqueue(intents, tx, identity.operationId);
-        if (assetIds.length > 0) {
-          await sql`update job_run set "itemCount" = coalesce("itemCount", 0) + ${assetIds.length}
-          where id = ${identity.operationId}::uuid`.execute(tx);
-        }
-        if (close && value) await this.store.finishEnumeration(identity.operationId, tx);
-        return value;
-      },
-      leaseMs,
+    const context = queueExecution.getStore();
+    return retryLockContention(context?.signal, () =>
+      this.fenced(
+        context,
+        async (tx) => {
+          const { value, assetIds, accepted } = await work(tx);
+          if (!accepted) return value;
+          if (assetIds.length > QUEUE_BATCH) throw new Error('Library acceptance is limited to 250 source intents');
+          await this.openLibraryScanRun(tx, identity);
+          const intents = assetIds.map((id) => ({
+            ...this.intent({ name: JobName.SidecarCheck, data: { id, source: 'upload' } }),
+            runId: identity.operationId,
+            itemKey: id,
+            rootItemKey: id,
+            parentId: undefined,
+          }));
+          await this.store.enqueue(intents, tx, identity.operationId);
+          if (assetIds.length > 0) {
+            await sql`update job_run set "itemCount" = coalesce("itemCount", 0) + ${assetIds.length}
+            where id = ${identity.operationId}::uuid`.execute(tx);
+          }
+          if (close && value) await this.store.finishEnumeration(identity.operationId, tx);
+          return value;
+        },
+        leaseMs,
+      ),
     );
   }
 
@@ -1284,25 +1296,28 @@ export class JobRepository {
     const selectPage = (after: string | null) => (typeof selection === 'function' ? selection(after) : selection);
     if (!context) {
       // Nothing would resume a partial selection: it is inserted in one transaction.
-      return this.store.db.transaction().execute(async (tx) => {
-        const runId = producerRun ?? randomUUID();
-        if (!producerRun) {
-          await sql`insert into job_run(id, kind, selection, "enumerationDone")
-            values (${runId}::uuid, ${name}, ${JSON.stringify(withNight({}))}::text::jsonb, true)`.execute(tx);
-        }
-        for (let after: string | null = null; ;) {
-          const page = await this.store.insertSelectionPage(
-            { ...intent, runId },
-            selectPage(after),
-            after,
-            pageSize,
-            tx,
-          );
-          inserted += page.inserted;
-          after = page.last;
-          if (after === null) return { runId, inserted };
-        }
-      });
+      return retryLockContention(undefined, () =>
+        this.store.db.transaction().execute(async (tx) => {
+          let total = 0;
+          const runId = producerRun ?? randomUUID();
+          if (!producerRun) {
+            await sql`insert into job_run(id, kind, selection, "enumerationDone")
+              values (${runId}::uuid, ${name}, ${JSON.stringify(withNight({}))}::text::jsonb, true)`.execute(tx);
+          }
+          for (let after: string | null = null; ;) {
+            const page = await this.store.insertSelectionPage(
+              { ...intent, runId },
+              selectPage(after),
+              after,
+              pageSize,
+              tx,
+            );
+            total += page.inserted;
+            after = page.last;
+            if (after === null) return { runId, inserted: total };
+          }
+        }),
+      );
     }
     const runId = producerRun!;
     const cursors = context.claim.data._selectionCursor as
@@ -1312,14 +1327,22 @@ export class JobRepository {
     if (checkpoint?.done) return { runId, inserted };
     let after = checkpoint?.after ?? null;
     do {
-      const page = await this.fenced(context, async (tx) => {
-        const page = await this.store.insertSelectionPage({ ...intent, runId }, selectPage(after), after, pageSize, tx);
-        await sql`update job set data = jsonb_set(data, '{_selectionCursor}', coalesce(data->'_selectionCursor', '{}'::jsonb)
-          || jsonb_build_object(${cursorKey}::text, jsonb_build_object('after', ${page.last}::text, 'done', ${page.last === null},
-            'inserted', ${inserted + page.inserted}::int)))
-          where id = ${context.claim.id}::uuid and token = ${context.claim.token}::uuid`.execute(tx);
-        return page;
-      });
+      const page = await retryLockContention(context.signal, () =>
+        this.fenced(context, async (tx) => {
+          const page = await this.store.insertSelectionPage(
+            { ...intent, runId },
+            selectPage(after),
+            after,
+            pageSize,
+            tx,
+          );
+          await sql`update job set data = jsonb_set(data, '{_selectionCursor}', coalesce(data->'_selectionCursor', '{}'::jsonb)
+            || jsonb_build_object(${cursorKey}::text, jsonb_build_object('after', ${page.last}::text, 'done', ${page.last === null},
+              'inserted', ${inserted + page.inserted}::int)))
+            where id = ${context.claim.id}::uuid and token = ${context.claim.token}::uuid`.execute(tx);
+          return page;
+        }),
+      );
       inserted += page.inserted;
       after = page.last;
       context.progress(++context.progressUnits);

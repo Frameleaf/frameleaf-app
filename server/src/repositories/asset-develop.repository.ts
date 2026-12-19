@@ -1388,45 +1388,55 @@ export class AssetDevelopRepository {
    * be used (not installed, or a handoff holds it): the caller then recounts the photos alone.
    */
   async syncUsage(id?: string): Promise<boolean> {
-    return this.db.transaction().execute(async (tx) => {
-      await tx
-        .selectFrom('user')
-        .select('id')
-        .where('deletedAt', 'is', null)
-        .$if(id !== undefined, (q) => q.where('id', '=', id!))
-        .orderBy('id')
-        .forUpdate()
-        .execute();
-      await sql`
-        UPDATE public."user" AS "user"
-        SET
-          "quotaUsageInBytes" = (
-            SELECT COALESCE(sum(exif."fileSizeInByte"), 0)
-            FROM public.asset asset
-            LEFT JOIN public.asset_exif exif ON exif."assetId" = asset.id
-            WHERE asset."libraryId" IS NULL AND asset."ownerId" = "user".id
-          ) + (
-            SELECT COALESCE(sum(file."sizeInBytes"), 0)
-            FROM public.asset_original original
-            JOIN public.asset asset ON asset.id = original."assetId"
-            JOIN public.physical_file file ON file.id = original."physicalFileId"
-            WHERE asset."libraryId" IS NULL AND asset."ownerId" = "user".id
-          ) + (
-            -- FL-1036: an iPhone photo's unedited original is charged like an original
-            SELECT COALESCE(sum(companion.size), 0)
-            FROM public.asset_companion_file companion
-            JOIN public.asset asset ON asset.id = companion."assetId"
-            WHERE companion.kind = 'ios-unadjusted' AND asset."libraryId" IS NULL AND asset."ownerId" = "user".id
-          ) + (
-            SELECT COALESCE(sum(artifact.bytes), 0) FROM ${ARTIFACTS} artifact WHERE artifact."ownerId" = "user".id
-          ) + (
-            SELECT COALESCE(sum(revision."batchChargedBytes"),0) FROM ${TABLE} revision WHERE revision."ownerId"="user".id
-          ),
-          "updatedAt" = now()
-        WHERE "user"."deletedAt" IS NULL
-        ${id ? sql`AND "user".id = ${id}::uuid` : sql``}
-      `.execute(tx);
-      return true;
-    });
+    const userIds = id
+      ? [id]
+      : (await this.db.selectFrom('user').select('id').where('deletedAt', 'is', null).orderBy('id').execute()).map(
+          (row) => row.id,
+        );
+
+    // Sync one user per short transaction so nightly recounts never lock every active user row globally.
+    for (const userId of userIds) {
+      await this.db.transaction().execute(async (tx) => {
+        const locked = await tx
+          .selectFrom('user')
+          .select('id')
+          .where('deletedAt', 'is', null)
+          .where('id', '=', userId)
+          .forUpdate()
+          .executeTakeFirst();
+        if (!locked) {
+          return;
+        }
+        await sql`
+          UPDATE public."user" AS "user"
+          SET
+            "quotaUsageInBytes" = (
+              SELECT COALESCE(sum(exif."fileSizeInByte"), 0)
+              FROM public.asset asset
+              LEFT JOIN public.asset_exif exif ON exif."assetId" = asset.id
+              WHERE asset."libraryId" IS NULL AND asset."ownerId" = "user".id
+            ) + (
+              SELECT COALESCE(sum(file."sizeInBytes"), 0)
+              FROM public.asset_original original
+              JOIN public.asset asset ON asset.id = original."assetId"
+              JOIN public.physical_file file ON file.id = original."physicalFileId"
+              WHERE asset."libraryId" IS NULL AND asset."ownerId" = "user".id
+            ) + (
+              -- FL-1036: an iPhone photo's unedited original is charged like an original
+              SELECT COALESCE(sum(companion.size), 0)
+              FROM public.asset_companion_file companion
+              JOIN public.asset asset ON asset.id = companion."assetId"
+              WHERE companion.kind = 'ios-unadjusted' AND asset."libraryId" IS NULL AND asset."ownerId" = "user".id
+            ) + (
+              SELECT COALESCE(sum(artifact.bytes), 0) FROM ${ARTIFACTS} artifact WHERE artifact."ownerId" = "user".id
+            ) + (
+              SELECT COALESCE(sum(revision."batchChargedBytes"),0) FROM ${TABLE} revision WHERE revision."ownerId"="user".id
+            ),
+            "updatedAt" = now()
+          WHERE "user"."deletedAt" IS NULL AND "user".id = ${userId}::uuid
+        `.execute(tx);
+      });
+    }
+    return true;
   }
 }

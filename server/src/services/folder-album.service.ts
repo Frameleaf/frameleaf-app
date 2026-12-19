@@ -3,7 +3,7 @@ import { chunk } from 'lodash-es';
 import path from 'node:path';
 import type { JobOf } from 'src/types.js';
 import { OnJob } from 'src/decorators.js';
-import { AlbumKind, AlbumUserRole, AssetOrder, DatabaseLock, JobName, JobStatus, QueueName } from 'src/enum.js';
+import { AlbumKind, AlbumUserRole, AssetOrder, JobName, JobStatus, QueueName } from 'src/enum.js';
 import { AlbumOriginField } from 'src/repositories/partner-origin.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import { queueAlbumCopies, recordAlbumEdit } from 'src/services/partner-copy.service.js';
@@ -101,7 +101,7 @@ export class FolderAlbumService extends BaseService {
    * photos stay in the library). Albums the owner put inside a folder album are kept, moved up a level.
    */
   async removeAll(libraryId: string, { removeAlbums }: { removeAlbums: boolean }): Promise<number> {
-    return this.databaseRepository.withLock(DatabaseLock.LibraryFolderAlbums, async () => {
+    return this.databaseRepository.withLibraryFolderAlbumsLock(libraryId, async () => {
       const links = await this.libraryRepository.deleteFolderAlbums(libraryId);
       if (!removeAlbums) {
         return 0;
@@ -116,7 +116,7 @@ export class FolderAlbumService extends BaseService {
 
   /** Compare the library's folders with its folder albums and bring the albums in line. */
   async sync(libraryId: string): Promise<FolderAlbumSyncResult | undefined> {
-    return this.databaseRepository.withLock(DatabaseLock.LibraryFolderAlbums, () => this.syncLocked(libraryId));
+    return this.databaseRepository.withLibraryFolderAlbumsLock(libraryId, () => this.syncLocked(libraryId));
   }
 
   /**
@@ -124,7 +124,7 @@ export class FolderAlbumService extends BaseService {
    * made so far to match; `newOnly` keeps them as they are, each still syncing its own folder's photos.
    */
   async applyToExisting(libraryId: string, existing: 'match' | 'newOnly'): Promise<void> {
-    await this.databaseRepository.withLock(DatabaseLock.LibraryFolderAlbums, () =>
+    await this.databaseRepository.withLibraryFolderAlbumsLock(libraryId, () =>
       this.libraryRepository.setFolderAlbumsKept(libraryId, existing === 'newOnly'),
     );
     await this.queueSync(libraryId);
@@ -132,7 +132,7 @@ export class FolderAlbumService extends BaseService {
 
   /** "New folders only", ahead of the rules being saved: the albums made so far are kept from this moment. */
   async keepExisting(libraryId: string): Promise<void> {
-    await this.databaseRepository.withLock(DatabaseLock.LibraryFolderAlbums, () =>
+    await this.databaseRepository.withLibraryFolderAlbumsLock(libraryId, () =>
       this.libraryRepository.setFolderAlbumsKept(libraryId, true),
     );
   }

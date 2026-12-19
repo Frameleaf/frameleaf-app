@@ -445,315 +445,344 @@ export class BuddyBackupCaptureService {
     let dump: string | undefined;
     const present = (path: string) => !offline.has(path) || pinnedPaths.has(path);
     try {
-      await this.repository.db.connection().execute(async (connection) => {
-        let barrier = true;
+      const types = [
+        AssetFileType.Sidecar,
+        ...(settings.includeDerived
+          ? [
+              AssetFileType.FullSize,
+              AssetFileType.Preview,
+              AssetFileType.Thumbnail,
+              AssetFileType.HdrPreview,
+              AssetFileType.HdrFullSize,
+              AssetFileType.EncodedVideo,
+            ]
+          : []),
+      ];
+      const required = sql<{ path: string }>`SELECT "originalPath" AS path FROM public.asset
+        WHERE status IN (${AssetStatus.Active}, ${AssetStatus.Trashed})
+        UNION SELECT f.path FROM public.asset_file f JOIN public.asset a ON a.id=f."assetId"
+        WHERE a.status IN (${AssetStatus.Active}, ${AssetStatus.Trashed}) AND (f."isEdited" OR f.type = ANY(${types}::text[]))
+        UNION SELECT "profileImagePath" AS path FROM public.user WHERE "profileImagePath" <> '' AND "deletedAt" IS NULL`;
+
+      // Acquire the capture barrier BEFORE opening the repeatable-read snapshot so no deletion can race
+      // between snapshot export and reference pinning, then release the barrier connection immediately
+      // once references are committed so it does not stay pinned for the entire manifest scan.
+      const barrierLocked = Promise.withResolvers<void>();
+      const pinRequest = Promise.withResolvers<string | null>();
+      const pinDone = Promise.withResolvers<void>();
+      const barrierConnection = this.repository.db.connection().execute(async (connection) => {
+        let barrier = false;
         try {
           await sql`SELECT pg_advisory_lock(${BUDDY_CAPTURE_LOCK}::bigint)`.execute(connection);
-          await this.repository.db
-            .transaction()
-            .setIsolationLevel('repeatable read')
-            .execute(async (trx) => {
-              const { rows } = await sql<{ snapshot: string }>`SELECT pg_export_snapshot() AS snapshot`.execute(trx);
-              const snapshot = rows[0].snapshot;
-              const types = [
-                AssetFileType.Sidecar,
-                ...(settings.includeDerived
-                  ? [
-                      AssetFileType.FullSize,
-                      AssetFileType.Preview,
-                      AssetFileType.Thumbnail,
-                      AssetFileType.HdrPreview,
-                      AssetFileType.HdrFullSize,
-                      AssetFileType.EncodedVideo,
-                    ]
-                  : []),
-              ];
-              const required = sql<{ path: string }>`SELECT "originalPath" AS path FROM public.asset
-                WHERE status IN (${AssetStatus.Active}, ${AssetStatus.Trashed})
-                UNION SELECT f.path FROM public.asset_file f JOIN public.asset a ON a.id=f."assetId"
-                WHERE a.status IN (${AssetStatus.Active}, ${AssetStatus.Trashed}) AND (f."isEdited" OR f.type = ANY(${types}::text[]))
-                UNION SELECT "profileImagePath" AS path FROM public.user WHERE "profileImagePath" <> '' AND "deletedAt" IS NULL`;
-              // The only work under the barrier: one statement pins every path of this exact view, committed on
-              // the barrier's own session, so a deletion that resumes after the unlock already sees its reference.
-              await sql`BEGIN ISOLATION LEVEL REPEATABLE READ`.execute(connection);
-              try {
-                await sql`SET TRANSACTION SNAPSHOT ${sql.lit(snapshot)}`.execute(connection);
-                await sql`INSERT INTO public.buddy_backup_reference ("runId", path)
-                  SELECT ${options.runId}::uuid, path FROM (
-                    SELECT path FROM (${required}) r UNION SELECT path FROM (${dependencyPaths}) d
-                    ${settings.includeDerived ? sql`UNION SELECT path FROM (${derivedPaths}) v` : sql``}
-                  ) paths WHERE path IS NOT NULL AND path <> '' ON CONFLICT DO NOTHING`.execute(connection);
-                await sql`COMMIT`.execute(connection);
-              } catch (error) {
-                await withDatabaseCleanup(() => sql`ROLLBACK`.execute(connection));
-                throw error;
-              }
-              await withDatabaseCleanup(() =>
-                sql`SELECT pg_advisory_unlock(${BUDDY_CAPTURE_LOCK}::bigint)`.execute(connection),
-              );
-              barrier = false;
-              // Cloud setup publishes its immutable key before the claim. Enumerate only after fixing the database view.
-              const claim = (
-                await trx
-                  .selectFrom('system_metadata')
-                  .select('value')
-                  .where('key', '=', SystemMetadataKey.FrameleafCloudBackup)
-                  .executeTakeFirst()
-              )?.value as FrameleafCloudBackup | undefined;
-              manifest.cloudBackupKeys = await this.keys.readAll(sourceRoot);
-              for (const key of manifest.cloudBackupKeys)
-                if (keyFingerprint(parseBackupKey(key.content)) !== key.fingerprint)
-                  throw new Error('Stored Cloud Backup recovery key failed verification');
-              if (
-                claim &&
-                claim.keyMode !== 'own-memory' &&
-                manifest.cloudBackupKeys.every((key) => key.fingerprint !== claim.keyFingerprint)
-              )
-                throw new Error('Stored Cloud Backup recovery key is missing');
-              dependencies = (await dependencyPaths.execute(trx)).rows;
-              derived = settings.includeDerived ? (await derivedPaths.execute(trx)).rows : [];
-              const derivedRoleByPath = new Map(derived.map((entry) => [entry.path, entry.role]));
-              for (const entry of derived) {
-                if (!entry.assetId) continue;
-                const entries = derivedByAsset.get(entry.assetId) ?? [];
-                entries.push(entry);
-                derivedByAsset.set(entry.assetId, entries);
-              }
-              const pinnedBySnapshot = [...(await required.execute(trx)).rows, ...dependencies, ...derived]
-                .map((entry) => entry.path)
-                .filter(Boolean);
-              const lineageCandidates = await sql<{
-                path: string;
-              }>`SELECT "masterPath" AS path FROM public.video_edit_version
+          barrier = true;
+          barrierLocked.resolve();
+          const snapshot = await pinRequest.promise;
+          if (!snapshot) {
+            return;
+          }
+          try {
+            // The only work under the barrier: one statement pins every path of this exact view, committed on
+            // the barrier's own session, so a deletion that resumes after the unlock already sees its reference.
+            await sql`BEGIN ISOLATION LEVEL REPEATABLE READ`.execute(connection);
+            try {
+              await sql`SET TRANSACTION SNAPSHOT ${sql.lit(snapshot)}`.execute(connection);
+              await sql`INSERT INTO public.buddy_backup_reference ("runId", path)
+                SELECT ${options.runId}::uuid, path FROM (
+                  SELECT path FROM (${required}) r UNION SELECT path FROM (${dependencyPaths}) d
+                  ${settings.includeDerived ? sql`UNION SELECT path FROM (${derivedPaths}) v` : sql``}
+                ) paths WHERE path IS NOT NULL AND path <> '' ON CONFLICT DO NOTHING`.execute(connection);
+              await sql`COMMIT`.execute(connection);
+            } catch (error) {
+              await withDatabaseCleanup(() => sql`ROLLBACK`.execute(connection));
+              throw error;
+            }
+            pinDone.resolve();
+          } catch (error) {
+            pinDone.reject(error);
+            throw error;
+          }
+        } catch (error) {
+          barrierLocked.reject(error);
+          throw error;
+        } finally {
+          if (barrier) {
+            await withDatabaseCleanup(() =>
+              sql`SELECT pg_advisory_unlock(${BUDDY_CAPTURE_LOCK}::bigint)`.execute(connection),
+            );
+          }
+        }
+      });
+      // Prevent unhandled rejection if barrierLocked rejects before barrierConnection is awaited.
+      barrierConnection.catch(() => {});
+
+      try {
+        await barrierLocked.promise;
+        await this.repository.db
+          .transaction()
+          .setIsolationLevel('repeatable read')
+          .execute(async (trx) => {
+            const { rows } = await sql<{ snapshot: string }>`SELECT pg_export_snapshot() AS snapshot`.execute(trx);
+            const snapshot = rows[0].snapshot;
+            pinRequest.resolve(snapshot);
+            await pinDone.promise;
+            await barrierConnection;
+            // Cloud setup publishes its immutable key before the claim. Enumerate only after fixing the database view.
+            const claim = (
+              await trx
+                .selectFrom('system_metadata')
+                .select('value')
+                .where('key', '=', SystemMetadataKey.FrameleafCloudBackup)
+                .executeTakeFirst()
+            )?.value as FrameleafCloudBackup | undefined;
+            manifest.cloudBackupKeys = await this.keys.readAll(sourceRoot);
+            for (const key of manifest.cloudBackupKeys)
+              if (keyFingerprint(parseBackupKey(key.content)) !== key.fingerprint)
+                throw new Error('Stored Cloud Backup recovery key failed verification');
+            if (
+              claim &&
+              claim.keyMode !== 'own-memory' &&
+              manifest.cloudBackupKeys.every((key) => key.fingerprint !== claim.keyFingerprint)
+            )
+              throw new Error('Stored Cloud Backup recovery key is missing');
+            dependencies = (await dependencyPaths.execute(trx)).rows;
+            derived = settings.includeDerived ? (await derivedPaths.execute(trx)).rows : [];
+            const derivedRoleByPath = new Map(derived.map((entry) => [entry.path, entry.role]));
+            for (const entry of derived) {
+              if (!entry.assetId) continue;
+              const entries = derivedByAsset.get(entry.assetId) ?? [];
+              entries.push(entry);
+              derivedByAsset.set(entry.assetId, entries);
+            }
+            const pinnedBySnapshot = [...(await required.execute(trx)).rows, ...dependencies, ...derived]
+              .map((entry) => entry.path)
+              .filter(Boolean);
+            const lineageCandidates = await sql<{
+              path: string;
+            }>`SELECT "masterPath" AS path FROM public.video_edit_version
                 WHERE "masterPath" IS NOT NULL UNION SELECT path FROM public.asset_file WHERE "isEdited"`.execute(trx);
-              const lineages: string[] = [];
-              for (const { path } of lineageCandidates.rows) {
-                const lineage = getEditedMasterLineagePath(path);
-                try {
-                  await realpath(lineage);
-                  lineages.push(lineage);
-                } catch (error) {
-                  if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-                }
+            const lineages: string[] = [];
+            for (const { path } of lineageCandidates.rows) {
+              const lineage = getEditedMasterLineagePath(path);
+              try {
+                await realpath(lineage);
+                lineages.push(lineage);
+              } catch (error) {
+                if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
               }
-              dependencies.push(...lineages.map((path) => ({ path })));
-              // A library scan marks a vanished file offline and trashes it with its status unchanged.
-              // Like Cloud Backup, such an item is left out of the snapshot instead of failing it.
-              for (const { path } of (
-                await sql<{ path: string }>`SELECT "originalPath" AS path FROM public.asset
+            }
+            dependencies.push(...lineages.map((path) => ({ path })));
+            // A library scan marks a vanished file offline and trashes it with its status unchanged.
+            // Like Cloud Backup, such an item is left out of the snapshot instead of failing it.
+            for (const { path } of (
+              await sql<{ path: string }>`SELECT "originalPath" AS path FROM public.asset
                   WHERE "isOffline" AND status IN (${AssetStatus.Active}, ${AssetStatus.Trashed})
                   UNION SELECT f.path FROM public.asset_file f JOIN public.asset a ON a.id=f."assetId"
                   WHERE a."isOffline" AND a.status IN (${AssetStatus.Active}, ${AssetStatus.Trashed})`.execute(trx)
-              ).rows)
-                offline.add(path);
-              // Outside the barrier: imports and file locks proceed while each path is resolved. A path read
-              // from the snapshot is already pinned; only lineage files, configuration files and canonical
-              // spellings that differ are added here, in chunks.
-              // ponytail: a canonical spelling deleted before its chunk lands fails this run at copy time
-              // (ENOENT/changed path), never silently; pin it in SQL if symlinked libraries make that common.
-              const extra = new Set([...lineages, ...configurationPaths]);
-              const paths = [...new Set([...pinnedBySnapshot, ...lineages, ...configurationPaths])];
-              for (let offset = 0; offset < paths.length; offset += 1000) {
-                const added: string[] = [];
-                for (const path of paths.slice(offset, offset + 1000)) {
-                  const canonical = await realpath(path).catch((error: NodeJS.ErrnoException) => {
-                    if (error.code === 'ENOENT' && offline.has(path)) return null;
-                    if (error.code === 'ENOENT' && derivedRoleByPath.has(path))
-                      throw new Error(
-                        `A selected Buddy derived file is missing (${derivedRoleByPath.get(path)}). Regenerate the cache or remove its stale reference before retrying the backup.`,
-                      );
-                    throw error;
-                  });
-                  if (canonical === null) continue;
-                  if (inside(hostRoot, canonical) || inside(sourceRoot, canonical))
-                    throw new Error('A backup contains a Buddy vault or server identity files');
-                  pinnedPaths.set(path, canonical);
-                  if (extra.has(path)) added.push(path);
-                  if (canonical !== path) added.push(canonical);
-                }
-                if (added.length > 0)
-                  await sql`INSERT INTO public.buddy_backup_reference ("runId", path)
-                    SELECT ${options.runId}::uuid, path FROM unnest(${added}::text[]) AS path
-                    ON CONFLICT DO NOTHING`.execute(connection);
+            ).rows)
+              offline.add(path);
+            // Outside the barrier: imports and file locks proceed while each path is resolved. A path read
+            // from the snapshot is already pinned; only lineage files, configuration files and canonical
+            // spellings that differ are added here, in chunks.
+            // ponytail: a canonical spelling deleted before its chunk lands fails this run at copy time
+            // (ENOENT/changed path), never silently; pin it in SQL if symlinked libraries make that common.
+            const extra = new Set([...lineages, ...configurationPaths]);
+            const paths = [...new Set([...pinnedBySnapshot, ...lineages, ...configurationPaths])];
+            for (let offset = 0; offset < paths.length; offset += 1000) {
+              const added: string[] = [];
+              for (const path of paths.slice(offset, offset + 1000)) {
+                const canonical = await realpath(path).catch((error: NodeJS.ErrnoException) => {
+                  if (error.code === 'ENOENT' && offline.has(path)) return null;
+                  if (error.code === 'ENOENT' && derivedRoleByPath.has(path))
+                    throw new Error(
+                      `A selected Buddy derived file is missing (${derivedRoleByPath.get(path)}). Regenerate the cache or remove its stale reference before retrying the backup.`,
+                    );
+                  throw error;
+                });
+                if (canonical === null) continue;
+                if (inside(hostRoot, canonical) || inside(sourceRoot, canonical))
+                  throw new Error('A backup contains a Buddy vault or server identity files');
+                pinnedPaths.set(path, canonical);
+                if (extra.has(path)) added.push(path);
+                if (canonical !== path) added.push(canonical);
               }
-              // A deletion this run holds back is replayed on release, after the asset row is gone. Record
-              // who held each pinned original first, so the replay can still put it in the file trash.
-              const originals = await trx
-                .selectFrom('asset')
-                .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
-                .select([
-                  'asset.id',
-                  'asset.ownerId',
-                  'asset.originalPath',
-                  'asset.originalFileName',
-                  'asset.checksum',
-                  'asset_exif.fileSizeInByte',
-                ])
-                .where('asset.status', 'in', [AssetStatus.Active, AssetStatus.Trashed])
-                .execute();
-              // FL-1036: the unedited original of an iPhone edit goes to the file trash like an original
-              const { rows: unadjusted } = await sql<{
-                id: string;
-                ownerId: string;
-                originalFileName: string;
-                kind: string;
-                path: string;
-                checksum: Buffer;
-                size: string;
-              }>`SELECT a.id, a."ownerId", a."originalFileName", c.kind, c.path, c.checksum, c.size::text AS size
+              if (added.length > 0)
+                await sql`INSERT INTO public.buddy_backup_reference ("runId", path)
+                    SELECT ${options.runId}::uuid, path FROM unnest(${added}::text[]) AS path
+                    ON CONFLICT DO NOTHING`.execute(this.repository.db);
+            }
+            // A deletion this run holds back is replayed on release, after the asset row is gone. Record
+            // who held each pinned original first, so the replay can still put it in the file trash.
+            const originals = await trx
+              .selectFrom('asset')
+              .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
+              .select([
+                'asset.id',
+                'asset.ownerId',
+                'asset.originalPath',
+                'asset.originalFileName',
+                'asset.checksum',
+                'asset_exif.fileSizeInByte',
+              ])
+              .where('asset.status', 'in', [AssetStatus.Active, AssetStatus.Trashed])
+              .execute();
+            // FL-1036: the unedited original of an iPhone edit goes to the file trash like an original
+            const { rows: unadjusted } = await sql<{
+              id: string;
+              ownerId: string;
+              originalFileName: string;
+              kind: string;
+              path: string;
+              checksum: Buffer;
+              size: string;
+            }>`SELECT a.id, a."ownerId", a."originalFileName", c.kind, c.path, c.checksum, c.size::text AS size
                 FROM public.asset_companion_file c JOIN public.asset a ON a.id = c."assetId"
                 WHERE c.kind = 'ios-unadjusted' AND a.status IN (${AssetStatus.Active}, ${AssetStatus.Trashed})`.execute(
-                trx,
-              );
-              await writeBuddyFile(
-                this.originalsPath(options.runId),
-                JSON.stringify([
-                  ...originals
-                    .filter((row) => pinnedPaths.has(row.originalPath))
-                    .map((row): PinnedOriginal => ({
-                      path: row.originalPath,
-                      ownerId: row.ownerId,
-                      assetId: row.id,
-                      originalFileName: row.originalFileName,
-                      checksum: Buffer.from(row.checksum).toString('hex'),
-                      sizeInBytes: row.fileSizeInByte ?? 0,
-                    })),
-                  ...unadjusted
-                    .filter((row) => pinnedPaths.has(row.path))
-                    .map((row): PinnedOriginal => ({
-                      path: row.path,
-                      ownerId: row.ownerId,
-                      assetId: row.id,
-                      originalFileName: companionFileName(row.originalFileName, row.kind, row.path),
-                      checksum: row.checksum.toString('hex'),
-                      sizeInBytes: Number(row.size),
-                    })),
-                ]),
-              );
-              const index = new CloudBackupIndexRepository(trx);
-              const fidelity = new BuddyBackupFidelityRepository(trx);
-              manifest.studio = await new BuddyBackupStudioRepository(trx).capture();
-              manifest.storageRoots = [
-                StorageCore.getMediaLocation(),
-                ...(await trx.selectFrom('library').select('importPaths').execute()).flatMap(
-                  (library) => library.importPaths,
-                ),
-              ];
-              manifest.settings.system =
-                (
-                  await trx
-                    .selectFrom('system_metadata')
-                    .select('value')
-                    .where('key', '=', SystemMetadataKey.SystemConfig)
-                    .executeTakeFirst()
-                )?.value ?? {};
-              manifest.settings.users = await trx
-                .selectFrom('user_metadata')
-                .select(['userId', 'key', 'value'])
-                .where('key', 'in', [
-                  UserMetadataKey.Preferences,
-                  UserMetadataKey.PinnedCollections,
-                  UserMetadataKey.PhotographyWorkspace,
-                  UserMetadataKey.Onboarding,
-                ])
-                .execute();
-              // FL-721: every Locked key file as it is (wrapped; no secret opens anything without it), first,
-              // before the dump and any media: turning encryption off deletes the key file once its files are
-              // plain, so a copy taken later could miss the key that this snapshot's ciphertext needs. A key
-              // file is replaced atomically, so it is read as it is now; one already removed is left out.
-              // The key ids (hex) of the captured key files: each encrypted file's owner key must be one of them.
-              for (const { userId, path } of await lockedKeyBackupFiles(StorageCore.getMediaLocation())) {
-                try {
-                  manifest.library.lockedKeys![userId] = await captureFile(
-                    path,
-                    LOCKED_KEY_BACKUP_ROLE,
-                    undefined,
-                    true,
-                  );
-                } catch (error) {
-                  if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-                  continue;
-                }
-                const id = await lockedKeyFileKeyId(path, userId);
-                if (id) lockedKeyIds.add(id);
+              trx,
+            );
+            await writeBuddyFile(
+              this.originalsPath(options.runId),
+              JSON.stringify([
+                ...originals
+                  .filter((row) => pinnedPaths.has(row.originalPath))
+                  .map((row): PinnedOriginal => ({
+                    path: row.originalPath,
+                    ownerId: row.ownerId,
+                    assetId: row.id,
+                    originalFileName: row.originalFileName,
+                    checksum: Buffer.from(row.checksum).toString('hex'),
+                    sizeInBytes: row.fileSizeInByte ?? 0,
+                  })),
+                ...unadjusted
+                  .filter((row) => pinnedPaths.has(row.path))
+                  .map((row): PinnedOriginal => ({
+                    path: row.path,
+                    ownerId: row.ownerId,
+                    assetId: row.id,
+                    originalFileName: companionFileName(row.originalFileName, row.kind, row.path),
+                    checksum: row.checksum.toString('hex'),
+                    sizeInBytes: Number(row.size),
+                  })),
+              ]),
+            );
+            const index = new CloudBackupIndexRepository(trx);
+            const fidelity = new BuddyBackupFidelityRepository(trx);
+            manifest.studio = await new BuddyBackupStudioRepository(trx).capture();
+            manifest.storageRoots = [
+              StorageCore.getMediaLocation(),
+              ...(await trx.selectFrom('library').select('importPaths').execute()).flatMap(
+                (library) => library.importPaths,
+              ),
+            ];
+            manifest.settings.system =
+              (
+                await trx
+                  .selectFrom('system_metadata')
+                  .select('value')
+                  .where('key', '=', SystemMetadataKey.SystemConfig)
+                  .executeTakeFirst()
+              )?.value ?? {};
+            manifest.settings.users = await trx
+              .selectFrom('user_metadata')
+              .select(['userId', 'key', 'value'])
+              .where('key', 'in', [
+                UserMetadataKey.Preferences,
+                UserMetadataKey.PinnedCollections,
+                UserMetadataKey.PhotographyWorkspace,
+                UserMetadataKey.Onboarding,
+              ])
+              .execute();
+            // FL-721: every Locked key file as it is (wrapped; no secret opens anything without it), first,
+            // before the dump and any media: turning encryption off deletes the key file once its files are
+            // plain, so a copy taken later could miss the key that this snapshot's ciphertext needs. A key
+            // file is replaced atomically, so it is read as it is now; one already removed is left out.
+            // The key ids (hex) of the captured key files: each encrypted file's owner key must be one of them.
+            for (const { userId, path } of await lockedKeyBackupFiles(StorageCore.getMediaLocation())) {
+              try {
+                manifest.library.lockedKeys![userId] = await captureFile(path, LOCKED_KEY_BACKUP_ROLE, undefined, true);
+              } catch (error) {
+                if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+                continue;
               }
-              // pg_dump imports precisely this view. Internet transfer starts only after this transaction ends.
-              dump = await this.backups.createDatabaseBackup(`buddy-${options.runId}-`, {
-                snapshot,
-                signal: executionSignal(),
-                progress: advanceExecutionProgress,
-                verify: true,
-              });
-              // Each asset's records, in pages, from the same view. No media is read until the view is closed.
-              let afterId: string | null = null;
-              while (true) {
-                await options.checkpoint();
-                const assets = await index.listAssets({
-                  afterId,
-                  limit: 100,
-                  includeExternal: true,
-                  includeThumbs: settings.includeDerived,
-                  includeEncodedVideo: settings.includeDerived,
-                });
-                if (assets.length === 0) break;
-                const details = await index.getAssetDetails(assets.map((asset) => asset.id));
-                const originals = await trx
-                  .selectFrom('asset')
-                  .select(['id', 'checksum', 'checksumAlgorithm', 'livePhotoVideoId', 'libraryId', 'isExternal'])
-                  .where(
-                    'id',
-                    'in',
-                    assets.map((asset) => asset.id),
-                  )
-                  .execute();
-                for (const asset of assets) {
-                  const metadata = details.get(asset.id);
-                  const original = originals.find((row) => row.id === asset.id);
-                  if (!metadata || !original) throw new Error('Snapshot inventory is incomplete');
-                  if (!present(asset.originalPath)) continue;
-                  // Edited outputs and recorded version files are non-regenerable dependencies even with caches disabled.
-                  const edited = await trx
-                    .selectFrom('asset_file')
-                    .select(['path', 'type'])
-                    .where('assetId', '=', asset.id)
-                    .where('isEdited', '=', true)
-                    .execute();
-                  const assetFiles = await trx
-                    .selectFrom('asset_file')
-                    .select(['path', 'type', 'isEdited', 'isProgressive', 'isTransparent'])
-                    .where('assetId', '=', asset.id)
-                    .execute();
-                  // The source hash and projection are bound once the files are read.
-                  const state = await fidelity.capture(asset.id, UNBOUND_SHA256, [], metadata.details.edits);
-                  plans.push({ asset, metadata, original, edited, assetFiles, fidelity: state });
-                  for (const album of metadata.details.albums) albums.add(album.id);
-                  for (const face of metadata.details.faces)
-                    if (face.personId)
-                      people.set(`${asset.ownerId}:${face.personId}`, {
-                        ownerId: asset.ownerId,
-                        personId: face.personId,
-                      });
-                }
-                afterId = assets.at(-1)!.id;
-              }
-              manifest.library.albums = Object.fromEntries(await index.getAlbumRecords([...albums]));
-              const pairs = people.values().toArray();
-              const captured = new BuddyBackupMetadataRepository(trx);
-              // FL-1643: person records keep the shape every server reads; profiles go beside them.
-              manifest.library.people = Object.fromEntries(
-                [...(await index.getPersonRecords(pairs))].map(([id, person]) => [id, withoutBackupProfile(person)]),
-              );
-              manifest.metadata = await captured.capture(pairs);
-              const personProfiles = await captured.captureProfiles(pairs);
-              if (Object.keys(personProfiles).length > 0) {
-                manifest.personProfiles = personProfiles;
-              }
-              profiles = await index.listProfileImages();
+              const id = await lockedKeyFileKeyId(path, userId);
+              if (id) lockedKeyIds.add(id);
+            }
+            // pg_dump imports precisely this view. Internet transfer starts only after this transaction ends.
+            dump = await this.backups.createDatabaseBackup(`buddy-${options.runId}-`, {
+              snapshot,
+              signal: executionSignal(),
+              progress: advanceExecutionProgress,
+              verify: true,
             });
-        } finally {
-          if (barrier) await sql`SELECT pg_advisory_unlock(${BUDDY_CAPTURE_LOCK}::bigint)`.execute(connection);
-        }
-      });
+            // Each asset's records, in pages, from the same view. No media is read until the view is closed.
+            let afterId: string | null = null;
+            while (true) {
+              await options.checkpoint();
+              const assets = await index.listAssets({
+                afterId,
+                limit: 100,
+                includeExternal: true,
+                includeThumbs: settings.includeDerived,
+                includeEncodedVideo: settings.includeDerived,
+              });
+              if (assets.length === 0) break;
+              const details = await index.getAssetDetails(assets.map((asset) => asset.id));
+              const originals = await trx
+                .selectFrom('asset')
+                .select(['id', 'checksum', 'checksumAlgorithm', 'livePhotoVideoId', 'libraryId', 'isExternal'])
+                .where(
+                  'id',
+                  'in',
+                  assets.map((asset) => asset.id),
+                )
+                .execute();
+              for (const asset of assets) {
+                const metadata = details.get(asset.id);
+                const original = originals.find((row) => row.id === asset.id);
+                if (!metadata || !original) throw new Error('Snapshot inventory is incomplete');
+                if (!present(asset.originalPath)) continue;
+                // Edited outputs and recorded version files are non-regenerable dependencies even with caches disabled.
+                const edited = await trx
+                  .selectFrom('asset_file')
+                  .select(['path', 'type'])
+                  .where('assetId', '=', asset.id)
+                  .where('isEdited', '=', true)
+                  .execute();
+                const assetFiles = await trx
+                  .selectFrom('asset_file')
+                  .select(['path', 'type', 'isEdited', 'isProgressive', 'isTransparent'])
+                  .where('assetId', '=', asset.id)
+                  .execute();
+                // The source hash and projection are bound once the files are read.
+                const state = await fidelity.capture(asset.id, UNBOUND_SHA256, [], metadata.details.edits);
+                plans.push({ asset, metadata, original, edited, assetFiles, fidelity: state });
+                for (const album of metadata.details.albums) albums.add(album.id);
+                for (const face of metadata.details.faces)
+                  if (face.personId)
+                    people.set(`${asset.ownerId}:${face.personId}`, {
+                      ownerId: asset.ownerId,
+                      personId: face.personId,
+                    });
+              }
+              afterId = assets.at(-1)!.id;
+            }
+            manifest.library.albums = Object.fromEntries(await index.getAlbumRecords([...albums]));
+            const pairs = people.values().toArray();
+            const captured = new BuddyBackupMetadataRepository(trx);
+            // FL-1643: person records keep the shape every server reads; profiles go beside them.
+            manifest.library.people = Object.fromEntries(
+              [...(await index.getPersonRecords(pairs))].map(([id, person]) => [id, withoutBackupProfile(person)]),
+            );
+            manifest.metadata = await captured.capture(pairs);
+            const personProfiles = await captured.captureProfiles(pairs);
+            if (Object.keys(personProfiles).length > 0) {
+              manifest.personProfiles = personProfiles;
+            }
+            profiles = await index.listProfileImages();
+          });
+      } finally {
+        pinRequest.resolve(null);
+        await barrierConnection.catch(() => {});
+      }
 
       // No transaction from here on: vacuum runs while the library is read, hashed and encrypted.
       // ponytail: every asset plan stays in memory, like the manifest it becomes; spool it if 2M+ libraries strain the heap.

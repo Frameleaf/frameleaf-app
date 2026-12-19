@@ -2732,6 +2732,7 @@ export enum DatabaseLock {
   BackupDatabase = 42,
   MaintenanceOperation = 621,
   MemoryCreation = 777,
+  /** @deprecated FL-363 retired integrity check timers in favor of OvernightService. Kept so the id is never reused. */
   IntegrityCheck = 67,
   VersionCheck = 800,
   MlDestinationBootstrap = 910,

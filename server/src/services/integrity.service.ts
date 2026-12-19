@@ -33,7 +33,6 @@ import {
   AssetStatus,
   CacheControl,
   ChecksumAlgorithm,
-  DatabaseLock,
   FrameleafWorker,
   IntegrityReport,
   JobName,
@@ -97,8 +96,6 @@ export const csvText = (value: string | null) => {
 
 @Injectable()
 export class IntegrityService extends BaseService {
-  private integrityLock = false;
-
   /**
    * FL-363: the three checks no longer start on timers of their own. The overnight schedule's
    * "Check files" step (`OvernightService`) queues each one that is switched on; the missing-file and
@@ -107,14 +104,10 @@ export class IntegrityService extends BaseService {
    * from the job manager still runs it.
    */
   @OnEvent({ name: 'ConfigInit', workers: [FrameleafWorker.Microservices] })
-  async onConfigInit({ newConfig }: ArgOf<'ConfigInit'>) {
+  onConfigInit({ newConfig }: ArgOf<'ConfigInit'>) {
     const {
       integrityChecks: { untrackedFiles, missingFiles, checksumFiles },
     } = newConfig;
-    this.integrityLock = await this.databaseRepository.tryLock(DatabaseLock.IntegrityCheck);
-    if (!this.integrityLock) {
-      return;
-    }
 
     this.cronRepository.create({
       name: 'integrityUntrackedFiles',
@@ -150,9 +143,6 @@ export class IntegrityService extends BaseService {
 
   @OnEvent({ name: 'ConfigUpdate', server: true })
   onConfigUpdate({ newConfig }: ArgOf<'ConfigUpdate'>) {
-    if (!this.integrityLock) {
-      return;
-    }
     const {
       integrityChecks: { untrackedFiles, missingFiles, checksumFiles },
     } = newConfig;

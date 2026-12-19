@@ -62,6 +62,8 @@ export const isWeeklyScanOverdue = (lastRunAt: string | undefined, now = Date.no
 
 /** How often a run in progress looks whether the step it waits for has finished. */
 const WATCH_INTERVAL_MS = 30_000;
+/** How long an in-flight `begin(step)` claim blocks a duplicate start before a crashed worker's claim expires. */
+const STEP_START_LEASE_MS = 10 * 60_000;
 
 /**
  * FL-363: the overnight schedule. Until now the night's work had separate timers that piled up (the
@@ -141,32 +143,38 @@ export class OvernightService {
   @OnJob({ name: JobName.OvernightSequence, queue: QueueName.BackgroundTask })
   async handleStart(data?: { manual?: boolean }): Promise<JobStatus> {
     const manual = data?.manual === true;
-    return this.databaseRepository.withLock(DatabaseLock.OvernightSequenceRun, async () => {
+    const trashDue = await this.trashDue();
+    const startedAt = await this.databaseRepository.withLock(DatabaseLock.OvernightSequenceRun, async () => {
       const state = await this.state();
       if (state.run) {
         this.logger.log('The overnight schedule came round while a run is still going; it is not started twice');
-        return JobStatus.Skipped;
+        return null;
       }
-      const startedAt = new Date().toISOString();
+      const now = new Date().toISOString();
       await this.save({
         ...state,
         run: {
-          startedAt,
+          startedAt: now,
           manual,
           step: OVERNIGHT_STEPS[0],
           begunAt: null,
           results: {},
-          trashDue: await this.trashDue(),
+          trashDue,
         },
       });
-      // FL-1430: what the night starts is marked with it, so Recent work shows the night as one card
-      await nightWork.run({ startedAt, manual }, async () => {
-        await this.startRequestedRedo();
-        await this.startRequestedRecompare();
-        await this.advance();
-      });
-      return JobStatus.Success;
+      return now;
     });
+    if (!startedAt) {
+      return JobStatus.Skipped;
+    }
+    // FL-1430: what the night starts is marked with it, so Recent work shows the night as one card.
+    // Run outside `OvernightSequenceRun` so admin Resume/Stop never block behind nightly cleanup or redos.
+    await nightWork.run({ startedAt, manual }, async () => {
+      await this.startRequestedRedo();
+      await this.startRequestedRecompare();
+      await this.advance();
+    });
+    return JobStatus.Success;
   }
 
   /**
@@ -250,7 +258,11 @@ export class OvernightService {
       return;
     }
     this.moving = (async () => {
-      this.lock ||= await this.databaseRepository.tryLock(DatabaseLock.OvernightSequence);
+      this.lock =
+        (this.lock &&
+          (!this.databaseRepository.holdsLock ||
+            (await this.databaseRepository.holdsLock(DatabaseLock.OvernightSequence)))) ||
+        (await this.databaseRepository.tryLock(DatabaseLock.OvernightSequence));
       if (this.lock) {
         await this.move();
       }
@@ -262,10 +274,8 @@ export class OvernightService {
   }
 
   async move(): Promise<void> {
-    return this.databaseRepository.withLock(DatabaseLock.OvernightSequenceRun, async () => {
-      await this.advance();
-      await this.keepQuietHours();
-    });
+    await this.advance();
+    await this.databaseRepository.withLock(DatabaseLock.OvernightSequenceRun, () => this.keepQuietHours());
   }
 
   /**
@@ -440,21 +450,23 @@ export class OvernightService {
 
   /**
    * Moves the run as far as it can go: past every step that is off, not due or finished, starting
-   * each step that is due, and stopping to wait at the first one still being done.
+   * each step that is due, and stopping to wait at the first one still being done. Holds
+   * `OvernightSequenceRun` only around short state updates so `begin(step)` never blocks admin Resume/Stop.
    */
   private async advance(): Promise<void> {
-    let state = await this.state();
-    let run: OvernightRun | null = state.run;
-    if (!run) {
-      return;
-    }
     const config = await this.readConfig();
     const zone = serverTimeZone(config.server);
-    const stopAt = run.manual ? null : overnightStopAt(run.startedAt, config.nightlyTasks.stopTime, zone);
 
-    while (run) {
+    while (true) {
+      const snapshot = await this.state();
+      const run = snapshot.run;
+      if (!run) {
+        return;
+      }
+      const stopAt = run.manual ? null : overnightStopAt(run.startedAt, config.nightlyTasks.stopTime, zone);
       const step: OvernightStep = run.step;
       let result: OvernightStepResult;
+
       if (run.begunAt) {
         let busy = false;
         try {
@@ -467,6 +479,8 @@ export class OvernightService {
         }
         result = busy ? 'unfinished' : 'done';
       } else {
+        let shouldStart = false;
+        let failed = false;
         try {
           const due = isStepDue(config.nightlyTasks.steps[step], {
             manual: run.manual,
@@ -489,26 +503,26 @@ export class OvernightService {
               (await this.backupRunning())
             ) {
               // FL-540: the two schedules overlap; a step that uses the disk or the internet waits its turn
-              if (!run.waitingForBackupSince) {
-                run = { ...run, waitingForBackupSince: new Date().toISOString() };
-                state = { ...state, run };
-                await this.save(state);
-              }
+              await this.databaseRepository.withLock(DatabaseLock.OvernightSequenceRun, async () => {
+                const current = await this.state();
+                if (
+                  !current.run ||
+                  current.run.startedAt !== run.startedAt ||
+                  current.run.step !== step ||
+                  current.run.begunAt ||
+                  current.run.waitingForBackupSince
+                ) {
+                  return;
+                }
+                await this.save({
+                  ...current,
+                  run: { ...current.run, waitingForBackupSince: new Date().toISOString() },
+                });
+              });
               return;
             } else {
-              const weekly = isStepDue(OvernightStepTiming.Weekly, {
-                manual: run.manual,
-                startedAt: run.startedAt,
-                weeklyDay: config.nightlyTasks.weeklyDay,
-                zone,
-              });
-              await nightWork.run({ startedAt: run.startedAt, manual: run.manual }, () =>
-                this.begin(step, config, weekly),
-              );
-              run = { ...run, begunAt: new Date().toISOString(), waitingForBackupSince: null };
-              state = { ...state, run };
-              await this.save(state);
-              continue;
+              shouldStart = true;
+              result = 'done';
             }
           } else {
             result = 'off';
@@ -517,8 +531,73 @@ export class OvernightService {
           // The next step still gets its turn.
           this.logger.warn(`Overnight run: ${step} did not start: ${error}`);
           result = 'failed';
+          failed = true;
+        }
+
+        if (shouldStart && !failed) {
+          // Claim step startup briefly under the lock so concurrent watchers cannot double-start `begin(step)`.
+          const claimAt = new Date().toISOString();
+          const claimed = await this.databaseRepository.withLock(DatabaseLock.OvernightSequenceRun, async () => {
+            const current = await this.state();
+            if (
+              !current.run ||
+              current.run.startedAt !== run.startedAt ||
+              current.run.step !== step ||
+              current.run.begunAt
+            ) {
+              return false;
+            }
+            if (
+              current.run.startingAt &&
+              Date.now() - new Date(current.run.startingAt).getTime() < STEP_START_LEASE_MS
+            ) {
+              return false;
+            }
+            await this.save({ ...current, run: { ...current.run, startingAt: claimAt } });
+            return true;
+          });
+          if (!claimed) {
+            return;
+          }
+
+          try {
+            const weekly = isStepDue(OvernightStepTiming.Weekly, {
+              manual: run.manual,
+              startedAt: run.startedAt,
+              weeklyDay: config.nightlyTasks.weeklyDay,
+              zone,
+            });
+            await nightWork.run({ startedAt: run.startedAt, manual: run.manual }, () =>
+              this.begin(step, config, weekly),
+            );
+            const saved = await this.databaseRepository.withLock(DatabaseLock.OvernightSequenceRun, async () => {
+              const current = await this.state();
+              if (!current.run || current.run.startedAt !== run.startedAt || current.run.step !== step) {
+                return false;
+              }
+              await this.save({
+                ...current,
+                run: {
+                  ...current.run,
+                  begunAt: new Date().toISOString(),
+                  waitingForBackupSince: null,
+                  startingAt: null,
+                },
+              });
+              return true;
+            });
+            if (!saved) {
+              return;
+            }
+            continue;
+          } catch (error) {
+            // The next step still gets its turn.
+            this.logger.warn(`Overnight run: ${step} did not start: ${error}`);
+            result = 'failed';
+          }
         }
       }
+
       if (step === 'cleanup' && (result === 'done' || result === 'unfinished')) {
         this.optimizeDatabase();
       }
@@ -531,20 +610,45 @@ export class OvernightService {
             this.logger.warn(`Overnight run: the nightly counts did not start: ${error}`);
           });
       }
-      const results: OvernightRun['results'] = { ...run.results, [step]: result };
+
       const next = nextOvernightStep(step);
-      if (next) {
-        run = { ...run, step: next, begunAt: null, results, waitingForBackupSince: null };
-        state = { ...state, run };
-      } else {
-        state = {
-          ...state,
+      const results: OvernightRun['results'] = { ...run.results, [step]: result };
+      const finishedNight = next ? null : await this.night(run, results);
+      const committed = await this.databaseRepository.withLock(DatabaseLock.OvernightSequenceRun, async () => {
+        const current = await this.state();
+        if (
+          !current.run ||
+          current.run.startedAt !== run.startedAt ||
+          current.run.step !== step ||
+          current.run.begunAt !== run.begunAt
+        ) {
+          return false;
+        }
+        const mergedResults: OvernightRun['results'] = { ...current.run.results, [step]: result };
+        if (next) {
+          await this.save({
+            ...current,
+            run: {
+              ...current.run,
+              step: next,
+              begunAt: null,
+              results: mergedResults,
+              waitingForBackupSince: null,
+              startingAt: null,
+            },
+          });
+          return true;
+        }
+        await this.save({
+          ...current,
           run: null,
-          nights: keepNight(state.nights, await this.night(run, results)),
-        };
-        run = null;
+          nights: keepNight(current.nights, finishedNight!),
+        });
+        return false;
+      });
+      if (!committed) {
+        return;
       }
-      await this.save(state);
     }
   }
 

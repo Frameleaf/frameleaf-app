@@ -57,14 +57,15 @@ describe(IntegrityService.name, () => {
       mocks.cron.update.mockReturnValue();
     });
 
-    it('starts none of the checks on a timer of its own: the overnight schedule runs them (FL-363)', async () => {
-      await sut.onConfigInit({ newConfig: config(true) });
+    it('starts none of the checks on a timer of its own: the overnight schedule runs them (FL-363)', () => {
+      sut.onConfigInit({ newConfig: config(true) });
       sut.onConfigUpdate({ newConfig: config(false) } as never);
 
       for (const name of ['integrityUntrackedFiles', 'integrityMissingFiles', 'integrityChecksumFiles']) {
         expect(mocks.cron.create).toHaveBeenCalledWith(expect.objectContaining({ name, start: false }));
         expect(mocks.cron.update).toHaveBeenCalledWith(expect.objectContaining({ name, start: false }));
       }
+      expect(mocks.database.tryLock).not.toHaveBeenCalled();
     });
   });
 

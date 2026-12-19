@@ -94,10 +94,17 @@ const MEDIA_PATH_JSON_COLUMNS: ReadonlyArray<readonly [string, string]> = [
 ];
 
 /**
- * Locks whose waiters must not give up after the pool's lock_timeout: the migration lock is held for as long as a
- * worker migrates, which on a fresh or slow database is far longer than 5 s, and every other worker must wait for it.
+ * Locks whose waiters must not give up after the pool's lock_timeout: startup and schema/vector
+ * maintenance locks can legitimately run longer than 5 s while sibling workers start up, and
+ * every other worker must wait for them rather than fail with `55P03`.
  */
-const UNBOUNDED_WAIT_LOCKS: ReadonlySet<DatabaseLock> = new Set([DatabaseLock.Migrations]);
+const UNBOUNDED_WAIT_LOCKS: ReadonlySet<DatabaseLock> = new Set([
+  DatabaseLock.Migrations,
+  DatabaseLock.GeodataImport,
+  DatabaseLock.MediaLocation,
+  DatabaseLock.SystemFileMounts,
+  DatabaseLock.CLIPDimSize,
+]);
 
 @Injectable()
 export class DatabaseRepository {
@@ -808,6 +815,50 @@ export class DatabaseRepository {
   }
 
   /**
+   * Non-transactional session-lock counterpart of `withAssetSidecarLock`, sharing lock class (-3):
+   * reserves a single pooled connection and holds `pg_advisory_lock(-3, hashtext(assetId)::int)` across
+   * external `exiftool` disk I/O so no PostgreSQL transaction/snapshot stays open while still serializing
+   * with transactional `withAssetSidecarLock` callers and avoiding pool exhaustion.
+   */
+  async withAssetSidecarSessionLock<R>(assetId: string, callback: (kysely: Kysely<DB>) => Promise<R>): Promise<R> {
+    return this.asyncLock.acquire(`AssetSidecar:${assetId}`, () =>
+      this.db.connection().execute(async (connection) => {
+        try {
+          await sql`SELECT pg_advisory_lock(-3, hashtext(${assetId})::int)`.execute(connection);
+          return await callback(connection);
+        } finally {
+          await withDatabaseCleanup(() =>
+            sql`SELECT pg_advisory_unlock(-3, hashtext(${assetId})::int)`.execute(connection),
+          );
+        }
+      }),
+    );
+  }
+
+  /**
+   * Per-library advisory lock for folder-album syncs and edits, sharded by `libraryId` under
+   * `DatabaseLock.LibraryFolderAlbums` so independent libraries never block each other.
+   */
+  async withLibraryFolderAlbumsLock<R>(libraryId: string, callback: () => Promise<R>): Promise<R> {
+    return this.asyncLock.acquire(`LibraryFolderAlbums:${libraryId}`, () =>
+      this.db.connection().execute(async (connection) => {
+        try {
+          await sql`SELECT pg_advisory_lock(${DatabaseLock.LibraryFolderAlbums}::int, hashtext(${libraryId})::int)`.execute(
+            connection,
+          );
+          return await callback();
+        } finally {
+          await withDatabaseCleanup(() =>
+            sql`SELECT pg_advisory_unlock(${DatabaseLock.LibraryFolderAlbums}::int, hashtext(${libraryId})::int)`.execute(
+              connection,
+            ),
+          );
+        }
+      }),
+    );
+  }
+
+  /**
    * FL-67: per-account lock around a read-check-write of the stored preferences, so a revision
    * check and the write it guards are atomic. Two saves from different tabs can no longer both pass
    * the check against the same revision and overwrite each other. Same shape as
@@ -844,18 +895,29 @@ export class DatabaseRepository {
 
   /**
    * FL-721: one change of a person's Locked key file at a time across every process (the API's
-   * settings and PIN hooks, and the job worker that finishes turning encryption off). A
-   * transaction-scoped advisory lock in its own class (-721), keyed from the user id, held until
-   * `callback` settles. `callback` runs its queries on other connections; the transaction holds only
-   * the lock. The wait is not bounded by the pool's 5 s lock_timeout: a scrypt unwrap inside another
-   * holder takes about half a second per attempt.
+   * settings and PIN hooks, and the job worker that finishes turning encryption off). Held as a
+   * session-scoped advisory lock in its own class (-721), keyed from the user id, on a reserved
+   * connection with NO open transaction so `idle_in_transaction_session_timeout` cannot drop the
+   * lock during long scrypt or file-sealing runs while `callback` runs its own queries.
    */
   async withLockedKeyFileLock<R>(userId: string, callback: () => Promise<R>): Promise<R> {
-    return this.db.transaction().execute(async (trx) => {
-      await sql`SET LOCAL lock_timeout = '120s'`.execute(trx);
-      await sql`SELECT pg_advisory_xact_lock(-721, hashtext(${userId})::int)`.execute(trx);
-      return callback();
-    });
+    return this.asyncLock.acquire(`LockedKeyFile:${userId}`, () =>
+      this.db.connection().execute(async (connection) => {
+        try {
+          await sql`SET lock_timeout = '120s'`.execute(connection);
+          try {
+            await sql`SELECT pg_advisory_lock(-721, hashtext(${userId})::int)`.execute(connection);
+          } finally {
+            await withDatabaseCleanup(() => sql`RESET lock_timeout`.execute(connection));
+          }
+          return await callback();
+        } finally {
+          await withDatabaseCleanup(() =>
+            sql`SELECT pg_advisory_unlock(-721, hashtext(${userId})::int)`.execute(connection),
+          );
+        }
+      }),
+    );
   }
 
   private async acquireLock(lock: DatabaseLock, connection: Kysely<DB>): Promise<void> {
