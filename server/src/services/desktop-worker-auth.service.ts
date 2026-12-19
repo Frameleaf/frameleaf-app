@@ -1,6 +1,7 @@
 import { ForbiddenException, Injectable, Optional, UnauthorizedException } from '@nestjs/common';
 import { createHash, createPublicKey, randomBytes, verify } from 'node:crypto';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
+import { DesktopRenewRequestSchema, readDesktopSessionTelemetry } from 'src/dtos/desktop-worker-job.dto.js';
 import {
   DesktopSessionDto,
   DesktopSessionRequestDto,
@@ -183,19 +184,10 @@ export class DesktopWorkerAuthService {
     payload: string,
   ): Promise<{ session: DesktopSessionDto; deviceId: string }> {
     const grant = await this.authenticate(authorization, header, 'renew', payload);
-    const parsedPayload = (() => {
-      try {
-        return payload
-          ? (JSON.parse(payload) as {
-              hardwareProfile?: DesktopHardwareProfile;
-              protocolVersion?: number;
-              sleepState?: 'awake' | 'paused' | 'sleeping' | 'offline';
-            })
-          : {};
-      } catch {
-        return {};
-      }
-    })();
+    const parsedPayload = readDesktopSessionTelemetry(DesktopRenewRequestSchema, payload);
+    if (parsedPayload.hardwareProfileRejected) {
+      this.logger.warn(`Ignoring an invalid hardware profile from device ${grant.deviceId} on renew`);
+    }
     const token = randomBytes(32).toString('hex');
     const session = await this.repository.rotate(grant, hash(this.token(authorization)), hash(token));
     if (!session) throw invalid();

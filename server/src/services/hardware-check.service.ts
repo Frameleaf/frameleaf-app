@@ -16,7 +16,8 @@ import {
 import { MlDestinationRow } from 'src/repositories/ml-destination.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import { RENDER_WORKER_STALE_MS } from 'src/services/worker-inventory.service.js';
-import { loadDesktopV3ModelCatalogue } from 'src/utils/desktop-model-catalogue.js';
+import { computeDesktopMemoryBudget, computeDesktopMemoryBudgetsByProvider } from 'src/utils/desktop-gpu-policy.js';
+import { loadDesktopV3ModelProfilesByKey } from 'src/utils/desktop-model-catalogue.js';
 import { evaluateApprovedRenderSession } from 'src/utils/gpu-working-budget-policy.js';
 import {
   ContainerTest,
@@ -238,14 +239,13 @@ export class HardwareCheckService extends BaseService {
 
   private async buildDesktopFleet(): Promise<HardwareCheckResponseDto['desktopFleet']> {
     const helpers = await this.mlDestinationRepository.getDesktopHelpers().catch(() => []);
-    const catalogueByKey = new Map(
-      loadDesktopV3ModelCatalogue().profiles.map((profile) => [profile.modelKey, profile]),
-    );
+    const catalogueByKey = loadDesktopV3ModelProfilesByKey();
     return helpers.map((helper) => {
       const profile = helper.hardwareProfile;
       const gpus = profile?.gpus ?? [];
       const backends = [...new Set(gpus.map((gpu) => gpu.backend))];
       const defaultProvider = gpus[0]?.backend ?? null;
+      const budget = computeDesktopMemoryBudget(profile);
       return {
         deviceId: helper.id,
         name: helper.name,
@@ -268,8 +268,11 @@ export class HardwareCheckService extends BaseService {
         proGpuPack: helper.proGpuPack ?? profile?.proGpuPack ?? null,
         runtimeEpoch: profile?.runtimeEpoch ?? null,
         catalogueEpoch: profile?.catalogueEpoch ?? null,
+        usableMemoryBytes: budget?.usableBytes ?? null,
+        totalMemoryBytes: budget?.totalBytes ?? null,
+        memoryBudgets: computeDesktopMemoryBudgetsByProvider(profile),
         qualifiedWorkloads: (helper.qualifiedWorkloads ?? []).map((entry) => {
-          const matched = catalogueByKey.get(entry);
+          const matched = catalogueByKey.get(entry)?.[0];
           if (matched) {
             return {
               workload: matched.workload,

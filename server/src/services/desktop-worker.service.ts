@@ -18,13 +18,17 @@ import {
   DesktopClaimRequestSchema,
   DesktopFailureSchema,
   DesktopHeartbeatSchema,
+  DesktopPendingRequestSchema,
   DesktopReadyModelsSchema,
   DesktopRenewRequestSchema,
   DesktopResultSchema,
+  DesktopResumeRequestSchema,
   DesktopWorkerAckDto,
   DesktopWorkerClaimDto,
   DesktopWorkerHeartbeatDto,
+  DesktopWorkerPendingDto,
   DesktopWorkerReadyDto,
+  readDesktopSessionTelemetry,
 } from 'src/dtos/desktop-worker-job.dto.js';
 import {
   DesktopArtifactUploadQueryDto,
@@ -48,12 +52,12 @@ import {
   DESKTOP_TELEMETRY_METADATA_KEY,
   type DesktopHardwareProfile,
   DesktopHardwareProfileSchema,
+  type DesktopMemoryBudget,
   type DesktopSleepState,
   computeDesktopMemoryBudget,
   stripDesktopV3ConfigEnvelope,
 } from 'src/utils/desktop-gpu-policy.js';
-import { loadDesktopV3ModelCatalogue } from 'src/utils/desktop-model-catalogue.js';
-import { equivalentDesktopModelKeys } from 'src/utils/desktop-model-equivalents.js';
+import { type DesktopV3ModelProfile, loadDesktopV3ModelProfilesByKey } from 'src/utils/desktop-model-catalogue.js';
 import { logDesktopNotAccepted, logDesktopRefusals } from 'src/utils/desktop-refusal-log.js';
 import { assertDesktopResult } from 'src/utils/desktop-result.js';
 import { DESKTOP_CANCELS_BEFORE_FAILURE, DESKTOP_FAILURES_BEFORE_WITHDRAWAL } from 'src/utils/desktop-worker-timing.js';
@@ -90,25 +94,39 @@ const LEASE_LOST = new Set([
 export class DesktopWorkerService {
   private logger = LoggingRepository.create(DesktopWorkerService.name);
   private wakeListeners = new Set<(deviceId: string) => Promise<void> | void>();
-  private modelMinMemoryByKey?: Map<string, number>;
 
-  private getModelMinMemoryBytes(modelKey: string): number | undefined {
-    if (!this.modelMinMemoryByKey) {
-      const map = new Map<string, number>();
-      try {
-        for (const profile of loadDesktopV3ModelCatalogue().profiles) {
-          const prev = map.get(profile.modelKey);
-          const next = profile.spec.minMemoryBytes;
-          if (prev === undefined || next < prev) {
-            map.set(profile.modelKey, next);
-          }
-        }
-      } catch {
-        // Leave map empty if catalogue is unavailable in isolated unit tests.
-      }
-      this.modelMinMemoryByKey = map;
+  /** The catalogue's profiles for `modelKey`; empty when the catalogue cannot be read (isolated unit tests). */
+  private catalogueProfiles(modelKey: string): readonly DesktopV3ModelProfile[] {
+    try {
+      return loadDesktopV3ModelProfilesByKey().get(modelKey) ?? [];
+    } catch {
+      return [];
     }
-    return this.modelMinMemoryByKey.get(modelKey);
+  }
+
+  /**
+   * Whether a model fits this computer's static hardware spec. Each catalogue profile is measured against
+   * the budget for its own provider, as `/worker/models` does; the key fits when any of them does. A key
+   * the catalogue does not know, or a computer with no usable spec, is never refused here.
+   */
+  private fitsMemory(
+    modelKey: string,
+    hardwareProfile: DesktopHardwareProfile | null,
+    budgets: Map<string, DesktopMemoryBudget | null>,
+  ): { fits: true } | { fits: false; requiredBytes: number; usableBytes: number } {
+    const profiles = this.catalogueProfiles(modelKey);
+    if (!hardwareProfile || profiles.length === 0) return { fits: true };
+    let smallestShortfall: { requiredBytes: number; usableBytes: number } | undefined;
+    for (const profile of profiles) {
+      const provider = profile.spec.provider;
+      if (!budgets.has(provider)) budgets.set(provider, computeDesktopMemoryBudget(hardwareProfile, provider));
+      const budget = budgets.get(provider);
+      if (!budget || profile.spec.minMemoryBytes <= budget.usableBytes) return { fits: true };
+      if (!smallestShortfall || profile.spec.minMemoryBytes < smallestShortfall.requiredBytes) {
+        smallestShortfall = { requiredBytes: profile.spec.minMemoryBytes, usableBytes: budget.usableBytes };
+      }
+    }
+    return { fits: false, ...smallestShortfall! };
   }
 
   private async resolveDeviceHardwareProfile(
@@ -286,26 +304,25 @@ export class DesktopWorkerService {
       const request = parse(DesktopReadyModelsSchema, payload);
       note(`models ${request.modelKeys.slice(0, 8).join(', ')}`);
       const hardwareProfile = await this.resolveDeviceHardwareProfile(grant.deviceId, request.hardwareProfile);
-      const memoryBudget = computeDesktopMemoryBudget(hardwareProfile);
       const uniqueKeys = [...new Set(request.modelKeys)];
+      // One read of the failure record for the whole request: which models are held back, and which
+      // withdrawals have run out and can be cleared once the model is granted again.
+      const holds =
+        typeof this.broker.readyHolds === 'function'
+          ? await this.broker.readyHolds(grant.deviceId, uniqueKeys)
+          : { held: new Set<string>(), expired: new Set<string>() };
+      const budgets = new Map<string, DesktopMemoryBudget | null>();
       const allowedKeys: string[] = [];
       for (const modelKey of uniqueKeys) {
         // Enforce active withdrawal cooldowns without blocking non-held models.
-        if (
-          typeof this.broker.heldUntil === 'function' &&
-          (await this.broker.heldUntil(grant.deviceId, equivalentDesktopModelKeys(modelKey)))
-        ) {
-          continue;
-        }
+        if (holds.held.has(modelKey)) continue;
         // Static hardware-spec gate: never qualify a model whose memory requirement exceeds this device's spec.
-        if (memoryBudget) {
-          const minBytes = this.getModelMinMemoryBytes(modelKey);
-          if (minBytes !== undefined && minBytes > memoryBudget.usableBytes) {
-            this.logger.warn(
-              `Skipping ready model ${modelKey} for device ${grant.deviceId}: requires ${Math.round(minBytes / 1024 ** 3)} GiB, device usable budget is ${Math.round(memoryBudget.usableBytes / 1024 ** 3)} GiB`,
-            );
-            continue;
-          }
+        const memory = this.fitsMemory(modelKey, hardwareProfile, budgets);
+        if (!memory.fits) {
+          this.logger.warn(
+            `Skipping ready model ${modelKey} for device ${grant.deviceId}: requires ${Math.round(memory.requiredBytes / 1024 ** 3)} GiB, device usable budget is ${Math.round(memory.usableBytes / 1024 ** 3)} GiB`,
+          );
+          continue;
         }
         allowedKeys.push(modelKey);
       }
@@ -363,12 +380,11 @@ export class DesktopWorkerService {
           : await this.sessions.registerReadyModels(grant, allowedKeys, sequence);
       if (!granted) throw new UnauthorizedException('desktop_worker_credential_invalid');
       // Clear only expired withdrawal markers for re-accepted models; keep non-withdrawn failure counts intact.
-      if (typeof this.broker.clearExpiredWithdrawal === 'function') {
-        for (const modelKey of granted) {
-          if (allowedKeys.includes(modelKey)) {
-            await this.broker.clearExpiredWithdrawal(grant.deviceId, modelKey);
-          }
-        }
+      const expiredGranted = granted.filter(
+        (modelKey) => holds.expired.has(modelKey) && allowedKeys.includes(modelKey),
+      );
+      if (expiredGranted.length > 0 && typeof this.broker.clearExpiredWithdrawals === 'function') {
+        await this.broker.clearExpiredWithdrawals(grant.deviceId, expiredGranted);
       }
       await this.recordDeviceState(grant.deviceId, {
         protocolVersion: request.protocolVersion,
@@ -384,15 +400,10 @@ export class DesktopWorkerService {
 
   resume(authorization: string | undefined, proof: string | undefined, payload: string): Promise<DesktopWorkerAckDto> {
     return this.logged('resume', authorization, proof, 'resume', payload, async (grant) => {
-      const parsed = (() => {
-        try {
-          return payload
-            ? (JSON.parse(payload) as { hardwareProfile?: DesktopHardwareProfile; protocolVersion?: number })
-            : {};
-        } catch {
-          return {};
-        }
-      })();
+      const parsed = readDesktopSessionTelemetry(DesktopResumeRequestSchema, payload);
+      if (parsed.hardwareProfileRejected) {
+        this.logger.warn(`Ignoring an invalid hardware profile from device ${grant.deviceId} on resume`);
+      }
       await this.recordDeviceState(grant.deviceId, {
         protocolVersion: parsed.protocolVersion,
         sleepState: 'awake',
@@ -400,6 +411,23 @@ export class DesktopWorkerService {
       });
       await this.notifyDesktopAwake(grant.deviceId);
       return { accepted: true };
+    });
+  }
+
+  /**
+   * Where work is queued for the models this desktop is ready for, so it can choose which group of models
+   * to load. Read-only: nothing is leased.
+   */
+  pending(
+    authorization: string | undefined,
+    proof: string | undefined,
+    payload: string,
+  ): Promise<DesktopWorkerPendingDto> {
+    return this.logged('pending', authorization, proof, 'pending', payload, async (grant, note) => {
+      const request = parse(DesktopPendingRequestSchema, payload);
+      note(`models ${request.modelKeys.slice(0, 8).join(', ')}`);
+      const pending = await this.broker.pendingCounts(grant, request.modelKeys, request.protocolVersion ?? 1);
+      return { pending };
     });
   }
 
@@ -781,9 +809,7 @@ export class DesktopWorkerService {
       const isLegacyWorkload = workload !== undefined && ['clip', 'ocr', 'face', 'description'].includes(workload);
       const isV3ModelKey =
         modelKey !== undefined &&
-        loadDesktopV3ModelCatalogue().profiles.some(
-          (profile) => profile.modelKey === modelKey && profile.spec.protocolVersion === 3,
-        );
+        this.catalogueProfiles(modelKey).some((profile) => profile.spec.protocolVersion === 3);
       const isLegacyTask = modelKey === undefined || (isLegacyWorkload && !isV3ModelKey);
       if (isLegacyTask && Buffer.byteLength(payload) > 4 * 1024 * 1024) {
         throw new BadRequestException('desktop_result_too_large');
@@ -977,7 +1003,11 @@ export class DesktopWorkerService {
       'session renewal',
       () => 'worker session',
       async () => {
-        const request = parse(DesktopRenewRequestSchema, payload);
+        // A bad hardware profile alone does not fail the renewal: the stored one is kept.
+        const request = readDesktopSessionTelemetry(DesktopRenewRequestSchema, payload);
+        if (!payload || !request.valid || Buffer.byteLength(payload) > 4 * 1024 * 1024) {
+          throw new BadRequestException('desktop_worker_payload_invalid');
+        }
         let session: DesktopSessionDto;
         let deviceId: string | undefined;
         if (typeof this.auth.renewWithGrant === 'function') {

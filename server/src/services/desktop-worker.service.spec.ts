@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { DesktopWorkerService } from 'src/services/desktop-worker.service.js';
+import { loadDesktopV3ModelProfilesByKey } from 'src/utils/desktop-model-catalogue.js';
 import { assertDesktopResult } from 'src/utils/desktop-result.js';
 
 const grant = { deviceId: 'device', sessionId: 'session', authorizationEpoch: 2, credentialHash: Buffer.alloc(32, 7) };
@@ -20,8 +21,9 @@ const broker = {
   countCancel: vi.fn(),
   clearFailures: vi.fn(),
   withdrawnModels: vi.fn(),
-  heldUntil: vi.fn(),
-  clearExpiredWithdrawal: vi.fn(),
+  readyHolds: vi.fn(),
+  clearExpiredWithdrawals: vi.fn(),
+  pendingCounts: vi.fn(),
 };
 const warn = vi.spyOn(LoggingRepository.prototype, 'warn').mockImplementation(() => {});
 const warnings = () => warn.mock.calls.map(([message]) => message);
@@ -33,6 +35,7 @@ beforeEach(() => {
   auth.authenticate.mockResolvedValue(grant);
   broker.hasPendingWork.mockResolvedValue(true);
   broker.attemptModelKey.mockResolvedValue('face:model');
+  broker.readyHolds.mockResolvedValue({ held: new Set(), expired: new Set() });
   service = new DesktopWorkerService(auth as never, broker as never, sessions as never, broker as never);
 });
 it('authenticates the exact claim bytes and returns only immutable task/lease metadata', async () => {
@@ -432,8 +435,9 @@ it('registers ready models directly without qualification challenges', async () 
   const result = await service.registerReady('token', 'proof', payload);
   expect(auth.authenticate).toHaveBeenCalledWith('token', 'proof', 'ready', payload);
   expect(sessions.registerReadyModels).toHaveBeenCalledWith(grant, ['face:buffalo', 'clip:visual']);
-  expect(broker.clearExpiredWithdrawal).toHaveBeenCalledWith('device', 'clip:visual');
-  expect(broker.clearExpiredWithdrawal).toHaveBeenCalledWith('device', 'face:buffalo');
+  // one read of the failure record for the whole request; nothing expired, so nothing is written
+  expect(broker.readyHolds).toHaveBeenCalledExactlyOnceWith('device', ['face:buffalo', 'clip:visual']);
+  expect(broker.clearExpiredWithdrawals).not.toHaveBeenCalled();
   expect(result).toEqual({ accepted: true, modelKeys: ['clip:visual', 'face:buffalo'] });
 });
 
@@ -461,9 +465,10 @@ it('skips held or unconfigured models and admits clip vector indexes inside the 
     broker as never,
     clipIndex as never,
   );
-  broker.heldUntil.mockImplementation((_deviceId: string, keys: string[]) =>
-    Promise.resolve(keys.includes('face:held') ? new Date('2026-10-15T22:00:00Z') : undefined),
-  );
+  broker.readyHolds.mockResolvedValue({
+    held: new Set(['face:held']),
+    expired: new Set(['face:ready', 'clip:admitted', 'clip:failing']),
+  });
   sessions.registerReadyModels.mockImplementation(
     async (
       _grant: unknown,
@@ -478,9 +483,8 @@ it('skips held or unconfigured models and admits clip vector indexes inside the 
   expect(clipIndex.admit).toHaveBeenCalledWith('space:admitted', expect.objectContaining({ transaction: fakeTx }));
   expect(clipIndex.admit).toHaveBeenCalledWith('space:failing', expect.objectContaining({ transaction: fakeTx }));
   expect(clipIndex.admit).not.toHaveBeenCalledWith('space:unconfigured', expect.anything());
-  expect(broker.clearExpiredWithdrawal).toHaveBeenCalledWith('device', 'face:ready');
-  expect(broker.clearExpiredWithdrawal).toHaveBeenCalledWith('device', 'clip:admitted');
-  expect(broker.clearExpiredWithdrawal).not.toHaveBeenCalledWith('device', 'face:held');
+  // one batched clear, only for expired withdrawals of models that were granted again
+  expect(broker.clearExpiredWithdrawals).toHaveBeenCalledExactlyOnceWith('device', ['face:ready', 'clip:admitted']);
   expect(result).toEqual({ accepted: true, modelKeys: ['face:ready', 'clip:admitted'] });
 
   // When the session is revoked before commit, beforeCommit never runs so CLIP admission does not happen.
@@ -632,4 +636,107 @@ it('supports v3 12 MiB binary-base64 completion, chunked artifact upload, wake-o
   expect(admitted.renderWorkerId).toBe('22222222-2222-4222-8222-222222222222');
   expect(admitted.destination).toBe('lan');
   expect(admitted.enrollmentSecret).toBeTruthy();
+});
+
+describe('FL-2189 desktop GPU memory policy', () => {
+  const gib = 1024 ** 3;
+  // An 8 GiB AMD card on Vulkan in a PC with 32 GiB of RAM.
+  const vulkanPc = {
+    schemaVersion: 1,
+    platform: 'windows',
+    architecture: 'x86_64',
+    cpuCores: 16,
+    systemMemoryBytes: 32 * gib,
+    unifiedMemoryBytes: null,
+    gpus: [
+      {
+        vendor: 'amd',
+        name: 'Radeon RX 7600',
+        vramBytes: 8 * gib,
+        integrated: false,
+        driverVersion: null,
+        backend: 'vulkan',
+      },
+    ],
+    installedEngines: [],
+    proGpuPack: { available: false, installed: false, backend: null, version: null, error: null },
+    hardwareEncoders: [],
+    reportedAt: '2026-12-18T00:00:00.000Z',
+  };
+  const profilesByKey = loadDesktopV3ModelProfilesByKey();
+  const keyWhere = (match: (profiles: readonly { spec: { provider: string; minMemoryBytes: number } }[]) => boolean) =>
+    profilesByKey.entries().find(([, profiles]) => match(profiles))![0];
+
+  it('ready holds each model to the budget of its own provider, as inventory does', async () => {
+    // A CPU-only model bigger than the card's 8 GiB but within 75% of RAM (24 GiB): inventory approves it.
+    const cpuModel = keyWhere(
+      (profiles) =>
+        profiles.every((profile) => profile.spec.provider === 'CPUExecutionProvider') &&
+        profiles.some((profile) => profile.spec.minMemoryBytes > 8 * gib && profile.spec.minMemoryBytes <= 24 * gib),
+    );
+    // A model too big for every provider on this computer.
+    const hugeModel = keyWhere((profiles) => profiles.every((profile) => profile.spec.minMemoryBytes > 24 * gib));
+    sessions.registerReadyModels.mockImplementation((_grant: unknown, keys: string[]) => Promise.resolve(keys));
+    const result = await service.registerReady(
+      'token',
+      'proof',
+      JSON.stringify({ modelKeys: [cpuModel, hugeModel], hardwareProfile: vulkanPc }),
+    );
+    expect(result.modelKeys).toEqual([cpuModel]);
+    expect(warnings().some((message) => message.includes(hugeModel))).toBe(true);
+  });
+
+  it('keeps the stored hardware profile when resume sends a malformed one, without failing', async () => {
+    const mergeEntry = vi.fn().mockResolvedValue(true);
+    const withMetadata = new DesktopWorkerService(
+      auth as never,
+      broker as never,
+      sessions as never,
+      broker as never,
+      undefined,
+      { mergeEntry, get: vi.fn() } as never,
+    );
+    const broken = { ...vulkanPc, gpus: [{ ...vulkanPc.gpus[0], vramBytes: 'lots' }] };
+    await expect(
+      withMetadata.resume('token', 'proof', JSON.stringify({ modelKeys: ['clip:a'], hardwareProfile: broken })),
+    ).resolves.toEqual({ accepted: true });
+    expect(mergeEntry).toHaveBeenCalledOnce();
+    expect(mergeEntry.mock.calls[0][3]).not.toHaveProperty('hardwareProfile');
+    expect(warnings().some((message) => message.includes('invalid hardware profile'))).toBe(true);
+
+    // A valid one is saved.
+    mergeEntry.mockClear();
+    await withMetadata.resume('token', 'proof', JSON.stringify({ protocolVersion: 3, hardwareProfile: vulkanPc }));
+    expect(mergeEntry.mock.calls[0][3]).toMatchObject({ protocolVersion: 3, hardwareProfile: { cpuCores: 16 } });
+  });
+
+  it('does not fail a renewal when only the hardware profile is bad', async () => {
+    auth.renew.mockResolvedValue({ sessionId: 'session' });
+    const broken = { ...vulkanPc, systemMemoryBytes: -1 };
+    await expect(
+      service.renew('token', 'proof', JSON.stringify({ protocolVersion: 3, hardwareProfile: broken })),
+    ).resolves.toEqual({ sessionId: 'session' });
+    // Anything else wrong still fails it, as before.
+    await expect(service.renew('token', 'proof', '')).rejects.toThrow('desktop_worker_payload_invalid');
+    await expect(service.renew('token', 'proof', '{"protocolVersion":9}')).rejects.toThrow();
+    await expect(service.renew('token', 'proof', '{"other":true}')).rejects.toThrow();
+  });
+});
+
+describe('pending', () => {
+  it('signs as "pending" and returns the counts the broker finds for the ready keys', async () => {
+    broker.pendingCounts.mockResolvedValue({ 'clip:a': 3 });
+    const payload = '{"modelKeys":["clip:a","face:b"],"protocolVersion":3}';
+    await expect(service.pending('token', 'proof', payload)).resolves.toEqual({ pending: { 'clip:a': 3 } });
+    expect(auth.authenticate).toHaveBeenCalledWith('token', 'proof', 'pending', payload);
+    expect(broker.pendingCounts).toHaveBeenCalledWith(grant, ['clip:a', 'face:b'], 3);
+  });
+
+  it('rejects empty, oversized and unknown payloads without counting', async () => {
+    const tooMany = JSON.stringify({ modelKeys: Array.from({ length: 129 }, (_, index) => `clip:${index}`) });
+    for (const payload of ['{"modelKeys":[]}', tooMany, '{"modelKeys":["clip:a"],"waitMs":0}', 'not json']) {
+      await expect(service.pending('token', 'proof', payload)).rejects.toThrow();
+    }
+    expect(broker.pendingCounts).not.toHaveBeenCalled();
+  });
 });

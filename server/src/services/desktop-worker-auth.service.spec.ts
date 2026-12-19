@@ -219,3 +219,33 @@ it('forwards the loaded worker grant to consume so it does not repeat the sessio
     credentialHash,
   });
 });
+
+it('verifies a pending proof the same way as claim, sequence included', async () => {
+  const payload = '{"modelKeys":["clip:a"],"protocolVersion":3}';
+  expect(await service.authenticate('Bearer ' + token, proof('pending', payload), 'pending', payload)).toMatchObject({
+    deviceId,
+    sessionId,
+  });
+  expect(repository.consume).toHaveBeenCalledWith(sessionId, expect.any(Buffer), 1, undefined);
+  // a proof made for another operation does not open it
+  await expect(service.authenticate('Bearer ' + token, proof('claim', payload), 'pending', payload)).rejects.toThrow();
+});
+
+it('FL-2189: renews with a malformed hardware profile but keeps the stored one', async () => {
+  const mergeEntry = vi.fn().mockResolvedValue(true);
+  const withTelemetry = new DesktopWorkerAuthService(repository as never, { ...metadata, mergeEntry } as never);
+  repository.rotate.mockResolvedValue({
+    id: sessionId,
+    authorizationEpoch: 7,
+    expiresAt: new Date(Date.now() + 3_600_000),
+    modelKeys: [],
+  });
+  const payload = JSON.stringify({ protocolVersion: 3, hardwareProfile: { platform: 'macos', cpuCores: 'many' } });
+  await expect(withTelemetry.renew('Bearer ' + token, proof('renew', payload), payload)).resolves.toMatchObject({
+    sessionId,
+    protocolVersion: 3,
+  });
+  expect(mergeEntry).toHaveBeenCalledOnce();
+  expect(mergeEntry.mock.calls[0][3]).toMatchObject({ protocolVersion: 3 });
+  expect(mergeEntry.mock.calls[0][3]).not.toHaveProperty('hardwareProfile');
+});

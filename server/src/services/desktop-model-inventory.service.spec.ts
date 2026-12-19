@@ -209,3 +209,79 @@ it('excludes Cloud-only workloads (e.g. descriptions on Frameleaf Cloud) and Now
   expect(v3.v3Workloads?.find((item) => item.workload === 'clip')?.state).toBe('eligible');
   expect(v3.v3Workloads?.find((item) => item.workload === 'face')?.state).toBe('eligible');
 });
+
+describe('FL-2189 inventory telemetry', () => {
+  const hardwareProfile = {
+    schemaVersion: 1,
+    platform: 'linux',
+    architecture: 'x86_64',
+    cpuCores: 8,
+    systemMemoryBytes: 16 * 1024 ** 3,
+    unifiedMemoryBytes: null,
+    gpus: [],
+    installedEngines: [],
+    proGpuPack: { available: false, installed: false, backend: null, version: null, error: null },
+    hardwareEncoders: [],
+    reportedAt: '2026-12-18T00:00:00.000Z',
+  };
+  const withProfile = (profile: object) =>
+    JSON.stringify({ ...JSON.parse(payload), protocolVersion: 1, hardwareProfile: profile });
+  const build = (existing: Record<string, unknown> | undefined, merged = true) => {
+    const metadata = {
+      get: vi.fn().mockResolvedValue(existing ? { devices: { device: existing } } : null),
+      mergeEntry: vi.fn().mockResolvedValue(merged),
+      setEntry: vi.fn().mockResolvedValue(undefined),
+    };
+    const routed = new DesktopQualificationService(
+      auth as never,
+      {} as never,
+      {} as never,
+      metadata as never,
+      {} as never,
+      workers as never,
+      policies as never,
+      {} as never,
+    );
+    return { metadata, routed };
+  };
+
+  it('patches the device entry with mergeEntry and reads the telemetry once', async () => {
+    const { metadata, routed } = build({ protocolVersion: 3, sleepState: 'awake', linkedRenderWorkerId: 'w' });
+    await routed.inventory('token', 'proof', withProfile(hardwareProfile));
+    expect(metadata.get).toHaveBeenCalledOnce();
+    expect(metadata.setEntry).not.toHaveBeenCalled();
+    expect(metadata.mergeEntry).toHaveBeenCalledExactlyOnceWith(
+      'frameleaf-desktop-telemetry',
+      'devices',
+      'device',
+      expect.objectContaining({ protocolVersion: 1, sleepState: 'awake', sleepingSince: null, hardwareProfile }),
+    );
+  });
+
+  it('writes nothing when only reportedAt changed', async () => {
+    const { metadata, routed } = build({
+      protocolVersion: 1,
+      sleepState: 'awake',
+      sleepingSince: null,
+      hardwareProfile: { ...hardwareProfile, reportedAt: '2026-12-01T00:00:00.000Z' },
+    });
+    await routed.inventory('token', 'proof', withProfile(hardwareProfile));
+    expect(metadata.mergeEntry).not.toHaveBeenCalled();
+    expect(metadata.setEntry).not.toHaveBeenCalled();
+
+    // A real change is written.
+    await routed.inventory('token', 'proof', withProfile({ ...hardwareProfile, cpuCores: 16 }));
+    expect(metadata.mergeEntry).toHaveBeenCalledOnce();
+  });
+
+  it('creates the entry when the device has none yet', async () => {
+    const { metadata, routed } = build(undefined, false);
+    await routed.inventory('token', 'proof', withProfile(hardwareProfile));
+    expect(metadata.setEntry).toHaveBeenCalledExactlyOnceWith(
+      'frameleaf-desktop-telemetry',
+      'devices',
+      'device',
+      expect.objectContaining({ protocolVersion: 1, hardwareProfile }),
+    );
+  });
+});

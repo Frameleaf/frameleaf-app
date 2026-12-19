@@ -63,6 +63,71 @@ export const DesktopRenewRequestSchema = z.strictObject({
   hardwareProfile: DesktopHardwareProfileSchema.optional(),
   sleepState: DesktopSleepStateSchema.optional(),
 });
+/** What Desktop sends to `POST desktop/worker/resume` (`ml_transport.rs` `resume`). */
+export const DesktopResumeRequestSchema = z.strictObject({
+  modelKeys: z.array(z.string().min(1).max(256)).max(128).optional(),
+  protocolVersion: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
+  hardwareProfile: DesktopHardwareProfileSchema.optional(),
+  sleepState: DesktopSleepStateSchema.optional(),
+});
+/** Where work is queued for the models a desktop is ready for (`POST desktop/worker/pending`). */
+export const DesktopPendingRequestSchema = z.strictObject({
+  modelKeys: z.array(z.string().min(1).max(256)).min(1).max(128),
+  protocolVersion: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
+});
+
+type DesktopSessionTelemetry = {
+  protocolVersion?: 1 | 2 | 3;
+  hardwareProfile?: z.infer<typeof DesktopHardwareProfileSchema>;
+  sleepState?: z.infer<typeof DesktopSleepStateSchema>;
+  /** The payload carried a hardware profile that failed validation; it was left out. */
+  hardwareProfileRejected: boolean;
+  /** Everything but the hardware profile matched the schema. */
+  valid: boolean;
+};
+
+/**
+ * Reads the telemetry a renew or resume carries. A bad hardware profile is dropped, so the one already
+ * stored is kept, and on its own never makes the payload invalid.
+ */
+export const readDesktopSessionTelemetry = (
+  schema: typeof DesktopRenewRequestSchema | typeof DesktopResumeRequestSchema,
+  payload: string,
+): DesktopSessionTelemetry => {
+  let raw: unknown;
+  try {
+    raw = payload ? JSON.parse(payload) : {};
+  } catch {
+    return { hardwareProfileRejected: false, valid: false };
+  }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { hardwareProfileRejected: false, valid: false };
+  const value = raw as Record<string, unknown>;
+  const whole = schema.safeParse(value);
+  if (whole.success) {
+    const { protocolVersion, hardwareProfile, sleepState } = whole.data;
+    return { protocolVersion, hardwareProfile, sleepState, hardwareProfileRejected: false, valid: true };
+  }
+  const hardwareProfileRejected = value.hardwareProfile !== undefined;
+  const rest = schema.safeParse({ ...value, hardwareProfile: undefined });
+  if (rest.success) {
+    const { protocolVersion, sleepState } = rest.data;
+    return { protocolVersion, sleepState, hardwareProfileRejected, valid: true };
+  }
+  // Something else is wrong too: keep each field that is valid on its own.
+  const field = <T>(parser: z.ZodType<T>, input: unknown): T | undefined => {
+    const parsed = parser.safeParse(input);
+    return parsed.success ? parsed.data : undefined;
+  };
+  const hardwareProfile = field(schema.shape.hardwareProfile, value.hardwareProfile);
+  return {
+    protocolVersion: field(schema.shape.protocolVersion, value.protocolVersion),
+    hardwareProfile,
+    sleepState: field(schema.shape.sleepState, value.sleepState),
+    hardwareProfileRejected: hardwareProfileRejected && hardwareProfile === undefined,
+    valid: false,
+  };
+};
+
 export class DesktopWorkerTaskDto extends createZodDto(
   z.object({
     id: z.uuid(),
@@ -110,6 +175,12 @@ export class DesktopWorkerReadyDto extends createZodDto(
   z.object({
     accepted: z.boolean(),
     modelKeys: z.array(z.string()),
+  }),
+) {}
+export class DesktopWorkerPendingDto extends createZodDto(
+  z.object({
+    /** For each requested key the worker is ready for: how many tasks it could lease now (at most 1000). */
+    pending: z.record(z.string(), z.number().int().min(0).max(1000)),
   }),
 ) {}
 export class DesktopWorkerAckDto extends createZodDto(z.object({ accepted: z.boolean() })) {}

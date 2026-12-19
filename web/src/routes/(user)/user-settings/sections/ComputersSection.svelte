@@ -47,7 +47,7 @@
     type DesktopCategorySwitchesView,
   } from '$lib/frameleaf/computers';
   import { formatDateTime } from '$lib/frameleaf/date-format';
-  import { desktopUsableVramGb, modelMemoryGbFor } from '$lib/frameleaf/gpu-model-catalog';
+  import { desktopBudgetGb, modelMemoryGbFor } from '$lib/frameleaf/gpu-model-catalog';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { getSystemConfigDraft } from '$lib/frameleaf/system-config-draft.svelte';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
@@ -219,9 +219,15 @@
     }
     return $t('frameleaf_hardware_memory_value', { values: { gb: Math.round(bytes / BYTES_PER_GB) } });
   };
+  // The server's own budget for this computer: the same figure it holds models to.
   const desktopUsableMemoryGb = (computer: Computer): number => {
-    const profile = desktopHardwareProfile(computer);
-    return profile ? desktopUsableVramGb(profile) : 0;
+    for (const desktop of computer.desktops) {
+      const gb = desktopBudgetGb(desktopTelemetry(desktop).usableMemoryBytes);
+      if (gb > 0) {
+        return gb;
+      }
+    }
+    return 0;
   };
   const categoryMemoryShortfall = (
     category: keyof DesktopCategorySwitchesView,

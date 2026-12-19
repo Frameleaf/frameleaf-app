@@ -1,10 +1,15 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { defaults } from 'src/config.js';
 import { DesktopModelInventoryDto, DesktopModelInventoryRequestSchema } from 'src/dtos/desktop-model-inventory.dto.js';
 import { MlWorkload } from 'src/enum.js';
 import { parseDesktopClipSpaces } from 'src/utils/desktop-clip-space.js';
 import { parseDesktopModelCatalogue } from 'src/utils/desktop-model-catalogue.js';
-import { selectDesktopModelInventory, selectDesktopV3ModelInventory } from 'src/utils/desktop-model-inventory.js';
+import {
+  isUnmirroredPlaceholderProfile,
+  selectDesktopModelInventory,
+  selectDesktopV3ModelInventory,
+} from 'src/utils/desktop-model-inventory.js';
 
 const catalogue = parseDesktopModelCatalogue(
   JSON.parse(readFileSync('resources/desktop/model-catalogue.json', 'utf8')),
@@ -339,4 +344,33 @@ it('refuses models whose minMemoryBytes exceed the computer static hardware spec
   expect(desc?.deviceMemoryBytes).toBe(6 * gib);
   expect(desc?.deviceTotalMemoryBytes).toBe(8 * gib);
   expect(desc?.modelKeys).toEqual([]);
+});
+
+it('FL-2189: works out whether a profile is an unmirrored placeholder once per profile', () => {
+  const modelName = 'placeholder-model';
+  const placeholderRev = createHash('sha256')
+    .update(`frameleaf-mirror-snapshot:${modelName}`)
+    .digest('hex')
+    .slice(0, 40);
+  let reads = 0;
+  const profile = new Proxy(
+    { modelName, modelSnapshotRevision: placeholderRev, artifactBytes: { 'model.onnx': 1 } },
+    {
+      get(target, key, receiver) {
+        if (key === 'modelName') reads += 1;
+        return Reflect.get(target, key, receiver);
+      },
+    },
+  ) as never;
+  expect(isUnmirroredPlaceholderProfile(profile)).toBe(true);
+  expect(isUnmirroredPlaceholderProfile(profile)).toBe(true);
+  expect(reads).toBe(1);
+  // A different profile object is worked out on its own.
+  expect(
+    isUnmirroredPlaceholderProfile({
+      modelName,
+      modelSnapshotRevision: 'a'.repeat(40),
+      artifactBytes: {},
+    } as never),
+  ).toBe(false);
 });

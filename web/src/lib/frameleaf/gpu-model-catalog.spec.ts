@@ -11,7 +11,7 @@ import {
   cloudPositions,
   composeFixes,
   desktopFitsItem,
-  desktopUsableVramGb,
+  desktopBudgetGb,
   estimateCost,
   fixStepKey,
   fixYaml,
@@ -442,21 +442,15 @@ describe('gpu model catalogue (FL-159, CLD-201)', () => {
       lastSeenAt: '2026-12-16T19:00:00.000Z',
     };
 
-    it('estimates usable VRAM from discrete VRAM or 75% of unified memory', () => {
+    it('shows the server budget in GB, rounded down so it never claims a fit the server would refuse', () => {
       const gb = 1024 ** 3;
-      expect(desktopUsableVramGb({ unifiedMemoryBytes: 64 * gb, gpus: [{ integrated: true, vramBytes: null }] })).toBe(
-        48,
-      );
-      expect(
-        desktopUsableVramGb({
-          unifiedMemoryBytes: 32 * gb,
-          gpus: [{ integrated: true, vramBytes: 24 * gb, backend: 'metal' }],
-        }),
-      ).toBe(24);
-      expect(desktopUsableVramGb({ unifiedMemoryBytes: null, gpus: [{ integrated: false, vramBytes: 24 * gb }] })).toBe(
-        24,
-      );
-      expect(desktopUsableVramGb({ unifiedMemoryBytes: null, gpus: [] })).toBe(0);
+      expect(desktopBudgetGb(24 * gb)).toBe(24);
+      expect(desktopBudgetGb(7.75 * gb)).toBe(7.75);
+      // 7.999 GB is not 8 GB: an 8 GB model does not fit
+      expect(desktopBudgetGb(8 * gb - 1024 ** 2)).toBe(7.99);
+      expect(desktopBudgetGb(null)).toBe(0);
+      expect(desktopBudgetGb(undefined)).toBe(0);
+      expect(desktopBudgetGb(0)).toBe(0);
     });
 
     it('turns heavy search and description stops green when an awake Desktop GPU fits on a CPU-only NAS', () => {

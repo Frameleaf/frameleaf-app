@@ -748,4 +748,60 @@ describe(HardwareCheckService.name, () => {
       }),
     ]);
   });
+
+  it('FL-2189: gives each desktop the server budget it holds models to', async () => {
+    const gib = 1024 ** 3;
+    const profile = (overrides: object) => ({
+      schemaVersion: 1,
+      platform: 'windows',
+      architecture: 'x86_64',
+      cpuCores: 16,
+      systemMemoryBytes: 32 * gib,
+      unifiedMemoryBytes: null,
+      gpus: [],
+      installedEngines: [],
+      proGpuPack: { available: false, installed: false, backend: null, version: null, error: null },
+      hardwareEncoders: [],
+      reportedAt: '2026-12-18T00:00:00.000Z',
+      ...overrides,
+    });
+    const card = (name: string, vramBytes: number, integrated = false) => ({
+      vendor: 'nvidia',
+      name,
+      vramBytes,
+      integrated,
+      driverVersion: null,
+      backend: 'cuda',
+    });
+    const helper = (id: string, hardwareProfile: object | null) =>
+      ({
+        id,
+        name: id,
+        platform: 'windows',
+        architecture: 'x86_64',
+        ready: true,
+        lastSeenAt: null,
+        withdrawn: [],
+        hardwareProfile,
+      }) as never;
+    mocks.mlDestination.getDesktopHelpers.mockResolvedValue([
+      // The bigger second card counts, not the first one listed.
+      helper('two-cards', profile({ gpus: [card('RTX 3060', 12 * gib), card('RTX 4090', 24 * gib)] })),
+      // An integrated GPU's own memory is not borrowed: 75% of RAM.
+      helper('integrated', profile({ gpus: [card('UHD 770', 2 * gib, true)] })),
+      helper('unknown', null),
+    ]);
+    const result = await sut.runCheck();
+    const fleet = new Map(result.desktopFleet!.map((entry) => [entry.deviceId, entry]));
+    expect(fleet.get('two-cards')).toMatchObject({ usableMemoryBytes: 24 * gib, totalMemoryBytes: 24 * gib });
+    expect(fleet.get('two-cards')?.memoryBudgets).toEqual(
+      expect.arrayContaining([
+        { provider: 'CPUExecutionProvider', usableBytes: 24 * gib, totalBytes: 32 * gib },
+        { provider: 'CUDAExecutionProvider', usableBytes: 24 * gib, totalBytes: 24 * gib },
+        { provider: 'ProGpuCuda', usableBytes: 24 * gib, totalBytes: 24 * gib },
+      ]),
+    );
+    expect(fleet.get('integrated')).toMatchObject({ usableMemoryBytes: 24 * gib, totalMemoryBytes: 32 * gib });
+    expect(fleet.get('unknown')).toMatchObject({ usableMemoryBytes: null, totalMemoryBytes: null, memoryBudgets: [] });
+  });
 });

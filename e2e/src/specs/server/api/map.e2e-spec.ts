@@ -54,7 +54,11 @@ describe('/map', () => {
         const { id } = await utils.createAsset(
           accessToken,
           {
-            assetData: { bytes: await readFile(filepath, { signal }), filename: basename(filepath) },
+            assetData: {
+              bytes: await readFile(filepath, { signal }),
+              // an iPhone name queues a pairing run two minutes later (FL-2188), and this file waits for empty queues
+              filename: basename(filepath).replace('IMG_', 'photo-'),
+            },
           },
           { signal },
         );

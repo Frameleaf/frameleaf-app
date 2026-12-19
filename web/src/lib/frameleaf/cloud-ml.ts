@@ -20,7 +20,7 @@ import type { Translations } from 'svelte-i18n';
 import { formatDateTime as displayDateTime } from '$lib/frameleaf/date-format';
 import {
   bandFor,
-  desktopUsableVramGb,
+  desktopBudgetGb,
   estimateCost,
   gpuProfileFor,
   ladderFor,
@@ -363,12 +363,18 @@ export const desktopFleetFromHardware = (check: HardwareCheckResponseDto | null 
   }
   return fleet
     .map((device): DesktopGpuCandidate | null => {
-      const primaryGpu = device.gpus?.[0];
-      const vramGb = desktopUsableVramGb(device);
-      if (!primaryGpu && vramGb <= 0) {
+      // With several cards the budget is the biggest one's, so that is the card named. When none has that much
+      // (a card's memory is unknown), only a computer's one card can be named; otherwise the computer is.
+      const gpus = device.gpus ?? [];
+      const primaryGpu =
+        gpus.find((gpu) => !gpu.integrated && gpu.vramBytes === device.totalMemoryBytes) ??
+        (gpus.length === 1 ? gpus[0] : undefined);
+      // The server's own budget for this computer: the same figure it holds models to.
+      const vramGb = desktopBudgetGb(device.usableMemoryBytes);
+      if (gpus.length === 0 && vramGb <= 0) {
         return null;
       }
-      const totalBytes = device.unifiedMemoryBytes ?? primaryGpu?.vramBytes ?? device.systemMemoryBytes ?? null;
+      const totalBytes = device.totalMemoryBytes ?? null;
       const totalMemoryGb = totalBytes && totalBytes > 0 ? Math.round(totalBytes / BYTES_PER_GB) : null;
       return {
         id: device.deviceId ?? device.id ?? device.name,
@@ -377,7 +383,8 @@ export const desktopFleetFromHardware = (check: HardwareCheckResponseDto | null 
         vramGb,
         totalMemoryGb,
         unifiedMemory: !!device.unifiedMemoryBytes,
-        backend: formatBackendName(primaryGpu?.backend, device.installedEngines ?? []),
+        // The named card's own backend; the engines are the whole computer's, so only without a card.
+        backend: formatBackendName(primaryGpu?.backend, primaryGpu ? [] : device.installedEngines),
         videoEngine: formatVideoEngine(device.hardwareEncoders ?? []),
         proPack: !!device.proGpuPack?.installed,
         sleeping: !!device.sleeping || !device.ready,

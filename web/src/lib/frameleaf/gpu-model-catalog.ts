@@ -811,48 +811,14 @@ export type DesktopGpuCandidate = {
 };
 
 const BYTES_PER_GB = 1024 ** 3;
-const bytesToGb = (bytes: number | null | undefined): number =>
-  typeof bytes === 'number' && Number.isFinite(bytes) && bytes > 0 ? Math.round((bytes / BYTES_PER_GB) * 10) / 10 : 0;
 
 /**
- * Static usable memory budget in GB for AI models on a Desktop computer, matching the server's
- * `computeDesktopMemoryBudget` and Desktop's `usable_memory_bytes`:
- * - Unified memory (Apple Silicon): 75% of unified memory, capped by Metal's working set when reported.
- * - Discrete GPU: VRAM, capped by 80% of system RAM when system RAM is reported.
- * - CPU-only / integrated without unified memory: 75% of system RAM.
+ * A memory budget the server worked out (`DesktopFleetDeviceDto.usableMemoryBytes`) in GB. Rounded down
+ * to 0.01 GB, so it never says a model fits when the server would refuse it. The server's
+ * `computeDesktopMemoryBudget` is the only copy of the formula; 0 when it is unknown.
  */
-export const desktopUsableVramGb = (device: {
-  unifiedMemoryBytes?: number | null;
-  systemMemoryBytes?: number | null;
-  gpus?: ReadonlyArray<{ vramBytes?: number | null; integrated?: boolean; name?: string; backend?: string }>;
-}): number => {
-  const gpus = device.gpus ?? [];
-  const systemBytes =
-    typeof device.systemMemoryBytes === 'number' && device.systemMemoryBytes > 0 ? device.systemMemoryBytes : 0;
-  const unifiedBytes =
-    typeof device.unifiedMemoryBytes === 'number' && device.unifiedMemoryBytes > 0 ? device.unifiedMemoryBytes : 0;
-  const discrete = gpus.find((gpu) => !gpu.integrated && (gpu.vramBytes ?? 0) > 0);
-  if (discrete?.vramBytes) {
-    const capped = systemBytes > 0 ? Math.min(discrete.vramBytes, Math.floor(systemBytes * 0.8)) : discrete.vramBytes;
-    return bytesToGb(capped);
-  }
-  if (unifiedBytes > 0) {
-    const physicalBytes = Math.max(systemBytes, unifiedBytes);
-    const budget = Math.floor(physicalBytes * 0.75);
-    const workingSetCap = systemBytes > 0 && unifiedBytes < physicalBytes ? unifiedBytes : null;
-    const metalVram = gpus.find((gpu) => gpu.backend === 'metal' && (gpu.vramBytes ?? 0) > 0)?.vramBytes ?? null;
-    const caps = [budget, workingSetCap, metalVram].filter((value): value is number => value !== null && value > 0);
-    return Math.round(bytesToGb(Math.min(...caps)));
-  }
-  const firstWithVram = gpus.find((gpu) => (gpu.vramBytes ?? 0) > 0);
-  if (firstWithVram?.vramBytes) {
-    return bytesToGb(firstWithVram.vramBytes);
-  }
-  if (systemBytes > 0) {
-    return Math.round(bytesToGb(Math.floor(systemBytes * 0.75)));
-  }
-  return 0;
-};
+export const desktopBudgetGb = (bytes: number | null | undefined): number =>
+  typeof bytes === 'number' && Number.isFinite(bytes) && bytes > 0 ? Math.floor((bytes / BYTES_PER_GB) * 100) / 100 : 0;
 
 /**
  * Looks up the minimum GPU/unified memory requirement (in GB) for a configured model name or id

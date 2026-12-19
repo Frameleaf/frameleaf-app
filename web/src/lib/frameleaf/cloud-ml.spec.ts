@@ -7,6 +7,7 @@ import {
   cloudConnectionLabelKey,
   cloudConsentNeeded,
   DEFAULT_WALLET_PACK,
+  desktopFleetFromHardware,
   estimateCloudJob,
   formatUsd,
   isTopUpAmount,
@@ -286,5 +287,80 @@ describe('canLowerCap (FL-177)', () => {
     expect(canLowerCap(undefined, 40)).toBe(true);
     expect(canLowerCap(20, 20)).toBe(false);
     expect(canLowerCap(20, 30)).toBe(false);
+  });
+});
+
+describe('desktop fleet memory (FL-2189)', () => {
+  const gb = 1024 ** 3;
+  const entry = (overrides: object) => ({
+    deviceId: 'desk',
+    name: 'Gaming PC',
+    platform: 'windows',
+    architecture: 'x86_64',
+    ready: true,
+    sleeping: false,
+    lastSeenAt: null,
+    systemMemoryBytes: 64 * gb,
+    unifiedMemoryBytes: null,
+    gpus: [
+      {
+        vendor: 'nvidia',
+        name: 'RTX 3060',
+        vramBytes: 12 * gb,
+        integrated: false,
+        driverVersion: null,
+        backend: 'cuda',
+      },
+      {
+        vendor: 'nvidia',
+        name: 'RTX 4090',
+        vramBytes: 24 * gb,
+        integrated: false,
+        driverVersion: null,
+        backend: 'cuda',
+      },
+    ],
+    backends: ['cuda'],
+    installedEngines: [],
+    hardwareEncoders: [],
+    qualifiedWorkloads: [],
+    ...overrides,
+  });
+
+  it('uses the budget the server works out, not a formula of its own', () => {
+    const [desktop] = desktopFleetFromHardware({
+      desktopFleet: [entry({ usableMemoryBytes: 24 * gb, totalMemoryBytes: 24 * gb })],
+    } as unknown as HardwareCheckResponseDto);
+    // the server picked the bigger second card; the first card's 12 GB is not used
+    expect(desktop).toMatchObject({ chip: 'RTX 4090', vramGb: 24, totalMemoryGb: 24 });
+  });
+
+  it("names the chosen card's own backend, not another card's engine", () => {
+    const [nvidia, amd] = entry({}).gpus;
+    const [desktop] = desktopFleetFromHardware({
+      desktopFleet: [
+        entry({
+          gpus: [nvidia, { ...amd, vendor: 'amd', name: 'RX 7900 XTX', backend: 'rocm' }],
+          installedEngines: ['cudaExecutionProvider'],
+          usableMemoryBytes: 24 * gb,
+          totalMemoryBytes: 24 * gb,
+        }),
+      ],
+    } as unknown as HardwareCheckResponseDto);
+    expect(desktop).toMatchObject({ chip: 'RX 7900 XTX', backend: 'ROCm' });
+  });
+
+  it('names the computer when no card has the budget, and its card when it has only one', () => {
+    const gpus = entry({}).gpus.map((gpu) => ({ ...gpu, vramBytes: null }));
+    const memory = { usableMemoryBytes: 48 * gb, totalMemoryBytes: 64 * gb };
+    const chips = desktopFleetFromHardware({
+      desktopFleet: [entry({ ...memory, gpus }), entry({ ...memory, gpus: gpus.slice(0, 1) })],
+    } as unknown as HardwareCheckResponseDto).map(({ chip }) => chip);
+    expect(chips).toEqual(['Gaming PC', 'RTX 3060']);
+  });
+
+  it('knows no budget when the server reported none', () => {
+    const [desktop] = desktopFleetFromHardware({ desktopFleet: [entry({})] } as unknown as HardwareCheckResponseDto);
+    expect(desktop).toMatchObject({ vramGb: 0, totalMemoryGb: null });
   });
 });

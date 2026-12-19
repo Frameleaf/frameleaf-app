@@ -181,6 +181,8 @@ const leaseEnd = (deadline: Date, credentialExpiry: Date) =>
   sql<Date>`least(${deadline}, ${credentialExpiry}, clock_timestamp() + ${sql.raw(`interval '${DESKTOP_LEASE_SECONDS} seconds'`)})`;
 const seenSince = sql.raw(`clock_timestamp() - interval '${DESKTOP_PRESENCE_SECONDS} seconds'`);
 /** A task made for one key can be run under the same encoder's key of another desktop runtime revision. */
+/** `pendingCounts` never reports more than this for one key. */
+export const PENDING_COUNT_CAP = 1000;
 const sameModel = (taskModelKey: string, held: string) => equivalentDesktopModelKeys(taskModelKey).includes(held);
 
 /** Wakes between the server's processes: `work`, `work:<workload>` or `result:<task id>`. */
@@ -652,6 +654,96 @@ export class DesktopMlRepository implements OnModuleDestroy {
       await this.attachInlineInputs(claimed.claims, claimed.workerOwnerId, inlineInputMaxBytes, authorizeInput);
     }
     return claimed.claims;
+  }
+
+  /**
+   * For each of `modelKeys` this worker is ready for: how many tasks `claimMany` could lease under it right
+   * now, at most `PENDING_COUNT_CAP`. Same eligibility as a claim (equivalent keys, qualification identity,
+   * the v3 workload filter, the owner or household rule, and the queued state), without the per-workload
+   * lease limits. Read-only: it leases and writes nothing, and counts in one grouped query.
+   */
+  async pendingCounts(
+    grant: DesktopWorkerGrant,
+    modelKeys: readonly string[],
+    protocolVersion = 1,
+  ): Promise<Record<string, number>> {
+    if (modelKeys.length === 0 || modelKeys.length > 128) return {};
+    const supportsV3 = protocolVersion >= 3;
+    return this.db.transaction().execute(async (db) => {
+      const worker = await this.device(db, grant, false);
+      if (!worker) return {};
+      const readyKeys = [...new Set(modelKeys)].filter((key) => {
+        if (!worker.modelKeys.includes(key)) return false;
+        if (!key.includes(':')) return true;
+        const workload = workloadOf(key);
+        return supportsV3 ? ALLOWED_V3_WORKLOADS.has(workload) : !V3_ONLY_WORKLOADS.has(workload);
+      });
+      if (readyKeys.length === 0) return {};
+      const liveQualifications = await db
+        .selectFrom('desktop_worker_qualification')
+        .select(['modelKey', 'configSha256', 'inputKind', 'expiresAt'])
+        .where('deviceId', '=', grant.deviceId)
+        .where('sessionId', '=', grant.sessionId)
+        .where('authorizationEpoch', '=', grant.authorizationEpoch)
+        .where('expiresAt', '>', sql<Date>`clock_timestamp()`)
+        .orderBy('expiresAt', 'desc')
+        .execute();
+      const qualificationFor = (key: string) =>
+        liveQualifications.find((row) => row.modelKey === key) ??
+        liveQualifications.find((row) => sameModel(key, row.modelKey));
+      const household = worker.household;
+      const eligibleTaskModelKeys = [...new Set(readyKeys.flatMap((key) => [...equivalentDesktopModelKeys(key)]))];
+      const groups = await db
+        .selectFrom('desktop_ml_task')
+        .select(['modelKey', 'configSha256', 'inputKind'])
+        .select(db.fn.countAll<string>().as('count'))
+        .where('modelKey', 'in', eligibleTaskModelKeys)
+        .$if(!household, (query) => query.where('ownerId', '=', worker.ownerId))
+        .$if(household, (query) =>
+          query.where((eb) =>
+            eb.or([
+              eb('ownerId', '=', worker.ownerId),
+              eb.and([
+                eb.not(lockedAssetIdExists(sql`(desktop_ml_task.disclosure -> 'source' ->> 'assetId')::uuid`)),
+                sql<boolean>`desktop_ml_task.disclosure ->> 'workload' IS DISTINCT FROM 'guest-face'`,
+              ]),
+            ]),
+          ),
+        )
+        .where('deadlineAt', '>', sql<Date>`clock_timestamp()`)
+        .where((eb) =>
+          eb.or([
+            eb('state', '=', 'pending'),
+            eb.and([
+              eb('state', '=', 'running'),
+              eb.exists(
+                eb
+                  .selectFrom('desktop_ml_attempt')
+                  .select('id')
+                  .whereRef('desktop_ml_attempt.id', '=', 'desktop_ml_task.attemptId')
+                  .where('expiresAt', '<=', sql<Date>`clock_timestamp()`),
+              ),
+            ]),
+          ]),
+        )
+        .$if(!supportsV3, (query) =>
+          query.where(sql<boolean>`NOT (desktop_ml_task.config ?| ARRAY['runtimeOptions', 'inputGrant', 'priority'])`),
+        )
+        .groupBy(['modelKey', 'configSha256', 'inputKind'])
+        .execute();
+      const pending: Record<string, number> = {};
+      for (const key of readyKeys) {
+        const qual = qualificationFor(key);
+        let count = 0;
+        for (const group of groups) {
+          if (!sameModel(group.modelKey, key)) continue;
+          if (qual && (qual.configSha256 !== group.configSha256 || qual.inputKind !== group.inputKind)) continue;
+          count += Number(group.count);
+        }
+        pending[key] = Math.min(count, PENDING_COUNT_CAP);
+      }
+      return pending;
+    });
   }
 
   /**
@@ -1151,18 +1243,44 @@ export class DesktopMlRepository implements OnModuleDestroy {
   }
 
   /**
-   * Clears only expired withdrawal markers on readiness refresh, preserving consecutive failure and
-   * cancellation counts for models that were never withdrawn as well as any active holds.
+   * For a readiness refresh, from one read of the failure record: which of `modelKeys` this desktop is held
+   * back from (any equivalent key under an active hold), and which carry a withdrawal that has run out.
    */
-  async clearExpiredWithdrawal(deviceId: string, modelKey: string): Promise<void> {
-    const keys = equivalentDesktopModelKeys(modelKey).map((key) => failureKey(deviceId, key));
+  async readyHolds(
+    deviceId: string,
+    modelKeys: readonly string[],
+  ): Promise<{ held: Set<string>; expired: Set<string> }> {
+    const held = new Set<string>();
+    const expired = new Set<string>();
+    if (modelKeys.length === 0) return { held, expired };
     const failures = await this.readFailures(this.db);
-    const nowMs = Date.now();
-    const hasExpiredWithdrawal = keys.some((key) => {
-      const heldUntil = failures[key]?.heldUntil;
-      return heldUntil !== undefined && Date.parse(heldUntil) <= nowMs;
-    });
-    if (!hasExpiredWithdrawal) return;
+    // Nearly every refresh finds no holds at all: only ask the database for the time when there are some.
+    if (Object.values(failures).every((entry) => !entry?.heldUntil)) return { held, expired };
+    const { rows } = await sql<{ now: Date }>`SELECT clock_timestamp() AS now`.execute(this.db);
+    const nowMs = new Date(rows[0].now).getTime();
+    for (const modelKey of modelKeys) {
+      for (const key of equivalentDesktopModelKeys(modelKey)) {
+        const heldUntil = failures[failureKey(deviceId, key)]?.heldUntil;
+        if (!heldUntil) continue;
+        if (Date.parse(heldUntil) > nowMs) held.add(modelKey);
+        else expired.add(modelKey);
+      }
+    }
+    return { held, expired };
+  }
+
+  /**
+   * Clears only expired withdrawal markers on readiness refresh, in one write for all of `modelKeys`,
+   * preserving consecutive failure and cancellation counts for models that were never withdrawn as well as
+   * any active holds.
+   */
+  async clearExpiredWithdrawals(deviceId: string, modelKeys: readonly string[]): Promise<void> {
+    const keys = [
+      ...new Set(
+        modelKeys.flatMap((modelKey) => equivalentDesktopModelKeys(modelKey).map((key) => failureKey(deviceId, key))),
+      ),
+    ];
+    if (keys.length === 0) return;
     await this.db.transaction().execute((db) =>
       this.changeFailures(db, (current, now) => {
         for (const key of keys) {

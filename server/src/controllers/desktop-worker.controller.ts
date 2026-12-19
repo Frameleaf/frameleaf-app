@@ -31,6 +31,7 @@ import {
   DesktopWorkerAckDto,
   DesktopWorkerClaimDto,
   DesktopWorkerHeartbeatDto,
+  DesktopWorkerPendingDto,
   DesktopWorkerReadyDto,
 } from 'src/dtos/desktop-worker-job.dto.js';
 import {
@@ -171,6 +172,24 @@ export class DesktopWorkerController {
   ): Promise<DesktopWorkerReadyDto> {
     response.setHeader('Cache-Control', 'no-store');
     return this.service.registerReady(authorization, proof, dto.payload);
+  }
+
+  @Post('worker/pending')
+  @UseGuards(DesktopWorkerLanGuard)
+  @HttpCode(HttpStatus.OK)
+  @Authenticated({ public: true })
+  @Endpoint({
+    summary: "Count the tasks waiting for each of this desktop worker's ready models",
+    history: history(),
+  })
+  async readDesktopPendingWork(
+    @Headers('authorization') authorization: string | undefined,
+    @Headers('x-frameleaf-desktop-proof') proof: string | undefined,
+    @Body() dto: DesktopWorkerPayloadDto,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<DesktopWorkerPendingDto> {
+    response.setHeader('Cache-Control', 'no-store');
+    return this.service.pending(authorization, proof, dto.payload);
   }
 
   @Post('worker/claim')
