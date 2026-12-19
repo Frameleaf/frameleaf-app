@@ -434,6 +434,17 @@ export class IdenticalFilesRepository {
     });
   }
 
+  /**
+   * The originals stored under this file name, whatever its letter case or Unicode form: the ones `path` could be
+   * another spelling of on a drive that treats those alike, or through a linked folder.
+   */
+  async getOriginalsNamed(name: string): Promise<string[]> {
+    const { rows } = await sql<{ originalPath: string }>`
+      SELECT DISTINCT "originalPath" FROM public.asset
+      WHERE lower(normalize(split_part("originalPath", '/', -1))) = lower(normalize(${name}::text))`.execute(this.db);
+    return rows.map(({ originalPath }) => originalPath);
+  }
+
   /** Users by id and by storage label, for working out who owns a folder. */
   async getOwners() {
     return this.db

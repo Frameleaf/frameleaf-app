@@ -884,6 +884,20 @@ export class IdenticalFilesService {
     );
   }
 
+  /**
+   * Whether `path` is another spelling of the file a photo already uses (a drive that ignores letter case or Unicode
+   * form, or a linked folder). The database compares paths as text, so such a file looks like an orphan, and moving
+   * it away would leave that photo without its file.
+   */
+  private async isAnOriginal(path: string): Promise<boolean> {
+    for (const original of await this.repository.getOriginalsNamed(parse(path).base)) {
+      if (await isSameDirectoryEntry(path, original)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   private async recoverOrphan(
     state: IdenticalFilesState,
     path: string,
@@ -898,7 +912,7 @@ export class IdenticalFilesService {
       return;
     }
     // the authoritative check, under the path's lock: a file any feature still uses is never an orphan
-    if (!(await this.repository.isUnreferenced(path))) {
+    if (!(await this.repository.isUnreferenced(path)) || (await this.isAnOriginal(path))) {
       return;
     }
     const owner = this.ownerOf(state, path, owners);

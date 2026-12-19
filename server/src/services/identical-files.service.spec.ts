@@ -21,6 +21,7 @@ import { IdenticalFilesService, ORPHAN_SETTLE_MS } from 'src/services/identical-
 const setup = (state: Record<string, unknown> | null) => {
   let saved = state;
   const repository = {
+    getOriginalsNamed: vi.fn().mockResolvedValue([]),
     countOriginals: vi.fn().mockResolvedValue(3),
     getOriginals: vi.fn().mockResolvedValue([]),
     getSharedContents: vi.fn().mockResolvedValue([]),
@@ -488,6 +489,60 @@ describe(IdenticalFilesService.name, () => {
       await rm(folder, { recursive: true, force: true });
     }
   });
+
+  it.each(['healthy', 'corrupt'])(
+    "never moves away a photo's own %s file found under another spelling of its path (FL-2191)",
+    async (status) => {
+      const folder = await mkdtemp(join(tmpdir(), 'identical-orphan-alias-'));
+      try {
+        StorageCore.setMediaLocation(folder);
+        await mkdir(join(folder, 'library', 'owner-1'), { recursive: true });
+        // The stored path goes through a linked folder; the walk finds the file where it really is.
+        await symlink(join(folder, 'library', 'owner-1'), join(folder, 'library', 'alias'));
+        const found = join(folder, 'library', 'owner-1', 'photo.jpg');
+        const stored = join(folder, 'library', 'alias', 'photo.jpg');
+        const bytes = Buffer.from('the only copy');
+        await writeFile(found, bytes);
+        const oldTime = new Date(Date.now() - 2 * ORPHAN_SETTLE_MS);
+        await utimes(found, oldTime, oldTime);
+        const sha256 = createHash('sha256').update(bytes).digest();
+        const sha1 = createHash('sha1').update(bytes).digest();
+        const deleteUnreferencedPath = vi.fn().mockResolvedValue({ deleted: true, references: 0 });
+        const { sut, repository } = setup(null);
+        const match = { id: 'asset-1', originalPath: stored, deletedAt: null, status: AssetStatus.Active };
+        Object.assign(repository, {
+          isUnreferenced: vi.fn().mockResolvedValue(true),
+          findOwnerMatches: vi.fn().mockResolvedValue([{ ...match, isOffline: false, hasOpenHealth: false }]),
+          getOriginalsNamed: vi.fn().mockResolvedValue([join(folder, 'library', 'elsewhere', 'photo.jpg'), stored]),
+        });
+        Object.assign(sut as object, {
+          storageRepository: new StorageRepository({ setContext: vi.fn(), log: vi.fn(), warn: vi.fn() } as never),
+          cryptoRepository: new CryptoRepository(),
+          physicalFileRepository: { deleteUnreferencedPath },
+          integrityService: {
+            validate: vi.fn().mockResolvedValue({ status, sha1, sha256, sizeInBytes: bytes.length }),
+          },
+        });
+        const counts = {
+          orphansFound: 0,
+          orphanDuplicates: 0,
+          damaged: 0,
+          filesMovedToUnused: 0,
+          bytesMovedToUnused: 0,
+        };
+        const state = { runId: 'run-id', counts, problems: [] };
+
+        await (sut as any).recoverOrphan(state, found, [{ id: 'owner-1', storageLabel: 'owner-1', deletedAt: null }]);
+
+        expect(repository).toHaveProperty('getOriginalsNamed.mock.calls', [['photo.jpg']]);
+        expect(deleteUnreferencedPath).not.toHaveBeenCalled();
+        expect(counts).toMatchObject({ orphansFound: 0, orphanDuplicates: 0, damaged: 0 });
+      } finally {
+        StorageCore.setMediaLocation('/data');
+        await rm(folder, { recursive: true, force: true });
+      }
+    },
+  );
 
   it('verifies the trashed copy BEFORE calling untrash in undoChange (FL-2160)', async () => {
     const folder = await mkdtemp(join(tmpdir(), 'identical-undo-'));

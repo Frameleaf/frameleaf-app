@@ -1,6 +1,6 @@
 import { Kysely, sql } from 'kysely';
 import { createHash, randomUUID } from 'node:crypto';
-import { chmod, mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { StorageCore } from 'src/cores/storage.core.js';
@@ -634,6 +634,27 @@ describe(IdenticalFilesService.name, () => {
     ]);
     expect(await exists(join(daveFolder, 'lost', 'fresh.jpg'))).toBe(true);
     expect(await exists(join(daveFolder, '.frameleaf', 'hidden.jpg'))).toBe(true);
+  });
+
+  it('leaves a photo’s own file where it is when the folder walk finds it under another spelling (FL-2191)', async () => {
+    const { photo, user, unused, run, sut } = setup();
+    const fay = await user('fay');
+    const folder = join(media, 'library', fay.storageLabel!);
+    const bytes = Buffer.from('the only copy');
+    await write(join(folder, 'Été.jpg'), bytes);
+    await symlink(folder, join(media, 'fay-linked'));
+    const { originalPath } = await photo(fay.id, join(media, 'fay-linked', 'Été.jpg'), bytes, old);
+
+    // the same name in another letter case and Unicode form
+    await expect(new IdenticalFilesRepository(database).getOriginalsNamed('ÉTÉ.JPG'.normalize('NFD'))).resolves.toEqual(
+      [originalPath],
+    );
+
+    await run();
+
+    expect((await sut.getStatus()).counts).toMatchObject({ orphansFound: 0, orphanDuplicates: 0 });
+    expect(await unused()).toEqual([]);
+    expect(await readFile(originalPath)).toEqual(bytes);
   });
 
   it('adds later recoveries to the same Recovered Media album, even after a rename', async () => {
