@@ -583,7 +583,11 @@ describe(SharedLinkService.name, () => {
       };
       mocks.sharedLink.get.mockResolvedValue({ ...getForSharedLink(sharedLink), includeSubAlbums: true });
       mocks.sharedLink.getSubAlbums.mockResolvedValue([subA, subB]);
-      mocks.asset.getHiddenContentAssetIds.mockResolvedValue(new Set([hiddenThumb]));
+      mocks.album.getSharedViewerCovers.mockImplementation((covers) =>
+        Promise.resolve(
+          new Map(covers.map(({ albumId, coverId }) => [albumId, coverId === hiddenThumb ? null : coverId])),
+        ),
+      );
 
       const visitorAuth = {
         ...authStub.admin,
@@ -1114,6 +1118,31 @@ describe(SharedLinkService.name, () => {
       });
 
       expect(mocks.sharedLink.get).toHaveBeenCalled();
+    });
+
+    it('names only a cover the visitor can open in the preview, or the default image (FL-2195)', async () => {
+      const unreadable = newUuid();
+      const readable = newUuid();
+      const sharedLink = SharedLinkFactory.from({ type: SharedLinkType.Album })
+        .album({ albumThumbnailAssetId: unreadable })
+        .build();
+      mocks.sharedLink.get.mockResolvedValue(getForSharedLink(sharedLink));
+      const key = sharedLink.key.toString('base64url');
+
+      mocks.album.getSharedViewerCovers.mockResolvedValue(new Map([[sharedLink.album!.id, readable]]));
+      await expect(sut.getMetadataTags(authStub.adminSharedLink, 'https://photos.example.com')).resolves.toMatchObject({
+        imageUrl: `https://photos.example.com/api/assets/${readable}/thumbnail?key=${key}`,
+      });
+      expect(mocks.album.getSharedViewerCovers).toHaveBeenCalledWith(
+        [{ albumId: sharedLink.album!.id, coverId: unreadable }],
+        { sharedLinkOwnerId: authStub.adminSharedLink.sharedLink!.userId, includeSubAlbums: false },
+        expect.anything(),
+      );
+
+      mocks.album.getSharedViewerCovers.mockResolvedValue(new Map([[sharedLink.album!.id, null]]));
+      await expect(sut.getMetadataTags(authStub.adminSharedLink, 'https://photos.example.com')).resolves.toMatchObject({
+        imageUrl: 'https://photos.example.com/feature-panel.png',
+      });
     });
 
     it('should leave the image out when the server has no address to give it (FL-190)', async () => {
@@ -1690,6 +1719,30 @@ describe(SharedLinkService.name, () => {
       // an edit never touches the totals
       expect(mocks.sharedLink.recordView).not.toHaveBeenCalled();
       expect(mocks.sharedLink.recordDownload).not.toHaveBeenCalled();
+    });
+
+    it("gives a member who links somebody else's album the cover they can open (FL-2195)", async () => {
+      const coverId = newUuid();
+      const album = AlbumFactory.from({ albumThumbnailAssetId: newUuid() }).build();
+      const created = SharedLinkFactory.create({
+        type: SharedLinkType.Album,
+        userId: authStub.user1.user.id,
+        albumId: album.id,
+      });
+      mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set([album.id]));
+      mocks.sharedLink.create.mockResolvedValue(getForSharedLink(created));
+      const link = listed({ ...created, album });
+      const someoneElses = { ...link.album!, owner: { id: newUuid() } };
+      mocks.sharedLink.getAll.mockResolvedValue([{ ...link, album: someoneElses }]);
+      mocks.album.getSharedViewerCovers.mockResolvedValue(new Map([[album.id, coverId]]));
+
+      const response = await sut.create(authStub.user1, { type: SharedLinkType.Album, albumId: album.id });
+      expect(response.album?.albumThumbnailAssetId).toBe(coverId);
+      expect(mocks.album.getSharedViewerCovers).toHaveBeenCalledWith(
+        [{ albumId: album.id, coverId: album.albumThumbnailAssetId }],
+        { viewerUserId: authStub.user1.user.id },
+        expect.anything(),
+      );
     });
 
     it('hides a Locked album cover from the create response when the owner session is not elevated', async () => {

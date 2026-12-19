@@ -1,5 +1,5 @@
 import { Kysely } from 'kysely';
-import { AlbumUserRole, SyncEntityType, SyncRequestType } from 'src/enum.js';
+import { AlbumKind, AlbumUserRole, SyncEntityType, SyncRequestType } from 'src/enum.js';
 import { AlbumUserRepository } from 'src/repositories/album-user.repository.js';
 import { AlbumRepository } from 'src/repositories/album.repository.js';
 import { DB } from 'src/schema/index.js';
@@ -38,6 +38,32 @@ describe(SyncRequestType.AlbumsV1, () => {
 
     await ctx.syncAckAll(auth, response);
     await ctx.assertSyncIsComplete(auth, [SyncRequestType.AlbumsV1]);
+  });
+
+  it('sends a member only a cover they can open, and the owner their own (FL-2195)', async () => {
+    const { auth, user, ctx } = await setup();
+    const { user: owner } = await ctx.newUser();
+    const { asset: nested } = await ctx.newAsset({ ownerId: owner.id });
+    const { asset: plain } = await ctx.newAsset({ ownerId: owner.id });
+    const shared = await ctx.newAlbum({ ownerId: owner.id, kind: AlbumKind.Collection });
+    const { album: child } = await ctx.newAlbum({ ownerId: owner.id, parentId: shared.album.id }, [nested.id]);
+    const readable = await ctx.newAlbum({ ownerId: owner.id, albumThumbnailAssetId: plain.id }, [plain.id]);
+    const own = await ctx.newAlbum({ ownerId: user.id, kind: AlbumKind.Collection });
+    const { asset: ownNested } = await ctx.newAsset({ ownerId: user.id });
+    await ctx.newAlbum({ ownerId: user.id, parentId: own.album.id }, [ownNested.id]);
+    await ctx.get(AlbumRepository).updateThumbnails([child.id, shared.album.id, own.album.id]);
+    await ctx.newAlbumUser({ albumId: shared.album.id, userId: user.id });
+    await ctx.newAlbumUser({ albumId: readable.album.id, userId: user.id });
+
+    for (const type of [SyncRequestType.AlbumsV1, SyncRequestType.AlbumsV2, SyncRequestType.AlbumsV3]) {
+      const response = await ctx.syncStream(auth, [type]);
+      const coverOf = (id: string) =>
+        (response.find(({ data }) => (data as { id?: string }).id === id)?.data as { thumbnailAssetId: string | null })
+          .thumbnailAssetId;
+      expect(coverOf(shared.album.id)).toBeNull();
+      expect(coverOf(readable.album.id)).toBe(plain.id);
+      expect(coverOf(own.album.id)).toBe(ownNested.id);
+    }
   });
 
   it('should detect and sync a new album', async () => {

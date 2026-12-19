@@ -5,7 +5,7 @@ import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { SmartAlbumRepository } from 'src/repositories/smart-album.repository.js';
 import { DB } from 'src/schema/index.js';
 import { BaseService } from 'src/services/base.service.js';
-import { albumNewestCover } from 'src/utils/cover-references.js';
+import { type SharedViewerCoverScope, albumNewestCover } from 'src/utils/cover-references.js';
 import { newMediumService } from 'test/medium.factory.js';
 import { newUuid } from 'test/small.factory.js';
 import { getKyselyDB } from 'test/utils.js';
@@ -305,8 +305,10 @@ describe(AlbumRepository.prototype.updateThumbnails.name, () => {
     const storedCover = await coverOf(ctx.database, over80.id);
     expect(lockedAssets.map(({ asset }) => asset.id)).toContain(storedCover);
 
-    const substitutes = await sut.getSharedViewerCoverSubstitutes([over80.id], { viewerUserId: member.user.id });
-    expect(substitutes.get(over80.id)).toBe(plain.id);
+    const covers = await sut.getSharedViewerCovers([{ albumId: over80.id, coverId: storedCover! }], {
+      viewerUserId: member.user.id,
+    });
+    expect(covers.get(over80.id)).toBe(plain.id);
   });
 
   it('covers an album whose closure self-row is missing', async () => {
@@ -333,6 +335,58 @@ describe(AlbumRepository.prototype.updateThumbnails.name, () => {
     expect(plan).toContain('album_asset');
     // "in this album OR nested below it" as a condition on each row: no index can answer it
     expect(plan).not.toMatch(/"albumId" = album\.id\) OR /);
+  });
+
+  describe('covers for someone other than the owner (FL-2195)', () => {
+    const nest = async () => {
+      const { ctx, sut } = setup();
+      const { user: owner } = await ctx.newUser();
+      const { user: member } = await ctx.newUser();
+      const { asset: nested } = await ctx.newAsset({ ownerId: owner.id, fileCreatedAt: newer });
+      const { album: collection } = await ctx.newAlbum({ ownerId: owner.id, kind: AlbumKind.Collection });
+      const { album: child } = await ctx.newAlbum({ ownerId: owner.id, parentId: collection.id }, [nested.id]);
+      await ctx.newAlbumUser({ albumId: collection.id, userId: member.id });
+      await sut.updateThumbnails([child.id]);
+      // the owner's cover comes from the nested album
+      await expect(coverOf(ctx.database, collection.id)).resolves.toBe(nested.id);
+      const cover = (scope: SharedViewerCoverScope, coverId = nested.id) =>
+        sut.getSharedViewerCovers([{ albumId: collection.id, coverId }], scope).then((map) => map.get(collection.id));
+      return { ctx, owner, member, nested, collection, child, cover };
+    };
+
+    it('never names a photo from a nested album the viewer cannot open', async () => {
+      const { ctx, owner, member, nested, collection, child, cover } = await nest();
+      const link = { sharedLinkOwnerId: owner.id, includeSubAlbums: false };
+
+      await expect(cover({ viewerUserId: member.id })).resolves.toBeNull();
+      await expect(cover(link)).resolves.toBeNull();
+      await expect(cover({ ...link, includeSubAlbums: true })).resolves.toBe(nested.id);
+
+      // a photo of the album itself stands in as soon as there is one
+      const { asset: direct } = await ctx.newAsset({ ownerId: owner.id, fileCreatedAt: older });
+      await ctx.newAlbumAsset({ albumId: collection.id, assetId: direct.id });
+      await expect(cover({ viewerUserId: member.id })).resolves.toBe(direct.id);
+      await expect(cover(link)).resolves.toBe(direct.id);
+
+      // and the stored cover is kept for a member who reads the nested album too
+      await ctx.newAlbumUser({ albumId: child.id, userId: member.id });
+      await expect(cover({ viewerUserId: member.id })).resolves.toBe(nested.id);
+    });
+
+    it('never takes a photo from an album a space only lists (a link that shares nothing)', async () => {
+      const { ctx, owner, member, nested, child, cover } = await nest();
+      const { album: space } = await ctx.newAlbum({ ownerId: owner.id, kind: AlbumKind.Space });
+      await ctx.newAlbumUser({ albumId: space.id, userId: member.id });
+      await ctx.database
+        .insertInto('shared_space_album')
+        .values({ albumId: space.id, linkedAlbumId: child.id, linkedById: owner.id, includeSubAlbums: null })
+        .execute();
+
+      await expect(cover({ viewerUserId: member.id })).resolves.toBeNull();
+      const { asset: locked } = await ctx.newAsset({ ownerId: owner.id, visibility: AssetVisibility.Locked });
+      await expect(cover({ viewerUserId: member.id }, locked.id)).resolves.toBeNull();
+      await expect(coverOf(ctx.database, child.id)).resolves.toBe(nested.id);
+    });
   });
 
   it('assigns a cover immediately when a smart album adds its first photo', async () => {

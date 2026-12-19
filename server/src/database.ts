@@ -272,7 +272,8 @@ export type SharedLinkSubAlbum = {
 
 export type SharedLink = {
   id: string;
-  album?: ShallowDehydrateObject<Album> | null;
+  /** `owner` is the album's owner, who can be someone other than the link's. */
+  album?: (ShallowDehydrateObject<Album> & { owner?: { id: string } }) | null;
   albumId: string | null;
   allowDownload: boolean;
   allowUpload: boolean;
