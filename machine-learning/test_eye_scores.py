@@ -222,3 +222,62 @@ def test_eye_scores_caches_landmarker_in_model_cache(deployed_app: Any, mocker: 
     )
     assert response.status_code == 200
     assert any(key[0] == LANDMARK_REPO for key in main.model_cache.cache._cache)
+
+
+def test_predict_continues_when_landmark_model_fails_to_load(deployed_app: Any, mocker: MockerFixture) -> None:
+    import json
+
+    from fastapi import HTTPException
+
+    from frameleaf_ml import main
+    from frameleaf_ml.models.facial_recognition.detection import FaceDetector
+    from frameleaf_ml.models.facial_recognition.recognition import FaceRecognizer
+
+    mocker.patch.object(FaceDetector, "download")
+    mocker.patch.object(FaceDetector, "load")
+    mocker.patch.object(
+        FaceDetector,
+        "predict",
+        return_value={
+            "boxes": np.array([[130.0, 110.0, 320.0, 370.0]], dtype=np.float32),
+            "scores": np.array([0.99], dtype=np.float32),
+            "landmarks": np.zeros((1, 5, 2), dtype=np.float32),
+        },
+    )
+    mocker.patch.object(FaceRecognizer, "download")
+    mocker.patch.object(FaceRecognizer, "load")
+    mocker.patch.object(
+        FaceRecognizer,
+        "predict",
+        return_value=[
+            {
+                "boundingBox": {"x1": 130, "y1": 110, "x2": 320, "y2": 370},
+                "embedding": "[0.1, 0.2]",
+                "score": 0.99,
+            }
+        ],
+    )
+    real_load = main.load
+
+    async def fail_landmark_load(model: Any) -> Any:
+        if isinstance(model, FaceLandmarker):
+            raise HTTPException(503, "Model 'buffalo_l-landmarks' unavailable")
+        return await real_load(model)
+
+    mocker.patch.object(main, "load", side_effect=fail_landmark_load)
+    entries = {
+        "facial-recognition": {
+            "detection": {"modelName": "buffalo_l", "options": {"minScore": 0.7}},
+            "recognition": {"modelName": "buffalo_l", "options": {"eyeScores": True}},
+        }
+    }
+    response = deployed_app.post(
+        "/predict",
+        files={"image": ("face.png", png(face_image(255)), "image/png")},
+        data={"entries": json.dumps(entries)},
+    )
+    assert response.status_code == 200
+    faces = response.json()["facial-recognition"]
+    assert len(faces) == 1
+    assert "eyesOpen" not in faces[0]
+    assert "eyeSharpness" not in faces[0]

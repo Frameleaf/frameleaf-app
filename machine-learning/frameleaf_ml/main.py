@@ -1412,8 +1412,10 @@ async def run_inference(
                 loaded_landmarker = await load(landmarker)
                 assert isinstance(loaded_landmarker, FaceLandmarker)
                 call_options["landmarker"] = loaded_landmarker
-            except ModelUnavailableError:
-                log.warning("Eye scores skipped: the face landmark model isn't available")
+            except Exception as error:
+                if is_out_of_memory(error):
+                    raise
+                log.warning(f"Eye scores skipped: the face landmark model isn't available ({error})")
                 call_options["eyeScores"] = False
         if inference_metrics is None:
             output = await run(model.predict, *inputs, **call_options)
