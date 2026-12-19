@@ -1829,6 +1829,110 @@ it.each([
   90_000,
 );
 
+/** Fails when `work` has not finished in time: it is waiting for a lock of the transaction the test holds open. */
+const withoutWaiting = async <T>(work: Promise<T>): Promise<T> => {
+  const timeout = Promise.withResolvers<never>();
+  const timer = setTimeout(() => timeout.reject(new Error('waited for a lock')), 3000);
+  void work.catch(() => {});
+  return Promise.race([work, timeout.promise]).finally(() => clearTimeout(timer));
+};
+
+describe('while a job is still saving a result this computer made (FL-2202)', () => {
+  /** A finished task, adopted in a transaction that stays open while `during` runs. */
+  const whileAdopting = async (
+    during: (context: Awaited<ReturnType<typeof setup>>, commit: () => void) => Promise<void>,
+  ) => {
+    const context = await setup();
+    const { sut, grants, request } = context;
+    const task = await sut.create(request);
+    const claim = (await sut.claim(grants[0], [request.modelKey]))!;
+    expect(await sut.complete(grants[0], claim.attempt.id, { clip: [1, 2] })).toBe(true);
+    const adopted = Promise.withResolvers<void>();
+    const commit = Promise.withResolvers<void>();
+    const adopting = db.transaction().execute(async (tx) => {
+      await sut.assertAdoption(task.id, task, tx);
+      adopted.resolve();
+      await commit.promise;
+    });
+    adopting.catch((error) => adopted.reject(error));
+    try {
+      await adopted.promise;
+      await during(context, commit.resolve);
+    } finally {
+      commit.resolve();
+      await adopting;
+      await brokerDb.deleteFrom('desktop_ml_task').where('ownerId', '=', request.ownerId).execute();
+    }
+  };
+
+  it('checks in, takes work, finishes it, refreshes its models and renews its credential', async () => {
+    await whileAdopting(async ({ sut, grants: [grant], request }) => {
+      const workers = new DesktopWorkerRepository(db);
+      await withoutWaiting(
+        (async () => {
+          expect(await workers.consume(grant.sessionId, grant.credentialHash, 2)).toBeDefined();
+          await sut.create(request);
+          const next = (await sut.claim(grant, [request.modelKey]))!;
+          expect(await sut.heartbeat(grant, next.attempt.id)).toBe(true);
+          expect(await sut.complete(grant, next.attempt.id, { clip: [3, 4] })).toBe(true);
+          expect(await workers.registerReadyModels(grant, [request.modelKey])).toEqual([request.modelKey]);
+          expect(await workers.rotate(grant, grant.credentialHash, Buffer.alloc(32, 77))).toBeDefined();
+        })(),
+      );
+    });
+  });
+
+  it('does not hold up a settings change', async () => {
+    await whileAdopting(async () => {
+      await withoutWaiting(db.transaction().execute((tx) => lockEffectiveConfig(tx, 'write')));
+    });
+  });
+
+  it('does not hold up new work, even once the adopted task is past its deadline', async () => {
+    await whileAdopting(async ({ second, request }) => {
+      await db.transaction().execute((tx) =>
+        sql`UPDATE desktop_ml_task SET "deadlineAt" = clock_timestamp() - interval '1 second'
+            WHERE "ownerId" = ${request.ownerId}::uuid`.execute(tx),
+      );
+      // a new process sweeps expired tasks with its first one
+      await withoutWaiting(second.create(request));
+    });
+  });
+
+  it('is removed only after the result is saved, so a removed computer never adds one', async () => {
+    await whileAdopting(async ({ grants: [grant] }, commit) => {
+      const { ctx } = newMediumService(BaseService, { database: db, real: [], mock: [LoggingRepository] });
+      const { user: administrator } = await ctx.newUser({ isAdmin: true });
+      const { session } = await ctx.newSession({ userId: administrator.id });
+      let removed = false;
+      const removing = new DesktopAssistancePolicyService(new SystemMetadataRepository(db))
+        .removeHelper({ user: administrator, session } as never, grant.deviceId)
+        .then(() => (removed = true));
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(removed).toBe(false);
+      commit();
+      await removing;
+    });
+  });
+});
+
+it('keeps one computer within its lease limit when it asks several times at once', async () => {
+  const profile = desktopProfiles.find((p) => p.workload === 'clip' && p.spec.fixtureKind === 'text')!;
+  const { sut, second, grants, request } = await setup(true, profile);
+  await brokerDb.deleteFrom('desktop_ml_task').execute();
+  await sql`INSERT INTO job_queue (name, concurrency) VALUES ('smartSearch', 3)
+    ON CONFLICT (name) DO UPDATE SET concurrency = EXCLUDED.concurrency`.execute(db);
+  for (let n = 0; n < 12; n++) await sut.create(request);
+  const claims = await Promise.all(
+    [sut, second, sut, second, sut, second].map((broker) =>
+      broker.claimMany(grants[0], [request.modelKey], { slots: 8, maxTasks: 2 }),
+    ),
+  );
+  expect(claims.flat()).toHaveLength(3);
+  await brokerDb.deleteFrom('desktop_ml_task').execute();
+  await sql`DELETE FROM job_queue WHERE name = 'smartSearch'`.execute(db);
+});
+
 it('does not hold a worker row while waiting for disclosure configuration authority', async () => {
   const { sut, grants, request } = await setup();
   await sut.create(request);

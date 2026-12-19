@@ -1138,6 +1138,52 @@ describe(LibraryScanService.name, () => {
       );
       expect(mocks.asset.createAll).not.toHaveBeenCalled();
     });
+
+    it('skips re-statting newly imported files during check and reuses seenRoots when marking a deleted file offline (FL-2205)', async () => {
+      const mtime = new Date('2026-01-01T00:00:00Z');
+      mocks.storage.walkLibrary.mockImplementation(() => walkOf(['/mnt/photos/new.jpg']));
+      mocks.asset.filterNewExternalAssetPaths.mockResolvedValue(['/mnt/photos/new.jpg']);
+      mocks.asset.createAll.mockResolvedValue(['asset-new']);
+      mocks.library.getAssetIdPage
+        .mockResolvedValueOnce([
+          { id: 'asset-new', originalPath: '/mnt/photos/new.jpg' },
+          { id: 'asset-gone', originalPath: '/mnt/photos/gone.jpg' },
+        ])
+        .mockResolvedValueOnce([]);
+      mocks.assetJob.getForSyncAssets.mockResolvedValue([
+        {
+          id: 'asset-new',
+          originalPath: '/mnt/photos/new.jpg',
+          fileModifiedAt: mtime,
+          isOffline: false,
+          status: AssetStatus.Active,
+        },
+        {
+          id: 'asset-gone',
+          originalPath: '/mnt/photos/gone.jpg',
+          fileModifiedAt: mtime,
+          isOffline: false,
+          status: AssetStatus.Active,
+        },
+      ] as never);
+      mocks.storage.stat.mockImplementation((target: string) => {
+        if (target === '/mnt/photos/gone.jpg') {
+          return Promise.reject(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }));
+        }
+        return Promise.resolve({ isDirectory: () => target === '/mnt/photos', size: 10, mtime } as never);
+      });
+
+      await sut.run(operationOf(), 'token');
+
+      // `/mnt/photos/new.jpg` is stat'd once during importFiles and NOT stat'd again during checkAssets.
+      expect(mocks.storage.stat.mock.calls.filter(([p]) => p === '/mnt/photos/new.jpg')).toHaveLength(1);
+      // `walkLibrary` is called once (for crawl), NOT a second time for requireNonemptySources during checkAssets.
+      expect(mocks.storage.walkLibrary).toHaveBeenCalledTimes(1);
+      expect(mocks.asset.updateAll).toHaveBeenCalledWith(['asset-gone'], {
+        isOffline: true,
+        deletedAt: expect.any(Date),
+      });
+    });
   });
 
   describe('tick', () => {

@@ -390,8 +390,15 @@ export class ConnectRepository {
     });
   }
 
-  /** Grant lock serializes additive publication with narrowing and revocation. */
-  async withGrantWrite<T>(auth: AuthDto, work: (current: AuthDto) => Promise<T>): Promise<T> {
+  /**
+   * Grant lock serializes additive publication with narrowing and revocation. `fence` takes the edited rows' origin
+   * lock: after the owner's, as adding photos does, and before the albums', as partner propagation does.
+   */
+  async withGrantWrite<T>(
+    auth: AuthDto,
+    work: (current: AuthDto) => Promise<T>,
+    fence: (write: () => Promise<T>) => Promise<T> = (write) => write(),
+  ): Promise<T> {
     return this.db.transaction().execute(async (tx) => {
       // Match upload publication's owner → grant → album → asset order, including tag owner FKs.
       const owner = await tx
@@ -399,12 +406,16 @@ export class ConnectRepository {
         .select('id')
         .where('id', '=', auth.user.id)
         .where('deletedAt', 'is', null)
-        .forUpdate()
+        .forNoKeyUpdate()
         .executeTakeFirst();
       if (!owner) throw new NotFoundException('Connect operation unavailable');
-      const current = await refreshConnectAuth(tx, auth, true);
-      await lockConnectPolicyAlbums(tx, current);
-      return publicationTransaction.run(tx, () => work(current));
+      return publicationTransaction.run(tx, () =>
+        fence(async () => {
+          const current = await refreshConnectAuth(tx, auth, true);
+          await lockConnectPolicyAlbums(tx, current);
+          return work(current);
+        }),
+      );
     });
   }
 }

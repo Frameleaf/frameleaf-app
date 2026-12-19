@@ -2590,4 +2590,36 @@ describe(MachineLearningRepository.name, () => {
       }
     });
   });
+
+  describe('encodeTextBatch', () => {
+    it('batches text prompts into a single /predict-text-batch request and falls back to encodeText on 404', async () => {
+      const fetch = vi.fn().mockResolvedValue(jsonResponse({ [ModelTask.SEARCH]: ['[0.1,0.2]', '[0.3,0.4]'] }));
+      vi.stubGlobal('fetch', fetch);
+
+      const embeddings = await sut.encodeTextBatch(
+        selection(MlDestinationKind.Local, localUrl),
+        ['a photo of a dog', 'a photo of a cat'],
+        { modelName: 'ViT-B-32__openai' },
+      );
+
+      expect(embeddings).toEqual(['[0.1,0.2]', '[0.3,0.4]']);
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(String(fetch.mock.calls[0][0])).toContain('predict-text-batch');
+
+      const fallbackFetch = vi
+        .fn()
+        .mockResolvedValueOnce(new Response('not found', { status: 404, statusText: 'Not Found' }))
+        .mockResolvedValueOnce(jsonResponse({ [ModelTask.SEARCH]: '[0.5,0.6]' }))
+        .mockResolvedValueOnce(jsonResponse({ [ModelTask.SEARCH]: '[0.7,0.8]' }));
+      vi.stubGlobal('fetch', fallbackFetch);
+
+      const fallback = await sut.encodeTextBatch(
+        selection(MlDestinationKind.Local, 'http://legacy-ml:3003'),
+        ['dog', 'cat'],
+        { modelName: 'ViT-B-32__openai' },
+      );
+      expect(fallback).toEqual(['[0.5,0.6]', '[0.7,0.8]']);
+      expect(fallbackFetch).toHaveBeenCalledTimes(3);
+    });
+  });
 });

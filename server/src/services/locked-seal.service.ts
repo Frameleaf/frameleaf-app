@@ -286,37 +286,49 @@ export class LockedSealService {
         addCare(userId, assetId);
       }
     }
-    for (const [folder, names] of folders) {
-      let entries: string[];
-      try {
-        entries = await fs.readdir(folder);
-      } catch (error) {
-        if (!isMissing(error)) {
-          this.logger.warn(`Could not look for stale Locked temporary files: ${(error as Error).name}`);
-        }
-        continue;
-      }
-      for (const entry of entries) {
-        const match = STALE_TEMP.exec(entry);
-        if (
-          !match ||
-          !(names.has(match[1]) || carePrefixes.get(folder)?.some((prefix) => match[1].startsWith(prefix)))
-        ) {
-          continue;
-        }
-        try {
-          if (writtenBefore && (await fs.stat(join(folder, entry))).mtime >= writtenBefore) {
+    const folderEntries = [...folders];
+    let nextFolder = 0;
+    const concurrency = Math.min(HEADER_CONCURRENCY, folderEntries.length);
+    await Promise.all(
+      Array.from({ length: concurrency }, async () => {
+        while (true) {
+          const index = nextFolder++;
+          if (index >= folderEntries.length) {
+            return;
+          }
+          const [folder, names] = folderEntries[index];
+          let entries: string[];
+          try {
+            entries = await fs.readdir(folder);
+          } catch (error) {
+            if (!isMissing(error)) {
+              this.logger.warn(`Could not look for stale Locked temporary files: ${(error as Error).name}`);
+            }
             continue;
           }
-          await fs.unlink(join(folder, entry));
-          removed++;
-        } catch (error) {
-          if (!isMissing(error)) {
-            this.logger.warn(`Could not remove a stale Locked temporary file: ${(error as Error).name}`);
+          for (const entry of entries) {
+            const match = STALE_TEMP.exec(entry);
+            if (
+              !match ||
+              !(names.has(match[1]) || carePrefixes.get(folder)?.some((prefix) => match[1].startsWith(prefix)))
+            ) {
+              continue;
+            }
+            try {
+              if (writtenBefore && (await fs.stat(join(folder, entry))).mtime >= writtenBefore) {
+                continue;
+              }
+              await fs.unlink(join(folder, entry));
+              removed++;
+            } catch (error) {
+              if (!isMissing(error)) {
+                this.logger.warn(`Could not remove a stale Locked temporary file: ${(error as Error).name}`);
+              }
+            }
           }
         }
-      }
-    }
+      }),
+    );
     if (removed > 0) {
       this.logger.log(`Removed ${removed} temporary Locked file(s) left by an interrupted job`);
     }

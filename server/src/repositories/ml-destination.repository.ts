@@ -859,7 +859,6 @@ export class MlDestinationRepository {
       .selectFrom('ml_destination')
       .selectAll()
       .where('id', '=', selection.destinationId)
-      .$if(!!tx, (query) => query.forShare())
       .executeTakeFirst();
     if (
       !destination ||

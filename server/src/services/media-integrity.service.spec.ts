@@ -167,11 +167,22 @@ describe(MediaIntegrityService.name, () => {
     });
   });
   it.each([{ sizeInBytes: 1 }, { sha1: Buffer.alloc(20) }, { sha256: Buffer.alloc(32) }])(
-    'rejects mismatch %j',
+    'rejects mismatch %j without invoking deep decoder',
     async (expected) => {
-      expect(await sut.validate({ ...input, expected })).toEqual({ status: 'corrupt', reason: 'expected_mismatch' });
+      expect(await sut.validate({ ...input, expected, deep: true })).toEqual({
+        status: 'corrupt',
+        reason: 'expected_mismatch',
+      });
+      expect(mocks.media.extract).not.toHaveBeenCalled();
+      expect(mocks.media.probe).not.toHaveBeenCalled();
     },
   );
+  it('rejects empty files without invoking deep decoder', async () => {
+    await writeFile(input.path, Buffer.alloc(0));
+    expect(await sut.validate({ ...input, deep: true })).toEqual({ status: 'corrupt', reason: 'empty_file' });
+    expect(mocks.media.extract).not.toHaveBeenCalled();
+    expect(mocks.media.probe).not.toHaveBeenCalled();
+  });
   it.each([
     ['EACCES', 'unreadable', 'access_denied'],
     ['EIO', 'transient', 'io_failed'],

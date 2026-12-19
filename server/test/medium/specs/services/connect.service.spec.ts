@@ -1,4 +1,4 @@
-import { Kysely } from 'kysely';
+import { Kysely, sql } from 'kysely';
 import { randomBytes } from 'node:crypto';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { JobName } from 'src/enum.js';
@@ -21,6 +21,7 @@ import { DB } from 'src/schema/index.js';
 import { AssetService } from 'src/services/asset.service.js';
 import { ConnectService } from 'src/services/connect.service.js';
 import { TagService } from 'src/services/tag.service.js';
+import { connectCompetitor } from 'test/fixtures/connect-concurrency.js';
 import { newMediumService } from 'test/medium.factory.js';
 import { getKyselyDB } from 'test/utils.js';
 
@@ -93,7 +94,7 @@ const setup = async () => {
     const grant = await oauth.createGrant({
       userId: user.id,
       clientId: client!.id,
-      scopes: ['library:read', 'photos:upload', 'tags:write'],
+      scopes: ['library:read', 'photos:upload', 'tags:write', 'albums:write'],
       resource: 'https://library.example/api/connect',
       accessPolicy,
       policyRevision: 1,
@@ -127,7 +128,7 @@ const setup = async () => {
         .orderBy('tag.value')
         .execute()
     ).map(({ value }) => value);
-  return { sut, ctx, tags: tags.sut, auth: await connect(), connect, asset, user, exif, row, tagNames };
+  return { sut, ctx, tags: tags.sut, auth: await connect(), connect, album, asset, user, exif, row, tagNames };
 };
 
 describe(ConnectService.name, () => {
@@ -179,6 +180,45 @@ describe(ConnectService.name, () => {
         localDateTime: new Date('2026-06-01T10:00:00Z'),
       });
       expect(await exif()).toMatchObject({ timeZone: 'America/Denver', lockedProperties: null });
+    });
+  });
+
+  describe('updateAlbum (FL-2203)', () => {
+    it('waits for the account before it locks a partner copy, as every other Connect write does', async () => {
+      const { sut, ctx, auth, album, user } = await setup();
+      const { user: sharer } = await ctx.newUser();
+      const { album: source } = await ctx.newAlbum({ ownerId: sharer.id });
+      await ctx.get(PartnerOriginRepository).createOrigin('album', {
+        id: album.id,
+        sourceId: source.id,
+        ownerId: user.id,
+        rootOwnerId: sharer.id,
+        partnerSharedById: sharer.id,
+      });
+      const competing = await connectCompetitor(database);
+      let write: Promise<unknown> | undefined;
+      try {
+        await competing.transaction().execute(async (tx) => {
+          await sql`set local lock_timeout = '1s'`.execute(tx);
+          await sql`select id from "user" where id = ${user.id}::uuid for update`.execute(tx);
+          write = sut.updateAlbum(auth, album.id, { name: 'Renamed' });
+          write.catch(() => {});
+          await vi.waitFor(async () => {
+            const { rows } = await sql`
+              select pid from pg_stat_activity where pg_backend_pid() = any(pg_blocking_pids(pid))
+            `.execute(tx);
+            expect(rows).toHaveLength(1);
+          });
+          // adding photos takes this row next: it must still be free
+          await sql`select 1 from public.album_origin where "albumId" = ${album.id}::uuid for update`.execute(tx);
+        });
+        await expect(write).resolves.toMatchObject({ name: 'Renamed' });
+      } finally {
+        await competing.destroy();
+      }
+      await expect(ctx.get(PartnerOriginRepository).getOrigin('album', album.id)).resolves.toMatchObject({
+        overriddenFields: ['title'],
+      });
     });
   });
 

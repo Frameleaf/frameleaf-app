@@ -569,6 +569,61 @@ export class StorageRepository {
     return walkLibraryPaths(options);
   }
 
+  /**
+   * Depth-first traversal yielding regular non-hidden non-symlink file paths in exact UTF-8 byte order
+   * (matching PostgreSQL `COLLATE "C"`). Directory entries are sorted by `isDirectory ? name + '/' : name`
+   * so subdirectories and files interleave identically to full-path `COLLATE "C"` ordering.
+   */
+  async *walkByteOrder(roots: string[], options: { signal?: AbortSignal } = {}): AsyncGenerator<string> {
+    const compareUtf8 = (a: string, b: string) => Buffer.compare(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
+    const normalizeRoot = (root: string) => {
+      const normalized = path.normalize(root).replace(/\/+$/, '');
+      return normalized === '' ? '/' : normalized;
+    };
+    const normalized = [...new Set(roots.filter(Boolean).map((root) => normalizeRoot(root)))].sort((a, b) =>
+      compareUtf8(`${a}/`, `${b}/`),
+    );
+    // Drop any root nested inside an earlier root so every file is yielded once in monotonic order.
+    const topRoots: string[] = [];
+    for (const root of normalized) {
+      if (topRoots.some((parent) => root === parent || root.startsWith(`${parent}/`))) {
+        continue;
+      }
+      topRoots.push(root);
+    }
+
+    const walkDir = async function* (directory: string): AsyncGenerator<string> {
+      options.signal?.throwIfAborted();
+      let entries: Dirent[];
+      try {
+        entries = await fs.readdir(directory, { withFileTypes: true });
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code === 'ENOENT' || code === 'ENOTDIR') {
+          return;
+        }
+        throw error;
+      }
+      const visible = entries.filter((entry) => !entry.name.startsWith('.') && !entry.isSymbolicLink());
+      visible.sort((a, b) =>
+        compareUtf8(a.isDirectory() ? `${a.name}/` : a.name, b.isDirectory() ? `${b.name}/` : b.name),
+      );
+      for (const entry of visible) {
+        options.signal?.throwIfAborted();
+        const entryPath = path.join(directory, entry.name);
+        if (entry.isDirectory()) {
+          yield* walkDir(entryPath);
+        } else if (entry.isFile()) {
+          yield entryPath;
+        }
+      }
+    };
+
+    for (const root of topRoots) {
+      yield* walkDir(root);
+    }
+  }
+
   /** Resume a sorted depth-first traversal. The caller persists the mutated cursor between batches. */
   async *walkWithCursor(cursor: StorageWalkCursor, maxEntries: number): AsyncGenerator<string> {
     let visited = 0;

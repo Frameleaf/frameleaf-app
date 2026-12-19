@@ -390,18 +390,35 @@ export class OvernightService {
         // next night, instead of waiting for the week's day to come round with the server on.
         const runs = (await this.systemMetadataRepository.get(SystemMetadataKey.IntegrityCheckRuns)) ?? {};
         const due = (type: IntegrityReport) => weekly || isWeeklyScanOverdue(runs[type]?.lastRunAt);
-        if (!leftover && audit && untrackedFiles.enabled && due(IntegrityReport.UntrackedFile)) {
-          await this.jobRepository.queue({ name: JobName.IntegrityUntrackedFilesQueueAll, data: {} });
-        }
-        if (!leftover && audit && missingFiles.enabled && due(IntegrityReport.MissingFile)) {
-          await this.jobRepository.queue({ name: JobName.IntegrityMissingFilesQueueAll, data: {} });
+        const untrackedDue = !leftover && audit && untrackedFiles.enabled && due(IntegrityReport.UntrackedFile);
+        const missingDue = !leftover && audit && missingFiles.enabled && due(IntegrityReport.MissingFile);
+        const nightStartedAt = nightWork.getStore()?.startedAt;
+        if (untrackedDue && missingDue) {
+          // FL-2205: combine untracked-file and missing-file checks into one sorted disk scan
+          await this.jobRepository.queue({
+            name: JobName.IntegrityUntrackedFilesQueueAll,
+            data: {
+              includeMissing: true,
+              ...(nightStartedAt && { skipExternalLibrariesSince: nightStartedAt }),
+            },
+          });
+        } else {
+          if (untrackedDue) {
+            await this.jobRepository.queue({ name: JobName.IntegrityUntrackedFilesQueueAll, data: {} });
+          }
+          if (missingDue) {
+            await this.jobRepository.queue({
+              name: JobName.IntegrityMissingFilesQueueAll,
+              data: { ...(nightStartedAt && { skipExternalLibrariesSince: nightStartedAt }) },
+            });
+          }
         }
         // The damage check reads only originals not verified recently (VERIFIED_RECHECK_DAYS), so it stays nightly.
         if (!leftover && checksumFiles.enabled) {
           await this.jobRepository.queue({ name: JobName.IntegrityChecksumFiles, data: {} });
         }
         if (config.libraryCare.healthScan) {
-          await this.mediaHealth.startScheduledScans();
+          await this.mediaHealth.startScheduledScans(untrackedDue ? { skipUntrackedRestore: true } : undefined);
         }
         // FL-912: the Date & Time Doctor looks through every library once a week. It runs on the file checks' queue,
         // so this step waits for it. It opens no run of its own, so Recent work gives it no card: it is part of the
@@ -519,9 +536,6 @@ export class OvernightService {
           result = 'failed';
         }
       }
-      if (step === 'cleanup' && (result === 'done' || result === 'unfinished')) {
-        this.optimizeDatabase();
-      }
       // The counts that run every night go with the first step, whether or not it runs.
       if (step === 'cleanup' && result !== 'done' && result !== 'unfinished') {
         const night = { startedAt: run.startedAt, manual: run.manual };
@@ -537,6 +551,11 @@ export class OvernightService {
         run = { ...run, step: next, begunAt: null, results, waitingForBackupSince: null };
         state = { ...state, run };
       } else {
+        // Defer whole-database VACUUM ANALYZE until after all overnight steps finish so it does not
+        // compete with folder scans, iCloud sync, or file checks for disk and Postgres I/O.
+        if (results.cleanup === 'done' || results.cleanup === 'unfinished') {
+          this.optimizeDatabase();
+        }
         state = {
           ...state,
           run: null,

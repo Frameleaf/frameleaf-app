@@ -93,8 +93,8 @@ describe('native upload schema and ownership read boundary', () => {
       return queries.find((query) => query.sql.includes('from "user"'))!.sql;
     };
 
-    expect(await run('receiving', 'capture')).toContain('for update');
-    expect(await run('receiving', 'connect')).toContain('for update');
+    expect(await run('receiving', 'capture')).toContain('for no key update');
+    expect(await run('receiving', 'connect')).toContain('for no key update');
     expect(await run('verified')).toContain('for no key update');
     expect(await run('receiving', 'media-import')).toContain('for no key update');
     expect(await run('receiving')).toContain('for key share');

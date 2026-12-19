@@ -99,9 +99,6 @@ describe('Desktop GPU Expansion v3 server workflows', () => {
           Promise.resolve({
             executeQuery: (<R>(compiledQuery: CompiledQuery<R>): Promise<QueryResult<R>> => {
               executedSql.push({ sql: compiledQuery.sql, parameters: compiledQuery.parameters });
-              if (compiledQuery.sql.includes('FROM "user" u JOIN desktop_device d')) {
-                return Promise.resolve({ rows: [{ id: ownerUuid, isAdmin: true } as R] });
-              }
               if (compiledQuery.sql.includes('system_metadata')) {
                 return Promise.resolve({
                   rows: [
@@ -114,13 +111,11 @@ describe('Desktop GPU Expansion v3 server workflows', () => {
                   ],
                 });
               }
-              if (compiledQuery.sql.includes('SELECT id FROM desktop_device')) {
-                return Promise.resolve({ rows: [{ id: deviceUuid } as R] });
-              }
-              if (compiledQuery.sql.includes('FROM desktop_worker_session')) {
+              if (compiledQuery.sql.includes('JOIN desktop_worker_session w')) {
                 return Promise.resolve({
                   rows: [
                     {
+                      ownerId: ownerUuid,
                       modelKeys: ['clip:v1', 'inpaint:v3'],
                       expiresAt: new Date(Date.now() + 60_000),
                     } as R,

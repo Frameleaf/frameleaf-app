@@ -7,6 +7,7 @@ export const newSystemMetadataRepositoryMock = (): Mocked<RepositoryInterface<Sy
   clearConfigCache();
   const repository = {
     withConfigTransaction: vitest.fn(),
+    withConfigRead: vitest.fn(),
     getEffectiveConfigEpoch: vitest.fn().mockResolvedValue(null),
     get: vitest.fn() as any,
     set: vitest.fn(),

@@ -509,14 +509,15 @@ export class DateDoctorRepository {
     for (;;) {
       const result = await this.db
         .deleteFrom('date_fix_batch')
-        .where('id', '=', (eb) =>
-          eb.selectFrom('date_fix_batch').select('id').where('createdAt', '<', before).orderBy('createdAt').limit(1),
+        .where('id', 'in', (eb) =>
+          eb.selectFrom('date_fix_batch').select('id').where('createdAt', '<', before).orderBy('createdAt').limit(50),
         )
         .executeTakeFirst();
-      if (Number(result.numDeletedRows) === 0) {
+      const deleted = Number(result.numDeletedRows);
+      if (deleted === 0) {
         return removed;
       }
-      removed++;
+      removed += deleted;
     }
   }
 

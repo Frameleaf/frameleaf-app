@@ -47,7 +47,7 @@ describe('atomic capture receipt admission', () => {
       expect(await repo.cancel(auth, dto)).toEqual(cancelled);
       expect(await repo.cancel(auth, dto)).toEqual(cancelled);
       expect(queries.filter(({ sql }) => sql.startsWith('insert into "capture_receipt"'))).toHaveLength(1);
-      expect(queries.find(({ sql }) => sql.includes('from "user"'))?.sql).toContain('for update');
+      expect(queries.find(({ sql }) => sql.includes('from "user"'))?.sql).toContain('for no key update');
       const publish = vi.fn();
       await expect(db.transaction().execute((tx) => repo.commitFile(tx, auth, dto, publish))).rejects.toThrow(
         'cancelled',

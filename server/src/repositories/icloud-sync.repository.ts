@@ -996,6 +996,14 @@ export class ICloudSyncRepository {
       return [];
     }
     return this.active(async (db) => {
+      // This connection first: waiting for it under the lock below would stop every account's downloads (FL-2202).
+      const connection =
+        await sql<ICloudConnection>`SELECT * FROM public.icloud_connection WHERE id=${connectionId}::uuid FOR SHARE`
+          .execute(db)
+          .then(({ rows }) => rows[0]);
+      if (!connection || connection.state !== 'connected') {
+        return [];
+      }
       // Admission and disk reservation share one lock across accounts and workers.
       await sql`SELECT pg_advisory_xact_lock(hashtextextended('icloud-staging-reservations',0))`.execute(db);
       // Repair reservations leaked by earlier workers only when no staged file remains.
@@ -1004,13 +1012,6 @@ export class ICloudSyncRepository {
         AND NOT coalesce(verification ? 'auditValidationInputs',false)
         AND status IN ('needs-review','preserve-trashed','unsupported','failed')`.execute(db);
 
-      const connection =
-        await sql<ICloudConnection>`SELECT * FROM public.icloud_connection WHERE id=${connectionId}::uuid FOR SHARE`
-          .execute(db)
-          .then(({ rows }) => rows[0]);
-      if (!connection || connection.state !== 'connected') {
-        return [];
-      }
       const claimable = sql`"connectionId"=${connectionId}::uuid AND "auditRequestId" IS NULL
           AND NOT coalesce(verification ? 'auditValidationInputs',false)
           AND (status='committed' OR coalesce((source->>'current')::boolean,true))

@@ -30,12 +30,14 @@ export const REPAIR_ENGINE = 2;
 
 /** A settled repair an older engine made, which the current one should make again from the kept file. */
 export const isOldRepair = (finding: { evidence: unknown; resolvedAt: unknown; dismissedAt: unknown }): boolean => {
-  const { fixState, repairEngine } = (finding.evidence ?? {}) as Record<string, unknown>;
+  const { fixState, repairEngine, redoLeft } = (finding.evidence ?? {}) as Record<string, unknown>;
   return (
     !!finding.resolvedAt &&
     !finding.dismissedAt &&
     (fixState === 'repaired' || fixState === 'part-saved') &&
-    (typeof repairEngine === 'number' ? repairEngine : 1) < REPAIR_ENGINE
+    (typeof repairEngine === 'number' ? repairEngine : 1) < REPAIR_ENGINE &&
+    // this engine was already refused, because another photo is the kept file (FL-2202)
+    (typeof redoLeft === 'number' ? redoLeft : 1) < REPAIR_ENGINE
   );
 };
 

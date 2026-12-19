@@ -1580,16 +1580,17 @@ export class PersonService extends BaseService {
     const { machineLearning } = await this.getConfig({ withCache: true });
     const { maxDistance } = machineLearning.facialRecognition;
     // the stored pairs were kept under the distance of that night: a wider one since can add pairs
-    if (
-      state?.mergeCandidatesAt &&
-      (state.mergeCandidatesDistance ?? 0) >= maxDistance &&
-      !(await this.personRepository.hasFaceChangesSince(careSince(state.mergeCandidatesAt)))
-    ) {
+    const incremental = Boolean(state?.mergeCandidatesAt && (state.mergeCandidatesDistance ?? 0) >= maxDistance);
+    const since = incremental ? careSince(state!.mergeCandidatesAt!) : undefined;
+    if (since && !(await this.personRepository.hasFaceChangesSince(since))) {
       return;
     }
     const mergeCandidatesAt = new Date().toISOString();
+    const ownerIds = since
+      ? await this.personRepository.getPersonOwnerIdsWithFaceChangesSince(since)
+      : await this.personRepository.getPersonOwnerIds();
     let pairs = 0;
-    for (const ownerId of await this.personRepository.getPersonOwnerIds()) {
+    for (const ownerId of ownerIds) {
       pairs += await this.personRepository.refreshMergeCandidates(ownerId, maxDistance);
       advanceJobProgress(1);
     }
@@ -2021,7 +2022,7 @@ export class PersonService extends BaseService {
       // in this transaction may take the exclusive lock (`withMergeWrite`) after it.
       const owner = await this.assetJobRepository.getOwnerId(id);
       if (owner) {
-        await this.personRepository.lockOwnerFaceWritesShared(owner);
+        await this.personRepository.lockFaceFoldersShared(owner);
       }
       const latest = await this.assetJobRepository.getForDetectFacesJob(id);
       // FL-934: faces found before the owner left this folder out (a Frameleaf Cloud batch, a computer's
@@ -2440,7 +2441,8 @@ export class PersonService extends BaseService {
         // Several faces are recognised at once. Joining an existing person needs no lock; anything that might create
         // a person or group waits its turn in this cluster group and looks again, so it finds the one a face just
         // before it created (committed once that face's transaction ends) instead of starting a second.
-        await this.personRepository.lockPersonCreation(clusterGroupId);
+        // A face that can do neither (no group, not core) does not wait (FL-2202).
+        if (isCore || personGroupId) await this.personRepository.lockPersonCreation(clusterGroupId);
         if (!personGroupId) {
           const [matchWithPerson] = await this.searchRepository.searchFaces({
             clusterGroupId,

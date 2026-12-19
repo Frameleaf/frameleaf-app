@@ -14,7 +14,6 @@ import {
   desktopAssistancePolicySchema,
   householdDevices,
 } from 'src/utils/desktop-assistance-policy.js';
-import { EFFECTIVE_CONFIG_LOCK } from 'src/utils/effective-config-lock.js';
 import { canonicalJson } from 'src/utils/object.js';
 
 export type DesktopWorkerTables = { desktop_worker_session: DesktopWorkerSessionTable };
@@ -48,56 +47,56 @@ export async function desktopHouseholdDevices(db: QueryExecutorProvider): Promis
   return policy ? [...householdDevices(policy)] : [];
 }
 
-async function lockWorkerAuthority(
+/**
+ * The computer's authority, read in the caller's transaction (FL-2202).
+ *
+ * `FOR KEY SHARE` is the only row lock, and the weakest one: it waits for, and holds off, only what ends this
+ * authority by `FOR UPDATE` or a delete (an administrator removing the computer or changing its household place, a
+ * new sign-in on it), so no work it held is saved after that. The computer's own check-ins, claims and token
+ * renewals, and every job saving one of its results, never wait for each other. Do not make it stronger: a job holds
+ * it until everything it saves is committed. The account and the saved policy are read without a lock.
+ */
+async function workerAuthority(
   db: QueryExecutorProvider,
   grant: Omit<DesktopWorkerGrant, 'credentialHash'>,
   credentialHash: Buffer | null,
-  exclusiveDevice = true,
-  exclusiveSession = false,
 ): Promise<{ ownerId: string; modelKeys: string[]; expiresAt: Date; household: boolean } | undefined> {
-  await sql`SELECT pg_advisory_xact_lock_shared(hashtextextended(${EFFECTIVE_CONFIG_LOCK},0))`.execute(db);
   const credential = credentialHash === null ? sql`true` : sql`w."tokenHash"=${credentialHash}`;
-  // FOR KEY SHARE fences account deletion and authority updates (which take FOR UPDATE) without colliding
-  // with concurrent quota charges (FOR NO KEY UPDATE) during imports and uploads.
-  const { rows: owners } = await sql<{ id: string }>`SELECT u.id FROM "user" u JOIN desktop_device d ON d."userId"=u.id
-    WHERE d.id=${grant.deviceId} AND u."deletedAt" IS NULL FOR KEY SHARE OF u`.execute(db);
-  if (owners.length !== 1) return;
+  const { rows } = await sql<{ ownerId: string; modelKeys: string[]; expiresAt: Date }>`
+    SELECT u.id AS "ownerId", w."modelKeys", w."expiresAt"
+    FROM desktop_device d
+    JOIN "user" u ON u.id=d."userId" AND u."deletedAt" IS NULL
+    JOIN desktop_worker_session w ON w."deviceId"=d.id
+    JOIN session p ON p.id=w."photoSessionId" AND p."userId"=u.id
+    WHERE d.id=${grant.deviceId} AND d."authorizationEpoch"=${grant.authorizationEpoch}
+      AND d.state='preparing' AND d.mode='client-worker' AND d."revokedAt" IS NULL
+      AND w.id=${grant.sessionId} AND ${credential} AND w."authorizationEpoch"=${grant.authorizationEpoch}
+      AND w."revokedAt" IS NULL AND w."expiresAt">clock_timestamp()
+      AND (p."expiresAt" IS NULL OR p."expiresAt">clock_timestamp())
+    FOR KEY SHARE OF d, w`.execute(db);
+  if (!rows[0]) return;
+  // Read after the rows are held: a household change that was under way has committed by now.
   const policy = await readDesktopAssistancePolicy(db);
-  if (!policy || !desktopAccountPermitted(policy, owners[0].id)) return;
-  const deviceLock = exclusiveDevice ? sql`FOR UPDATE` : sql`FOR SHARE`;
-  const { rows: devices } = await sql`SELECT id FROM desktop_device WHERE id=${grant.deviceId}
-    AND "userId"=${owners[0].id} AND "authorizationEpoch"=${grant.authorizationEpoch}
-    AND state='preparing' AND mode='client-worker' AND "revokedAt" IS NULL ${deviceLock}`.execute(db);
-  if (devices.length !== 1) return;
-  const sessionLock = exclusiveSession ? sql`FOR NO KEY UPDATE OF w` : sql`FOR SHARE OF w`;
-  const { rows } = await sql<{
-    modelKeys: string[];
-    expiresAt: Date;
-  }>`SELECT w."modelKeys", w."expiresAt" FROM desktop_worker_session w
-    JOIN session p ON p.id=w."photoSessionId" WHERE w.id=${grant.sessionId} AND w."deviceId"=${grant.deviceId}
-    AND ${credential} AND w."authorizationEpoch"=${grant.authorizationEpoch} AND w."revokedAt" IS NULL AND w."expiresAt">clock_timestamp()
-    AND p."userId"=${owners[0].id} AND (p."expiresAt" IS NULL OR p."expiresAt">clock_timestamp()) ${sessionLock}`.execute(
-    db,
-  );
-  return rows[0]
-    ? { ...rows[0], ownerId: owners[0].id, household: householdDevices(policy).has(grant.deviceId) }
-    : undefined;
+  if (!policy || !desktopAccountPermitted(policy, rows[0].ownerId)) return;
+  return { ...rows[0], household: householdDevices(policy).has(grant.deviceId) };
 }
 
-/** Lock owner/device/session and require the exact credential used to authenticate this request. */
+/**
+ * Require the exact credential used to authenticate this request. `serialize` is for what reads this computer's
+ * leases, grants or tests and then writes by what it read: one such transaction per computer at a time. It is a lock
+ * of its own, so nothing else the computer does waits for it.
+ */
 export async function lockDesktopWorker(
   db: QueryExecutorProvider,
   grant: DesktopWorkerGrant,
-  options: { exclusiveDevice?: boolean; exclusiveSession?: boolean } = {},
+  options: { serialize?: boolean } = {},
 ) {
   if (!Buffer.isBuffer(grant.credentialHash) || grant.credentialHash.length !== 32) return;
-  return lockWorkerAuthority(
-    db,
-    grant,
-    grant.credentialHash,
-    options.exclusiveDevice ?? true,
-    options.exclusiveSession ?? false,
-  );
+  if (options.serialize)
+    await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`frameleaf-desktop-worker:${grant.deviceId}`},0))`.execute(
+      db,
+    );
+  return workerAuthority(db, grant, grant.credentialHash);
 }
 
 /** NAS-only publication checks current authority after a result was staged, independent of token renewal. */
@@ -105,7 +104,7 @@ export function lockDesktopWorkerForAdoption(
   db: QueryExecutorProvider,
   grant: Omit<DesktopWorkerGrant, 'credentialHash'>,
 ) {
-  return lockWorkerAuthority(db, grant, null, false);
+  return workerAuthority(db, grant, null);
 }
 
 @Injectable()
@@ -142,7 +141,7 @@ export class DesktopWorkerRepository {
     const allowed = models.parse(input.modelKeys);
     if (!allowed.includes(expected.modelKey)) return false;
     const db = transaction.withTables<DesktopWorkerTables & DesktopQualificationTables>();
-    const worker = await lockDesktopWorker(db, grant);
+    const worker = await lockDesktopWorker(db, grant, { serialize: true });
     if (!worker) return false;
     const device = await db
       .selectFrom('desktop_device')
@@ -261,7 +260,6 @@ export class DesktopWorkerRepository {
     if (input.tokenHash.length !== 32) throw new Error('desktop_worker_hash_invalid');
     const modelKeys = models.parse(input.modelKeys);
     return this.db.transaction().execute(async (db) => {
-      await sql`SELECT pg_advisory_xact_lock_shared(hashtextextended(${EFFECTIVE_CONFIG_LOCK},0))`.execute(db);
       const { rows: owners } = await sql<{
         id: string;
       }>`SELECT u.id FROM "user" u JOIN desktop_device d ON d."userId"=u.id
@@ -375,13 +373,12 @@ export class DesktopWorkerRepository {
         .transaction()
         .setIsolationLevel('read committed')
         .execute(async (db) => {
-          // Run beforeCommit (e.g. CLIP index admission taking pg_advisory_xact_lock(912741, 1) and
-          // desktop_clip_index FOR UPDATE) BEFORE lockDesktopWorker (desktop_device FOR UPDATE) to match
-          // the canonical lock order across activation, publication, and input reading and avoid 40P01 deadlocks.
+          // beforeCommit (CLIP index admission) runs before this computer's own locks: the same order as
+          // activation, publication and input reading, so they cannot deadlock.
           const finalKeys = beforeCommit ? await beforeCommit(db as unknown as Transaction<DB>, keys) : keys;
           const normalized = [...new Set(models.parse(finalKeys))].sort();
           if (normalized.length > 64) throw new RollbackWithResult(undefined);
-          const worker = await lockDesktopWorker(db, grant, { exclusiveDevice: true, exclusiveSession: true });
+          const worker = await lockDesktopWorker(db, grant, { serialize: true });
           if (!worker) throw new RollbackWithResult(undefined);
           if (sequence !== undefined) {
             const previous = this.lastReadySequence.get(grant.sessionId) ?? 0;
@@ -393,8 +390,8 @@ export class DesktopWorkerRepository {
             .set({ modelKeys: sql<string[]>`${normalized}::jsonb`, lastSeenAt: sql<Date>`clock_timestamp()` })
             .where('id', '=', grant.sessionId)
             .execute();
-          // Record the sequence while still holding desktop_worker_session FOR NO KEY UPDATE so a concurrent
-          // request waiting on the row lock cannot unblock after COMMIT and observe a stale sequence.
+          // Record the sequence while this computer's other refreshes still wait, so one of them
+          // cannot unblock after COMMIT and observe a stale sequence.
           if (sequence !== undefined) {
             if (this.lastReadySequence.size >= 1024 && !this.lastReadySequence.has(grant.sessionId)) {
               const oldest = this.lastReadySequence.keys().next().value;
@@ -439,7 +436,7 @@ export class DesktopWorkerRepository {
       };
     }
     return this.db.transaction().execute(async (db) => {
-      if (!(await lockDesktopWorker(db, grant, { exclusiveDevice: false, exclusiveSession: true }))) return;
+      if (!(await lockDesktopWorker(db, grant))) return;
       const updated = await db
         .updateTable('desktop_worker_session')
         .set({ lastSequence: sequence, lastSeenAt: sql<Date>`clock_timestamp()` })
@@ -454,7 +451,7 @@ export class DesktopWorkerRepository {
 
   rotate(grant: DesktopWorkerGrant, previousHash: Buffer, nextHash: Buffer): Promise<DesktopWorkerSession | undefined> {
     return this.db.transaction().execute(async (db) => {
-      if (!(await lockDesktopWorker(db, grant, { exclusiveDevice: true, exclusiveSession: true }))) return;
+      if (!(await lockDesktopWorker(db, grant))) return;
       const rotated = await db
         .updateTable('desktop_worker_session')
         .set({ tokenHash: nextHash, lastSequence: 0, expiresAt: expires })

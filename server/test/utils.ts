@@ -521,6 +521,13 @@ export const getMocks = () => {
   mocks.machineLearning.selectBackgroundPool.mockImplementation((selection) => Promise.resolve(selection));
   mocks.machineLearning.selectV3DesktopPool.mockImplementation((selection) => Promise.resolve(selection));
   mocks.machineLearning.cloudClipStorageKey.mockImplementation((modelKey) => Promise.resolve(modelKey));
+  mocks.machineLearning.encodeTextBatch.mockImplementation(async (selection, texts, options) => {
+    const results: string[] = [];
+    for (const text of texts) {
+      results.push(await mocks.machineLearning.encodeText(selection, text, options));
+    }
+    return results;
+  });
   mocks.machineLearning.captureClipRead.mockResolvedValue({
     assertCurrent: () => Promise.resolve(),
     publish: (write) => write(),
@@ -531,7 +538,7 @@ export const getMocks = () => {
 
   // no album is filled by smart album rules, and no classification rule exists, unless a test says so (FL-60)
   // deleting an album or an account's albums changes nobody's sub-album access unless a test says so
-  mocks.album.deleteCollection.mockResolvedValue([]);
+  mocks.album.deleteCollection.mockResolvedValue({ access: [], childIds: [] });
   mocks.album.softDeleteAll.mockResolvedValue([]);
   mocks.albumSummary.getByIds.mockResolvedValue([]);
   mocks.albumSummary.getChangedAt.mockResolvedValue([]);
