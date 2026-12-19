@@ -67,6 +67,11 @@ describe(IntegrityService.name, () => {
       }
       expect(mocks.database.tryLock).not.toHaveBeenCalled();
     });
+
+    it('ignores ConfigUpdate before ConfigInit so the API worker never touches microservices cron jobs', () => {
+      sut.onConfigUpdate({ newConfig: config(false) } as never);
+      expect(mocks.cron.update).not.toHaveBeenCalled();
+    });
   });
 
   describe("checkOne (Library care's Check one…)", () => {

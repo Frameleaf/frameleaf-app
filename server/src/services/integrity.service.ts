@@ -96,6 +96,8 @@ export const csvText = (value: string | null) => {
 
 @Injectable()
 export class IntegrityService extends BaseService {
+  private cronsCreated = false;
+
   /**
    * FL-363: the three checks no longer start on timers of their own. The overnight schedule's
    * "Check files" step (`OvernightService`) queues each one that is switched on; the missing-file and
@@ -139,10 +141,14 @@ export class IntegrityService extends BaseService {
         handlePromiseError(this.jobRepository.queue({ name: JobName.IntegrityChecksumFiles, data: {} }), this.logger),
       start: false,
     });
+    this.cronsCreated = true;
   }
 
-  @OnEvent({ name: 'ConfigUpdate', server: true })
+  @OnEvent({ name: 'ConfigUpdate', workers: [FrameleafWorker.Microservices], server: true })
   onConfigUpdate({ newConfig }: ArgOf<'ConfigUpdate'>) {
+    if (!this.cronsCreated) {
+      return;
+    }
     const {
       integrityChecks: { untrackedFiles, missingFiles, checksumFiles },
     } = newConfig;

@@ -88,6 +88,7 @@ const libraryEvent = (
 @Injectable()
 export class LibraryService extends BaseService {
   private watchLibraries = false;
+  private initialized = false;
   private cronCreated = false;
   private schedule?: ScheduleLock<SystemConfig>;
   private watchers = new Map<string, () => Promise<void>>();
@@ -145,6 +146,7 @@ export class LibraryService extends BaseService {
 
   @OnEvent({ name: 'ConfigInit', workers: [FrameleafWorker.Microservices] })
   async onConfigInit({ newConfig }: ArgOf<'ConfigInit'>) {
+    this.initialized = true;
     this.cronCreated = false;
     await this.schedule?.stop();
     this.schedule = undefined;
@@ -159,8 +161,11 @@ export class LibraryService extends BaseService {
     await schedule.start(newConfig);
   }
 
-  @OnEvent({ name: 'ConfigUpdate', server: true })
+  @OnEvent({ name: 'ConfigUpdate', workers: [FrameleafWorker.Microservices], server: true })
   async onConfigUpdate({ newConfig }: ArgOf<'ConfigUpdate'>) {
+    if (!this.initialized) {
+      return;
+    }
     const { library } = newConfig;
     if (this.cronCreated) {
       this.cronRepository.update({
