@@ -893,13 +893,15 @@ test('FL-2191: photos that cannot get new thumbnails come from the database and 
         execFileSync(process.execPath, ['-e', script, '--', ...args], { encoding: 'utf8', input: options.input, maxBuffer: 8 * 1024 * 1024 }),
       sql: async (_database: unknown, query: string) => {
         queries.push(query);
-        if (query.includes('to_regclass')) return query.includes('asset_health') ? 't\n' : 'f\n';
+        if (query.includes('to_regclass')) return /asset_health|integrity_report/.test(query) ? 't\n' : 'f\n';
         return (query.includes(`'${id(19_999)}'`) ? second : first).map((row) => JSON.stringify(row)).join('\n') + '\n';
       },
     });
     assert.deepEqual((await (operations as any).unmakeableThumbnails()).sort(), [id(0), id(1), id(20_000), id(20_002)]);
     const last = queries.at(-1)!;
     assert.ok(last.includes('"isOffline"') && last.includes('asset_health'));
+    // FL-2213: the nightly damage check records a changed original only in integrity_report
+    assert.match(last, /integrity_report r WHERE r\."assetId" = a\.id AND r\.type IN \('checksum_mismatch', 'missing_file'\)/);
     assert.ok(!last.includes('asset_lock'), 'a table this release does not have is left out');
   });
 });

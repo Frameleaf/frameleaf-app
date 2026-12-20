@@ -398,6 +398,10 @@ export class Operations {
     const where = [
       `a."deletedAt" IS NOT NULL OR a.visibility = 'hidden' OR a."isOffline"`,
       ...((await has('asset_health')) ? [`EXISTS (SELECT 1 FROM public.asset_health h WHERE h."assetId" = a.id AND h."resolvedAt" IS NULL)`] : []),
+      // The nightly damage check records a changed or missing original here only, not in asset_health.
+      ...((await has('integrity_report'))
+        ? [`EXISTS (SELECT 1 FROM public.integrity_report r WHERE r."assetId" = a.id AND r.type IN ('checksum_mismatch', 'missing_file'))`]
+        : []),
       ...((await has('asset_lock')) ? [`EXISTS (SELECT 1 FROM public.asset_lock l WHERE l."assetId" = a.id)`] : []),
     ].join(' OR ');
     const ids: string[] = [];
