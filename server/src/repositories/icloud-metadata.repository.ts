@@ -140,8 +140,10 @@ export class ICloudMetadataRepository {
       // Owner FKs are acquired before asset rows, matching owner deletion's lock order.
       const owner = await db.selectFrom('user').select('id').where('id', '=', ownerId).forKeyShare().executeTakeFirst();
       if (!owner) return true;
+      // Only keeps the connection from being forgotten meanwhile. The photo's own lock below orders the work on it, so
+      // every photo's job, the listing and the album sync go on side by side (FL-2209).
       const connection =
-        await sql`SELECT id FROM public.icloud_connection WHERE id=${connectionId}::uuid AND "ownerId"=${ownerId}::uuid AND state='connected' FOR UPDATE`.execute(
+        await sql`SELECT id FROM public.icloud_connection WHERE id=${connectionId}::uuid AND "ownerId"=${ownerId}::uuid AND state='connected' FOR KEY SHARE`.execute(
           db,
         );
       if (connection.rows.length === 0) {
@@ -153,13 +155,29 @@ export class ICloudMetadataRepository {
       }
       await sql`SELECT pg_advisory_xact_lock(-1,hashtext(${candidate.assetId})::int)`.execute(db);
       candidate = await this.candidate(db, connectionId, ownerId, candidate.assetId);
-      if (!candidate) {
+      // the wait may have been long, and disconnecting does not wait for this job
+      const connected =
+        await sql`SELECT 1 FROM public.icloud_connection WHERE id=${connectionId}::uuid AND state='connected'`.execute(
+          db,
+        );
+      if (!candidate || connected.rows.length === 0) {
         return true;
+      }
+      const { rows: resources } = await sql<{
+        source: Values & { assetFields?: unknown };
+      }>`SELECT source FROM public.icloud_resource WHERE "ownerId"=${ownerId}::uuid AND "assetId"=${candidate.mappedAssetId}::uuid
+        AND "auditRequestId" IS NULL AND coalesce((source->>'current')::boolean,true) AND role<>'motion' AND status IN ('committed','finalized','reused') ORDER BY id LIMIT 101`.execute(
+        db,
+      );
+      if (resources.some(({ source }) => source.isHidden === true)) {
+        // locking it locks its whole stack and live photo: their rows in id order before its own, as two hidden
+        // photos of one stack can be read at once
+        await new AssetRepository(db).lockGroupRows([candidate.assetId], db);
       }
       const target =
         await sql<Target>`SELECT a."isFavorite",a.visibility,a."fileCreatedAt",e."timeZone",e."lockedProperties",e."mediaKinds",
         coalesce(e.description,'') description,e.latitude,e.longitude,e.rating FROM asset a
-        LEFT JOIN asset_exif e ON e."assetId"=a.id WHERE a.id=${candidate.assetId}::uuid AND a."ownerId"=${ownerId}::uuid AND a."deletedAt" IS NULL FOR UPDATE OF a`
+        LEFT JOIN asset_exif e ON e."assetId"=a.id WHERE a.id=${candidate.assetId}::uuid AND a."ownerId"=${ownerId}::uuid AND a."deletedAt" IS NULL FOR NO KEY UPDATE OF a`
           .execute(db)
           .then(({ rows }) => rows[0]);
       if (!target) {
@@ -172,12 +190,6 @@ export class ICloudMetadataRepository {
           ? { ...candidate.previous, source: {}, applied: {} }
           : candidate.previous;
       const own = candidate.assetId === candidate.mappedAssetId;
-      const { rows: resources } = await sql<{
-        source: Values & { assetFields?: unknown };
-      }>`SELECT source FROM public.icloud_resource WHERE "ownerId"=${ownerId}::uuid AND "assetId"=${candidate.mappedAssetId}::uuid
-        AND "auditRequestId" IS NULL AND coalesce((source->>'current')::boolean,true) AND role<>'motion' AND status IN ('committed','finalized','reused') ORDER BY id LIMIT 101`.execute(
-        db,
-      );
       const state: Baseline = {
         assetId: candidate.assetId,
         signature: candidate.signature,

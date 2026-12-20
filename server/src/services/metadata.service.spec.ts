@@ -1264,12 +1264,12 @@ describe(MetadataService.name, () => {
 
       await sut.handleMetadataExtraction({ id: asset.id });
 
-      expect(mocks.tag.upsertValue).toHaveBeenNthCalledWith(1, {
+      expect(mocks.tag.upsertValue).toHaveBeenNthCalledWith(2, {
         userId: asset.ownerId,
         value: 'Parent',
         parentId: undefined,
       });
-      expect(mocks.tag.upsertValue).toHaveBeenNthCalledWith(2, {
+      expect(mocks.tag.upsertValue).toHaveBeenNthCalledWith(3, {
         userId: asset.ownerId,
         value: 'Parent/Child',
         parentId: 'tag-parent',
@@ -1288,6 +1288,7 @@ describe(MetadataService.name, () => {
       mockReadTags({ HierarchicalSubject: ['Parent|Child', 'TagA'] });
       mocks.tag.upsertValue.mockResolvedValueOnce(tagStub.parentUpsert);
       mocks.tag.upsertValue.mockResolvedValueOnce(tagStub.childUpsert);
+      mocks.tag.upsertValue.mockResolvedValueOnce({ ...tagStub.parentUpsert, id: 'tag-a', value: 'TagA' });
 
       await sut.handleMetadataExtraction({ id: asset.id });
 

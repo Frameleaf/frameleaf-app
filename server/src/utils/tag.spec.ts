@@ -26,8 +26,8 @@ describe('upsertTags', () => {
     expect(upsertValue.mock.calls.map(([request]) => request)).toEqual([
       { userId: 'owner', value: 'places', parentId: undefined },
       { userId: 'owner', value: 'places/coast', parentId: 'owner:places' },
-      { userId: 'owner', value: 'places/mountains', parentId: 'owner:places' },
       { userId: 'owner', value: 'places/coast/summer', parentId: 'owner:places/coast' },
+      { userId: 'owner', value: 'places/mountains', parentId: 'owner:places' },
     ]);
   });
 
@@ -63,4 +63,19 @@ it('supports transaction-bound tag references without requiring fabricated recor
     { userId: 'owner', tags: ['Places/Canada'] },
   );
   expect(result).toEqual([{ id: 'Places/Canada', value: 'Places/Canada' }]);
+});
+
+it('creates tags in one order whatever keywords they come from (FL-2209)', async () => {
+  const created = async (tags: string[]) => {
+    const values: string[] = [];
+    const upsertValue = ({ value }: { value: string }) => {
+      values.push(value);
+      return Promise.resolve({ id: value, value });
+    };
+    const results = await upsertTags({ upsertValue }, { userId: 'owner', tags });
+    expect(results.map(({ value }) => value)).toEqual(tags);
+    return values;
+  };
+  expect(await created(['a-b', 'a/z'])).toEqual(['a', 'a-b', 'a/z']);
+  expect(await created(['a/z', 'a-b', 'a'])).toEqual(['a', 'a-b', 'a/z']);
 });
