@@ -25,9 +25,17 @@ describe('languageManager.setLanguage', () => {
     expect(document.body.getAttribute('dir')).toBe('ltr');
   });
 
-  it('ignores an unshipped language code without changing the active document language', () => {
-    languageManager.setLanguage('de');
+  it('sets dir="rtl" for a right-to-left language', () => {
     languageManager.setLanguage('ar');
+    expect(document.documentElement.lang).toBe('ar');
+    expect(document.documentElement.dir).toBe('rtl');
+    expect(document.body.getAttribute('dir')).toBe('rtl');
+    expect(languageManager.rtl).toBe(true);
+  });
+
+  it('ignores an unknown non-RTL language code without changing the active document language', () => {
+    languageManager.setLanguage('de');
+    languageManager.setLanguage('xx');
     expect(document.documentElement.lang).toBe('de');
     expect(document.documentElement.dir).toBe('ltr');
     expect(languageManager.rtl).toBe(false);

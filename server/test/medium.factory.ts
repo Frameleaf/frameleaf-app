@@ -904,17 +904,17 @@ const buildAssetJobStatusInsert = (
 const buildPersonInsert = (
   overrides: Partial<Insertable<PersonTable>> & { ownerId: string; personGroupId: string },
 ) => ({
-  ...overrides,
-  birthDate: overrides.birthDate || null,
-  color: overrides.color || null,
-  createdAt: overrides.createdAt || newDate(),
-  faceAssetId: overrides.faceAssetId || null,
-  isFavorite: overrides.isFavorite || false,
-  isHidden: overrides.isHidden || false,
+  birthDate: null,
+  color: null,
+  createdAt: newDate(),
+  faceAssetId: null,
+  isFavorite: false,
+  isHidden: false,
   // Distinct default names prevent unrelated test people from triggering duplicate-name merge suggestions.
-  name: overrides.name ?? `Person ${overrides.personGroupId}`,
+  name: `Person ${overrides.personGroupId}`,
+  thumbnailPath: '/path/to/thumbnail.jpg',
+  ...overrides,
   ownerId: overrides.ownerId || newUuid(),
-  thumbnailPath: overrides.thumbnailPath || '/path/to/thumbnail.jpg',
 });
 
 const buildSessionInsert = ({

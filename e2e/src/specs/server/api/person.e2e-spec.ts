@@ -542,7 +542,10 @@ describe('/people API', () => {
         .post('/people/merge')
         .set(headers)
         .send({ ids: [visible.id, otherOwnPerson.id] });
-      expect(mergeInto.status).toBe(404);
+      expect(mergeInto.status).toBe(200);
+      expect(mergeInto.body).toEqual([
+        expect.objectContaining({ id: visible.id, success: false, error: 'no_permission' }),
+      ]);
 
       const reassign = await request(app)
         .put(`/people/${visible.id}/reassign`)
@@ -669,7 +672,10 @@ describe('/people API', () => {
         .post('/people/merge')
         .set(headers)
         .send({ ids: [suppressedPerson.id, regularPerson.id] });
-      expect(mergeAttempt.status).toBe(404);
+      expect(mergeAttempt.status).toBe(200);
+      expect(mergeAttempt.body).toEqual([
+        expect.objectContaining({ id: suppressedPerson.id, success: false, error: 'no_permission' }),
+      ]);
 
       const closest = await request(app).get('/people').query({ closestPersonId: suppressedPerson.id }).set(headers);
       expect(closest.status).toBe(404);

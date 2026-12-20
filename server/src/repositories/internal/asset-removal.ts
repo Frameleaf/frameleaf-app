@@ -497,10 +497,18 @@ export const isPathNamedByOthersQuery = async (db: Kysely<DB>, assetId: string, 
   return rows[0].named;
 };
 
+export const saveMovedPathTx = async (tx: Kysely<DB>, move: AssetFileMove): Promise<void> => {
+  await (move.pathType === AssetPathType.Original
+    ? tx.updateTable('asset').set({ originalPath: move.to }).where('originalPath', '=', move.from).execute()
+    : tx.updateTable('asset_file').set({ path: move.to }).where('path', '=', move.from).execute());
+  await tx.updateTable('physical_file').set({ path: move.to }).where('path', '=', move.from).execute();
+};
+
 export const executeAssetMoveFile = (
   db: Kysely<DB>,
   move: AssetFileMove,
   operations: AssetFileMoveOperations,
+  saveMovedPath: (tx: Kysely<DB>, move: AssetFileMove) => Promise<void> = saveMovedPathTx,
 ): Promise<AssetFileMoveResult> =>
   db.transaction().execute(async (tx) => {
     for (const path of [...new Set([move.from, move.source, move.to])].toSorted()) {
@@ -555,10 +563,7 @@ export const executeAssetMoveFile = (
     }
 
     try {
-      await (move.pathType === AssetPathType.Original
-        ? tx.updateTable('asset').set({ originalPath: move.to }).where('originalPath', '=', move.from).execute()
-        : tx.updateTable('asset_file').set({ path: move.to }).where('path', '=', move.from).execute());
-      await tx.updateTable('physical_file').set({ path: move.to }).where('path', '=', move.from).execute();
+      await saveMovedPath(tx, move);
       await tx.deleteFrom('move_history').where('id', '=', asUuid(move.moveId)).execute();
     } catch (error) {
       await operations.undo();

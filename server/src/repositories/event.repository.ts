@@ -284,7 +284,7 @@ export class EventRepository {
 
     discovered.sort((a, b) => a.priority - b.priority);
     for (const entry of discovered) {
-      this.register(entry);
+      this.addHandler(entry);
     }
   }
 
@@ -319,7 +319,7 @@ export class EventRepository {
     }
   }
 
-  private register<T extends EmitEvent>(entry: DiscoveredHandler<T>): void {
+  private addHandler<T extends EmitEvent>(entry: DiscoveredHandler<T>): void {
     const key = entry.event;
     if (!Object.hasOwn(this.emitHandlers, key)) {
       this.emitHandlers[key] = [];

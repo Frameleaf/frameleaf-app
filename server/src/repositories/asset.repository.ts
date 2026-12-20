@@ -75,6 +75,7 @@ import {
   executeDeleteAllOwnerAssets,
   isPathNamedByOthersQuery,
   readRemovedPathsTx,
+  saveMovedPathTx,
   studioHdrSourceFingerprint,
 } from 'src/repositories/internal/asset-removal.js';
 import {
@@ -1447,7 +1448,11 @@ export class AssetRepository {
   }
 
   moveFile(move: AssetFileMove, operations: AssetFileMoveOperations): Promise<AssetFileMoveResult> {
-    return executeAssetMoveFile(this.db, move, operations);
+    return executeAssetMoveFile(this.db, move, operations, (tx, nextMove) => this.saveMovedPath(tx, nextMove));
+  }
+
+  private saveMovedPath(tx: Kysely<DB>, move: AssetFileMove): Promise<void> {
+    return saveMovedPathTx(tx, move);
   }
 
   isPathNamedByOthers(assetId: string, path: string, kysely: Kysely<DB> = this.db): Promise<boolean> {

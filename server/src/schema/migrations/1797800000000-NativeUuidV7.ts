@@ -73,4 +73,10 @@ export async function up(db: Kysely<any>): Promise<void> {
   await sql`DROP FUNCTION IF EXISTS public.immich_uuid_v7(timestamp with time zone)`.execute(db);
 }
 
-export async function down(): Promise<void> {}
+export async function down(db: Kysely<any>): Promise<void> {
+  await sql
+    .raw(
+      `CREATE OR REPLACE FUNCTION public.immich_uuid_v7(p_timestamp timestamp with time zone DEFAULT clock_timestamp()) RETURNS uuid LANGUAGE sql VOLATILE AS $$ SELECT uuidv7(p_timestamp - clock_timestamp()) $$`,
+    )
+    .execute(db);
+}

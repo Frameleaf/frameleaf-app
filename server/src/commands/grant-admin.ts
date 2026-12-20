@@ -34,6 +34,10 @@ abstract class AdminRoleCommand extends CommandRunner {
   description: 'Grant admin privileges to a user (by email)',
 })
 export class GrantAdminCommand extends AdminRoleCommand {
+  constructor(cli: CliService, inquirer: InquirerService) {
+    super(cli, inquirer);
+  }
+
   protected applyRoleChange(email: string): Promise<void> {
     return this.cli.grantAdminAccess(email);
   }
@@ -52,6 +56,10 @@ export class GrantAdminCommand extends AdminRoleCommand {
   description: 'Revoke admin privileges from a user (by email)',
 })
 export class RevokeAdminCommand extends AdminRoleCommand {
+  constructor(cli: CliService, inquirer: InquirerService) {
+    super(cli, inquirer);
+  }
+
   protected applyRoleChange(email: string): Promise<void> {
     return this.cli.revokeAdminAccess(email);
   }
