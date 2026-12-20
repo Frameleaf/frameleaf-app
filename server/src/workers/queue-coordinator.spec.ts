@@ -561,6 +561,39 @@ describe('coordinator capacity admission', () => {
     ]);
   });
 
+  it('lets one ML job in after eight earlier jobs, so a deep ingest backlog cannot starve ML (FL-2212)', async () => {
+    const pipelineQueues = [QueueName.SmartSearch, QueueName.ThumbnailGeneration];
+    const dispatched: QueueClaim[] = [];
+    const remaining: Record<string, number> = { [QueueName.ThumbnailGeneration]: 100, [QueueName.SmartSearch]: 5 };
+    fixture.port!.postMessage = (message) => {
+      if (message.type === 'execute') dispatched.push(message.claim);
+    };
+    fixture.store.queuesWithUnfinishedWork.mockResolvedValue(pipelineQueues);
+    fixture.store.claim.mockImplementation((queue: string, workerId: string, capacity: number) => {
+      const take = Math.min(remaining[queue], capacity);
+      remaining[queue] -= take;
+      return Promise.resolve(
+        Array.from({ length: take }, (_, index) => ({
+          id: `${queue}-${dispatched.length + index}`,
+          queue,
+          workerId,
+          deadlineMs: 60_000,
+        })),
+      );
+    });
+    await coordinate({ ...coordinatorData, queues: pipelineQueues, capacity: 1 });
+    while (dispatched.length < 18) {
+      fixture.port!.emit('message', { type: 'settled', id: dispatched.at(-1)!.id });
+      const target = dispatched.length + 1;
+      await vi.waitFor(() => expect(dispatched.length).toBeGreaterThanOrEqual(target));
+    }
+    const order = dispatched.map(({ queue }) => queue);
+    expect(order.slice(0, 8)).toEqual(Array.from({ length: 8 }, () => QueueName.ThumbnailGeneration));
+    expect(order[8]).toBe(QueueName.SmartSearch);
+    expect(order.slice(9, 17)).toEqual(Array.from({ length: 8 }, () => QueueName.ThumbnailGeneration));
+    expect(order[17]).toBe(QueueName.SmartSearch);
+  });
+
   it('advances past a paused ML stage without stalling and lets front-of-line ML preempt backlogs', async () => {
     const pipelineQueues = [QueueName.ImageDescription, QueueName.SmartSearch, QueueName.FaceDetection];
     fixture.store.queuesWithUnfinishedWork.mockResolvedValue(pipelineQueues);

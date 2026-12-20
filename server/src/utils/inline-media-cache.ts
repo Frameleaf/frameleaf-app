@@ -37,11 +37,20 @@ const takeBounded = <T>(cache: Map<string, TimedEntry<T>>, key: string): T | und
   return entry.expiresAt > Date.now() ? entry.value : undefined;
 };
 
-export const stashInlinePalette = (assetId: string, isEdited: boolean, palette: InlinePaletteResult) =>
-  setBounded(paletteCache, `${assetId}:${isEdited ? 'edited' : 'original'}`, palette);
+type Edit = { action: unknown; parameters: unknown };
+/**
+ * The key names the edit list, not just "edited": an entry left by one crop must never be taken for the next one,
+ * as a ready palette is not extracted again.
+ */
+const paletteKey = (assetId: string, edits: Edit[]) =>
+  `${assetId}:${JSON.stringify(edits.map(({ action, parameters }) => [action, parameters]))}`;
 
-export const takeInlinePalette = (assetId: string, isEdited: boolean): InlinePaletteResult | undefined =>
-  takeBounded(paletteCache, `${assetId}:${isEdited ? 'edited' : 'original'}`);
+/** `edits` is the edit list the picture was rendered with; none for the unedited picture. */
+export const stashInlinePalette = (assetId: string, edits: Edit[], palette: InlinePaletteResult) =>
+  setBounded(paletteCache, paletteKey(assetId, edits), palette);
+
+export const takeInlinePalette = (assetId: string, edits: Edit[]): InlinePaletteResult | undefined =>
+  takeBounded(paletteCache, paletteKey(assetId, edits));
 
 export const stashInlineQuality = (assetId: string, quality: InlineQualityResult) =>
   setBounded(qualityCache, assetId, quality);

@@ -61,18 +61,16 @@ export const DATABASE_POOL_SIZE_MIN = 2;
 export const DATABASE_POOL_SIZE_MAX = 64;
 
 /** Role- and memory-aware PostgreSQL pool sizing so multi-worker setups stay well within max_connections. */
-export const automaticDatabasePoolSize = (
-  role: DatabasePoolRole,
-  capacity: number = automaticJobCapacity(),
-  memory: number = containerMemory(),
-): number => {
+export const automaticDatabasePoolSize = (role: DatabasePoolRole, memory: number = containerMemory()): number => {
   switch (role) {
     case 'maintenance':
     case 'admin': {
       return 6;
     }
     case 'microservices': {
-      return Math.min(36, Math.max(10, clampJobCapacity(capacity) + 8));
+      // The job.capacity setting is applied live, up to the limit, so the pool is sized for the limit and not for the
+      // capacity at startup (FL-2212). postgres.js opens a connection only when one is needed.
+      return JOB_CAPACITY_LIMIT + 4;
     }
     case 'api': {
       return Math.min(24, Math.max(10, Math.floor(memory / (512 * 1024 ** 2))));

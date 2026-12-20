@@ -580,6 +580,20 @@ describe(JobRepository.name, () => {
     });
   });
 
+  it('lets a sidecar write that arrives during a failed one run, and leaves a date-lock release unrepeated (FL-2212)', async () => {
+    // The store marks an unsafe request that waited on a failed job as needing attention, and drops it after an
+    // unconfirmed stop. A sidecar write rewrites the file from current values, so the waiting one must run.
+    await sut.queue({ name: JobName.SidecarWrite, data: { id: 'asset' } });
+    expect(enqueue.mock.calls[0][0][0]).toMatchObject({
+      safeToRetry: true,
+      options: { deduplication: { id: 'SidecarWrite:asset', keepLastIfActive: true } },
+    });
+    await sut.queue({ name: JobName.SidecarWrite, data: { id: 'asset', facesOnly: true } });
+    expect(enqueue.mock.calls[1][0][0].safeToRetry).toBe(true);
+    await sut.queue({ name: JobName.SidecarWrite, data: { id: 'asset', releaseDateLock: true } });
+    expect(enqueue.mock.calls[2][0][0]).toMatchObject({ safeToRetry: false, options: undefined });
+  });
+
   it('never automatically replays notification side effects and redacts sensitive history', async () => {
     await sut.queue({ name: JobName.SendMail, data: {} } as never);
     expect(enqueue.mock.calls[0][0][0]).toMatchObject({ safeToRetry: false, sensitive: true });

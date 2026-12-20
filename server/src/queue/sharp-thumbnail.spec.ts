@@ -263,3 +263,78 @@ describe('isolated thumbnail batch', () => {
     ).toEqual({ x: 4485, y: 94, width: 138, height: 138 });
   });
 });
+
+describe('inline palette and quality of a thumbnail batch (FL-2212)', () => {
+  const sut = new SharpOperations();
+  let directory: string;
+  beforeAll(async () => {
+    directory = await mkdtemp(join(tmpdir(), 'sharp-thumbnail-inline-'));
+  });
+  afterAll(async () => {
+    await rm(directory, { recursive: true, force: true });
+  });
+  const outputs = (name: string) => [
+    { path: join(directory, `${name}-thumbnail.webp`), options: { format: ImageFormat.Webp, quality: 80, size: 250 } },
+    { path: join(directory, `${name}-preview.jpeg`), options: { format: ImageFormat.Jpeg, quality: 80, size: 1440 } },
+  ];
+
+  it('gives no inline palette for Display P3 output, whose numbers are not sRGB', async () => {
+    const input = await sharp({ create: { width: 64, height: 64, channels: 3, background: '#ff0000' } })
+      .png()
+      .toBuffer();
+    const batch = (name: string) => ({ outputs: outputs(name), edits: [], checkTransparency: false });
+    const srgb = await sut.generateImageThumbnails(
+      input,
+      { colorspace: Colorspace.Srgb, processInvalidImages: false },
+      batch('srgb'),
+    );
+    expect(srgb.palette?.swatches).toEqual([expect.objectContaining({ hex: '#ff0000' })]);
+    const p3 = await sut.generateImageThumbnails(
+      input,
+      { colorspace: Colorspace.P3, processInvalidImages: false },
+      batch('p3'),
+    );
+    expect(p3.palette).toBeUndefined();
+  });
+
+  it('measures quality on the preview it wrote, crop included, as the Best Photos job does', async () => {
+    // noise on the left, flat grey on the right: a crop to either half changes every statistic
+    const width = 3000;
+    const height = 2000;
+    const pixels = Buffer.alloc(width * height * 3, 128);
+    let seed = 1;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width / 2; x++) {
+        seed = (seed * 1_103_515_245 + 12_345) & 0x7f_ff_ff_ff;
+        pixels.fill(seed & 0xff, (y * width + x) * 3, (y * width + x) * 3 + 3);
+      }
+    }
+    const input = await sharp(pixels, { raw: { width, height, channels: 3 } })
+      .png()
+      .toBuffer();
+    const decode = { colorspace: Colorspace.Srgb, processInvalidImages: false };
+    for (const [name, edits] of [
+      ['whole', []],
+      ['cropped', [{ action: AssetEditAction.Crop, parameters: { x: 1500, y: 0, width: 1500, height: 2000 } }]],
+    ] as [string, AssetEditActionItem[]][]) {
+      const written = outputs(name);
+      const { quality } = await sut.generateImageThumbnails(input, decode, {
+        outputs: written,
+        edits,
+        checkTransparency: false,
+        qualityFrom: written[1].path,
+      });
+      const expected = await sut.measureImageQuality(written[1].path);
+      // libvips sums in threads, so the last digits vary between two reads of one file
+      for (const [key, value] of Object.entries(expected)) {
+        expect(quality?.[key as keyof typeof expected], `${name} ${key}`).toBeCloseTo(value, 6);
+      }
+    }
+    const { quality } = await sut.generateImageThumbnails(input, decode, {
+      outputs: outputs('none'),
+      edits: [],
+      checkTransparency: false,
+    });
+    expect(quality).toBeUndefined();
+  }, 60_000);
+});

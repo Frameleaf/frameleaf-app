@@ -113,10 +113,11 @@ def default_model_cache_max_entries() -> int:
     if memory["status"] != "limited" or memory["value"] is None:
         return 32
     limit = int(memory["value"])
-    if limit <= 3 * _GIB:
-        return 1
     if limit <= 6 * _GIB:
-        return 2
+        # One face request uses three models in a fixed order (detector, recogniser, eye landmarker).
+        # Fewer places than that reload every model for every photo and save no memory, as the
+        # running request still holds all three.
+        return 3
     if limit <= 10 * _GIB:
         return 4
     return 32

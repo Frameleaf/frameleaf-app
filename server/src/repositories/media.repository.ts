@@ -3,6 +3,7 @@ import { ExifDateTime, WriteTags, exiftool } from 'exiftool-vendored';
 import ffmpeg, { FfprobeData, FfprobeStream } from 'fluent-ffmpeg';
 import { camelCase, upperFirst } from 'lodash-es';
 import { Duration } from 'luxon';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -60,7 +61,7 @@ import {
   extractContainerPreview,
   isRenderedDesign,
 } from 'src/utils/design-preview.js';
-import { executionSignal } from 'src/utils/execution-signal.js';
+import { advanceExecutionProgress, executionSignal } from 'src/utils/execution-signal.js';
 import { LOCATION_DELETE_ARGS, LOCATION_TAG_SELECTORS } from 'src/utils/location-tags.js';
 import { ContainerLogSignals, readContainerLogSignals } from 'src/utils/log-video-container.js';
 import { parseFfprobeColorRange } from 'src/utils/media-policy.js';
@@ -144,6 +145,12 @@ type ProgressEvent = {
   percent?: number;
 };
 
+const FFMPEG_WAIT_PROGRESS_MS = 30_000;
+
+/** A cut of one frame (thumbnail, moment, keyframe) is short and light, so it never waits behind an encode. */
+export const isSingleFrameCut = (options: Pick<TranscodeCommand, 'outputOptions'>) =>
+  /(^|\s)-(frames:v|vframes)\s+1(\s|$)/.test(options.outputOptions.join(' '));
+
 export type ExtractResult = {
   buffer: Buffer;
   format: RawExtractedFormat;
@@ -175,17 +182,25 @@ export class MediaRepository implements OnModuleInit, OnModuleDestroy {
   private activeFfmpeg = 0;
   private ffmpegWaiters: Array<() => void> = [];
 
+  /**
+   * Limits full encodes only. A waiting job keeps reporting progress, so its deadline measures work and never the
+   * wait behind another video's encode (FL-2212: three such timeouts set the waiting video aside).
+   */
   private async withFfmpegSlot<T>(signal: AbortSignal | undefined, work: () => Promise<T>): Promise<T> {
     signal?.throwIfAborted();
     if (this.activeFfmpeg < this.ffmpegConcurrency) {
       this.activeFfmpeg++;
     } else {
       await new Promise<void>((resolve, reject) => {
+        const inJob = AsyncLocalStorage.snapshot();
+        const waiting = setInterval(() => inJob(advanceExecutionProgress, 1), FFMPEG_WAIT_PROGRESS_MS);
         const wake = () => {
+          clearInterval(waiting);
           signal?.removeEventListener('abort', onAbort);
           resolve();
         };
         const onAbort = () => {
+          clearInterval(waiting);
           const index = this.ffmpegWaiters.indexOf(wake);
           if (index !== -1) this.ffmpegWaiters.splice(index, 1);
           reject(signal!.reason);
@@ -1396,7 +1411,7 @@ export class MediaRepository implements OnModuleInit, OnModuleDestroy {
         }
       });
     if (!options.twoPass) {
-      await this.withFfmpegSlot(signal, () => run(output));
+      await (isSingleFrameCut(options) ? run(output) : this.withFfmpegSlot(signal, () => run(output)));
       return;
     }
     if (typeof output !== 'string') {

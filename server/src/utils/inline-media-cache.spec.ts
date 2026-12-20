@@ -6,6 +6,8 @@ import {
   takeInlineQuality,
 } from 'src/utils/inline-media-cache.js';
 
+const crop = (width: number) => ({ action: 'crop', parameters: { x: 0, y: 0, width, height: 10 } });
+
 describe('inline media handoff cache', () => {
   afterEach(() => {
     clearInlineMediaCaches();
@@ -19,15 +21,23 @@ describe('inline media handoff cache', () => {
     };
     const quality = { mean: 120, contrast: 30, entropy: 6, sharpness: 3, thumbnailScore: 100 };
 
-    stashInlinePalette('asset-1', false, palette);
+    stashInlinePalette('asset-1', [], palette);
     stashInlineQuality('asset-1', quality);
 
-    expect(takeInlinePalette('asset-1', true)).toBeUndefined();
-    expect(takeInlinePalette('asset-1', false)).toEqual(palette);
-    expect(takeInlinePalette('asset-1', false)).toBeUndefined();
+    expect(takeInlinePalette('asset-1', [crop(1)])).toBeUndefined();
+    expect(takeInlinePalette('asset-1', [])).toEqual(palette);
+    expect(takeInlinePalette('asset-1', [])).toBeUndefined();
 
     expect(takeInlineQuality('asset-1')).toEqual(quality);
     expect(takeInlineQuality('asset-1')).toBeUndefined();
+  });
+
+  it('never hands the palette of one edit to another edit of the same photo (FL-2212)', () => {
+    const palette = { swatches: [], hasTransparency: false };
+    stashInlinePalette('asset-1', [crop(1)], palette);
+    expect(takeInlinePalette('asset-1', [crop(2)])).toBeUndefined();
+    expect(takeInlinePalette('asset-1', [crop(1), crop(2)])).toBeUndefined();
+    expect(takeInlinePalette('asset-1', [{ id: 'row', ...crop(1) } as never])).toEqual(palette);
   });
 
   it('expires stale entries after TTL', () => {

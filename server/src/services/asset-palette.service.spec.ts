@@ -3,7 +3,7 @@ import { AssetFileType, AssetType, JobName, JobStatus } from 'src/enum.js';
 import { queueExecution } from 'src/queue/context.js';
 import { AssetPaletteService } from 'src/services/asset-palette.service.js';
 import { rgbToOklab } from 'src/utils/asset-palette.js';
-import { clearInlineMediaCaches, stashInlinePalette } from 'src/utils/inline-media-cache.js';
+import { clearInlineMediaCaches, stashInlinePalette, takeInlinePalette } from 'src/utils/inline-media-cache.js';
 import { LockedKeyUnavailableError } from 'src/utils/locked-read.js';
 import { authStub } from 'test/fixtures/auth.stub.js';
 import { lockedFixture } from 'test/fixtures/locked.stub.js';
@@ -400,7 +400,7 @@ it('reuses the preloaded source on metadata extraction without querying palettes
 it('publishes an inline palette stashed during thumbnail generation without queuing AssetPaletteExtract', async () => {
   try {
     const { service, palettes, jobs } = setup();
-    stashInlinePalette('asset', false, ready);
+    stashInlinePalette('asset', [], ready);
     await service.onJobSuccess({
       job: { name: JobName.AssetGenerateThumbnails, data: { id: 'asset' } },
       response: JobStatus.Success,
@@ -411,6 +411,23 @@ it('publishes an inline palette stashed during thumbnail generation without queu
       expect.objectContaining({ status: 'ready', swatches: ready.swatches, hasTransparency: false }),
     );
     expect(jobs.queue).not.toHaveBeenCalled();
+  } finally {
+    clearInlineMediaCaches();
+  }
+});
+
+it('drops a leftover inline palette when the colours are already known, so a later edit cannot take it (FL-2212)', async () => {
+  try {
+    const { service, palettes, jobs } = setup();
+    palettes.get.mockResolvedValue({ status: 'ready', sourceRevision: 'rev' });
+    stashInlinePalette('asset', [], ready);
+    await service.onJobSuccess({
+      job: { name: JobName.AssetGenerateThumbnails, data: { id: 'asset' } },
+      response: JobStatus.Success,
+    } as never);
+    expect(palettes.publish).not.toHaveBeenCalled();
+    expect(jobs.queue).not.toHaveBeenCalled();
+    expect(takeInlinePalette('asset', [])).toBeUndefined();
   } finally {
     clearInlineMediaCaches();
   }

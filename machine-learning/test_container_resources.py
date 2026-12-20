@@ -166,13 +166,41 @@ class TestMemoryAwareDefaults(unittest.TestCase):
 
     def test_low_ram_containers_cap_model_cache_and_disable_ort_arena(self) -> None:
         gib = 1024**3
-        self.assertEqual(self._with_memory({"status": "limited", "value": 2 * gib}), (1, False))
-        self.assertEqual(self._with_memory({"status": "limited", "value": 4 * gib}), (2, False))
-        self.assertEqual(self._with_memory({"status": "limited", "value": 6 * gib}), (2, True))
+        self.assertEqual(self._with_memory({"status": "limited", "value": 2 * gib}), (3, False))
+        self.assertEqual(self._with_memory({"status": "limited", "value": 4 * gib}), (3, False))
+        self.assertEqual(self._with_memory({"status": "limited", "value": 6 * gib}), (3, True))
         self.assertEqual(self._with_memory({"status": "limited", "value": 8 * gib}), (4, True))
         self.assertEqual(self._with_memory({"status": "limited", "value": 16 * gib}), (32, True))
         self.assertEqual(self._with_memory({"status": "unlimited", "value": None}), (32, True))
         self.assertEqual(self._with_memory({"status": "unavailable", "value": None}), (32, True))
+
+    def test_smallest_cache_keeps_the_models_of_one_face_request(self) -> None:
+        """FL-2212: detector, recogniser and eye landmarker are asked for in the same order for every
+        photo, so a cache smaller than that set reloads all three each time."""
+        import asyncio
+
+        from frameleaf_ml.models.cache import ModelCache
+
+        smallest, _ = self._with_memory({"status": "limited", "value": 1024**3})
+        cache = ModelCache(timeout=300, max_entries=smallest)
+        loads: list[str] = []
+
+        def load(name: str, *_: object, **__: object) -> MagicMock:
+            loads.append(name)
+            return MagicMock(loaded=True)
+
+        async def run() -> None:
+            with (
+                patch("frameleaf_ml.models.cache.from_model_type", side_effect=load),
+                patch("frameleaf_ml.models.cache.allocator.release"),
+            ):
+                for _ in range(20):
+                    await cache.get("buffalo_l", "detection", "facial-recognition")
+                    await cache.get("buffalo_l", "recognition", "facial-recognition")
+                    await cache.get("landmarker", "landmark", "facial-recognition")
+
+        asyncio.run(run())
+        self.assertEqual(len(loads), 3)
 
     def test_model_cache_eviction_releases_allocator_memory(self) -> None:
         import asyncio
