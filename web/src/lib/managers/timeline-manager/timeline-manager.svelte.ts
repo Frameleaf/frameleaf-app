@@ -10,6 +10,7 @@ import {
   TimeBucketDateType,
   TimelineDatesToCheck,
   type AssetResponseDto,
+  type TimeBucketsResponseDto,
 } from '@frameleaf/sdk';
 import { clamp, debounce, isEqual } from 'lodash-es';
 import { t } from 'svelte-i18n';
@@ -21,7 +22,12 @@ import { VirtualScrollManager } from '$lib/managers/VirtualScrollManager/Virtual
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
 import { GroupInsertionCache } from '$lib/managers/timeline-manager/group-insertion-cache.svelte';
-import { batchFlow, linkFlows, releaseFlowHolds } from '$lib/managers/timeline-manager/internal/flow-support.svelte';
+import {
+  batchFlow,
+  leaveFlow,
+  linkFlows,
+  releaseFlowHolds,
+} from '$lib/managers/timeline-manager/internal/flow-support.svelte';
 import { updateTimelineMonthViewportProximity } from '$lib/managers/timeline-manager/internal/intersection-support.svelte';
 import { updateGeometry } from '$lib/managers/timeline-manager/internal/layout-support.svelte';
 import {
@@ -92,7 +98,8 @@ const dateTimeEqual = (a: TimelineDateTime, b: TimelineDateTime) =>
   a.millisecond === b.millisecond;
 
 const stackEqual = (a: TimelineAsset['stack'], b: TimelineAsset['stack']) =>
-  a === b || (!!a && !!b && a.id === b.id && a.primaryAssetId === b.primaryAssetId && a.assetCount === b.assetCount);
+  (a ?? null) === (b ?? null) ||
+  (!!a && !!b && a.id === b.id && a.primaryAssetId === b.primaryAssetId && a.assetCount === b.assetCount);
 
 type CalendarStructureSnapshot = {
   ownerId: string;
@@ -106,7 +113,7 @@ type CalendarStructureSnapshot = {
   isImage: boolean;
   isVideo: boolean;
   originalFileName?: TimelineAsset['originalFileName'];
-  stack: TimelineAsset['stack'];
+  stack?: TimelineAsset['stack'];
 };
 
 const snapshotCalendarStructure = (asset: TimelineAsset): CalendarStructureSnapshot => ({
@@ -128,7 +135,7 @@ const hasCalendarStructureChanged = (before: CalendarStructureSnapshot, after: T
   before.ownerId !== after.ownerId ||
   (before.dateAccuracy ?? null) !== (after.dateAccuracy ?? null) ||
   before.visibility !== after.visibility ||
-  (before.lockReason ?? null) !== (after.lockReason ?? null) ||
+  (after.lockReason !== undefined && (before.lockReason ?? null) !== (after.lockReason ?? null)) ||
   before.isTrashed !== after.isTrashed ||
   before.isImage !== after.isImage ||
   before.isVideo !== after.isVideo ||
@@ -136,7 +143,30 @@ const hasCalendarStructureChanged = (before: CalendarStructureSnapshot, after: T
   !dateTimeEqual(before.localDateTime, after.localDateTime) ||
   !dateTimeEqual(before.fileCreatedAt, after.fileCreatedAt) ||
   !dateTimeEqual(before.createdAt, after.createdAt) ||
-  !stackEqual(before.stack, after.stack);
+  (after.stack !== undefined && !stackEqual(before.stack, after.stack));
+
+const sameCalendarPageDays = (a: TimeBucketsResponseDto['days'], b: TimeBucketsResponseDto['days']) =>
+  a === b ||
+  (!!a &&
+    !!b &&
+    a.length === b.length &&
+    a.every((entry, index) => entry.day === b[index].day && entry.count === b[index].count));
+
+const sameCalendarPage = (a?: TimeBucketsResponseDto, b?: TimeBucketsResponseDto) =>
+  !!a &&
+  !!b &&
+  a.timeBucket === b.timeBucket &&
+  a.count === b.count &&
+  a.page === b.page &&
+  (a.after ?? null) === (b.after ?? null) &&
+  a.firstAssetId === b.firstAssetId &&
+  a.lastAssetId === b.lastAssetId &&
+  sameCalendarPageDays(a.days, b.days);
+
+const monthReuseKey = (viewId: string, toCheck: boolean) => (toCheck ? `toCheck:${viewId}` : viewId);
+
+const pageKeyViewId = (yearMonth: TimelinePageKey) =>
+  `${yearMonth.year}-${yearMonth.month}${yearMonth.page === undefined ? '' : `-${yearMonth.page}`}`;
 
 export class TimelineManager extends VirtualScrollManager {
   override bottomSectionHeight = $state(60);
@@ -700,14 +730,117 @@ export class TimelineManager extends VirtualScrollManager {
 
   #projectionGeneration = 0;
   #summaryGeneration = 0;
+  #assetMutationSequence = 0;
+  #assetMutationRevisions = new Map<string, number>();
   #viewAccessRevision = sessionAccess.revision;
   #refreshPromise: Promise<void> | undefined;
   #refreshAgain = false;
+  #inFlightSyncs = new Map<TimelineMonth, Promise<'completed' | 'aborted' | 'failed'>>();
   get projectionGeneration() {
     return this.#projectionGeneration;
   }
+  get summaryGeneration() {
+    return this.#summaryGeneration;
+  }
+  get assetMutationSequence() {
+    return this.#assetMutationSequence;
+  }
+  wasAssetMutatedSince(id: string, sequence: number) {
+    return (this.#assetMutationRevisions.get(id) ?? 0) > sequence;
+  }
+  #markAssetMutated(id: string) {
+    this.#assetMutationRevisions.set(id, ++this.#assetMutationSequence);
+  }
   invalidateLiveProjection() {
     this.#projectionGeneration++;
+  }
+
+  /**
+   * Update the album membership owned by `month` and keep `this.albumAssets` accurate regardless
+   * of the order concurrent page reconciliations complete in.
+   */
+  syncMonthAlbumAssets(month: TimelineMonth, nextIds: Set<string>) {
+    const previousIds = month.albumAssetIds;
+    month.albumAssetIds = nextIds;
+    for (const id of nextIds) {
+      this.albumAssets.add(id);
+    }
+    for (const id of previousIds) {
+      if (!nextIds.has(id) && this.months.every((other) => other === month || !other.albumAssetIds.has(id))) {
+        this.albumAssets.delete(id);
+      }
+    }
+  }
+
+  /** Drop album membership owned only by `month` when it is released or replaced. */
+  releaseMonthAlbumAssets(month: TimelineMonth) {
+    if (month.albumAssetIds.size === 0) {
+      return;
+    }
+    const previousIds = month.albumAssetIds;
+    month.albumAssetIds = new Set();
+    for (const id of previousIds) {
+      if (this.months.every((other) => other === month || !other.albumAssetIds.has(id))) {
+        this.albumAssets.delete(id);
+      }
+    }
+  }
+
+  #commitRefreshedMonths(
+    months: TimelineMonth[],
+    previousMonths: TimelineMonth[],
+    previousStartsGroup: Map<TimelineMonth, boolean>,
+    refreshing: boolean,
+    restoreScroll: () => void,
+  ) {
+    const reused = new Set(months.filter((month) => previousMonths.includes(month)));
+    if (this.#options.orderedBy) {
+      clearOrderedPageCursors(previousMonths);
+    }
+    this.months = months;
+    for (const previous of previousMonths) {
+      if (reused.has(previous)) {
+        continue;
+      }
+      previous.cancelSync(true);
+      previous.loader?.cancel();
+      this.#inFlightSyncs.delete(previous);
+      this.releaseMonthAlbumAssets(previous);
+      leaveFlow(previous);
+    }
+    if (!refreshing || reused.size === 0) {
+      this.albumAssets.clear();
+    }
+    for (const loaded of this.#loadedPages) {
+      if (!reused.has(loaded)) {
+        this.#loadedPages.delete(loaded);
+      }
+    }
+    for (const active of this.#activeProximityMonths) {
+      if (!reused.has(active)) {
+        this.#activeProximityMonths.delete(active);
+      }
+    }
+    for (const [index, month] of months.entries()) {
+      if (!reused.has(month)) {
+        continue;
+      }
+      if (month.flowLinkedTo && month.flowLinkedTo !== months[index - 1]) {
+        leaveFlow(month);
+        month.isHeightActual = false;
+      }
+      if (previousStartsGroup.get(month) !== month.startsGroup) {
+        month.isHeightActual = false;
+      }
+    }
+    this.#geometryNeedsInitialization = true;
+    this.updateViewportGeometry(false);
+    restoreScroll();
+    for (const month of this.months) {
+      if (month.isLoaded && month.needsSync && month.isInOrNearViewport) {
+        void this.#syncTimelineMonth(month);
+      }
+    }
   }
 
   async #initializeTimelineMonths(signal: AbortSignal, refreshing = false) {
@@ -751,8 +884,7 @@ export class TimelineManager extends VirtualScrollManager {
 
     this.#viewAccessRevision = revision;
     const top = refreshing ? this.scrollTop : undefined;
-    // A refresh rebuilds every month at its estimated height, so the same pixel offset lands on another
-    // date (a live update mid-scroll threw the view years away): hold the month on screen instead.
+    // A refresh can rebuild unloaded months at estimated heights, so hold the month on screen rather than pixel offset.
     const anchor = refreshing && !this.isAtStart ? this.viewportTopMonthIntersection : undefined;
     const anchorKey = anchor?.month?.yearMonth;
     const restoreScroll = () => {
@@ -763,9 +895,17 @@ export class TimelineManager extends VirtualScrollManager {
         this.scrollTo(top);
       }
     };
-    this.#activeProximityMonths.clear();
-    this.#loadedPages.clear();
-    this.#geometryNeedsInitialization = true;
+    const previousMonths = this.months;
+    const loadedByKey = new Map<string, TimelineMonth>();
+    const previousStartsGroup = new Map<TimelineMonth, boolean>();
+    if (refreshing) {
+      for (const month of previousMonths) {
+        if (month.isLoaded && !month.loader?.loading) {
+          loadedByKey.set(monthReuseKey(month.viewId, month.toCheck), month);
+          previousStartsGroup.set(month, month.startsGroup);
+        }
+      }
+    }
     this.#nsfwHiddenAssetIds.clear();
     if (timebuckets.length > 0) {
       this.#calendarPaged = timebuckets.some((bucket) => bucket.page !== undefined);
@@ -782,38 +922,74 @@ export class TimelineManager extends VirtualScrollManager {
       // page, in page order, so loading, layout, selection and the viewer work unchanged.
       const total = timebuckets.reduce((sum, bucket) => sum + bucket.count, 0);
       const pages = Math.ceil(total / ORDERED_PAGE_SIZE);
-      this.months = Array.from(
-        { length: pages },
-        (_, page) =>
-          new TimelineMonth(
-            this,
-            orderedPageYearMonth(page),
-            Math.min(ORDERED_PAGE_SIZE, total - page * ORDERED_PAGE_SIZE),
-            false,
-            this.#options.order,
-            this.#options.dateType,
-            '',
-          ),
-      );
+      const months = Array.from({ length: pages }, (_, page) => {
+        const yearMonth = orderedPageYearMonth(page);
+        const count = Math.min(ORDERED_PAGE_SIZE, total - page * ORDERED_PAGE_SIZE);
+        const existing = loadedByKey.get(monthReuseKey(pageKeyViewId(yearMonth), false));
+        if (existing?.isInOrNearViewport) {
+          existing.cancelSync(true);
+          this.#inFlightSyncs.delete(existing);
+          existing.updateCalendarPage(undefined, count);
+          existing.needsSync = true;
+          return existing;
+        }
+        return new TimelineMonth(this, yearMonth, count, false, this.#options.order, this.#options.dateType, '');
+      });
       this.datesToCheck = undefined;
-      this.albumAssets.clear();
-      this.updateViewportGeometry(false);
-      restoreScroll();
+      this.#commitRefreshedMonths(months, previousMonths, previousStartsGroup, refreshing, restoreScroll);
       return;
     }
 
-    const months = timebuckets.map((timeBucket) => {
-      const date = new Date(timeBucket.timeBucket);
-      return new TimelineMonth(
+    const resolveMonth = (
+      yearMonth: TimelinePageKey,
+      count: number,
+      calendarPage: TimeBucketsResponseDto | undefined,
+      toCheckGroup: boolean,
+      title?: string,
+    ) => {
+      const existing = loadedByKey.get(monthReuseKey(pageKeyViewId(yearMonth), toCheckGroup));
+      if (existing) {
+        const unchanged =
+          !existing.needsSync &&
+          !this.#options.timelineAlbumId &&
+          sameCalendarPage(existing.calendarPage, calendarPage) &&
+          existing.assetsCount === count;
+        if (unchanged) {
+          return existing;
+        }
+        if (existing.isInOrNearViewport) {
+          existing.cancelSync(true);
+          this.#inFlightSyncs.delete(existing);
+          existing.updateCalendarPage(calendarPage, count);
+          existing.needsSync = true;
+          return existing;
+        }
+      }
+      const created = new TimelineMonth(
         this,
-        { year: date.getUTCFullYear(), month: date.getUTCMonth() + 1 },
-        timeBucket.count,
+        yearMonth,
+        count,
         false,
         this.#options.order,
         this.#options.dateType,
-        undefined,
-        timeBucket.page === undefined ? undefined : timeBucket,
+        title,
+        calendarPage,
       );
+      if (toCheckGroup) {
+        created.toCheck = true;
+      }
+      return created;
+    };
+
+    const months = timebuckets.map((timeBucket) => {
+      const date = new Date(timeBucket.timeBucket);
+      const calendarPage = timeBucket.page === undefined ? undefined : timeBucket;
+      const yearMonth: TimelinePageKey = {
+        year: date.getUTCFullYear(),
+        month: date.getUTCMonth() + 1,
+        ...(calendarPage?.page !== undefined && { page: calendarPage.page }),
+      };
+      return resolveMonth(yearMonth, timeBucket.count, calendarPage, false);
     });
     const toCheckPages = (this.#datesToCheckApart && toCheck?.pages) || [];
     if (toCheckPages.length > 0) {
@@ -823,25 +999,11 @@ export class TimelineManager extends VirtualScrollManager {
       const key = order === AssetOrder.Asc ? { year: 10_000, month: 1 } : { year: 0, month: 1 };
       const title = get(t)('frameleaf_library_dates_to_check');
       for (const [index, page] of toCheckPages.entries()) {
-        const group = new TimelineMonth(
-          this,
-          { ...key, page: index },
-          page.count,
-          false,
-          order,
-          this.#options.dateType,
-          title,
-          page,
-        );
-        group.toCheck = true;
-        months.push(group);
+        months.push(resolveMonth({ ...key, page: index }, page.count, page, true, title));
       }
     }
     this.datesToCheck = toCheck && toCheckPages.length > 0 ? { count: toCheck.count, years: toCheck.years } : undefined;
-    this.months = months;
-    this.albumAssets.clear();
-    this.updateViewportGeometry(false);
-    restoreScroll();
+    this.#commitRefreshedMonths(months, previousMonths, previousStartsGroup, refreshing, restoreScroll);
   }
 
   async updateOptions(options: TimelineManagerOptions) {
@@ -945,6 +1107,8 @@ export class TimelineManager extends VirtualScrollManager {
   /** Months about to be replaced stop reading: their answers are discarded anyway. A waited-on load keeps going. */
   #cancelMonthLoads() {
     for (const month of this.months) {
+      month.cancelSync(true);
+      this.#inFlightSyncs.delete(month);
       if (month.loader?.loading) {
         month.cancel();
       }
@@ -958,6 +1122,7 @@ export class TimelineManager extends VirtualScrollManager {
     this.months = [];
     this.#activeProximityMonths.clear();
     this.#loadedPages.clear();
+    this.#assetMutationRevisions.clear();
     this.albumAssets.clear();
     // The server re-applies its NSFW filter on reload, so drop the locally
     // tracked ids to avoid hiding assets that may since have been marked safe.
@@ -975,12 +1140,15 @@ export class TimelineManager extends VirtualScrollManager {
     this.initTask.cancel();
     for (const month of this.months) {
       month.loader?.cancelToken?.abort();
+      month.cancelSync(true);
       month.cancel();
     }
     this.months = [];
     this.#activeProximityMonths.clear();
     this.#loadedPages.clear();
     this.#pinnedPages.clear();
+    this.#inFlightSyncs.clear();
+    this.#assetMutationRevisions.clear();
     this.albumAssets.clear();
     this.disconnect();
     this.isInitialized = false;
@@ -1019,11 +1187,17 @@ export class TimelineManager extends VirtualScrollManager {
     }
     if (this.#geometryNeedsInitialization) {
       // Initialize positions once instead of shifting all following pages for each new height.
-      let top = 0;
-      for (const [index, month] of this.months.entries()) {
-        month.initializeGeometry(index, top);
-        top += month.height;
-      }
+      batchFlow(this, () => {
+        let top = 0;
+        for (const [index, month] of this.months.entries()) {
+          if (month.isLoaded && month.isHeightActual && !changedWidth) {
+            month.syncPosition(index, top);
+          } else {
+            month.initializeGeometry(index, top);
+          }
+          top += month.height;
+        }
+      });
       this.#geometryNeedsInitialization = false;
     } else {
       batchFlow(this, () => {
@@ -1063,6 +1237,103 @@ export class TimelineManager extends VirtualScrollManager {
     this.scrubberTimelineHeight = this.totalViewerHeight;
   }
 
+  /**
+   * Reconcile an already-loaded month's assets from the server in the background without ever
+   * flipping `isLoaded` to false or unmounting existing tiles.
+   */
+  async #syncTimelineMonth(timelineMonth: TimelineMonth, cancelable = true): Promise<void> {
+    const startOptions = this.#requestedOptions;
+    const startRevision = sessionAccess.revision;
+    const isStillCurrent = () =>
+      this.#requestedOptions === startOptions &&
+      sessionAccess.revision === startRevision &&
+      this.months.includes(timelineMonth);
+
+    timelineMonth.addSyncWaiter(cancelable);
+    try {
+      for (let followAttempt = 0; timelineMonth.needsSync && isStillCurrent(); followAttempt++) {
+        const existing = this.#inFlightSyncs.get(timelineMonth);
+        if (existing) {
+          const outcome = await existing;
+          // A noncancelable waiter that joined an aborted sync follows any replacement or retries cleanly.
+          if (cancelable || outcome !== 'aborted' || followAttempt + 1 >= SUPERSEDED_LOAD_ATTEMPTS) {
+            return;
+          }
+          continue;
+        }
+        const run = (async (): Promise<'completed' | 'aborted' | 'failed'> => {
+          for (let attempt = 1; ; attempt++) {
+            if (!timelineMonth.needsSync || !isStillCurrent()) {
+              return 'completed';
+            }
+            const signal = timelineMonth.startSync();
+            try {
+              const result = this.#options.orderedBy
+                ? await loadOrderedPage(timelineMonth, this.months, this.#options, signal, { reconcile: true })
+                : await loadFromTimeBuckets(this, timelineMonth, this.#bucketOptions, signal, { reconcile: true });
+              if (signal.aborted) {
+                return 'aborted';
+              }
+              if (!isStillCurrent()) {
+                return 'completed';
+              }
+              timelineMonth.needsSync = false;
+              if (result.changed) {
+                batchFlow(this, () => {
+                  this.batchHeights(() => {
+                    updateGeometry(this, timelineMonth, { invalidateHeight: true });
+                  });
+                });
+              }
+              this.#createScrubberMonths();
+              this.updateViewportProximities();
+              if (timelineMonth.calendarPage || this.ordered) {
+                this.#loadedPages.delete(timelineMonth);
+                this.#loadedPages.add(timelineMonth);
+                this.#releaseDistantPages(timelineMonth);
+              }
+              return 'completed';
+            } catch (error: unknown) {
+              const isAbort = error instanceof DOMException && error.name === 'AbortError';
+              if (!isAbort) {
+                if (this.months.includes(timelineMonth)) {
+                  handleError(error, get(t)('errors.failed_to_load_assets'));
+                }
+                return 'failed';
+              }
+              if (signal.aborted) {
+                return 'aborted';
+              }
+              const wanted =
+                timelineMonth.needsSync && isStillCurrent() && (!cancelable || timelineMonth.isInOrNearViewport);
+              if (!wanted || attempt >= SUPERSEDED_LOAD_ATTEMPTS) {
+                return 'failed';
+              }
+            } finally {
+              timelineMonth.finishSync(signal);
+            }
+          }
+        })();
+        this.#inFlightSyncs.set(timelineMonth, run);
+        let outcome: 'completed' | 'aborted' | 'failed';
+        try {
+          outcome = await run;
+        } finally {
+          if (this.#inFlightSyncs.get(timelineMonth) === run) {
+            this.#inFlightSyncs.delete(timelineMonth);
+          }
+        }
+        // When a refresh force-cancels this sync to replace it on the same still-registered month,
+        // a noncancelable starter follows the replacement before returning.
+        if (cancelable || outcome !== 'aborted' || followAttempt + 1 >= SUPERSEDED_LOAD_ATTEMPTS) {
+          return;
+        }
+      }
+    } finally {
+      timelineMonth.removeSyncWaiter(cancelable);
+    }
+  }
+
   async loadTimelineMonth(yearMonth: TimelinePageKey, options?: { cancelable: boolean }): Promise<void> {
     const cancelable = options?.cancelable ?? true;
     const timelineMonth = getTimelineMonthByDate(this, yearMonth);
@@ -1072,6 +1343,9 @@ export class TimelineManager extends VirtualScrollManager {
 
     for (let attempt = 1; ; attempt++) {
       if (timelineMonth.loader?.executed) {
+        if (timelineMonth.needsSync) {
+          await this.#syncTimelineMonth(timelineMonth, cancelable);
+        }
         if (timelineMonth.calendarPage || this.ordered) {
           this.#loadedPages.delete(timelineMonth);
           this.#loadedPages.add(timelineMonth);
@@ -1143,26 +1417,45 @@ export class TimelineManager extends VirtualScrollManager {
   #refreshPagedAssets(assets: TimelineAsset[]) {
     this.invalidateLiveProjection();
     const incomingById = new Map<string, TimelineAsset>(assets.map((asset) => [asset.id, asset]));
-    const forceRefresh = this.#narrowedByServer || this.#options.visibility === AssetVisibility.Locked;
+    const lockedView = this.#options.visibility === AssetVisibility.Locked;
+    const serverScoped =
+      this.#narrowedByServer ||
+      !!this.#options.albumId ||
+      !!this.#options.personId ||
+      !!this.#options.timelineAlbumId ||
+      !!this.#options.bestPhotos;
+    let accessOrExclusionOnScreen = false;
     let structuralOnScreen = false;
-    // Retain unaffected tiles while reading new boundaries; non-structural updates apply in place,
-    // while structural or access-changing updates remove the tile and re-authorize.
+    const dirtyAssetIds = new Set<string>();
+    // Retain unaffected tiles while reading new boundaries; access/exclusion changes remove the tile
+    // immediately and re-authorize, while authorized metadata/date/stack updates stay visible and
+    // reconcile through the coalesced refresh without vanishing first.
     const result = this.#runAssetCallbackInPlace(new Set(incomingById.keys()), (existing) => {
       const incoming = incomingById.get(existing.id);
       if (
         !incoming ||
-        forceRefresh ||
-        !this.canInsertAssetFromLiveEvent(incoming) ||
-        hasCalendarStructureChanged(existing, incoming)
+        lockedView ||
+        this.isExcluded(incoming) ||
+        (this.#options.userId && incoming.ownerId !== this.#options.userId)
       ) {
-        structuralOnScreen = true;
+        accessOrExclusionOnScreen = true;
         return { remove: true };
+      }
+      if (serverScoped || hasCalendarStructureChanged(existing, incoming)) {
+        structuralOnScreen = true;
+        dirtyAssetIds.add(existing.id);
       }
       updateObject(existing, incoming);
     });
+    for (const id of dirtyAssetIds) {
+      const month = result.updatedMonths.get(id);
+      if (month) {
+        month.needsSync = true;
+      }
+    }
     const excluded = assets.filter((asset) => this.isExcluded(asset)).map(({ id }) => id);
-    const changedOnScreen = structuralOnScreen || excluded.length > 0;
-    if (changedOnScreen) {
+    const immediateRefresh = accessOrExclusionOnScreen || excluded.length > 0;
+    if (immediateRefresh) {
       this.#summaryGeneration++;
     }
     if (excluded.length > 0) {
@@ -1170,10 +1463,10 @@ export class TimelineManager extends VirtualScrollManager {
         listener(excluded);
       }
     }
-    if (changedOnScreen) {
+    if (immediateRefresh) {
       this.#refreshWhenQuiet.cancel();
       void this.refresh();
-    } else if (result.notUpdated.size > 0) {
+    } else if (structuralOnScreen || result.notUpdated.size > 0) {
       this.#refreshWhenQuiet();
     }
   }
@@ -1457,14 +1750,25 @@ export class TimelineManager extends VirtualScrollManager {
     }
     if (this.calendarPaged) {
       let changedPage = this.#narrowedByServer || this.#options.visibility === AssetVisibility.Locked;
+      const dirtyAssetIds = new Set<string>();
       const result = this.#runAssetCallbackInPlace(ids, (asset) => {
         // Favorite/rating edits cannot reorder calendar pages; other structural edits refresh boundaries.
         const before = snapshotCalendarStructure(asset);
         const outcome = callback(asset);
-        changedPage ||=
+        const structural =
           !!outcome?.remove || !this.canInsertAssetFromLiveEvent(asset) || hasCalendarStructureChanged(before, asset);
+        if (structural || this.#narrowedByServer || this.#options.visibility === AssetVisibility.Locked) {
+          dirtyAssetIds.add(asset.id);
+        }
+        changedPage ||= structural;
         return outcome;
       });
+      for (const id of dirtyAssetIds) {
+        const month = result.updatedMonths.get(id);
+        if (month?.loader?.executed) {
+          month.needsSync = true;
+        }
+      }
       this.invalidateLiveProjection();
       if (changedPage || result.notUpdated.size > 0) {
         this.#summaryGeneration++;
@@ -1495,6 +1799,7 @@ export class TimelineManager extends VirtualScrollManager {
     const changedTimelineMonths = new Set<TimelineMonth>();
     let notUpdated = new Set(ids);
     const updated = new Set<string>();
+    const updatedMonths = new Map<string, TimelineMonth>();
     const assetsToMoveSegments: MoveAsset[][] = [];
     for (const month of this.months) {
       if (notUpdated.size === 0) {
@@ -1510,6 +1815,8 @@ export class TimelineManager extends VirtualScrollManager {
       notUpdated = setDifference(notUpdated, result.processedIds);
       for (const id of result.processedIds) {
         updated.add(id);
+        updatedMonths.set(id, month);
+        this.#markAssetMutated(id);
       }
     }
     const assetsToAdd = [];
@@ -1530,7 +1837,7 @@ export class TimelineManager extends VirtualScrollManager {
     if (changedGeometry) {
       this.updateViewportProximities();
     }
-    return { updated, notUpdated, changedGeometry };
+    return { updated, updatedMonths, notUpdated, changedGeometry };
   }
 
   override refreshLayout() {

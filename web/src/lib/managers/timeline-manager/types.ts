@@ -51,7 +51,7 @@ export type TimelineAsset = {
   isOffline?: boolean;
   isVideo: boolean;
   isImage: boolean;
-  stack: AssetStackResponseDto | null;
+  stack?: AssetStackResponseDto | null;
   /** FL-1838: the versions standing behind this photo in an album made from a folder, itself included. */
   versionCount?: number;
   duration: number | null;
