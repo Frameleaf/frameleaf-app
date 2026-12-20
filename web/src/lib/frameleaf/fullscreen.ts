@@ -65,6 +65,29 @@ const webkitRequest = (target: PrefixedElement & { webkitRequestFullscreen: () =
     }
   });
 
+type SystemVideo = HTMLVideoElement & { webkitEnterFullscreen?: () => void; nativeEl?: SystemVideo };
+
+/**
+ * FL-2218: where the page cannot go full screen (Firefox and Chrome on iPhone and iPad), a video can
+ * still be handed to the system's own full-screen player. Returns whether the system took it; the
+ * caller keeps Locked videos away from here.
+ */
+export const enterSystemVideoFullscreen = (root: ParentNode | undefined): boolean => {
+  const host = root?.querySelector<SystemVideo>('video, hls-video');
+  const video = host?.nativeEl ?? host; // hls-video keeps the real <video> inside itself
+  if (typeof video?.webkitEnterFullscreen !== 'function') {
+    return false;
+  }
+  try {
+    video.webkitEnterFullscreen();
+    return true;
+  } catch (error) {
+    // it throws until the video's metadata has loaded
+    console.warn('The system video player refused full screen', error);
+    return false;
+  }
+};
+
 export const exitFullscreen = async (): Promise<void> => {
   const d = doc();
   if (!d || !fullscreenElement()) {

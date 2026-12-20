@@ -70,6 +70,7 @@
   import VideoSeekMarks from '$lib/components/frameleaf/video-understanding/VideoSeekMarks.svelte';
   import VideoSpokenOverlay from '$lib/components/frameleaf/VideoSpokenOverlay.svelte';
   import { assetViewerFadeDuration } from '$lib/constants';
+  import { fullscreenSupported } from '$lib/frameleaf/fullscreen';
   import { librarySession } from '$lib/frameleaf/library-session.svelte';
   import { hasMediaKind, slowMotionRateAt } from '$lib/frameleaf/media-kinds';
   import { bindMediaSession, MEDIA_SESSION_ARTIST } from '$lib/frameleaf/media-session';
@@ -282,7 +283,6 @@
   };
   const frameAspectRatio = $derived(asset.width && asset.height ? `${asset.width} / ${asset.height}` : undefined);
   let playerMounted = $state(false);
-  let focusedOnce = $state(false);
   const assetActions = $derived(getAssetActions($t, asset));
   const canEditVideo = $derived(isEnabled(assetActions.Edit));
   const editVideoLabel = $derived($t('editor_video_edit'));
@@ -633,7 +633,6 @@
     loadingMedia = true;
 
     if (player && mediaUrl) {
-      focusedOnce = false;
       sessionRebuildCount = 0;
 
       if (isHlsElement(player)) {
@@ -971,14 +970,6 @@
     metadataReady = true;
   };
 
-  const handleInitialPlayFocus = (event: Event) => {
-    if (focusedOnce) {
-      return;
-    }
-    (event.currentTarget as HTMLElement).focus();
-    focusedOnce = true;
-  };
-
   const handleSpaceShortcut = () => {
     if ($slideshowState !== SlideshowState.None) {
       $slideshowState =
@@ -1075,7 +1066,6 @@
             onloadedmetadata={handleLoadedMetadata}
             onended={onVideoEnded}
             onseeking={syncTimeOnSeek}
-            onplaying={handleInitialPlayFocus}
             onclose={onClose}
           >
             {@render mediaTracks()}
@@ -1097,7 +1087,6 @@
             onloadedmetadata={handleLoadedMetadata}
             onended={onVideoEnded}
             onseeking={syncTimeOnSeek}
-            onplaying={handleInitialPlayFocus}
             onclose={onClose}
           >
             {@render mediaTracks()}
@@ -1235,10 +1224,14 @@
                   <Icon icon={mdiTune} />
                 </button>
               {/if}
-              <media-fullscreen-button class="shrink-0 rounded-full p-2 outline-none">
-                <Icon slot="enter" icon={mdiFullscreen} />
-                <Icon slot="exit" icon={mdiFullscreenExit} />
-              </media-fullscreen-button>
+              <!-- FL-2218: with no page full screen this button hands the video to the system's player,
+                   which a Locked video must never reach -->
+              {#if fullscreenSupported() || asset.visibility !== AssetVisibility.Locked}
+                <media-fullscreen-button class="shrink-0 rounded-full p-2 outline-none">
+                  <Icon slot="enter" icon={mdiFullscreen} />
+                  <Icon slot="exit" icon={mdiFullscreenExit} />
+                </media-fullscreen-button>
+              {/if}
               <media-settings-menu-button class="shrink-0 rounded-full p-2 outline-none"></media-settings-menu-button>
             {/if}
           </media-control-bar>
