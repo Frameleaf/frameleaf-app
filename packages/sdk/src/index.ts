@@ -26,8 +26,13 @@ export const streamServerLogs = (
   { level, q, since, worker }: Parameters<typeof generatedStreamServerLogs>[0],
   opts?: Parameters<typeof generatedStreamServerLogs>[1],
 ): Promise<Response> => {
-  const { baseUrl, fetch: request = fetch, ...init } = { ...defaults, ...opts };
-  const headers = new Headers(mergeHeaders(defaults.headers, opts?.headers));
+  const { isolateDefaults, ...restOpts } = opts ?? {};
+  const { baseUrl, fetch: request = fetch, ...init } = isolateDefaults
+    ? { baseUrl: servers.server1, ...restOpts }
+    : { ...defaults, ...restOpts };
+  const headers = new Headers(
+    isolateDefaults ? mergeHeaders(restOpts.headers) : mergeHeaders(defaults.headers, restOpts.headers),
+  );
   headers.set('Accept', 'text/event-stream');
   return request(joinUrl(baseUrl, `/admin/logs/stream${encodeQuery({ level, q, since, worker })}`), {
     ...init,
@@ -173,13 +178,14 @@ export function createFrameleafClient(options: FrameleafClientOptions = {}): Fra
     ...rest,
     baseUrl: baseUrl ?? servers.server1,
     headers: mergedHeaders,
-    fetch: customFetch ? jsonOnly(customFetch) : defaults.fetch,
+    fetch: customFetch ? jsonOnly(customFetch) : jsonOnly(),
   });
   const clientDefaults = transport.defaults;
 
   const mergeCallOpts = (callOpts?: RequestOpts): RequestOpts => ({
     ...clientDefaults,
     ...callOpts,
+    isolateDefaults: true,
     baseUrl: callOpts?.baseUrl ?? clientDefaults.baseUrl,
     fetch: callOpts?.fetch ?? clientDefaults.fetch,
     headers: mergeHeaders(clientDefaults.headers, callOpts?.headers),

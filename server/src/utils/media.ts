@@ -624,6 +624,11 @@ export class BaseHWConfig extends BaseConfig {
   getDevice({ dri }: VideoInterfaces): string {
     if (this.config.preferredHwDevice === 'auto') {
       const candidates = this.validateDevices(dri);
+      if (candidates.length === 0) {
+        throw new Error(
+          'No /dev/dri renderD or card devices found. If using Docker, make sure a hardware render device is mounted',
+        );
+      }
       let chosen = candidates[0];
       for (let i = 1; i < candidates.length; i++) {
         if (chosen.localeCompare(candidates[i]) < 0) {

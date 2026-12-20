@@ -216,7 +216,7 @@ class DestinationFixture {
       });
     }
     if (route === 'POST /assets') {
-      const checksum = String(req.headers['x-immich-checksum']);
+      const checksum = String(req.headers['x-frameleaf-checksum']);
       const existing = this.assets.get(checksum);
       if (existing) {
         return send(res, 200, { id: existing.id, status: 'duplicate' });

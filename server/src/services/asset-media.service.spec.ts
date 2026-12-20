@@ -731,6 +731,14 @@ function runOuterServiceSuite() {
       );
       expect(mocks.event.emit).toHaveBeenCalledWith('AssetLocked', { assetIds: ['id_1', 'motion'] });
     });
+
+    it('cleans up the created asset row when finishUploadAsset throws after commit', async () => {
+      mocks.event.emit.mockRejectedValueOnce(new Error('post-commit dispatch failed'));
+      await expect(
+        sut.uploadAsset(auth, { ...createDto, livePhotoVideoId: 'motion' }, fileStub.livePhotoStill),
+      ).rejects.toThrow('post-commit dispatch failed');
+      expect(mocks.asset.remove).toHaveBeenCalledWith({ id: assetEntity.id });
+    });
   }
   describe('repairedPhotoFor (FL-1472)', runMovedSuite_8);
   function runMovedSuite_8() {

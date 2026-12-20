@@ -14,7 +14,7 @@ log_startup() {
   fi
 }
 
-log_startup "Initializing Frameleaf ${FRAMELEAF_SOURCE_REF:-$IMMICH_SOURCE_REF}"
+log_startup "Initializing Frameleaf ${FRAMELEAF_SOURCE_REF:-}"
 
 MIMALLOC_LIB="/usr/lib/$(arch)-linux-gnu/libmimalloc.so.3"
 if [ -f "$MIMALLOC_LIB" ]; then
@@ -59,7 +59,7 @@ fi
 ENTRYPOINT="${SERVER_HOME}/dist/main.js"
 if [ ! -f "$ENTRYPOINT" ]; then
   echo "Error: ${ENTRYPOINT} not found"
-  if [ "${FRAMELEAF_ENV:-$IMMICH_ENV}" = "development" ]; then
+  if [ "${FRAMELEAF_ENV:-}" = "development" ]; then
     echo "You may need to build the server first."
   fi
   exit 1

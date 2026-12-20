@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 
-# FL-294: FRAMELEAF_* names first, then their deprecated IMMICH_* aliases
-log_level="${FRAMELEAF_LOG_LEVEL:-$IMMICH_LOG_LEVEL}"
-workers_include="${FRAMELEAF_WORKERS_INCLUDE:-$IMMICH_WORKERS_INCLUDE}"
-workers_exclude="${FRAMELEAF_WORKERS_EXCLUDE:-$IMMICH_WORKERS_EXCLUDE}"
+# Canonical FRAMELEAF_* environment variables (1.4.0+)
+log_level="${FRAMELEAF_LOG_LEVEL:-}"
+workers_include="${FRAMELEAF_WORKERS_INCLUDE:-}"
+workers_exclude="${FRAMELEAF_WORKERS_EXCLUDE:-}"
 
 log_container_verbose() {
   if [[ $log_level == verbose ]]; then
@@ -16,8 +16,8 @@ if [[ ( $workers_include != '' && $workers_include != *api* ) || $workers_exclud
   exit 0
 fi
 
-host="${FRAMELEAF_HOST:-${IMMICH_HOST:-localhost}}"
-port="${FRAMELEAF_PORT:-${IMMICH_PORT:-2283}}"
+host="${FRAMELEAF_HOST:-localhost}"
+port="${FRAMELEAF_PORT:-2283}"
 
 result=$(curl -fsS -m 2 http://"$host":"$port"/api/server/ping)
 result_exit=$?

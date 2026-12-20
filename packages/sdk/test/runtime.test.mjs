@@ -151,4 +151,26 @@ test("createFrameleafTransport and createFrameleafClient stay isolated from glob
   assert.deepEqual(await client.pingServer(), { res: "pong" });
   assert.equal(defaults.baseUrl, prevBaseUrl);
   assert.equal(defaults.headers["x-api-key"], undefined);
+
+  // Verify an isolated client without an apiKey never inherits a globally configured x-api-key.
+  const prevHeaders = { ...defaults.headers };
+  try {
+    defaults.baseUrl = "https://global.test/api";
+    defaults.headers["x-api-key"] = "global-secret";
+    const unauthenticatedClient = createFrameleafClient({
+      baseUrl: "https://other.test/api",
+      fetch: async (url, init) => {
+        assert.equal(url, "https://other.test/api/server/ping");
+        const headers = new Headers(init.headers);
+        assert.equal(headers.get("x-api-key"), null);
+        return new Response(JSON.stringify({ res: "pong" }), {
+          headers: { "content-type": "application/json" },
+        });
+      },
+    });
+    assert.deepEqual(await unauthenticatedClient.pingServer(), { res: "pong" });
+  } finally {
+    defaults.baseUrl = prevBaseUrl;
+    defaults.headers = prevHeaders;
+  }
 });

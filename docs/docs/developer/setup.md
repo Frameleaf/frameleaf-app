@@ -62,7 +62,7 @@ mise //web:start
 
 #### Editing `@frameleaf/ui` {#frameleafui}
 
-The shared UI component package lives directly in `packages/ui/dist/` as the local `@frameleaf/ui` workspace dependency. Edit its Svelte, JavaScript, or CSS files in place and restart the web dev server—no external npm fetch or separate build step is needed. Always preserve its license notices and Frameleaf accessibility fixes.
+The shared UI component package lives directly in `packages/ui/src/` as the local `@frameleaf/ui` workspace dependency. Edit its Svelte, TypeScript, or CSS files in place and restart the web dev server—no external npm fetch or separate build step is needed. Always preserve its license notices and Frameleaf accessibility fixes.
 
 ### Native Mobile Clients {#mobile-apps}
 

@@ -494,7 +494,10 @@ export const PreservationSidecarSchema = z
     visibility: z.enum(['timeline', 'archive', 'hidden']),
     lock: z
       .object({
-        reason: z.enum(['marked', 'detected', 'frameleaf-locked-folder']),
+        // Accept pre-1.4.0 preservation package manifests written with the prior locked-folder reason string.
+        reason: z
+          .enum(['marked', 'detected', 'frameleaf-locked-folder', 'immich-locked-folder'])
+          .transform((value) => (value === 'immich-locked-folder' ? 'frameleaf-locked-folder' : value)),
         lockedAt: isoDate.nullable(),
       })
       .strict()

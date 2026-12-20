@@ -155,4 +155,20 @@ program
 
 program.command('locked').description('Work with encrypted Locked files').addCommand(buildLockedDecryptCommand());
 
+const retiredEnvPrefix = ['IMMICH', ''].join('_');
+const retiredEnvVars = Object.entries(process.env)
+  .filter(([key, value]) => key.startsWith(retiredEnvPrefix) && value !== undefined && value !== '')
+  .map(([key]) => key)
+  .toSorted();
+if (retiredEnvVars.length > 0) {
+  const suggestions = retiredEnvVars
+    .map((key) => `${key} -> FRAMELEAF_${key.slice(retiredEnvPrefix.length)}`)
+    .join(', ');
+  console.error(
+    `Error: Retired environment variable(s) are no longer supported in Frameleaf 1.4.0: ${suggestions}. ` +
+      'Rename them to their FRAMELEAF_* equivalents and retry.',
+  );
+  process.exit(1);
+}
+
 program.parse(process.argv);

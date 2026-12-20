@@ -259,7 +259,7 @@ export class ServerClient {
     form.append('assetData', new StreamFile(params.filepath, params.size, params.filename));
     const response = await this.request('POST', '/assets', {
       body: form,
-      headers: { 'x-immich-checksum': params.checksum },
+      headers: { 'x-frameleaf-checksum': params.checksum },
     });
     return (await response.json()) as AssetMediaResponseDto;
   }

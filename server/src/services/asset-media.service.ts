@@ -920,7 +920,12 @@ export class AssetMediaService extends BaseService {
 
       const prepared = await this.prepareUploadAsset(auth, dto, file);
       if (publication) {
-        createdAsset = await this.publishGuardedUpload(auth, dto, file, prepared, publication, origin);
+        const published = await this.publishGuardedUpload(auth, dto, file, prepared, publication);
+        createdAsset = published.asset;
+        await this.finishUploadAsset(auth, dto, file, createdAsset, undefined, {
+          preparedOriginal: published.preparedOriginal,
+          origin,
+        });
         return { id: createdAsset.id, status: AssetMediaStatus.CREATED };
       }
 
@@ -973,8 +978,7 @@ export class AssetMediaService extends BaseService {
     file: UploadFile,
     prepared: Awaited<ReturnType<AssetMediaService['prepareUploadAsset']>>,
     publication: AssetUploadPublication,
-    origin?: { origin: RunOrigin; label: string | null },
-  ): Promise<Asset> {
+  ): Promise<{ asset: Asset; preparedOriginal: PreparedUploadOriginal }> {
     const assetId = this.cryptoRepository.randomUUID();
     const expected = { checksum: file.checksum, sizeInBytes: file.size };
     const checks = this.uploadOriginalChecks(assetId, file);
@@ -1008,8 +1012,7 @@ export class AssetMediaService extends BaseService {
       throw new InternalServerErrorException('Upload was not published');
     }
 
-    await this.finishUploadAsset(auth, dto, file, published, undefined, { preparedOriginal, origin });
-    return published;
+    return { asset: published, preparedOriginal };
   }
 
   private async handleUploadFailure(

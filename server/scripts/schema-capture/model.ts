@@ -1,7 +1,6 @@
 import { schemaFromCode } from '@frameleaf/sql-tools';
 import type { DatabaseSchema } from '@frameleaf/sql-tools';
 import 'src/schema/index.js';
-import { immich_uuid_v7 } from 'src/schema/functions.js';
 
 /** Frameleaf owns this model and its migrations independently of import source versions. */
 export const getFrameleafSchema = (): DatabaseSchema =>
@@ -10,7 +9,7 @@ export const getFrameleafSchema = (): DatabaseSchema =>
     schemaName: 'public',
     namingStrategy: 'default',
     overrides: false,
-    uuidFunction: (version) => (version === 7 ? `${immich_uuid_v7.name}()` : 'uuid_generate_v4()'),
+    uuidFunction: (version) => (version === 7 ? 'uuidv7()' : 'uuid_generate_v4()'),
   });
 
 export const getFrameleafBaselineSchema = (): DatabaseSchema => {

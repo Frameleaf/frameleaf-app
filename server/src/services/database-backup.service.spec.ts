@@ -1665,13 +1665,27 @@ const buildRestoreCoreCases = (ctx: BackupCtx): SpecEntry[] => {
             env: expect.objectContaining({ PATH: expect.any(String), PGPASSWORD: 'mypwd' }),
           }),
         );
-        expect(psqlStdin).toContain('SELECT pg_terminate_backend(pid)');
-        expect(psqlStdin).toContain('DROP SCHEMA public CASCADE;');
-        expect(psqlStdin).toContain('CREATE SCHEMA public;');
-        expect(psqlStdin).toContain('GRANT ALL ON SCHEMA public TO "mypg";');
-        expect(psqlStdin).toContain('GRANT ALL ON SCHEMA public TO public;');
-        expect(psqlStdin).toContain('CREATE TABLE public.frameleaf_migrations (name text, timestamp text);');
-        expect(psqlStdin).toContain('-- PostgreSQL database dump complete');
+        expect(psqlStdin).toMatchInlineSnapshot(`
+          "
+            -- drop all other database connections
+            SELECT pg_terminate_backend(pid)
+            FROM pg_stat_activity
+            WHERE datname = current_database()
+              AND pid <> pg_backend_pid();
+
+            -- re-create the default schema
+            DROP SCHEMA public CASCADE;
+            CREATE SCHEMA public;
+
+            -- restore access to schema
+            GRANT ALL ON SCHEMA public TO "mypg";
+            GRANT ALL ON SCHEMA public TO public;
+          -- Dumped from database version 19beta4
+          CREATE TABLE public.frameleaf_migrations (name text, timestamp text);
+          SELECT 1;
+          -- PostgreSQL database dump complete
+          "
+        `);
       },
     ],
     [

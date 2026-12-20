@@ -18,6 +18,16 @@ Every Frameleaf release runs on a canonical PostgreSQL 19 database with `pgvecto
 
 Automatic schema upgrades are recorded in `public.frameleaf_migrations`; never rename or delete ledger rows to force a migration. If a migration fails, stop all writers, preserve logs and backups, and resolve the root cause before attempting another version.
 
+## Upgrading to 1.4.0
+
+Frameleaf 1.4.0 ships a unified release across the server, web app, CLI, machine-learning worker, Manager, desktop app, and native mobile apps. Before starting 1.4.0 containers:
+
+1. **Update Frameleaf Manager to 1.4.0 first** (if you use Manager) so generated Compose stacks emit the canonical `FRAMELEAF_*` environment variables.
+2. **Rename environment variables to `FRAMELEAF_*`:** 1.4.0 removes legacy `IMMICH_*` environment variable aliases and refuses to start if any legacy `IMMICH_*` variable is set in the server, machine-learning worker, or CLI environment. Rename every remaining `IMMICH_*` variable in `.env`, Compose files, reverse-proxy scripts, and cron jobs to its `FRAMELEAF_*` equivalent (such as `FRAMELEAF_MEDIA_LOCATION`, `FRAMELEAF_CONFIG_FILE`, `FRAMELEAF_ML_AUTH_TOKEN`, `FRAMELEAF_LOG_LEVEL`, and `FRAMELEAF_API_KEY`).
+3. **Update client apps together:** Upgrade Frameleaf Desktop, iOS, and Android apps to 1.4.0 alongside the server. Existing browser sessions use refreshed `frameleaf_*` cookies, so users will be prompted to sign in again after upgrading.
+4. **Machine-learning hardware backends:** Experimental ArmNN and RKNN containers are retired in 1.4.0; switch those deployments to the standard CPU, CUDA, ROCm, or OpenVINO image.
+5. **Interface languages:** Frameleaf 1.4.0 ships 11 fully maintained interface locales (`en`, `fr`, `es`, `de`, `it`, `pt`, `nl`, `pl`, `sv`, `da`, `nb_NO`). Accounts previously set to another locale fall back cleanly to English.
+
 ## Fresh installations and one-time offline import
 
 Do not replace an Immich server image with Frameleaf while pointing it at the original Immich database. Provision a fresh, empty PostgreSQL 19 database with independent media copies, then run the [one-time offline import](../administration/import-immich.md). The importer reads Immich 2.0 or later, preserves content and access controls, and requires verification before activation.

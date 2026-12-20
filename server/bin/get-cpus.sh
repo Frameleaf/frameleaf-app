@@ -2,7 +2,7 @@
 
 set -eu
 
-EFFECTIVE_LOG_LEVEL="${FRAMELEAF_LOG_LEVEL:-${IMMICH_LOG_LEVEL:-info}}"
+EFFECTIVE_LOG_LEVEL="${FRAMELEAF_LOG_LEVEL:-info}"
 
 emit_debug() {
     case "$EFFECTIVE_LOG_LEVEL" in

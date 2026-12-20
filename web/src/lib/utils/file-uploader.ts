@@ -449,9 +449,12 @@ const runDuplicatePreflight = async ({
   uploadAssetsStore.updateItem(deviceAssetId, { message: hashingLabel });
   await tick();
 
+  let sha256: string | undefined;
   try {
     assertActive();
-    const { sha256, sha1 } = checksums ?? (await hashUploadFile(assetFile, signal));
+    const computed = checksums ?? (await hashUploadFile(assetFile, signal));
+    sha256 = computed.sha256;
+    const { sha1 } = computed;
     assertActive();
 
     const { results } = await checkBulkUpload(
@@ -501,7 +504,7 @@ const runDuplicatePreflight = async ({
       throw error;
     }
     console.error(`Error calculating checksum file=${assetFile.name})`, error);
-    return { kind: 'proceed', sha256: undefined };
+    return { kind: 'proceed', sha256 };
   }
 };
 

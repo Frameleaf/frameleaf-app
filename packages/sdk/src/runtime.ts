@@ -10,6 +10,8 @@ export type HeaderSource =
 export interface RequestOpts extends RequestInit {
   baseUrl?: string;
   fetch?: typeof fetch;
+  /** When true, ignore module-level global `defaults` (baseUrl, headers, fetch, RequestInit). */
+  isolateDefaults?: boolean;
 }
 
 export interface ClientDefaults extends RequestOpts {
@@ -249,8 +251,24 @@ function buildFetchCall(
   opts: RequestOpts | undefined,
   defaultAccept?: string,
 ): { url: string; init: RequestInit; fetchImpl: typeof fetch } {
+  const {
+    baseUrl: optBaseUrl,
+    fetch: optFetch,
+    headers: optHeaders,
+    isolateDefaults,
+    ...restOpts
+  } = opts ?? {};
+  if (isolateDefaults) {
+    const url = joinUrl(optBaseUrl ?? servers.server1, path);
+    const headers = mergeHeaders(defaultAccept ? { Accept: defaultAccept } : undefined, optHeaders);
+    const init: RequestInit = {
+      ...restOpts,
+      headers,
+    };
+    const fetchImpl = optFetch ?? globalThis.fetch;
+    return { url, init, fetchImpl };
+  }
   const { baseUrl: defaultBaseUrl, fetch: defaultFetch, headers: defaultHeaders, ...restDefaults } = base;
-  const { baseUrl: optBaseUrl, fetch: optFetch, headers: optHeaders, ...restOpts } = opts ?? {};
   const url = joinUrl(optBaseUrl ?? defaultBaseUrl, path);
   const headers = mergeHeaders(
     defaultAccept ? { Accept: defaultAccept } : undefined,
@@ -392,10 +410,10 @@ export interface FrameleafTransport {
 
 export function createFrameleafTransport(overrides?: Partial<ClientDefaults>): FrameleafTransport {
   const clientDefaults: ClientDefaults = {
-    ...defaults,
-    ...overrides,
-    baseUrl: overrides?.baseUrl ?? defaults.baseUrl,
-    headers: mergeHeaders(defaults.headers, overrides?.headers),
+    baseUrl: overrides?.baseUrl ?? '/api',
+    headers: overrides?.headers ? { ...overrides.headers } : {},
+    ...(overrides?.fetch && { fetch: overrides.fetch }),
+    ...(overrides?.credentials && { credentials: overrides.credentials }),
   };
 
   return {

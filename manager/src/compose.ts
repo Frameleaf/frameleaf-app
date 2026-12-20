@@ -364,6 +364,8 @@ export const ApplicationConfig = z
     environment: z
       .object({
         TZ: z.string().optional(),
+        FRAMELEAF_MEDIA_LOCATION: z.string().startsWith('/').optional(),
+        FRAMELEAF_LOG_LEVEL: z.string().optional(),
         IMMICH_MEDIA_LOCATION: z.string().startsWith('/').optional(),
         IMMICH_LOG_LEVEL: z.string().optional(),
       })
@@ -586,12 +588,18 @@ export async function renderCompose(
   const ram = memory ?? (await hostMemory());
   // a memory limit the administrator put on the server container is what its image workers really have
   const serverRam = Math.min(ram, limitBytes(application.services['frameleaf-server']?.memory));
+  const normalizedAppEnv: Record<string, string> = {};
+  if (application.environment.TZ) normalizedAppEnv.TZ = application.environment.TZ;
+  const mediaLocation = application.environment.FRAMELEAF_MEDIA_LOCATION ?? application.environment.IMMICH_MEDIA_LOCATION;
+  if (mediaLocation) normalizedAppEnv.FRAMELEAF_MEDIA_LOCATION = mediaLocation;
+  const logLevel = application.environment.FRAMELEAF_LOG_LEVEL ?? application.environment.IMMICH_LOG_LEVEL;
+  if (logLevel) normalizedAppEnv.FRAMELEAF_LOG_LEVEL = logLevel;
   const environment: Record<string, string> = {
     // The image worker's memory budget, sized like the server's own default: 3 GiB holds a 24-megapixel HDR photo
     // for an edit or an export; a host under 8 GB (it reports a little less, so 7) keeps 1 GiB. The administrator's
     // own value wins.
     FRAMELEAF_SHARP_MAX_BUFFER_BYTES: String((serverRam >= 7 * GB ? 3 : 1) * GB),
-    ...application.environment,
+    ...normalizedAppEnv,
     DB_HOSTNAME: 'database',
     DB_PORT: '5432',
     DB_USERNAME: 'frameleaf',
@@ -639,7 +647,7 @@ export async function renderCompose(
       },
     };
     await atomicJson(join(directory, 'application-settings.json'), settings);
-    environment.IMMICH_CONFIG_FILE = '/run/frameleaf/settings.json';
+    environment.FRAMELEAF_CONFIG_FILE = '/run/frameleaf/settings.json';
     // Manager's host state path is explicit; no container-private path is passed to the host engine.
     media.push({
       type: 'bind',

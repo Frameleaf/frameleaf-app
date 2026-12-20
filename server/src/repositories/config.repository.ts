@@ -177,7 +177,22 @@ const resolveLogRetentionDays = (rawValue: string | undefined): number => {
 
 const stripTrailingSlashes = (value: string): string => value.replace(/\/+$/, '');
 
+const RETIRED_ENV_PREFIX = ['IMMICH', ''].join('_');
+
+const assertNoRetiredEnvVars = (env: NodeJS.ProcessEnv): void => {
+  const retired = Object.keys(env)
+    .filter((key) => key.startsWith(RETIRED_ENV_PREFIX) && env[key] !== undefined && env[key] !== '')
+    .sort();
+  if (retired.length > 0) {
+    const replacements = retired.map((key) => `${key} -> FRAMELEAF_${key.slice(RETIRED_ENV_PREFIX.length)}`).join(', ');
+    throw new Error(
+      `Retired environment variable(s) are no longer supported in Frameleaf 1.4.0: ${replacements}. Rename them to their FRAMELEAF_* equivalents before starting.`,
+    );
+  }
+};
+
 const buildEnvSnapshot = (): EnvData => {
+  assertNoRetiredEnvVars(process.env);
   const parsedEnv = EnvSchema.safeParse(process.env);
   if (!parsedEnv.success) {
     const lines = ['Invalid environment variables: '];

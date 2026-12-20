@@ -137,10 +137,7 @@ export async function configureExpress(app: NestExpressApplication, { ssr }: Con
   startPrivateLogs(isApiServer ? 'api' : 'maintenance', env.logRetentionDays, env.storage.mediaLocation);
   app.useWebSocketAdapter(new WebSocketAdapter(app));
 
-  // Build OpenAPI docs lazily only in dev or when explicitly requested via FRAMELEAF_ENABLE_SWAGGER.
-  if (configRepository.isDev() || process.env.FRAMELEAF_ENABLE_SWAGGER === 'true') {
-    useSwagger(app, { write: false });
-  }
+  useSwagger(app, { write: false });
 
   mountStaticWebBundle(app, env.resourcePaths.web.root);
   app.use(app.get(ssr).ssr(excludePaths));

@@ -105,7 +105,7 @@ Administrators inspect and control these queues under **Settings → Computers &
 
 `frameleaf-machine-learning` is a [Python](https://www.python.org/) service exposing [FastAPI](https://fastapi.tiangolo.com/) endpoints. Keeping ML out of the Node.js process allows operators to offload GPU inference onto another host or disable ML entirely without impacting core library browsing.
 
-For every request, `frameleaf-server` loads the active model configuration from PostgreSQL and attaches it to the payload. The ML service lazily downloads, caches, and executes ONNX Runtime models inside a worker thread pool so FastAPI's async loop remains responsive. Because ONNX runs efficiently across CPU, CUDA, ROCm, OpenVINO, and ARM NN backends, it provides broad hardware compatibility while keeping memory optimization an ongoing focus.
+For every request, `frameleaf-server` loads the active model configuration from PostgreSQL and attaches it to the payload. The ML service lazily downloads, caches, and executes ONNX Runtime models inside a worker thread pool so FastAPI's async loop remains responsive. Because ONNX runs efficiently across CPU, CUDA, ROCm, and OpenVINO backends, it provides broad hardware compatibility while keeping memory optimization an ongoing focus.
 
 ### PostgreSQL Persistence and Coordination {#postgres}
 

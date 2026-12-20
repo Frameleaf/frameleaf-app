@@ -1,5 +1,5 @@
 # Frameleaf Git attribute rules
-packages/sdk/fetch-client.ts -diff -merge linguist-generated=true
+packages/sdk/src/generated/** -diff -merge linguist-generated=true
 *.sh eol=lf text
 
 # FL-1285: vendored LUTs stay byte for byte as published (their SHA-256 is checked)
