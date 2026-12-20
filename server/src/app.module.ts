@@ -23,7 +23,6 @@ import { PrivateJsonCacheInterceptor } from 'src/middleware/private-json-cache.i
 import { RateLimitFailureInterceptor, RateLimitGuard } from 'src/middleware/rate-limit.guard.js';
 import { ServedMarkerInterceptor } from 'src/middleware/served-marker.interceptor.js';
 import { type DatabasePoolRole, automaticDatabasePoolSize, readDatabasePoolSize } from 'src/queue/configuration.js';
-import { QUEUE_EXECUTION_CAPACITY } from 'src/queue/types.js';
 import { AppRepository } from 'src/repositories/app.repository.js';
 import { BuddyBackupRepository } from 'src/repositories/buddy-backup.repository.js';
 import { CloudBackupKeyRepository } from 'src/repositories/cloud-backup-key.repository.js';
@@ -82,11 +81,7 @@ const moduleImports = (role: DatabasePoolRole) => [
   ClsModule.forRoot(cls.config),
   KyselyModule.forRootAsync({
     useFactory: () =>
-      getKyselyConfig(
-        database.config,
-        metrics?.enabled,
-        readDatabasePoolSize() ?? automaticDatabasePoolSize(role, QUEUE_EXECUTION_CAPACITY),
-      ),
+      getKyselyConfig(database.config, metrics?.enabled, readDatabasePoolSize() ?? automaticDatabasePoolSize(role)),
   }),
 ];
 

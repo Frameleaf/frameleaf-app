@@ -1,4 +1,5 @@
 import {
+  JOB_CAPACITY_LIMIT,
   automaticDatabasePoolSize,
   automaticFfmpegConcurrency,
   automaticJobCapacity,
@@ -80,15 +81,13 @@ describe('memory-aware capacity and pool scaling', () => {
   });
 
   it('sizes database pools by worker role and memory budget', () => {
-    expect(automaticDatabasePoolSize('maintenance', 16, 32 * gib)).toBe(6);
-    expect(automaticDatabasePoolSize('admin', 16, 32 * gib)).toBe(6);
-    expect(automaticDatabasePoolSize('microservices', 2, 2 * gib)).toBe(10);
-    expect(automaticDatabasePoolSize('microservices', 4, 4 * gib)).toBe(12);
-    expect(automaticDatabasePoolSize('microservices', 16, 32 * gib)).toBe(24);
-    expect(automaticDatabasePoolSize('microservices', 32, 64 * gib)).toBe(36);
-    expect(automaticDatabasePoolSize('api', 4, 2 * gib)).toBe(10);
-    expect(automaticDatabasePoolSize('api', 8, 8 * gib)).toBe(16);
-    expect(automaticDatabasePoolSize('api', 16, 32 * gib)).toBe(24);
+    expect(automaticDatabasePoolSize('maintenance', 32 * gib)).toBe(6);
+    expect(automaticDatabasePoolSize('admin', 32 * gib)).toBe(6);
+    // FL-2212: Settings can raise job capacity to the limit without a restart, so every size gets the full pool
+    expect(automaticDatabasePoolSize('microservices', 2 * gib)).toBe(JOB_CAPACITY_LIMIT + 4);
+    expect(automaticDatabasePoolSize('api', 2 * gib)).toBe(10);
+    expect(automaticDatabasePoolSize('api', 8 * gib)).toBe(16);
+    expect(automaticDatabasePoolSize('api', 32 * gib)).toBe(24);
   });
 
   it('validates FRAMELEAF_DB_POOL_SIZE overrides', () => {

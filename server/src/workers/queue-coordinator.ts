@@ -36,6 +36,9 @@ const ML_STAGE_ORDER: readonly string[] = [
 const ML_STAGE_RANK = new Map<string, number>(ML_STAGE_ORDER.map((queue, rank) => [queue, rank]));
 const VIDEO_STAGE_QUEUES = new Set<string>([QueueName.VideoConversion]);
 
+/** How many earlier-stage jobs are claimed before one video or ML backlog job is let in ahead of them. */
+const LATER_STAGE_TURN = 8;
+
 type CoordinatorData = {
   workerId: string;
   queues: string[];
@@ -78,6 +81,8 @@ export async function coordinate({
   let nextQueue = 0;
   // front queues take turns too, on their own cursor: during an import nearly every queue is a front queue
   let nextFront = 0;
+  let earlierClaims = 0;
+  let laterVideoFirst = false;
   let reconciliationDue = true;
   // An idle server reconciles every queue less often: the 5 s scan doubles up to 30 s while full
   // passes find nothing to run, and the first claim brings it back. Wakes still check for work each scan.
@@ -253,17 +258,37 @@ export async function coordinate({
         const mlBacklog = backlogIndices
           .filter((i) => ML_STAGE_RANK.has(queues[i]))
           .sort((a, b) => ML_STAGE_RANK.get(queues[a])! - ML_STAGE_RANK.get(queues[b])!);
-        for (const index of [...frontIndices, ...primaryBacklog, ...videoBacklog, ...mlBacklog]) {
-          const capacity = executionCapacity - active.size;
-          if (stopping || capacity <= 0) break;
+        // FL-2212: with few slots the fixed order would hold video conversion and ML back until every earlier
+        // queue is empty, which on a small server is days. After LATER_STAGE_TURN earlier jobs, one later job goes first.
+        const laterTurn =
+          earlierClaims >= LATER_STAGE_TURN
+            ? laterVideoFirst
+              ? [...videoBacklog, ...mlBacklog]
+              : [...mlBacklog, ...videoBacklog]
+            : [];
+        let laterTurnOpen = laterTurn.length > 0;
+        for (const index of [...laterTurn, ...frontIndices, ...primaryBacklog, ...videoBacklog, ...mlBacklog]) {
+          const free = executionCapacity - active.size;
+          if (stopping || free <= 0) break;
           const queue = queues[index];
           if (outstanding && !outstanding.has(queue)) continue;
+          const isLater = ML_STAGE_RANK.has(queue) || VIDEO_STAGE_QUEUES.has(queue);
+          const ownTurn = laterTurnOpen && isLater;
+          const capacity = ownTurn ? 1 : free;
           // Resume at the next queue after filling the shared budget, so a deep queue cannot starve others.
           // ML backlog queues intentionally drain in fixed stage order to avoid model-cache thrashing.
           if (front.has(queue)) nextFront = (index + 1) % queues.length;
           else if (!ML_STAGE_RANK.has(queue) && !VIDEO_STAGE_QUEUES.has(queue)) nextQueue = (index + 1) % queues.length;
           const claims = await store.claim(queue, workerId, capacity);
           claimed += claims.length;
+          if (ownTurn && claims.length > 0) {
+            laterTurnOpen = false;
+            earlierClaims = 0;
+            laterVideoFirst = !laterVideoFirst;
+          } else if (!isLater) {
+            laterTurnOpen = false;
+            earlierClaims += claims.length;
+          }
           for (const claim of claims) {
             active.set(claim.id, claim);
             watchdog.add(claim.id, performance.now(), claim.deadlineMs);

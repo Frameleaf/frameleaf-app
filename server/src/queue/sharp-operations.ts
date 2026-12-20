@@ -536,7 +536,14 @@ export class SharpOperations {
       outputs,
       edits,
       checkTransparency,
-    }: { outputs: ThumbnailOutput[]; edits: AssetEditActionItem[]; checkTransparency: boolean },
+      qualityFrom,
+    }: {
+      outputs: ThumbnailOutput[];
+      edits: AssetEditActionItem[];
+      checkTransparency: boolean;
+      /** The written output (the preview) whose optical quality is measured, as the Best Photos job would. */
+      qualityFrom?: string;
+    },
   ) {
     const decoded = await this.decodeImage(input, decode).catch((error: unknown) => {
       throw new SharpDecodeError(error instanceof Error ? error.message : String(error));
@@ -556,16 +563,16 @@ export class SharpOperations {
       await this.generateThumbnail(data, { ...options, ...base }, path);
       this.progress();
     }
-    // Extract palette swatches and optical quality metrics from the already-decoded buffer in memory,
-    // avoiding separate disk reads and Sharp decodes in AssetPaletteExtract and BestPhotosScore.
+    // The palette comes from the decoded buffer and saves AssetPaletteExtract its own decode. Only sRGB: a Display P3
+    // buffer holds P3 numbers, and stored as sRGB they are the wrong colours for good (a ready palette is not redone).
     const canExtractInline =
-      info.width > 0 && info.height > 0 && data.length >= info.width * info.height * info.channels;
-    const [palette, quality] = canExtractInline
-      ? await Promise.all([
-          this.extractPaletteFromDecoded(data, base).catch(() => {}),
-          this.measureQualityFromDecoded(data, base).catch(() => {}),
-        ])
-      : [undefined, undefined];
+      decode.colorspace === 'srgb' &&
+      info.width > 0 &&
+      info.height > 0 &&
+      data.length >= info.width * info.height * info.channels;
+    const palette = canExtractInline ? await this.extractPaletteFromDecoded(data, base).catch(() => {}) : undefined;
+    // Quality is read from the preview just written: the size the score thresholds are set for, with the edits in it.
+    const quality = qualityFrom ? await this.measureImageQuality(qualityFrom).catch(() => {}) : undefined;
     const result: {
       info: RawImageInfo;
       thumbhash: Buffer;
@@ -595,13 +602,6 @@ export class SharpOperations {
       swatches: extractPalette(rgba, info.width, info.height),
       hasTransparency: rgba.some((alpha, index) => index % 4 === 3 && alpha < 255),
     };
-  }
-
-  private async measureQualityFromDecoded(data: Buffer, options: DecodeToBufferOptions): Promise<ImageQualityStats> {
-    const stats = await this.getImageDecodingPipeline(data, { ...options, size: undefined })
-      .toColourspace('srgb')
-      .stats();
-    return this.statsToImageQuality(stats);
   }
 
   async generatePersonThumbnail(

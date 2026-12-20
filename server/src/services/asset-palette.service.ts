@@ -138,14 +138,13 @@ export class AssetPaletteService {
     if (!source) return;
     const previous = await this.palettes.get(id, undefined, source);
     // An image whose colors are known is never decoded again for them, Retry and the nightly pass included.
+    // Taken before the early return, so a leftover entry is dropped and not kept for a later edit.
+    const inline = takeInlinePalette(id, source.isEdited ? source.edits : []);
     if (previous?.status === 'ready' && previous.sourceRevision === source.sourceRevision) return;
-    if (!source.develop && source.type !== AssetType.Video) {
-      const inline = takeInlinePalette(id, source.isEdited);
-      if (inline) {
-        const ready = { ...this.state(source, 'ready'), ...inline };
-        if (await this.palettes.publish(id, source.sourceRevision, ready)) {
-          return;
-        }
+    if (inline && !source.develop && source.type !== AssetType.Video) {
+      const ready = { ...this.state(source, 'ready'), ...inline };
+      if (await this.palettes.publish(id, source.sourceRevision, ready)) {
+        return;
       }
     }
     await this.palettes.publish(id, source.sourceRevision, this.state(source, 'pending'));

@@ -907,7 +907,7 @@ export class MediaService extends BaseService {
     const activePalette = editedGenerated ? editedGenerated.palette : generated.palette;
     const activeQuality = editedGenerated?.quality ?? generated.quality;
     if (activePalette) {
-      stashInlinePalette(asset.id, Boolean(editedGenerated), activePalette);
+      stashInlinePalette(asset.id, editedGenerated ? asset.edits : [], activePalette);
     }
     if (activeQuality) {
       stashInlineQuality(asset.id, activeQuality);
@@ -1019,6 +1019,7 @@ export class MediaService extends BaseService {
           outputs: outputs ? [outputs.thumbnail, outputs.preview, ...(convertFullsize ? [outputs.fullsize] : [])] : [],
           edits: useEdits ? asset.edits : [],
           checkTransparency: !extracted && mimeTypes.canBeTransparent(asset.originalPath),
+          qualityFrom: outputs?.preview.path,
         })
         .then((decoded) => ({ ...decoded, convertFullsize }));
     };

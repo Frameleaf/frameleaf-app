@@ -29,7 +29,12 @@ import { type ManagerLibrarySetup, prepareLibraryImportWork } from 'src/library-
 import { ReviewedImportContext } from 'src/library-import/reviewed-inputs.js';
 import { queueAdmission } from 'src/queue/admission.js';
 import { retryLockContention } from 'src/queue/catalogue.js';
-import { automaticJobCapacity, clampJobCapacity, readJobCapacity } from 'src/queue/configuration.js';
+import {
+  automaticJobCapacity,
+  clampJobCapacity,
+  readDatabasePoolSize,
+  readJobCapacity,
+} from 'src/queue/configuration.js';
 import { NO_FAILURE_REASON, deferJobAdoption, queueExecution } from 'src/queue/context.js';
 import { deferJobUntilDependency } from 'src/queue/dependency.js';
 import { deliverJobObservers } from 'src/queue/observers.js';
@@ -223,7 +228,12 @@ const REPEATABLE_JOBS = new Set<JobName>([
  * claims the same ones again; a step only replaces candidate lists and feeds fixes under their own keys.
  */
 const isRepeatableRequest = (item: JobItem) =>
-  item.name === JobName.MediaHealthLocateMissing && item.data?.pending === true;
+  (item.name === JobName.MediaHealthLocateMissing && item.data?.pending === true) ||
+  // FL-2212: a sidecar write rewrites the file from current database values under the photo's sidecar lock, so a
+  // second run is the same write. Requests for one photo are coalesced, and the one that waited on a failed or
+  // interrupted write must still run: unrepeatable, it was held for attention or dropped, and no file was written.
+  // A date-lock release is not coalesced and changes what stays locked, so it keeps the unrepeated policy.
+  (item.name === JobName.SidecarWrite && !item.data.releaseDateLock);
 /** Rows a selection producer inserts per fenced transaction. */
 /**
  * One live job per edit row. The sweep re-sends a queued edit every 15 minutes; while its queue is paused
@@ -346,7 +356,7 @@ export class JobRepository {
     parentPort.postMessage({ type: 'queue-watchdog-port', workerId, port: port1 }, [port1]);
     const capacity = this.getExecutionCapacity();
     this.logger.log(
-      `Queue execution capacity: ${capacity.value} jobs across all queues (${capacity.source}; up to ${DATABASE_POOL_SIZE} database sessions)`,
+      `Queue execution capacity: ${capacity.value} jobs across all queues (${capacity.source}; up to ${readDatabasePoolSize() ?? DATABASE_POOL_SIZE} database sessions)`,
     );
     this.coordinator = new Worker(new URL('../workers/queue-coordinator.js', import.meta.url), {
       workerData: {

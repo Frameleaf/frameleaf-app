@@ -6,11 +6,12 @@ import { join } from 'node:path';
 import sharp from 'sharp';
 import { AssetEditAction, MirrorAxis } from 'src/dtos/editing.dto.js';
 import { Colorspace, ImageFormat } from 'src/enum.js';
+import { queueExecution } from 'src/queue/context.js';
 import { SharpOperations } from 'src/queue/sharp-operations.js';
 import { SharpOperationError, sharpProcessPool } from 'src/queue/sharp-pool.js';
 import { SharpResourceLimitError } from 'src/queue/sharp-protocol.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
-import { MediaRepository, withPercentFreePath } from 'src/repositories/media.repository.js';
+import { MediaRepository, isSingleFrameCut, withPercentFreePath } from 'src/repositories/media.repository.js';
 import { cloudVideoClip, isPlainVideoStream } from 'src/utils/cloud-ml-job.js';
 import { DesignPreviewUnavailableError } from 'src/utils/design-preview.js';
 import { orientedToOriginal } from 'src/utils/develop-cleanup.js';
@@ -1633,5 +1634,71 @@ describe(withPercentFreePath.name, () => {
     } finally {
       rmSync(folder, { recursive: true, force: true });
     }
+  });
+});
+
+describe('FFmpeg slot (FL-2212)', () => {
+  // eslint-disable-next-line no-sparse-arrays
+  const sut = new MediaRepository(automock(LoggingRepository, { args: [, { getEnv: () => ({}) }], strict: false }));
+  const slots = sut as unknown as {
+    ffmpegConcurrency: number;
+    withFfmpegSlot: <T>(signal: AbortSignal | undefined, work: () => Promise<T>) => Promise<T>;
+  };
+
+  it('recognises single-frame cuts, joined or split, and nothing else', () => {
+    expect(isSingleFrameCut({ outputOptions: ['-fps_mode', 'vfr', '-frames:v', '1', '-update', '1'] })).toBe(true);
+    expect(isSingleFrameCut({ outputOptions: ['-frames:v 1'] })).toBe(true);
+    expect(isSingleFrameCut({ outputOptions: ['-vframes', '1'] })).toBe(true);
+    expect(isSingleFrameCut({ outputOptions: ['-frames:v', '120'] })).toBe(false);
+    expect(isSingleFrameCut({ outputOptions: ['-c:v h264', '-crf 23'] })).toBe(false);
+  });
+
+  it('keeps a job that waits for a slot reporting progress, and stops when it gets the slot', async () => {
+    vi.useFakeTimers();
+    try {
+      slots.ffmpegConcurrency = 1;
+      const encode = Promise.withResolvers<void>();
+      const first = slots.withFfmpegSlot(undefined, () => encode.promise);
+      const progress = vi.fn();
+      const second = queueExecution.run({ progress, progressUnits: 0 } as never, () =>
+        slots.withFfmpegSlot(undefined, () => Promise.resolve('done')),
+      );
+      await vi.advanceTimersByTimeAsync(20 * 60_000);
+      expect(progress.mock.calls.length).toBeGreaterThanOrEqual(39);
+      encode.resolve();
+      await first;
+      await expect(second).resolves.toBe('done');
+      progress.mockClear();
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+      expect(progress).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('runs a single-frame cut while the only slot is held by an encode', async () => {
+    slots.ffmpegConcurrency = 1;
+    const encode = Promise.withResolvers<void>();
+    const first = slots.withFfmpegSlot(undefined, () => encode.promise);
+    const command = { run: vi.fn(), on: vi.fn(), kill: vi.fn() };
+    command.on.mockImplementation((event: string, handler: () => void) => {
+      if (event === 'end') command.run.mockImplementation(handler);
+      return command;
+    });
+    vi.spyOn(sut as never, 'configureFfmpegCall').mockReturnValue(command as never);
+    const options = { inputOptions: [], twoPass: false, progress: { frameCount: 0, percentInterval: 5 } };
+    await sut.transcode('in.mp4', 'frame.jpg', { ...options, outputOptions: ['-frames:v', '1'] });
+    expect(command.run).toHaveBeenCalledTimes(1);
+
+    // a full encode still waits for the slot
+    let encoded = false;
+    const full = sut.transcode('in.mp4', 'out.mp4', { ...options, outputOptions: ['-c:v h264'] }).then(() => {
+      encoded = true;
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(encoded).toBe(false);
+    encode.resolve();
+    await Promise.all([first, full]);
+    expect(encoded).toBe(true);
   });
 });
