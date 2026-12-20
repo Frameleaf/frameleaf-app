@@ -62,6 +62,8 @@ const INTEGRITY_STAT_CONCURRENCY = 32;
 const INTEGRITY_CHECKSUM_REFRESH_CONCURRENCY = 4;
 /** How often the unified merge-scan reports execution progress and checks for Stop. */
 const UNIFIED_SCAN_PROGRESS_EVERY = 2000;
+/** How often a walk that is passing folders without files reports that it is alive. */
+const UNIFIED_SCAN_LIVENESS_MS = 30_000;
 /** Flush batch size for resolved missing-file report IDs during a unified merge-scan. */
 const RESOLVED_REPORT_BATCH_SIZE = 1000;
 
@@ -587,8 +589,22 @@ export class IntegrityService extends BaseService {
       : new Set<string>();
     const supportedExtensions = new Set(mimeTypes.getSupportedFileExtensions().map((ext) => ext.toLowerCase()));
 
+    let aliveAt = Date.now();
     const diskIter = this.storageRepository
-      .walkByteOrder(reachableRoots, { signal: executionSignal() })
+      .walkByteOrder(reachableRoots, {
+        signal: executionSignal(),
+        onDirectory: (directory, error) => {
+          if (error) {
+            // One unreadable folder (a root-only lost+found, a bad sector) must not stop the whole check. Its rows
+            // are still checked one by one, where a path that cannot be read is never called missing.
+            this.logger.warn(`Could not read ${directory}, passing over it: ${error.code ?? error.message}`);
+          } else if (Date.now() - aliveAt >= UNIFIED_SCAN_LIVENESS_MS) {
+            // Folders with no visible file (tens of thousands under thumbs) yield nothing for minutes on a slow disk.
+            aliveAt = Date.now();
+            advanceExecutionProgress(1);
+          }
+        },
+      })
       [Symbol.asyncIterator]();
     const dbIter = this.integrityRepository.streamAssetPathsForUnifiedScan()[Symbol.asyncIterator]();
 
@@ -692,7 +708,9 @@ export class IntegrityService extends BaseService {
         } else {
           const row = dbNext.value;
           const underUnreachable = unreachablePrefixes.some((prefix) => row.path.startsWith(prefix));
-          const skipExternal = !!row.libraryId && recentlyScannedLibraries.has(row.libraryId);
+          // A photo with a missing report is always checked: only this check clears the report, and "Trash all"
+          // acts on it without looking at the disk.
+          const skipExternal = !row.reportId && !!row.libraryId && recentlyScannedLibraries.has(row.libraryId);
           if (!underUnreachable && !skipExternal) {
             missingBatch.push(
               row.assetId
@@ -706,6 +724,13 @@ export class IntegrityService extends BaseService {
           dbNext = await dbIter.next();
         }
       }
+    } catch (error) {
+      // Neither check finished; left as they are, both would show as running until the next start.
+      await Promise.allSettled([
+        this.systemMetadataRepository.clearIntegrityRun(IntegrityReport.UntrackedFile, untrackedRunId),
+        this.systemMetadataRepository.clearIntegrityRun(IntegrityReport.MissingFile, missingRunId),
+      ]);
+      throw error;
     } finally {
       await Promise.allSettled([diskIter.return?.(undefined), dbIter.return?.(undefined)]);
     }
@@ -844,7 +869,7 @@ export class IntegrityService extends BaseService {
     async function* filteredPaths() {
       for await (const item of rawPaths) {
         const libraryId = 'libraryId' in item && typeof item.libraryId === 'string' ? item.libraryId : null;
-        if (libraryId && recentlyScannedLibraries.has(libraryId)) {
+        if (!item.reportId && libraryId && recentlyScannedLibraries.has(libraryId)) {
           continue;
         }
         yield item.assetId

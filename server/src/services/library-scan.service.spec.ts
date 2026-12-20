@@ -1139,7 +1139,7 @@ describe(LibraryScanService.name, () => {
       expect(mocks.asset.createAll).not.toHaveBeenCalled();
     });
 
-    it('skips re-statting newly imported files during check and reuses seenRoots when marking a deleted file offline (FL-2205)', async () => {
+    it('skips re-statting newly imported files during check, and still looks at the folder before marking a file offline', async () => {
       const mtime = new Date('2026-01-01T00:00:00Z');
       mocks.storage.walkLibrary.mockImplementation(() => walkOf(['/mnt/photos/new.jpg']));
       mocks.asset.filterNewExternalAssetPaths.mockResolvedValue(['/mnt/photos/new.jpg']);
@@ -1177,12 +1177,55 @@ describe(LibraryScanService.name, () => {
 
       // `/mnt/photos/new.jpg` is stat'd once during importFiles and NOT stat'd again during checkAssets.
       expect(mocks.storage.stat.mock.calls.filter(([p]) => p === '/mnt/photos/new.jpg')).toHaveLength(1);
-      // `walkLibrary` is called once (for crawl), NOT a second time for requireNonemptySources during checkAssets.
-      expect(mocks.storage.walkLibrary).toHaveBeenCalledTimes(1);
+      // FL-2213: the skipped import is no proof the folder still has files, so the folder is looked at again
+      // (one file) before the missing photo is marked offline.
+      expect(mocks.storage.walkLibrary).toHaveBeenCalledTimes(2);
       expect(mocks.asset.updateAll).toHaveBeenCalledWith(['asset-gone'], {
         isOffline: true,
         deletedAt: expect.any(Date),
       });
+    });
+
+    it('refuses to mark photos offline when the drive drops after this scan imported from it (FL-2213)', async () => {
+      const mtime = new Date('2026-01-01T00:00:00Z');
+      let disconnected = false;
+      mocks.storage.walkLibrary.mockImplementation(() => (disconnected ? walkOf() : walkOf(['/mnt/photos/new.jpg'])));
+      mocks.asset.filterNewExternalAssetPaths.mockResolvedValue(['/mnt/photos/new.jpg']);
+      mocks.asset.createAll.mockResolvedValue(['asset-new']);
+      mocks.library.getAssetIdPage
+        .mockResolvedValueOnce([
+          { id: 'asset-new', originalPath: '/mnt/photos/new.jpg' },
+          { id: 'asset-old', originalPath: '/mnt/photos/old.jpg' },
+        ])
+        .mockResolvedValueOnce([]);
+      mocks.assetJob.getForSyncAssets.mockResolvedValue(
+        ['new', 'old'].map((name) => ({
+          id: `asset-${name}`,
+          originalPath: `/mnt/photos/${name}.jpg`,
+          fileModifiedAt: mtime,
+          isOffline: false,
+          status: AssetStatus.Active,
+        })) as never,
+      );
+      mocks.library.countOnlineAssetsUnder.mockResolvedValue(40);
+      // the share drops after the crawl and leaves an empty, readable mount point
+      mocks.storage.stat.mockImplementation((target: string) => {
+        if (target === '/mnt/photos/old.jpg') {
+          disconnected = true;
+          return Promise.reject(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }));
+        }
+        return Promise.resolve({ isDirectory: () => target === '/mnt/photos', size: 10, mtime } as never);
+      });
+
+      await sut.run(operationOf(), 'token');
+
+      expect(operations.fail).toHaveBeenCalledWith(
+        expect.any(String),
+        'token',
+        expect.objectContaining({ errorCode: 'library_source_empty' }),
+        { retry: false, executor: undefined },
+      );
+      expect(mocks.asset.updateAll).not.toHaveBeenCalled();
     });
   });
 
