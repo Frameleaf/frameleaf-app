@@ -68,7 +68,7 @@ export type TimelineAsset = {
   isTrashed: boolean;
   isVideo: boolean;
   isImage: boolean;
-  stack: AssetStackResponseDto | null;
+  stack?: AssetStackResponseDto | null;
   duration: number | null;
   projectionType: string | null;
   livePhotoVideoId: string | null;

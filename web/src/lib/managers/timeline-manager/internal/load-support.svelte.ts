@@ -44,8 +44,12 @@ export async function loadFromTimeBuckets(
   timelineMonth: TimelineMonth,
   bucketOptions: TimelineManagerOptions,
   signal: AbortSignal,
-): Promise<void> {
+  { reconcile = false } = {},
+): Promise<{ changed: boolean }> {
   const calendarPage = timelineMonth.calendarPage;
+  const pinnedPage = Boolean(
+    calendarPage && (calendarPage.firstAssetId !== undefined || calendarPage.lastAssetId !== undefined),
+  );
   const isDatesToCheckPage = timelineMonth.toCheck && Boolean(calendarPage);
   const timeBucket = isDatesToCheckPage ? calendarPage!.timeBucket : toISOYearMonthUTC(timelineMonth.yearMonth);
   const queryOptions = isDatesToCheckPage
@@ -54,33 +58,31 @@ export async function loadFromTimeBuckets(
 
   for (let attempt = 1; ; attempt++) {
     const startProjection = timelineManager.projectionGeneration;
-    let bucketResponse: TimeBucketAssetResponseDto | undefined;
-
-    try {
-      bucketResponse = await getTimeBucket(
-        {
-          ...authManager.params,
-          ...queryOptions,
-          timeBucket,
-          ...(calendarPage && {
-            take: calendarPage.count,
-            after: calendarPage.after ?? undefined,
-            firstAssetId: calendarPage.firstAssetId,
-            lastAssetId: calendarPage.lastAssetId,
-            membershipAlbumId: queryOptions.timelineAlbumId,
-          }),
-        },
-        { signal },
-      );
-    } catch (error: unknown) {
+    const startSummary = timelineManager.summaryGeneration;
+    const startMutationSequence = timelineManager.assetMutationSequence;
+    const bucketResponse = await getTimeBucket(
+      {
+        ...authManager.params,
+        ...queryOptions,
+        timeBucket,
+        ...(calendarPage && {
+          take: calendarPage.count,
+          after: calendarPage.after ?? undefined,
+          firstAssetId: calendarPage.firstAssetId,
+          lastAssetId: calendarPage.lastAssetId,
+          membershipAlbumId: queryOptions.timelineAlbumId,
+        }),
+      },
+      { signal },
+    ).catch(async (error: unknown) => {
       if (calendarPage && isConflictError(error)) {
-        if (timelineManager.months.includes(timelineMonth)) {
+        if (timelineManager.months.includes(timelineMonth) && timelineMonth.calendarPage === calendarPage) {
           await timelineManager.refresh();
         }
         throw createSupersededError();
       }
       throw error;
-    }
+    });
 
     const albumMembershipResponse =
       !calendarPage && queryOptions.timelineAlbumId && bucketResponse
@@ -94,11 +96,23 @@ export async function loadFromTimeBuckets(
           )
         : undefined;
 
-    if (signal.aborted || !timelineManager.months.includes(timelineMonth)) {
+    if (
+      signal.aborted ||
+      !timelineManager.months.includes(timelineMonth) ||
+      timelineMonth.calendarPage !== calendarPage
+    ) {
       throw createSupersededError();
     }
 
-    if (startProjection !== timelineManager.projectionGeneration) {
+    const mutatedInResponse = Boolean(
+      bucketResponse && bucketResponse.id.some((id) => timelineManager.wasAssetMutatedSince(id, startMutationSequence)),
+    );
+    const stale =
+      reconcile || pinnedPage
+        ? startSummary !== timelineManager.summaryGeneration || mutatedInResponse
+        : startProjection !== timelineManager.projectionGeneration;
+
+    if (stale) {
       if (attempt < MAX_STALE_ATTEMPTS) {
         continue;
       }
@@ -106,31 +120,48 @@ export async function loadFromTimeBuckets(
     }
 
     if (!bucketResponse || (!calendarPage && queryOptions.timelineAlbumId && !albumMembershipResponse)) {
-      return;
+      return { changed: false };
     }
 
-    if (albumMembershipResponse) {
-      for (const id of albumMembershipResponse.id) {
-        timelineManager.albumAssets.add(id);
-      }
-    }
-
+    const nextAlbumAssetIds = new Set<string>(albumMembershipResponse?.id);
     if (bucketResponse.inAlbum) {
-      for (let i = 0; i < bucketResponse.id.length; i++) {
-        if (bucketResponse.inAlbum[i]) {
-          timelineManager.albumAssets.add(bucketResponse.id[i]);
+      for (const [index, id] of bucketResponse.id.entries()) {
+        if (bucketResponse.inAlbum[index]) {
+          nextAlbumAssetIds.add(id);
         }
       }
+    }
+    timelineManager.syncMonthAlbumAssets(timelineMonth, nextAlbumAssetIds);
+
+    if (reconcile) {
+      if (isDatesToCheckPage) {
+        return timelineMonth.reconcileOrderedAssets(bucketResponse);
+      }
+      const result = timelineMonth.reconcileAssets(bucketResponse);
+      warnUnexpectedAssets(timelineMonth, result.unprocessedAssets);
+      return { changed: result.changed };
     }
 
     if (isDatesToCheckPage) {
       timelineMonth.addOrderedAssets(bucketResponse);
-      return;
+      return { changed: true };
     }
 
     const existingIds = new Set(timelineMonth.getAssets().map((asset) => asset.id));
     ingestBucketResponse(timelineMonth, bucketResponse, existingIds);
-    return;
+    return { changed: true };
+  }
+}
+
+function warnUnexpectedAssets(
+  timelineMonth: TimelineMonth,
+  unexpected: { id: string; localDateTime: unknown }[],
+): void {
+  if (unexpected.length > 0) {
+    const summary = unexpected.map(({ id, localDateTime }) => ({ id, localDateTime }));
+    console.error(
+      `Warning: getTimeBucket API returning assets not in requested month: ${timelineMonth.yearMonth.month}, ${JSON.stringify(summary)}`,
+    );
   }
 }
 
@@ -140,12 +171,7 @@ function ingestBucketResponse(
   existingIds: ReadonlySet<string>,
 ): void {
   const unexpected = timelineMonth.addAssets(response, existingIds.size === 0, existingIds);
-  if (unexpected.length > 0) {
-    const summary = unexpected.map(({ id, localDateTime }) => ({ id, localDateTime }));
-    console.error(
-      `Warning: getTimeBucket API returning assets not in requested month: ${timelineMonth.yearMonth.month}, ${JSON.stringify(summary)}`,
-    );
-  }
+  warnUnexpectedAssets(timelineMonth, unexpected);
 }
 
 /** Loads a single page of a flat-ordered timeline into its synthetic month in server order. */
@@ -154,19 +180,22 @@ export async function loadOrderedPage(
   months: TimelineMonth[],
   options: TimelineManagerOptions,
   signal: AbortSignal,
-): Promise<void> {
-  if (timelineMonth.getFirstAsset() || !options.orderedBy) {
-    return;
+  { reconcile = false } = {},
+): Promise<{ changed: boolean }> {
+  if ((!reconcile && timelineMonth.getFirstAsset()) || !options.orderedBy) {
+    return { changed: false };
   }
 
   const manager = timelineMonth.timelineManager;
   const pageIndex = months.indexOf(timelineMonth);
   if (pageIndex === -1) {
-    return;
+    return { changed: false };
   }
 
   for (let attempt = 1; ; attempt++) {
     const startProjection = manager.projectionGeneration;
+    const startSummary = manager.summaryGeneration;
+    const startMutationSequence = manager.assetMutationSequence;
     let cursors = pageCursorCache.get(months);
     if (!cursors) {
       cursors = new Map();
@@ -192,7 +221,14 @@ export async function loadOrderedPage(
       throw createSupersededError();
     }
 
-    if (startProjection !== manager.projectionGeneration) {
+    const mutatedInResponse = Boolean(
+      response && response.id.some((id) => manager.wasAssetMutatedSince?.(id, startMutationSequence)),
+    );
+    const stale = reconcile
+      ? startSummary !== manager.summaryGeneration || mutatedInResponse
+      : startProjection !== manager.projectionGeneration;
+
+    if (stale) {
       if (attempt < MAX_STALE_ATTEMPTS) {
         continue;
       }
@@ -200,7 +236,7 @@ export async function loadOrderedPage(
     }
 
     if (!response) {
-      return;
+      return { changed: false };
     }
 
     if (pageCursorCache.get(months) === cursors) {
@@ -210,7 +246,11 @@ export async function loadOrderedPage(
       });
     }
 
+    if (reconcile) {
+      return timelineMonth.reconcileOrderedAssets(response);
+    }
+
     timelineMonth.addOrderedAssets(response);
-    return;
+    return { changed: true };
   }
 }

@@ -141,7 +141,7 @@ export const toTimelineAsset = (input: AssetResponseDto | TimelineAsset): Timeli
     isTrashed: input.isTrashed,
     isVideo: input.type === AssetTypeEnum.Video,
     isImage: input.type === AssetTypeEnum.Image,
-    stack: input.stack || null,
+    ...(input.stack !== undefined && { stack: input.stack }),
     duration: input.duration || null,
     projectionType: exif?.projectionType || null,
     livePhotoVideoId: input.livePhotoVideoId || null,

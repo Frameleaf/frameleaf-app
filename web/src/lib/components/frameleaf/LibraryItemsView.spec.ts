@@ -28,12 +28,12 @@ vi.mock('$app/navigation', async (original) => ({
   ...(await original<typeof import('$app/navigation')>()),
   goto: vi.fn(() => Promise.resolve()),
 }));
-const socket = vi.hoisted(() => ({ listeners: new Map<string, () => void>() }));
+const socket = vi.hoisted(() => ({ listeners: new Map<string, (payload?: unknown) => void>() }));
 /** Uploads and processing elsewhere reload once they go quiet; the tests skip the wait. */
-const liveEvent = (name: string) => {
+const liveEvent = (name: string, payload?: unknown) => {
   vi.useFakeTimers();
   try {
-    socket.listeners.get(name)?.();
+    socket.listeners.get(name)?.(payload);
     vi.advanceTimersByTime(5000);
   } finally {
     vi.useRealTimers();
@@ -41,7 +41,7 @@ const liveEvent = (name: string) => {
 };
 vi.mock('$lib/stores/websocket', () => ({
   websocketEvents: {
-    on: (name: string, callback: () => void) => {
+    on: (name: string, callback: (payload?: unknown) => void) => {
       socket.listeners.set(name, callback);
       return () => socket.listeners.delete(name);
     },
@@ -170,6 +170,40 @@ it('refreshes the same mixed result set when an upload becomes ready', async () 
   renderWithTooltips(LibraryItemsView, { title: 'Pro', query, onQueryChange: vi.fn() });
   await screen.findByRole('button', { name: 'Open saved link Packaging reference' });
   liveEvent('on_upload_success');
+  await waitFor(() => expect(sdkMock.searchLibraryItems).toHaveBeenCalledTimes(2));
+});
+
+it('ignores personal library live events while viewing Boards and refreshes for Design and Both events', async () => {
+  renderWithTooltips(LibraryItemsView, { title: 'Boards', query, onQueryChange: vi.fn(), workspace: 'design' });
+  await screen.findByRole('button', { name: 'Open saved link Packaging reference' });
+  liveEvent('on_upload_success', assetFactory.build({ libraryScope: LibraryScope.Personal }));
+  liveEvent('on_asset_update', assetFactory.build({ libraryScope: LibraryScope.Personal }));
+  expect(sdkMock.searchLibraryItems).toHaveBeenCalledOnce();
+
+  liveEvent('on_upload_success', assetFactory.build({ libraryScope: LibraryScope.Design }));
+  await waitFor(() => expect(sdkMock.searchLibraryItems).toHaveBeenCalledTimes(2));
+
+  liveEvent('on_upload_success', assetFactory.build({ libraryScope: LibraryScope.Both }));
+  await waitFor(() => expect(sdkMock.searchLibraryItems).toHaveBeenCalledTimes(3));
+});
+
+it('refreshes Boards when a displayed asset moves to Personal scope while ignoring unrelated Personal updates', async () => {
+  const sharedAsset = assetFactory.build({ ownerId: user.id, libraryScope: LibraryScope.Both });
+  sdkMock.searchLibraryItems.mockResolvedValue({
+    count: 1,
+    countCapped: false,
+    items: [{ kind: LibraryAssetItemKind.Asset, asset: sharedAsset }],
+    nextCursor: null,
+  });
+  renderWithTooltips(LibraryItemsView, { title: 'Boards', query, onQueryChange: vi.fn(), workspace: 'design' });
+  await screen.findByRole('checkbox', { name: `Select ${sharedAsset.originalFileName}` });
+
+  // Unrelated Personal asset updates are still ignored.
+  liveEvent('on_asset_update', assetFactory.build({ libraryScope: LibraryScope.Personal }));
+  expect(sdkMock.searchLibraryItems).toHaveBeenCalledOnce();
+
+  // A displayed asset leaving Design/Both for Personal triggers a refresh so it is removed.
+  liveEvent('on_asset_update', { ...sharedAsset, libraryScope: LibraryScope.Personal });
   await waitFor(() => expect(sdkMock.searchLibraryItems).toHaveBeenCalledTimes(2));
 });
 

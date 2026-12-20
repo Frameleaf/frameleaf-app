@@ -134,7 +134,7 @@ export const timeDebounceOnSearch = 300;
 export const assetViewerFadeDuration = 150;
 
 /** Debounce window and upper bound for coalescing live WebSocket asset additions. */
-export const LIVE_ADDITIONS_QUIET_MS = 3000;
+export const LIVE_ADDITIONS_QUIET_MS = 5000;
 export const LIVE_ADDITIONS_MAX_WAIT_MS = 30_000;
 
 export const fallbackLocale = {

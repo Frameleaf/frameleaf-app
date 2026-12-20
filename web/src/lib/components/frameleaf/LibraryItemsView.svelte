@@ -356,13 +356,55 @@
 
   const requestKey = $derived(JSON.stringify(request));
 
-  const refresh = debounce(() => generation++, 250);
-  /** Uploads and processing elsewhere: one reload once they go quiet, not one per photo. */
-  const refreshLive = debounce(() => generation++, LIVE_ADDITIONS_QUIET_MS, { maxWait: LIVE_ADDITIONS_MAX_WAIT_MS });
+  const refresh = debounce(() => {
+    retainTailOnReload = false;
+    generation++;
+  }, 250);
+  /** Uploads elsewhere: one reload once they go quiet, keeping already-scrolled pages mounted. */
+  const refreshLiveAdditions = debounce(
+    () => {
+      retainTailOnReload = true;
+      generation++;
+    },
+    LIVE_ADDITIONS_QUIET_MS,
+    { maxWait: LIVE_ADDITIONS_MAX_WAIT_MS },
+  );
+  /** Processing updates elsewhere: one reload once they go quiet, revalidating from authoritative page 1. */
+  const refreshLiveUpdates = debounce(
+    () => {
+      retainTailOnReload = false;
+      generation++;
+    },
+    LIVE_ADDITIONS_QUIET_MS,
+    { maxWait: LIVE_ADDITIONS_MAX_WAIT_MS },
+  );
+  const matchesWorkspace = (asset?: { libraryScope?: LibraryScope }) =>
+    !asset?.libraryScope ||
+    asset.libraryScope === LibraryScope.Both ||
+    (workspace === 'design'
+      ? asset.libraryScope === LibraryScope.Design
+      : asset.libraryScope === LibraryScope.Personal);
+  const onLiveUpload = (asset?: { libraryScope?: LibraryScope }) => {
+    if (matchesWorkspace(asset)) {
+      refreshLiveAdditions();
+    }
+  };
+  const onLiveAssetUpdate = (asset?: { id?: string; libraryScope?: LibraryScope }) => {
+    const displayed = Boolean(
+      asset?.id && results.items.some((item) => item.kind === LibraryAssetItemKind.Asset && item.asset.id === asset.id),
+    );
+    if (matchesWorkspace(asset) || displayed) {
+      refreshLiveAdditions.cancel();
+      refreshLiveUpdates();
+    }
+  };
   /** A removal or an access change clears what is shown; any other live refresh keeps it until the new page lands. */
   let clearOnReload = false;
+  /** Additions-only live refreshes keep already-scrolled trailing pages mounted while page 1 refreshes. */
+  let retainTailOnReload = false;
   const restrict = () => {
     clearOnReload = true;
+    retainTailOnReload = false;
     results.reset();
     session.clearSelection();
     activeBookmark = null;
@@ -370,8 +412,8 @@
     refresh();
   };
   const unsubscribers = [
-    websocketEvents.on('on_upload_success', refreshLive),
-    websocketEvents.on('on_asset_update', refreshLive),
+    websocketEvents.on('on_upload_success', onLiveUpload),
+    websocketEvents.on('on_asset_update', onLiveAssetUpdate),
     websocketEvents.on('on_asset_restore', refresh),
     websocketEvents.on('on_asset_delete', restrict),
     websocketEvents.on('on_asset_hidden', restrict),
@@ -392,7 +434,8 @@
   ];
   onDestroy(() => {
     refresh.cancel();
-    refreshLive.cancel();
+    refreshLiveAdditions.cancel();
+    refreshLiveUpdates.cancel();
     for (const stop of unsubscribers) {
       stop();
     }
@@ -472,8 +515,10 @@
       const identity = key;
       // A live update (a photo elsewhere finished processing) must not blank the grid or flash Loading (FL-1681).
       const keepResults = identity === requestIdentity && !clearOnReload;
+      const retainTail = keepResults && retainTailOnReload;
       clearOnReload = false;
-      results.reset(body ? { kind: 'library', terms: body } : null, { keepResults });
+      retainTailOnReload = false;
+      results.reset(body ? { kind: 'library', terms: body } : null, { keepResults, retainTail });
       if (identity !== requestIdentity) {
         // The first request opens the link a deep link names; any later change of request closes it.
         linkedBookmark = requestIdentity === '' ? (bookmark ?? null) : null;
