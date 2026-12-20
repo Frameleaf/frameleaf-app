@@ -1663,16 +1663,8 @@ export class AlbumService extends BaseService {
           auth.user.id,
         );
       }
-      const needsCoverRepair =
-        (shown.length > 0 && !cover) ||
-        (shown.length === 0 && !cover && (await this.albumRepository.allowsLockedCover(id))) ||
-        (!!album.albumThumbnailAssetId &&
-          shown.length > 0 &&
-          (await this.assetRepository.getLockedAssetIds([album.albumThumbnailAssetId]))?.has(
-            album.albumThumbnailAssetId,
-          ));
-      if (needsCoverRepair) {
-        // Assigns a cover for >80% locked albums or replaces a locked cover if unlocked additions dropped it <=80%.
+      // adding only Locked items to any other album changes nothing its members can see (FL-137)
+      if (!cover && (shown.length > 0 || (await this.albumRepository.isMostlyLocked(id)))) {
         await this.albumRepository.updateThumbnails([id]);
       } else if (album.parentId && shown.length > 0) {
         await this.albumRepository.updateThumbnails([album.parentId]);
@@ -1786,15 +1778,8 @@ export class AlbumService extends BaseService {
           auth.user.id,
         );
       }
-      const needsCoverRepair =
-        (shown.length > 0 && !cover) ||
-        (shown.length === 0 && !cover && (await this.albumRepository.allowsLockedCover(albumId))) ||
-        (!!album.albumThumbnailAssetId &&
-          shown.length > 0 &&
-          (await this.assetRepository.getLockedAssetIds([album.albumThumbnailAssetId]))?.has(
-            album.albumThumbnailAssetId,
-          ));
-      if (needsCoverRepair) {
+      // adding only Locked items to any other album changes nothing its members can see (FL-137)
+      if (!cover && (shown.length > 0 || (await this.albumRepository.isMostlyLocked(albumId)))) {
         repairThumbnailIds.push(albumId);
       } else if (album.parentId && shown.length > 0) {
         repairThumbnailIds.push(album.parentId);
@@ -1904,11 +1889,7 @@ export class AlbumService extends BaseService {
     await this.recordSmartAlbumRemovals(id, removedIds, auth.user.id, isOwner);
     if (removedIds.length > 0) {
       const coverRemoved = !!album.albumThumbnailAssetId && removedIds.includes(album.albumThumbnailAssetId);
-      const coverLocked =
-        !!album.albumThumbnailAssetId &&
-        !coverRemoved &&
-        (await this.assetRepository.getLockedAssetIds([album.albumThumbnailAssetId]))?.has(album.albumThumbnailAssetId);
-      if (coverRemoved || coverLocked) {
+      if (coverRemoved) {
         await this.albumRepository.updateThumbnails([id]);
       }
 
@@ -2214,13 +2195,8 @@ export class AlbumService extends BaseService {
   }
 
   /**
-   * Album covers are never Locked photos (owner decision, September 22, 2026, FL-53). Refuses a cover
-   * that is the caller's own Locked photo with an error that says so. Anyone else's asset gets only the
-   * generic error, so the answer never reveals whether another person's photo is Locked.
-   */
-  /**
    * True when the elevated album owner is picking one of their own Locked photos in `album` (or a
-   * nested album) and strictly more than 80% of the album's items are Locked.
+   * nested album). Any of them may be the cover (owner decision, December 19, 2026, FL-2210).
    */
   private async isAllowedLockedCover(
     auth: AuthDto,
@@ -2244,10 +2220,7 @@ export class AlbumService extends BaseService {
         }
       }
     }
-    if (!inSubtree) {
-      return false;
-    }
-    return this.albumRepository.allowsLockedCover(album.id);
+    return inSubtree;
   }
 
   /** True when `assetId` is in an album nested anywhere under `albumId` and is not Locked (a cover is seen by every member). */
@@ -2262,10 +2235,19 @@ export class AlbumService extends BaseService {
     return false;
   }
 
+  /**
+   * Refuses a cover that is the caller's own Locked photo, when they may not choose it, with an error that says so.
+   * Anyone else's asset gets only the generic error, so the answer never reveals whether another person's photo is
+   * Locked.
+   */
   private async requireNotOwnLockedCover(auth: AuthDto, assetId: string): Promise<void> {
     const asset = await this.assetRepository.getById(assetId);
     if (asset && asset.ownerId === auth.user.id && isLockedRow(asset)) {
-      throw new BadRequestException('A Locked photo cannot be an album cover');
+      throw new BadRequestException(
+        getLockedOwnerId(auth) === auth.user.id
+          ? "A Locked photo can only be the cover of its owner's own album that holds it"
+          : 'Unlock Locked to use one of its photos as a cover',
+      );
     }
   }
 

@@ -132,15 +132,7 @@ export class AlbumActionsService extends BaseService {
       );
     }
     if (added.length > 0) {
-      const targetNeedsCoverRepair =
-        (shown.length > 0 && !targetCover) ||
-        (shown.length === 0 && !targetCover && (await this.albumRepository.allowsLockedCover(targetAlbumId))) ||
-        (!!target.albumThumbnailAssetId &&
-          shown.length > 0 &&
-          (await this.assetRepository.getLockedAssetIds([target.albumThumbnailAssetId]))?.has(
-            target.albumThumbnailAssetId,
-          ));
-      if (targetNeedsCoverRepair) {
+      if (!targetCover && (shown.length > 0 || (await this.albumRepository.isMostlyLocked(targetAlbumId)))) {
         await this.albumRepository.updateThumbnails([targetAlbumId]);
       } else if (target.parentId && shown.length > 0) {
         await this.albumRepository.updateThumbnails([target.parentId]);
@@ -155,11 +147,7 @@ export class AlbumActionsService extends BaseService {
     );
     await albums.recordSmartAlbumRemovals(id, moved, auth.user.id, isOwner);
     const sourceCoverMoved = !!source.albumThumbnailAssetId && moved.includes(source.albumThumbnailAssetId);
-    const sourceCoverLocked =
-      !!source.albumThumbnailAssetId &&
-      !sourceCoverMoved &&
-      (await this.assetRepository.getLockedAssetIds([source.albumThumbnailAssetId]))?.has(source.albumThumbnailAssetId);
-    if (sourceCoverMoved || sourceCoverLocked) {
+    if (sourceCoverMoved) {
       await this.albumRepository.updateThumbnails([id]);
     }
     await this.eventRepository.emit('AlbumUpdate', {

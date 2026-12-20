@@ -7,9 +7,9 @@ import { AlbumKind, AlbumUserRole, AssetVisibility, JobName, PetObservationState
 
 import { DB } from 'src/schema/index.js';
 import {
-  albumAllowsLockedCover,
   albumCoverCandidates,
   isInAlbumOrDescendant,
+  isMostlyLockedAlbum,
   isOwnedByAlbumOwner,
 } from 'src/utils/album-cover.js';
 import { sharedAlbumIds } from 'src/utils/album-subtree.js';
@@ -77,6 +77,11 @@ export const bestPhotoRank = (scores: BestPhotoScoreTable, assetId: Expression<u
   ), -1)`;
 /** SQL sort key, ascending: photos that are not sensitive first. */
 const sensitiveLast = (assetId: Expression<unknown>) => sql<boolean>`${nsfwAssetIdExists(assetId)}`;
+/**
+ * SQL sort key, ascending: unlocked photos first, so an automatic cover shows before the PIN is entered, unless the
+ * album is mostly Locked.
+ */
+const lockedLast = () => sql<boolean>`(not ${isUnlockedAsset()} and not ${isMostlyLockedAlbum(sql.ref('album.id'))})`;
 /** SQL: the photo is not sensitive, so every member of a shared context may see it. */
 const isNotSensitive = (assetId: Expression<unknown>) => sql<boolean>`not ${nsfwAssetIdExists(assetId)}`;
 /**
@@ -138,8 +143,8 @@ export const coverAttributeTier = (scores: BestPhotoScoreTable, assetAlias = 'as
 
 /**
  * The automatic cover an album, collection or shared space takes: one of its own items (or an item
- * from a nested album when it has none of its own), never trashed; Locked items owned by the album
- * owner are eligible only when strictly more than 80% of the album's items are Locked. Weighted
+ * from a nested album when it has none of its own), never trashed; an unlocked item, else
+ * a Locked one the album owner owns (either, when more than 80% of the album's items are Locked). Weighted
  * attributes (favorites, 4-5 star ratings, Best Photos >= 0.9) override newest only when present;
  * otherwise the newest item wins.
  */
@@ -150,19 +155,18 @@ export const albumCoverReplacement = (eb: ExpressionBuilder<DB, 'album'>, scores
     .select('album_asset.assetId')
     .where(isInAlbumOrDescendant(sql.ref('album.id')))
     .where('asset.deletedAt', 'is', null)
-    .where((inner) =>
-      inner.or([
-        isUnlockedAsset(),
-        inner.and([albumAllowsLockedCover(sql.ref('album.id')), isOwnedByAlbumOwner(sql.ref('album.id'))]),
-      ]),
-    )
+    .where((inner) => inner.or([isUnlockedAsset(), isOwnedByAlbumOwner(sql.ref('album.id'))]))
     .where((inner) =>
       inner.or([
         inner.not(isSharedAlbum(eb)),
         isNotSensitive(sql.ref('asset.id')),
-        inner.and([albumAllowsLockedCover(sql.ref('album.id')), isOwnedByAlbumOwner(sql.ref('album.id'))]),
+        inner.and([
+          isOwnedByAlbumOwner(sql.ref('album.id')),
+          inner.or([inner.not(isUnlockedAsset()), isMostlyLockedAlbum(sql.ref('album.id'))]),
+        ]),
       ]),
     )
+    .orderBy(lockedLast(), 'asc')
     .orderBy(sensitiveLast(sql.ref('asset.id')), 'asc')
     .orderBy(sql<boolean>`album_asset."albumId" != album.id`, 'asc')
     .orderBy(coverAttributeTier(scores, 'asset'), 'desc')
@@ -256,9 +260,9 @@ export const sharedViewerAlbumCover = (
 /**
  * The cover of an album whose cover follows its newest item (FL-83, AL-13): the item taken last
  * (`fileCreatedAt`, the date the album timeline orders items by), under the same eligibility rules
- * as any automatic cover — direct items before nested albums, never trashed, Locked items only when
- * strictly more than 80% of the album's items are Locked, and sensitive items last (or excluded on
- * shared albums unless >80% locked).
+ * as any automatic cover — direct items before nested albums, never trashed, Locked items after
+ * unlocked ones unless more than 80% of the album's items are Locked, and sensitive items last (or
+ * excluded on shared albums).
  */
 export const albumNewestCover = (eb: ExpressionBuilder<DB, 'album'>) =>
   eb
@@ -267,19 +271,18 @@ export const albumNewestCover = (eb: ExpressionBuilder<DB, 'album'>) =>
     .select('album_asset.assetId')
     .where(isInAlbumOrDescendant(sql.ref('album.id')))
     .where('asset.deletedAt', 'is', null)
-    .where((inner) =>
-      inner.or([
-        isUnlockedAsset(),
-        inner.and([albumAllowsLockedCover(sql.ref('album.id')), isOwnedByAlbumOwner(sql.ref('album.id'))]),
-      ]),
-    )
+    .where((inner) => inner.or([isUnlockedAsset(), isOwnedByAlbumOwner(sql.ref('album.id'))]))
     .where((inner) =>
       inner.or([
         inner.not(isSharedAlbum(eb)),
         isNotSensitive(sql.ref('asset.id')),
-        inner.and([albumAllowsLockedCover(sql.ref('album.id')), isOwnedByAlbumOwner(sql.ref('album.id'))]),
+        inner.and([
+          isOwnedByAlbumOwner(sql.ref('album.id')),
+          inner.or([inner.not(isUnlockedAsset()), isMostlyLockedAlbum(sql.ref('album.id'))]),
+        ]),
       ]),
     )
+    .orderBy(lockedLast(), 'asc')
     .orderBy(sensitiveLast(sql.ref('asset.id')), 'asc')
     .orderBy(sql<boolean>`album_asset."albumId" != album.id`, 'asc')
     .orderBy('asset.fileCreatedAt', 'desc')
@@ -310,8 +313,7 @@ const isFollowsNewestAlbum = (eb: ExpressionBuilder<DB, 'album'>) =>
 /**
  * Write-time cover assignment and repair for repositories that mutate `album_asset` directly (smart
  * albums, classification rules, imports, captures, Connect uploads): assigns missing covers, repairs
- * invalid/departed covers or Locked covers whose album dropped to <= 80% Locked (while preserving
- * valid manual covers), and refreshes `coverFollowsNewest` albums in `albumIds` and their ancestor
+ * invalid/departed covers (while preserving valid manual covers), and refreshes `coverFollowsNewest` albums in `albumIds` and their ancestor
  * collections. Safe to run inside the caller's transaction.
  */
 export const assignMissingAlbumCovers = async (db: Kysely<DB>, albumIds: string[]): Promise<void> => {
@@ -354,38 +356,8 @@ export const assignMissingAlbumCovers = async (db: Kysely<DB>, albumIds: string[
     .execute();
 };
 
+/** A Locked photo stays the cover of its owner's albums (FL-2210), except where the cover follows the newest item. */
 const releaseAlbumCovers = async (db: Kysely<DB>, assetIds: string[], scores: BestPhotoScoreTable) => {
-  await db
-    .updateTable('album')
-    .set((eb) => ({ albumThumbnailAssetId: albumCoverReplacement(eb, scores) }))
-    .where('album.albumThumbnailAssetId', '=', anyUuid(assetIds))
-    .where(isLockedAssetId(sql.ref('album.albumThumbnailAssetId')))
-    .where((eb) =>
-      eb.not(
-        eb.and([
-          albumAllowsLockedCover(sql.ref('album.id')),
-          eb.exists(
-            eb
-              .selectFrom('asset as cover_asset')
-              .select(sql.lit(1).as('1'))
-              .whereRef('cover_asset.id', '=', 'album.albumThumbnailAssetId')
-              .where(isOwnedByAlbumOwner(sql.ref('album.id'), 'cover_asset')),
-          ),
-        ]),
-      ),
-    )
-    .execute();
-};
-
-/**
- * When unlocking `assetIds` causes an album holding a Locked cover to drop to 80% or fewer Locked
- * items, immediately replace that Locked cover with an eligible unlocked photo in the same transaction.
- */
-export const releaseDisallowedLockedAlbumCovers = async (db: Kysely<DB>, assetIds: string[]): Promise<void> => {
-  if (assetIds.length === 0) {
-    return;
-  }
-  const scores = await getBestPhotoScoreTable(db);
   await db
     .updateTable('album')
     .set((eb) => ({
@@ -394,17 +366,21 @@ export const releaseDisallowedLockedAlbumCovers = async (db: Kysely<DB>, assetId
         else (${albumCoverReplacement(eb, scores)})
       end`,
     }))
-    .where('album.albumThumbnailAssetId', 'is not', null)
+    .where('album.albumThumbnailAssetId', '=', anyUuid(assetIds))
     .where(isLockedAssetId(sql.ref('album.albumThumbnailAssetId')))
-    .where((eb) => eb.not(albumAllowsLockedCover(sql.ref('album.id'))))
     .where((eb) =>
-      eb.exists(
-        eb
-          .selectFrom('album_asset')
-          .select(sql.lit(1).as('1'))
-          .where('album_asset.assetId', '=', anyUuid(assetIds))
-          .where(isInAlbumOrDescendant(sql.ref('album.id'))),
-      ),
+      eb.or([
+        isFollowsNewestAlbum(eb),
+        eb.not(
+          eb.exists(
+            eb
+              .selectFrom('asset as cover_asset')
+              .select(sql.lit(1).as('1'))
+              .whereRef('cover_asset.id', '=', 'album.albumThumbnailAssetId')
+              .where(isOwnedByAlbumOwner(sql.ref('album.id'), 'cover_asset')),
+          ),
+        ),
+      ]),
     )
     .execute();
 };

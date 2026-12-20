@@ -219,7 +219,7 @@ describe('iCloud source metadata reconciliation (PostgreSQL)', () => {
     },
   );
 
-  it('removes a photo it moves into the Locked folder as the cover of every album (FL-53)', async () => {
+  it("keeps a photo it moves into the Locked folder as the cover of its owner's albums (FL-2210)", async () => {
     const ctx = await setup();
     const otherAssetId = randomUUID();
     const [ownAlbumId, otherAlbumId] = [randomUUID(), randomUUID()];
@@ -241,8 +241,7 @@ describe('iCloud source metadata reconciliation (PostgreSQL)', () => {
     const covers = await sql<{ id: string; albumThumbnailAssetId: string | null }>`
       SELECT id,"albumThumbnailAssetId" FROM album WHERE id IN (${ownAlbumId}::uuid,${otherAlbumId}::uuid)`.execute(db);
     expect(Object.fromEntries(covers.rows.map((row) => [row.id, row.albumThumbnailAssetId]))).toEqual({
-      [ownAlbumId]: otherAssetId,
-      // 100% Locked (>80%) owner-owned album retains its Locked cover (visible only when unlocked)
+      [ownAlbumId]: ctx.assetId,
       [otherAlbumId]: ctx.assetId,
     });
   });
@@ -302,7 +301,7 @@ describe('iCloud source metadata reconciliation (PostgreSQL)', () => {
     });
   });
 
-  it('locks the rest of the stack of a photo it locks and releases their covers too (FL-53)', async () => {
+  it('locks the rest of the stack of a photo it locks and keeps them as covers (FL-2210)', async () => {
     const ctx = await setup();
     const [siblingId, otherAssetId, stackId, albumId] = Array.from({ length: 4 }, () => randomUUID());
     await seedCanonicalAsset(db, { id: siblingId, ownerId: ctx.ownerId });
@@ -319,7 +318,7 @@ describe('iCloud source metadata reconciliation (PostgreSQL)', () => {
     expect(await target(siblingId)).toMatchObject({ visibility: 'locked' });
     expect(await target(otherAssetId)).toMatchObject({ visibility: 'timeline' });
     expect(await first(sql`SELECT "albumThumbnailAssetId" FROM album WHERE id=${albumId}::uuid`)).toEqual({
-      albumThumbnailAssetId: otherAssetId,
+      albumThumbnailAssetId: siblingId,
     });
   });
 

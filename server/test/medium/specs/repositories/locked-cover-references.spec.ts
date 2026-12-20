@@ -192,7 +192,7 @@ describe('Locked cover references (FL-53)', () => {
       await sut.update({ id: seeded.cover.id, visibility: AssetVisibility.Locked });
 
       await expect(referencesOf(ctx.database, seeded)).resolves.toEqual({
-        // 1/1 = 100% locked (>80%): owner's locked cover is kept (visible only when unlocked)
+        // the owner's own album and space keep it; only they see it, when unlocked (FL-2210)
         collectionCover: seeded.cover.id,
         spaceCover: seeded.fallback.id,
         personFace: seeded.nextFace.id,
@@ -488,7 +488,9 @@ describe('Locked cover references (FL-53)', () => {
       const context = setup();
       const { ctx, sut } = context;
       const { user: owner } = await ctx.newUser();
-      const { asset: cover } = await ctx.newAsset({ ownerId: owner.id, fileCreatedAt: newer });
+      const { user: member } = await ctx.newUser();
+      // somebody else's photo, as a Locked one of the owner's stays the cover (FL-2210)
+      const { asset: cover } = await ctx.newAsset({ ownerId: member.id, fileCreatedAt: newer });
       const { asset: sensitive } = await ctx.newAsset({ ownerId: owner.id, fileCreatedAt: older, is_nsfw: true });
       const { album: space } = await ctx.newAlbum(
         { ownerId: owner.id, kind: AlbumKind.Space, albumThumbnailAssetId: cover.id },
@@ -498,7 +500,6 @@ describe('Locked cover references (FL-53)', () => {
         cover.id,
         sensitive.id,
       ]);
-      const { user: member } = await ctx.newUser();
       await ctx.newAlbumUser({ albumId: shared.id, userId: member.id });
       const { album: own } = await ctx.newAlbum({ ownerId: owner.id, albumThumbnailAssetId: cover.id }, [
         cover.id,
@@ -545,7 +546,7 @@ describe('Locked cover references (FL-53)', () => {
   });
 
   describe('stacks (owner decision 3)', () => {
-    it('locks the whole stack when one photo becomes Locked and releases every cover of it', async () => {
+    it("locks the whole stack when one photo becomes Locked and keeps its owner's album cover", async () => {
       const context = setup();
       const { ctx, sut } = context;
       const { primary, member, other, album } = await seedStack(context);
@@ -557,14 +558,14 @@ describe('Locked cover references (FL-53)', () => {
         [member.id]: AssetVisibility.Locked,
         [other.id]: AssetVisibility.Timeline,
       });
-      // the other photo of the stack was the album cover
-      await expect(coverOf(ctx.database, album.id)).resolves.toBe(other.id);
+      // the other photo of the stack is the cover of its owner's album, and stays it (FL-2210)
+      await expect(coverOf(ctx.database, album.id)).resolves.toBe(member.id);
     });
 
     it('locks whole stacks in a bulk move', async () => {
       const context = setup();
       const { ctx, sut } = context;
-      const { primary, member, other, album } = await seedStack(context);
+      const { primary, member, album } = await seedStack(context);
 
       await sut.updateAll([member.id], { visibility: AssetVisibility.Locked, isFavorite: true });
 
@@ -582,7 +583,7 @@ describe('Locked cover references (FL-53)', () => {
         [primary.id]: false,
         [member.id]: true,
       });
-      await expect(coverOf(ctx.database, album.id)).resolves.toBe(other.id);
+      await expect(coverOf(ctx.database, album.id)).resolves.toBe(member.id);
     });
 
     it('unlocks the whole stack, each photo back exactly where it was (FL-34)', async () => {

@@ -744,63 +744,38 @@ describe(AlbumService.name, () => {
       expect(await updatedAt(album.id)).not.toEqual(before);
     });
 
-    it('allows Locked covers only when >80% locked, shows them only when unlocked, and substitutes for shared viewers', async () => {
+    it('allows any Locked photo of the owner as the cover, shown only to them when unlocked (FL-2210)', async () => {
       const { sut, ctx } = setup(await getKyselyDB());
       const { user: owner } = await ctx.newUser();
       const { user: member } = await ctx.newUser();
       const { asset: locked } = await ctx.newAsset({ ownerId: owner.id, visibility: AssetVisibility.Locked });
-      const { album } = await ctx.newAlbum({ ownerId: owner.id }, [locked.id]);
+      const plain = await Promise.all(Array.from({ length: 4 }, () => ctx.newAsset({ ownerId: owner.id })));
+      const { album } = await ctx.newAlbum({ ownerId: owner.id }, [locked.id, ...plain.map(({ asset }) => asset.id)]);
       await ctx.newAlbumUser({ albumId: album.id, userId: member.id, role: AlbumUserRole.Viewer });
+      const coverFor = async (auth: ReturnType<typeof ordinary>) =>
+        (await sut.get(auth, album.id)).albumThumbnailAssetId;
 
-      // 1/1 = 100% locked (>80%): unlocked owner sees locked cover; locked owner & shared member do not
-      await expect(sut.get(elevated(owner.id), album.id)).resolves.toEqual(
-        expect.objectContaining({ assetCount: 1, albumThumbnailAssetId: locked.id }),
-      );
-      await expect(sut.get(ordinary(owner.id), album.id)).resolves.toEqual(
-        expect.objectContaining({ assetCount: 0, albumThumbnailAssetId: null }),
-      );
-      await expect(sut.get(elevated(member.id), album.id)).resolves.toEqual(
-        expect.objectContaining({ assetCount: 0, albumThumbnailAssetId: null }),
-      );
-
-      // Adding a plain photo drops to 1/2 = 50% (<=80%): cover becomes plain and picking locked is refused
-      const { asset: plain } = await ctx.newAsset({ ownerId: owner.id });
-      await sut.addAssets(elevated(owner.id), album.id, { ids: [plain.id] });
-      await expect(sut.get(ordinary(owner.id), album.id)).resolves.toEqual(
-        expect.objectContaining({ assetCount: 1, albumThumbnailAssetId: plain.id }),
-      );
-
+      // choosing one needs the PIN
       await expect(
-        sut.update(elevated(owner.id), album.id, { albumThumbnailAssetId: locked.id }),
+        sut.update(ordinary(owner.id), album.id, { albumThumbnailAssetId: locked.id }),
       ).rejects.toBeInstanceOf(BadRequestException);
-
-      await ctx.database
-        .updateTable('album')
-        .set({ albumThumbnailAssetId: locked.id })
-        .where('id', '=', album.id)
-        .execute();
-      await expect(sut.get(ordinary(owner.id), album.id)).resolves.toEqual(
-        expect.objectContaining({ albumThumbnailAssetId: plain.id }),
-      );
-
-      // Adding 4 more locked photos brings ratio to 5/6 = 83.3% (>80%): owner can assign a locked cover;
-      // unlocked owner sees it, locked owner sees null, and shared member sees `plain` in their view only
-      const moreLocked = await Promise.all(
-        Array.from({ length: 4 }, () => ctx.newAsset({ ownerId: owner.id, visibility: AssetVisibility.Locked })),
-      );
-      await sut.addAssets(elevated(owner.id), album.id, { ids: moreLocked.map(({ asset }) => asset.id) });
       await expect(sut.update(elevated(owner.id), album.id, { albumThumbnailAssetId: locked.id })).resolves.toEqual(
         expect.objectContaining({ albumThumbnailAssetId: locked.id }),
       );
-      await expect(sut.get(elevated(owner.id), album.id)).resolves.toEqual(
-        expect.objectContaining({ albumThumbnailAssetId: locked.id }),
-      );
-      await expect(sut.get(ordinary(owner.id), album.id)).resolves.toEqual(
-        expect.objectContaining({ albumThumbnailAssetId: null }),
-      );
-      await expect(sut.get(elevated(member.id), album.id)).resolves.toEqual(
-        expect.objectContaining({ albumThumbnailAssetId: plain.id }),
-      );
+
+      const expectShownToOwnerOnly = async () => {
+        await expect(coverFor(elevated(owner.id))).resolves.toBe(locked.id);
+        await expect(coverFor(ordinary(owner.id))).resolves.toBeNull();
+        const shown = await coverFor(elevated(member.id));
+        expect(plain.map(({ asset }) => asset.id)).toContain(shown);
+      };
+      await expectShownToOwnerOnly();
+
+      // adding and removing photos leaves the chosen cover alone
+      const { asset: added } = await ctx.newAsset({ ownerId: owner.id });
+      await sut.addAssets(elevated(owner.id), album.id, { ids: [added.id] });
+      await sut.removeAssets(elevated(owner.id), album.id, { ids: [added.id] });
+      await expectShownToOwnerOnly();
     });
 
     it('shows Locked map markers only to the elevated owner', async () => {

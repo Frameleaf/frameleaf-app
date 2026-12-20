@@ -6,10 +6,10 @@ import { AlbumKind, AlbumUserRole, AssetOrder } from 'src/enum.js';
 import { AlbumOrderRepository } from 'src/repositories/album-order.repository.js';
 import { AlbumRepository, lockAlbumHierarchy } from 'src/repositories/album.repository.js';
 import { DB } from 'src/schema/index.js';
-import { albumAllowsLockedCover, isOwnedByAlbumOwner } from 'src/utils/album-cover.js';
+import { isOwnedByAlbumOwner } from 'src/utils/album-cover.js';
 import { nsfwAssetIdExists } from 'src/utils/database.js';
 import { iCloudTargetAssetId } from 'src/utils/icloud-successor.js';
-import { isNotLocked } from 'src/utils/locked.js';
+import { isLocked, isNotLocked } from 'src/utils/locked.js';
 
 export type AlbumSyncState = {
   sourceName?: string;
@@ -265,9 +265,9 @@ export class ICloudAlbumRepository {
     const shared = sql`(a.kind='space' OR EXISTS(SELECT 1 FROM album_user o WHERE o."albumId"=a.id AND o.role<>'owner')
       OR EXISTS(SELECT 1 FROM shared_space_album l WHERE l."linkedAlbumId"=a.id)
       OR EXISTS(SELECT 1 FROM shared_link k WHERE k."albumId"=a.id))`;
-    // FL-2186: an album more than 80% Locked may have its owner's Locked (or sensitive) photo as its cover; others
-    // are shown a safe one, and so is the owner until the session is unlocked
-    const lockedCover = this.allowsLockedCover(sql`a.id`, 'x');
+    // FL-2210: any of the owner's Locked photos may be the cover; others are shown a safe one, and the owner none
+    // until the session is unlocked
+    const lockedCover = sql`(${isLocked('x')} AND ${isOwnedByAlbumOwner(sql`a.id`, 'x')})`;
     const { rows } = await sql<
       SourceAlbum & Presentation & { albumId: string; rank: number; cover: string | null; inputs: string | null }
     >`SELECT s.*,a."sortOrder",a."order",a."isCustomOrder",a."albumThumbnailAssetId",
@@ -285,14 +285,7 @@ export class ICloudAlbumRepository {
       JOIN album_user u ON u."albumId"=a.id AND u."userId"=${ownerId}::uuid AND u.role='owner'
       WHERE s."connectionId"=${connectionId}::uuid AND s."libraryKey"<>'' AND NOT s.deleted
         AND NOT coalesce((s.source->'_sync'->>'suppressed')::boolean,false) AND ${this.selected(config)}`.execute(db);
-    const covers = await this.holdCovers(
-      db,
-      rows.filter((row) => row.cover !== row.albumThumbnailAssetId),
-    );
     for (const row of rows) {
-      if (row.cover !== row.albumThumbnailAssetId && !covers.has(row.albumId)) {
-        row.cover = null; // no change this time; the next sync looks again
-      }
       const fields = row.source.fields;
       const { changes, state } = mergeICloudPresentation(
         row,
@@ -344,32 +337,6 @@ export class ICloudAlbumRepository {
         await this.saveState(db, row, state);
       }
     }
-  }
-  /** FL-2186: the album may have this photo as its cover even though it is Locked or sensitive. */
-  private allowsLockedCover(albumId: RawBuilder<unknown>, asset: string) {
-    return sql`(${isOwnedByAlbumOwner(albumId, asset)} AND ${albumAllowsLockedCover(albumId)})`;
-  }
-  /**
-   * The albums of these that can take their new cover. Its photo is held until this commits, so it is not locked in
-   * between: a photo locked after it was chosen would stay the cover of an album that allows no Locked one, as its
-   * lock found no cover to release. A photo something else is changing is left out, not waited for: whoever locks it
-   * then wants the albums this holds.
-   */
-  private async holdCovers(db: Kysely<DB>, albums: { albumId: string; cover: string | null }[]): Promise<Set<string>> {
-    const wanted = albums.filter(({ cover }) => cover !== null);
-    if (wanted.length === 0) {
-      return new Set();
-    }
-    const { rows: held } = await sql<{ id: string }>`SELECT id FROM asset
-      WHERE id=ANY(${wanted.map(({ cover }) => cover)}::uuid[]) ORDER BY id FOR SHARE SKIP LOCKED`.execute(db);
-    const ids = new Set(held.map(({ id }) => id));
-    const free = wanted.filter(({ cover }) => ids.has(cover!));
-    // read again once held, to see a lock that committed since the photo was chosen
-    const { rows } = await sql<{ albumId: string }>`SELECT w."albumId"
-      FROM unnest(${free.map(({ albumId }) => albumId)}::uuid[],${free.map(({ cover }) => cover)}::uuid[]) AS w("albumId",cover)
-      JOIN asset x ON x.id=w.cover AND x."deletedAt" IS NULL
-      WHERE ${isNotLocked('x')} OR ${this.allowsLockedCover(sql`w."albumId"`, 'x')}`.execute(db);
-    return new Set(rows.map(({ albumId }) => albumId));
   }
   // FL-1956: a Shared Album is no library, so a choice of libraries never leaves it out; a choice of albums can
   private selected(config: ICloudConfig) {

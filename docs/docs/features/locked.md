@@ -59,7 +59,7 @@ Once you unlock with your PIN, the items you marked, the ones detection locked, 
 - **Library views**: the timeline, the archive, Explore, memories, people and pets, Best Photos, duplicates, albums, the map, tags and folders show and count them.
 - **Actions**: bulk actions (favorite, archive, add to album, change date or location, delete) and downloads work on them, and **Studio** can place them in a project, use one as a project's poster and export them.
 
-They still never reach anybody else: album and space members, administrators and shared links never see them, and partners only ever hold their own locked copies, whatever their own session. Sharing a revealed item is not offered, and a revealed item never becomes an album cover, a featured photo or a profile picture, because those show whatever the session.
+They still never reach anybody else: album and space members, administrators and shared links never see them, and partners only ever hold their own locked copies, whatever their own session. Sharing a revealed item is not offered, and a revealed item never becomes a featured photo or a profile picture, because those show whatever the session. It can be an album cover, which shows only to you and only while unlocked.
 
 When the session locks again, they keep every place and association they have (albums, stacks, tags, people, memories, Studio projects and posters) but show nowhere, as before.
 
@@ -76,7 +76,9 @@ With the session unlocked you can place any of your locked items in a Studio pro
 - An export is judged by its sources as they are now: one made from a locked item, or from an item locked after the export was rendered, is hidden, with its library item, its download and any share of it, and it shows again when you unlock. Its library item takes the lock of its sources, and loses it again once its last locked source is unlocked. An export you locked yourself stays locked until you unlock it, whatever happens to its sources.
 - A Studio bundle (the project file you download) made while unlocked carries your revealed items' files when you include media. Such a bundle is hidden, like those items, while the session is locked. Made while locked, it carries a locked item as a bare reference only.
 
-A locked photo is never an album, collection or space cover, a person's or pet's featured photo, a face thumbnail or a profile picture source. Locking one releases every such use; each falls back to another photo (Best Photos first), or to none.
+Any of your locked photos can be the cover of an album, collection or space you own. Unlock, then choose it as the cover. Only you see it, and only while unlocked: until then the album shows you no cover, and everyone else always sees another photo they may open, or none. Locking a photo that is already such a cover keeps it there. A cover Frameleaf picks by itself is an unlocked photo when there is one, unless more than 80% of the album is locked.
+
+A locked photo is never the cover of somebody else's album, a person's or pet's featured photo, a face thumbnail or a profile picture source. Locking one releases every such use; each falls back to another photo (Best Photos first), or to none.
 
 ## The Locked view
 
